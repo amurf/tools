@@ -214,4 +214,100 @@ describe('invoice vector PDF engine', () => {
     expect(text).toContain('Lódz Studio');
     expect(text).toContain('INR 500.00');
   });
+
+  it('paginates multi-page footer notes and long item descriptions without clipping and avoids header metadata collisions', async () => {
+    const base = createDefaultInvoiceDraft('2026-08-01');
+    const longNotes = Array.from(
+      { length: 85 },
+      (_, idx) => `Footer Clause #${idx + 1}: Retain this invoice copy for local accounting.`,
+    ).join('\n');
+    const longDescription = Array.from(
+      { length: 70 },
+      (_, idx) => `Deliverable Specification Line ${idx + 1}`,
+    ).join('\n');
+
+    const draft: InvoiceDraft = {
+      ...base,
+      pageSize: 'letter',
+      invoiceNumber: 'INV-2026-ENTERPRISE-LONG-987654321',
+      paymentTerms: 'Net 30 Days Upon Acceptance',
+      from: { ...base.from, name: 'Studio A' },
+      billTo: { ...base.billTo, name: 'Client B' },
+      lineItems: [
+        { id: '1', description: longDescription, quantity: '1', unitPrice: '1000.00', taxRate: '' },
+      ],
+      paymentDetails: 'Wire to Account 000-111-222',
+      notes: longNotes,
+    };
+
+    const result = await generateInvoicePdf(draft);
+    expect(result.pageCount).toBeGreaterThanOrEqual(3);
+
+    const loadingTask = getDocument({ data: new Uint8Array(result.bytes) });
+    try {
+      const pdf = await loadingTask.promise;
+      expect(pdf.numPages).toBe(result.pageCount);
+
+      let allText = '';
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const tc = await page.getTextContent();
+        for (const item of tc.items) {
+          if ('str' in item && 'transform' in item && Array.isArray(item.transform)) {
+            const str = item.str;
+            const x = Number(item.transform[4]);
+            const y = Number(item.transform[5]);
+            allText += ` ${str}`;
+            // Every rendered text item must remain within visible page bounds (never clipped below margin)
+            if (str.trim().length > 0) {
+              expect(y).toBeGreaterThanOrEqual(20);
+              expect(x).toBeGreaterThanOrEqual(0);
+            }
+          }
+        }
+
+        // On page 1, check Invoice # label right edge does not collide with value left edge
+        if (i === 1) {
+          const positioned: {
+            readonly str: string;
+            readonly x: number;
+            readonly y: number;
+            readonly width: number;
+          }[] = [];
+          for (const item of tc.items) {
+            if (
+              'str' in item &&
+              'width' in item &&
+              typeof item.width === 'number' &&
+              'transform' in item &&
+              Array.isArray(item.transform)
+            ) {
+              positioned.push({
+                str: item.str,
+                x: Number(item.transform[4]),
+                y: Number(item.transform[5]),
+                width: item.width,
+              });
+            }
+          }
+
+          const invLabel = positioned.find((p) => p.str.includes('Invoice #:'));
+          const invValue = positioned.find((p) => p.str.includes('INV-2026-ENTERPRISE'));
+          expect(invLabel).toBeDefined();
+          expect(invValue).toBeDefined();
+          if (invLabel && invValue) {
+            expect(invLabel.x + invLabel.width).toBeLessThan(invValue.x);
+          }
+        }
+
+        page.cleanup();
+      }
+
+      expect(allText).toContain('Deliverable Specification Line 70');
+      expect(allText).toContain('Footer Clause #1:');
+      expect(allText).toContain('Footer Clause #85:');
+    } finally {
+      await loadingTask.destroy();
+    }
+  });
 });

@@ -16,6 +16,7 @@ import {
   ActionExportBar,
   DiagnosticsBanner,
   FileDropzone,
+  isEditableTarget,
   isPrimaryModifier,
   ProcessingGuardrailStrip,
   SegmentedControl,
@@ -324,12 +325,19 @@ async function handleUnlockFile(): Promise<void> {
   try {
     const rawBytes = new Uint8Array(await file.arrayBuffer());
     const restored = await decryptFileSecret(rawBytes, unlockPassphrase.value, kdfRunner.deriveKey);
-    const blob = new Blob([toExactArrayBuffer(restored.bytes)], { type: restored.mime });
-    const url = session.urls.create(blob);
+    const downloadBlob = new Blob([toExactArrayBuffer(restored.bytes)], {
+      type: 'application/octet-stream',
+    });
+    const shareBlob = new Blob([toExactArrayBuffer(restored.bytes)], {
+      type: restored.mime || 'application/octet-stream',
+    });
+    const url = session.urls.create(downloadBlob);
     decryptedFileUrl.value = url;
     decryptedFileName.value = restored.filename;
     decryptedFileSize.value = restored.bytes.byteLength;
-    decryptedShareFile.value = new File([blob], restored.filename, { type: restored.mime });
+    decryptedShareFile.value = new File([shareBlob], restored.filename, {
+      type: restored.mime || 'application/octet-stream',
+    });
     triggerBrowserDownload(url, restored.filename);
     toastMessage.value = `Downloaded ${restored.filename}.`;
   } catch (error: unknown) {
@@ -471,6 +479,12 @@ function applyHashPayload(): void {
 }
 
 function handleGlobalPaste(event: ClipboardEvent): void {
+  const target = event.target;
+  const isUnlockInput = target instanceof HTMLTextAreaElement && target.id === unlockInputId;
+  if (isEditableTarget(target) && !isUnlockInput) {
+    return;
+  }
+
   const pastedText = event.clipboardData?.getData('text/plain') ?? '';
   if (!pastedText) return;
   const isArmoredOrLink =
@@ -819,7 +833,12 @@ onMounted(() => {
               {{ busy ? 'Working…' : mode === 'lock' ? 'Lock file (.enc)' : 'Unlock file' }}
             </SuiteButton>
             <ActionExportBar
-              v-if="encryptedShareFile || decryptedShareFile"
+              v-if="
+                encryptedFileUrl || decryptedFileUrl || encryptedShareFile || decryptedShareFile
+              "
+              :download-url="mode === 'lock' ? encryptedFileUrl : decryptedFileUrl"
+              :download-name="mode === 'lock' ? encryptedFileName : decryptedFileName"
+              :download-label="mode === 'lock' ? 'Download .enc' : 'Download file'"
               :share-file="mode === 'lock' ? encryptedShareFile : decryptedShareFile"
               :show-clear="false"
             />

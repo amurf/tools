@@ -64,6 +64,8 @@ export function drawFillStageCanvas(options: DrawFillPageOptions): void {
   for (const field of fields) {
     const isSelected = field.name === selectedFieldName;
     const rawValue = fieldValues[field.name];
+    const initialValue = field.kind === 'checkbox' ? field.checked : field.value;
+    const isModified = rawValue !== undefined && rawValue !== initialValue;
 
     for (const widget of field.widgets) {
       if (widget.pageIndex !== pageIndex) continue;
@@ -73,6 +75,22 @@ export function drawFillStageCanvas(options: DrawFillPageOptions): void {
       const fh = widget.rect.height * h;
 
       ctx.save();
+      const willDrawWidgetValue =
+        (field.kind === 'checkbox' && rawValue === true) ||
+        (field.kind === 'radio' &&
+          typeof rawValue === 'string' &&
+          Boolean(widget.optionValue) &&
+          rawValue === widget.optionValue) ||
+        (field.kind !== 'checkbox' &&
+          field.kind !== 'radio' &&
+          typeof rawValue === 'string' &&
+          rawValue.length > 0);
+
+      if (isModified || willDrawWidgetValue) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(fx, fy, fw, fh);
+      }
+
       ctx.fillStyle = isSelected ? 'rgba(24, 24, 27, 0.10)' : 'rgba(59, 130, 246, 0.08)';
       ctx.fillRect(fx, fy, fw, fh);
 

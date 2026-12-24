@@ -63,6 +63,26 @@ describe('tool-sign interactive placement, >= 44px touch handle hit-testing, and
     expect(hitTestPageStamps([stamp], stamp.id, { x: 0.02, y: 0.02 }, viewport)).toBeNull();
   });
 
+  it('picks resize over delete when clicking the bottom-right handle of a short stamp', () => {
+    // Short date/signature stamp (0.028 * 700 = 19.6px tall < 22px handle half-size)
+    const shortStamp = makePlacedStamp({
+      rect: { x: 0.2, y: 0.3, width: 0.2, height: 0.028 },
+    });
+    const viewport = { width: 500, height: 700 };
+
+    // Bottom-right corner (x=0.4, y=0.328) is closer to resize than delete
+    expect(hitTestPageStamps([shortStamp], shortStamp.id, { x: 0.4, y: 0.328 }, viewport)).toEqual({
+      stampId: shortStamp.id,
+      target: 'resize',
+    });
+
+    // Top-right corner (x=0.4, y=0.3) is closer to delete than resize
+    expect(hitTestPageStamps([shortStamp], shortStamp.id, { x: 0.4, y: 0.3 }, viewport)).toEqual({
+      stampId: shortStamp.id,
+      target: 'delete',
+    });
+  });
+
   it('prefers topmost overlapping stamp on hit-test', () => {
     const bottom = makePlacedStamp({
       id: 'bottom',

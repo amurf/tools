@@ -343,11 +343,28 @@ export async function generateInvoicePdf(
     ['Currency', safeCode],
   ];
   const metaRows = rawMetaRows.filter((pair) => pair[1].length > 0);
+  const rightColMaxWidth = contentWidth * 0.44;
+  const maxLabelWidth = metaRows.reduce(
+    (max, [label]) => Math.max(max, fontRegular.widthOfTextAtSize(`${label}:`, 8.5)),
+    0,
+  );
+  const maxValueWidth = Math.max(80, rightColMaxWidth - maxLabelWidth - 12);
+  const wrappedMetaRows = metaRows.map(([label, value]) => ({
+    label,
+    lines: wrapSingleLine(value, fontBold, 9, maxValueWidth),
+  }));
+  const maxRenderedValueWidth = wrappedMetaRows.reduce(
+    (max, row) => Math.max(max, ...row.lines.map((line) => fontBold.widthOfTextAtSize(line, 9))),
+    0,
+  );
+  const labelRightX = rightX - Math.max(96, Math.ceil(maxRenderedValueWidth) + 10);
 
-  for (const [label, value] of metaRows) {
-    drawRightText(value, rightX, rightY - 10, 9, fontBold, inkPrimary);
-    drawRightText(`${label}:`, rightX - 96, rightY - 10, 8.5, fontRegular, inkMuted);
-    rightY -= 13.5;
+  for (const row of wrappedMetaRows) {
+    drawRightText(`${row.label}:`, labelRightX, rightY - 10, 8.5, fontRegular, inkMuted);
+    for (const line of row.lines) {
+      drawRightText(line, rightX, rightY - 10, 9, fontBold, inkPrimary);
+      rightY -= 13.5;
+    }
   }
 
   cursorY = Math.min(leftY, rightY) - 14;
@@ -411,6 +428,7 @@ export async function generateInvoicePdf(
   // --- Line Items Table ---
   drawTableHeader();
 
+  const maxAtomicRowHeight = pageHeight - MARGIN_TOP - MARGIN_BOTTOM - 80;
   for (let i = 0; i < draft.lineItems.length; i++) {
     const item = draft.lineItems[i];
     const computed = totals.lines[i];
@@ -420,46 +438,56 @@ export async function generateInvoicePdf(
     const descLines = wrapMultilineText(descText, fontRegular, 9.2, colDescMaxWidth);
     const rowHeight = Math.max(18, descLines.length * 12.5 + 8);
 
-    if (cursorY - rowHeight < MARGIN_BOTTOM + 12) {
+    if (rowHeight <= maxAtomicRowHeight) {
+      if (cursorY - rowHeight < MARGIN_BOTTOM + 12) {
+        startContinuationPage(true);
+      }
+    } else if (cursorY - 22 < MARGIN_BOTTOM + 12) {
       startContinuationPage(true);
     }
 
-    const firstLineY = cursorY - 11.5;
+    const qtyDisplay = clean(item.quantity.trim()) || '0';
     for (let li = 0; li < descLines.length; li++) {
+      if (li > 0 && cursorY - 12.5 < MARGIN_BOTTOM + 12) {
+        startContinuationPage(true);
+      }
+      const lineY = cursorY - 11.5;
       const textLine = descLines[li] ?? '';
       page.drawText(textLine, {
         x: colDescX,
-        y: firstLineY - li * 12.5,
+        y: lineY,
         size: 9.2,
         font: fontRegular,
         color: inkPrimary,
       });
+
+      if (li === 0) {
+        drawRightText(qtyDisplay, colQtyRight, lineY, 9.2, fontRegular, inkSecondary);
+        drawRightText(
+          formatCents(computed.unitPriceCents, pdfCurrencySymbol),
+          colPriceRight,
+          lineY,
+          9.2,
+          fontRegular,
+          inkSecondary,
+        );
+        if (showPerLineTax) {
+          const rateDisplay = clean(item.taxRate.trim()) || '0';
+          drawRightText(`${rateDisplay}%`, colTaxRight, lineY, 9.2, fontRegular, inkSecondary);
+        }
+        drawRightText(
+          formatCents(computed.lineTotalCents, pdfCurrencySymbol),
+          colAmountRight,
+          lineY,
+          9.2,
+          fontRegular,
+          inkPrimary,
+        );
+      }
+      cursorY -= 12.5;
     }
 
-    const qtyDisplay = clean(item.quantity.trim()) || '0';
-    drawRightText(qtyDisplay, colQtyRight, firstLineY, 9.2, fontRegular, inkSecondary);
-    drawRightText(
-      formatCents(computed.unitPriceCents, pdfCurrencySymbol),
-      colPriceRight,
-      firstLineY,
-      9.2,
-      fontRegular,
-      inkSecondary,
-    );
-    if (showPerLineTax) {
-      const rateDisplay = clean(item.taxRate.trim()) || '0';
-      drawRightText(`${rateDisplay}%`, colTaxRight, firstLineY, 9.2, fontRegular, inkSecondary);
-    }
-    drawRightText(
-      formatCents(computed.lineTotalCents, pdfCurrencySymbol),
-      colAmountRight,
-      firstLineY,
-      9.2,
-      fontRegular,
-      inkPrimary,
-    );
-
-    cursorY -= rowHeight;
+    cursorY -= 6;
     drawHairline(cursorY);
     cursorY -= 4;
   }
@@ -548,8 +576,7 @@ export async function generateInvoicePdf(
 
   const drawFooterBlock = (heading: string, body: string): void => {
     const bodyLines = wrapMultilineText(body, fontRegular, 8.8, contentWidth);
-    const blockHeight = 16 + bodyLines.length * 12 + 10;
-    if (cursorY - blockHeight < MARGIN_BOTTOM + 6) {
+    if (cursorY - 27 < MARGIN_BOTTOM) {
       startContinuationPage(false);
     }
     page.drawText(heading, {
@@ -561,6 +588,9 @@ export async function generateInvoicePdf(
     });
     cursorY -= 15;
     for (const line of bodyLines) {
+      if (cursorY - 12 < MARGIN_BOTTOM) {
+        startContinuationPage(false);
+      }
       page.drawText(line, {
         x: MARGIN_X,
         y: cursorY - 9,

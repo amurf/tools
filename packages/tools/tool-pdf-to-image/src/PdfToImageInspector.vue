@@ -53,17 +53,17 @@ const emit = defineEmits<{
   replaceFile: [files: File[]];
 }>();
 
-const formatOptions: readonly SegmentedOption[] = [
-  { value: 'png', label: 'PNG' },
-  { value: 'jpeg', label: 'JPEG' },
-  { value: 'webp', label: 'WebP' },
-];
+const formatOptions = computed<readonly SegmentedOption[]>(() => [
+  { value: 'png', label: 'PNG', disabled },
+  { value: 'jpeg', label: 'JPEG', disabled },
+  { value: 'webp', label: 'WebP', disabled },
+]);
 
-const dpiOptions: readonly SegmentedOption[] = [
-  { value: '150', label: '150 DPI' },
-  { value: '200', label: '200 DPI' },
-  { value: '300', label: '300 DPI' },
-];
+const dpiOptions = computed<readonly SegmentedOption[]>(() => [
+  { value: '150', label: '150 DPI', disabled },
+  { value: '200', label: '200 DPI', disabled },
+  { value: '300', label: '300 DPI', disabled },
+]);
 
 const dpiString = computed<string>(() => String(dpi));
 
@@ -214,7 +214,7 @@ function onDpiChange(next: string): void {
     <div class="border-t border-border py-3">
       <FileDropzone
         title="Convert another PDF"
-        accept="application/pdf"
+        accept=".pdf,application/pdf"
         compact
         button-label="Replace PDF"
         :disabled

@@ -110,4 +110,42 @@ describe('ResumeWorkbench UI', () => {
     await user.click(summarySwitch);
     expect(within(preview).queryByText('SUMMARY')).toBeNull();
   });
+
+  it('preserves trailing commas and spaces while typing multi-word skills and lets optional sections collapse with items', async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await user.click(screen.getByRole('button', { name: 'Load sample' }));
+
+    // Typing comma-separated multi-word skills must not snap back or eat spaces/commas
+    const skillsInput = screen.getByLabelText<HTMLInputElement>('Skill group 1 items');
+    await user.clear(skillsInput);
+    await user.type(skillsInput, 'TypeScript, ');
+    expect(skillsInput.value).toBe('TypeScript, ');
+    await user.type(skillsInput, 'Machine ');
+    expect(skillsInput.value).toBe('TypeScript, Machine ');
+    await user.type(skillsInput, 'Learning, Vue 3');
+    expect(skillsInput.value).toBe('TypeScript, Machine Learning, Vue 3');
+    // Backspacing the last skill to leave a trailing comma and space must not snap back
+    await user.type(skillsInput, '{backspace}{backspace}{backspace}{backspace}{backspace}');
+    expect(skillsInput.value).toBe('TypeScript, Machine Learning, ');
+    await user.type(skillsInput, 'Vue 3');
+    expect(skillsInput.value).toBe('TypeScript, Machine Learning, Vue 3');
+
+    const preview = screen.getByRole('region', { name: 'Live resume preview' });
+    expect(within(preview).getByText(/TypeScript, Machine Learning, Vue 3/)).toBeTruthy();
+
+    // Projects section has items in sample resume and starts expanded, then collapses on click
+    const projectsHeading = screen.getByRole('heading', { name: 'Projects' });
+    const projectsSection = projectsHeading.closest('section');
+    if (!projectsSection) {
+      throw new Error('Expected Projects section element');
+    }
+    const toggleBtn = within(projectsSection).getByRole('button', { name: /Collapse/i });
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+
+    await user.click(toggleBtn);
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(within(projectsSection).queryByRole('button', { name: '+ Add project' })).toBeNull();
+  });
 });

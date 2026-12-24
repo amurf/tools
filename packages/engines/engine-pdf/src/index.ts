@@ -23,6 +23,7 @@ export {
 export {
   PDF_MAX_THUMBNAIL_PIXELS,
   PDF_MOBILE_MAX_RASTER_PIXELS,
+  computePdfPreviewScale,
   computePdfRasterScale,
   computePdfThumbnailScale,
   createEphemeralPdfSession,

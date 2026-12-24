@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -101,6 +101,7 @@ export function useSignWorkbench() {
   const toastMessage = ref('');
 
   const exportedUrl = ref('');
+  const exportedName = ref('');
   const exportedFile = shallowRef<File | null>(null);
 
   let activeAbort: AbortController | null = null;
@@ -189,6 +190,7 @@ export function useSignWorkbench() {
       session.urls.revoke(exportedUrl.value);
       exportedUrl.value = '';
     }
+    exportedName.value = '';
     exportedFile.value = null;
   }
 
@@ -496,6 +498,7 @@ export function useSignWorkbench() {
       const outBlob = new Blob([toExactArrayBuffer(outBytes)], { type: 'application/pdf' });
       const url = session.urls.create(outBlob);
       exportedUrl.value = url;
+      exportedName.value = outName;
       exportedFile.value = new File([outBlob], outName, { type: 'application/pdf' });
 
       triggerBrowserDownload(url, outName);
@@ -569,7 +572,23 @@ export function useSignWorkbench() {
     activeAbort = null;
   });
 
+  function preventStage2FileDrop(event: DragEvent): void {
+    if (!hasDocument.value) return;
+    event.preventDefault();
+  }
+
+  onMounted(() => {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('dragover', preventStage2FileDrop);
+      window.addEventListener('drop', preventStage2FileDrop);
+    }
+  });
+
   onBeforeUnmount(() => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('dragover', preventStage2FileDrop);
+      window.removeEventListener('drop', preventStage2FileDrop);
+    }
     wipeAllState();
   });
 
@@ -578,11 +597,9 @@ export function useSignWorkbench() {
       id: 'shortcuts',
       keys: '?',
       label: 'Toggle shortcuts popover',
-      match: (e) => e.key === '?' && !isPrimaryModifier(e) && !e.altKey,
+      match: (e) => hasDocument.value && e.key === '?' && !isPrimaryModifier(e) && !e.altKey,
       handler: () => {
-        if (hasDocument.value) {
-          showShortcuts.value = !showShortcuts.value;
-        }
+        showShortcuts.value = !showShortcuts.value;
       },
     },
     {
@@ -590,7 +607,9 @@ export function useSignWorkbench() {
       keys: 'Esc',
       label: 'Deselect stamp or close overlays',
       allowInInput: true,
-      match: (e) => e.key === 'Escape',
+      match: (e) =>
+        e.key === 'Escape' &&
+        (showShortcuts.value || mobileInspectorOpen.value || Boolean(selectedStampId.value)),
       handler: () => {
         if (showShortcuts.value) {
           showShortcuts.value = false;
@@ -605,29 +624,38 @@ export function useSignWorkbench() {
       id: 'prev-page',
       keys: '←',
       label: 'Previous PDF page',
-      match: (e) => e.key === 'ArrowLeft' && !isPrimaryModifier(e) && !e.altKey,
+      match: (e) =>
+        hasDocument.value &&
+        currentPageIndex.value > 0 &&
+        e.key === 'ArrowLeft' &&
+        !isPrimaryModifier(e) &&
+        !e.altKey,
       handler: () => {
-        if (hasDocument.value && currentPageIndex.value > 0) {
-          goToPage(currentPageIndex.value - 1);
-        }
+        goToPage(currentPageIndex.value - 1);
       },
     },
     {
       id: 'next-page',
       keys: '→',
       label: 'Next PDF page',
-      match: (e) => e.key === 'ArrowRight' && !isPrimaryModifier(e) && !e.altKey,
+      match: (e) =>
+        hasDocument.value &&
+        currentPageIndex.value < pageCount.value - 1 &&
+        e.key === 'ArrowRight' &&
+        !isPrimaryModifier(e) &&
+        !e.altKey,
       handler: () => {
-        if (hasDocument.value && currentPageIndex.value < pageCount.value - 1) {
-          goToPage(currentPageIndex.value + 1);
-        }
+        goToPage(currentPageIndex.value + 1);
       },
     },
     {
       id: 'delete-stamp',
       keys: 'Delete',
       label: 'Delete selected stamp',
-      match: (e) => (e.key === 'Delete' || e.key === 'Backspace') && !isPrimaryModifier(e),
+      match: (e) =>
+        Boolean(selectedStampId.value) &&
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        !isPrimaryModifier(e),
       handler: () => {
         if (selectedStampId.value) {
           deleteStampById(selectedStampId.value);
@@ -638,9 +666,8 @@ export function useSignWorkbench() {
       id: 'undo-redo',
       keys: '⌘/Ctrl + Z',
       label: 'Undo or redo stamp placement',
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 'z',
+      match: (e) => hasDocument.value && isPrimaryModifier(e) && e.key.toLowerCase() === 'z',
       handler: (e) => {
-        if (!hasDocument.value) return;
         if (e.shiftKey) {
           redo();
         } else {
@@ -653,9 +680,9 @@ export function useSignWorkbench() {
       keys: '⌘/Ctrl + S',
       label: 'Export signed PDF',
       allowInInput: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
+      match: (e) => hasDocument.value && isPrimaryModifier(e) && e.key.toLowerCase() === 's',
       handler: () => {
-        if (hasDocument.value && !processing.value && !blockedByGuardrail.value) {
+        if (!processing.value && !blockedByGuardrail.value) {
           void exportSignedPdf();
         }
       },
@@ -694,6 +721,8 @@ export function useSignWorkbench() {
     errorCode,
     showDiagnostics,
     toastMessage,
+    exportedUrl,
+    exportedName,
     exportedFile,
     hasDocument,
     currentPageStamps,

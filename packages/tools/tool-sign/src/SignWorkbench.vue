@@ -48,6 +48,8 @@ const {
   errorCode,
   showDiagnostics,
   toastMessage,
+  exportedUrl,
+  exportedName,
   exportedFile,
   hasDocument,
   currentPageStamps,
@@ -344,6 +346,9 @@ const {
         class="sticky bottom-0 -mx-4 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-xs md:static md:mx-0 md:rounded-lg md:border md:bg-surface"
       >
         <ActionExportBar
+          :download-url="exportedUrl"
+          :download-name="exportedName"
+          download-label="Download last export"
           :share-file="exportedFile"
           clear-label="Wipe"
           :disabled="processing"
