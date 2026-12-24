@@ -34,10 +34,9 @@ describe('IndexPage', () => {
       'PDF',
       'Documents & Text',
       'Images & Photos',
+      'Video',
       'Privacy & Security',
     ]);
-
-    expect(screen.queryByRole('heading', { level: 2, name: 'Video' })).toBeNull();
   });
 
   it('groups each Tool inside its category section with its summary and zero search chrome', async () => {
@@ -72,6 +71,9 @@ describe('IndexPage', () => {
     expect(
       within(imagesRegion).getByRole('link', { name: /Image Editor & Redactor/i }),
     ).toBeTruthy();
+
+    const videoRegion = screen.getByRole('region', { name: 'Video' });
+    expect(within(videoRegion).getByRole('link', { name: /Video to GIF & Frames/i })).toBeTruthy();
 
     const privacyRegion = screen.getByRole('region', { name: 'Privacy & Security' });
     expect(within(privacyRegion).getByRole('link', { name: /Secret Locker/i })).toBeTruthy();

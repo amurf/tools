@@ -56,6 +56,10 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
     iconPath:
       'M3 2.5h10v11H3zM8 7.5a1.8 1.8 0 100-3.6 1.8 1.8 0 000 3.6zM5.2 11.5a2.8 2.8 0 015.6 0',
   },
+  gif: {
+    summary: 'Trim local videos into palette-optimized GIFs or grab EXIF-free still frames.',
+    iconPath: 'M2.5 3.5h11v9h-11zM5 3.5v9M11 3.5v9M7 6.5l3 1.5-3 1.5z',
+  },
   lock: {
     summary:
       'Encrypt text into zero-server #fragment links or lock any file into an encrypted .enc archive.',
