@@ -92,7 +92,7 @@ onBeforeUnmount(() => {
       v-if="downloadUrl && downloadName"
       :href="downloadUrl"
       :download="downloadName"
-      class="suite-touch-target inline-flex items-center justify-center gap-2 rounded-md border border-border-strong bg-accent px-3.5 py-2 text-xs font-medium text-accent-ink hover:bg-accent-hover"
+      class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-transparent bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-ink hover:bg-accent-hover md:min-h-8"
       @click="emit('downloaded')"
     >
       {{ downloadLabel }}

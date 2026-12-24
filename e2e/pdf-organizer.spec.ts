@@ -59,13 +59,9 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
     await page.getByRole('button', { name: 'Delete page 2' }).click();
     await expect(page.getByText(/3 pages/i)).toBeVisible();
 
-    await page.getByRole('button', { name: /export pdf \(3\)/i }).click();
-    const pdfDownloadLink = page.getByRole('link', { name: /download organized-document\.pdf/i });
-    await expect(pdfDownloadLink).toBeVisible({ timeout: 15_000 });
-
     const [pdfDownload] = await Promise.all([
       page.waitForEvent('download'),
-      pdfDownloadLink.click(),
+      page.getByRole('button', { name: /export pdf \(3\)/i }).click(),
     ]);
     expect(pdfDownload.suggestedFilename()).toBe('organized-document.pdf');
     const pdfBytes = await readDownloadBuffer(pdfDownload);
@@ -74,10 +70,10 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
     expect(pdfText).not.toContain('Secret Source Title');
     expect(pdfText).not.toContain('Private Author');
 
-    await page.getByRole('button', { name: /split to zip/i }).click();
-    const zipLink = page.getByRole('link', { name: /download split-pdfs\.zip/i });
-    await expect(zipLink).toBeVisible({ timeout: 15_000 });
-    const [zipDownload] = await Promise.all([page.waitForEvent('download'), zipLink.click()]);
+    const [zipDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /split to zip/i }).click(),
+    ]);
     const zipBytes = await readDownloadBuffer(zipDownload);
     expect(zipBytes[0]).toBe(0x50);
     expect(zipBytes[1]).toBe(0x4b);
@@ -130,11 +126,10 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
 
     await expect(page.getByText(/1 redaction box/i)).toBeVisible();
 
-    await page.getByRole('button', { name: /export flattened pdf \(1\)/i }).click();
-    const downloadLink = page.getByRole('link', { name: /download redacted-document\.pdf/i });
-    await expect(downloadLink).toBeVisible({ timeout: 20_000 });
-
-    const [download] = await Promise.all([page.waitForEvent('download'), downloadLink.click()]);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /export flattened pdf \(1\)/i }).click(),
+    ]);
     expect(download.suggestedFilename()).toBe('redacted-document.pdf');
     const flattenedBytes = await readDownloadBuffer(download);
     expect(flattenedBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');

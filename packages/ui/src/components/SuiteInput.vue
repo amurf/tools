@@ -61,14 +61,14 @@ defineExpose({ focus });
         :autocomplete
         :disabled
         spellcheck="false"
-        class="suite-touch-target w-full rounded-md border border-border-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-muted disabled:opacity-50"
+        class="min-h-11 w-full rounded-md border border-border bg-canvas px-3 text-sm text-ink placeholder:text-ink-muted focus:border-border-strong disabled:opacity-50 md:min-h-8 md:text-xs"
         :class="[monospace ? 'font-mono' : '', type === 'password' ? 'pr-16' : '']"
         @input="onInput"
       />
       <button
         v-if="type === 'password'"
         type="button"
-        class="suite-touch-target absolute right-1 inline-flex items-center justify-center rounded px-2 text-xs text-ink-secondary hover:text-ink cursor-pointer"
+        class="absolute right-1 inline-flex min-h-9 items-center justify-center rounded px-2 text-xs text-ink-secondary hover:text-ink cursor-pointer md:min-h-6"
         :aria-label="revealed ? 'Hide passphrase' : 'Show passphrase'"
         @click="revealed = !revealed"
       >

@@ -103,18 +103,20 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
       buffer: jpegWithExif,
     });
 
-    // EXIF Inspector surfaces detected Make & Model via lazy exifr
-    await expect(page.getByText('TestCam')).toBeVisible({ timeout: 10_000 });
+    // EXIF disclosure surfaces summary first, expanding to reveal detected Make & Model via lazy exifr
+    const exifToggle = page.getByRole('button', { name: /exif & gps/i });
+    await expect(exifToggle).toContainText(/2 tags/i, { timeout: 10_000 });
+    await exifToggle.click();
+    await expect(page.getByText('TestCam')).toBeVisible();
     await expect(page.getByText('PrivacyOne')).toBeVisible();
 
-    // Switch to offline Airplane Mode and run lossless metadata stripping
+    // Switch to offline Airplane Mode and run 1-click lossless metadata stripping
     await setOfflineMode(context, page, true);
 
-    await page.getByRole('button', { name: /strip metadata losslessly/i }).click();
-    const downloadLink = page.getByRole('link', { name: /download street-photo-clean\.jpg/i });
-    await expect(downloadLink).toBeVisible({ timeout: 10_000 });
-
-    const [download] = await Promise.all([page.waitForEvent('download'), downloadLink.click()]);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /strip metadata losslessly/i }).click(),
+    ]);
     expect(download.suggestedFilename()).toBe('street-photo-clean.jpg');
     const cleanBytes = await readDownloadBuffer(download);
 
@@ -181,12 +183,11 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
-    // Export edited PNG
-    await page.getByRole('button', { name: /export png/i }).click();
-    const pngLink = page.getByRole('link', { name: /download screenshot-edited\.png/i });
-    await expect(pngLink).toBeVisible({ timeout: 10_000 });
-
-    const [pngDownload] = await Promise.all([page.waitForEvent('download'), pngLink.click()]);
+    // 1-click export edited PNG
+    const [pngDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /export png/i }).click(),
+    ]);
     expect(pngDownload.suggestedFilename()).toBe('screenshot-edited.png');
     const pngBytes = await readDownloadBuffer(pngDownload);
     // PNG signature 89 50 4E 47
@@ -195,12 +196,12 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     expect(pngBytes[2]).toBe(0x4e);
     expect(pngBytes[3]).toBe(0x47);
 
-    // Switch export format to JPEG and export
+    // Switch export format to JPEG and 1-click export
     await page.getByRole('radio', { name: 'JPEG' }).click();
-    await page.getByRole('button', { name: /export jpeg/i }).click();
-    const jpgLink = page.getByRole('link', { name: /download screenshot-edited\.jpg/i });
-    await expect(jpgLink).toBeVisible({ timeout: 10_000 });
-    const [jpgDownload] = await Promise.all([page.waitForEvent('download'), jpgLink.click()]);
+    const [jpgDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /export jpeg/i }).click(),
+    ]);
     const jpgBytes = await readDownloadBuffer(jpgDownload);
     expect(jpgBytes[0]).toBe(0xff);
     expect(jpgBytes[1]).toBe(0xd8);

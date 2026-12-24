@@ -66,7 +66,7 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
     // > 4 KB plaintext automatically switches to copyable armored text block
-    await page.getByRole('radio', { name: 'Lock', exact: true }).click();
+    await page.getByRole('button', { name: 'Lock new' }).click();
     const largeSecret = 'Zero-cloud secret paragraph 0123456789.\n'.repeat(120);
     await page.getByLabel('Secret text').fill(largeSecret);
     await page.getByLabel('Passphrase', { exact: true }).fill('offline-roundtrip-pass');
@@ -80,7 +80,7 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     // Airplane Mode offline Unlock round-trip (worker + chunks already cached!)
     await setOfflineMode(context, page, true);
 
-    await page.getByRole('radio', { name: 'Unlock' }).click();
+    await page.getByRole('button', { name: 'Unlock' }).click();
     await page.getByLabel(/encrypted link or armored block/i).fill(armored);
     await page.getByLabel('Passphrase', { exact: true }).fill('offline-roundtrip-pass');
     await page.getByRole('button', { name: 'Unlock secret' }).click();
@@ -122,14 +122,9 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     });
 
     await page.getByLabel('Passphrase', { exact: true }).fill('vault-file-pass-42');
-    await page.getByRole('button', { name: 'Lock file (.enc)' }).click();
-
-    const downloadEncLink = page.getByRole('link', { name: /download tax-statement\.txt\.enc/i });
-    await expect(downloadEncLink).toBeVisible({ timeout: 15_000 });
-
     const [encDownload] = await Promise.all([
       page.waitForEvent('download'),
-      downloadEncLink.click(),
+      page.getByRole('button', { name: 'Lock file (.enc)' }).click(),
     ]);
     expect(encDownload.suggestedFilename()).toBe('tax-statement.txt.enc');
     const encBuffer = await readDownloadBuffer(encDownload);
@@ -147,22 +142,19 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     const unlockPassphrase = page.getByLabel('Passphrase', { exact: true });
     await expect(unlockPassphrase).toBeFocused({ timeout: 5000 });
     await unlockPassphrase.fill('vault-file-pass-42');
-    await page.getByRole('button', { name: 'Unlock file' }).click();
-
-    const restoreLink = page.getByRole('link', { name: /download tax-statement\.txt/i });
-    await expect(restoreLink).toBeVisible({ timeout: 15_000 });
-
     const [restoredDownload] = await Promise.all([
       page.waitForEvent('download'),
-      restoreLink.click(),
+      page.getByRole('button', { name: 'Unlock file' }).click(),
     ]);
     expect(restoredDownload.suggestedFilename()).toBe('tax-statement.txt');
     const restoredBuffer = await readDownloadBuffer(restoredDownload);
     expect(restoredBuffer.equals(originalContent)).toBe(true);
 
     // Clear / Wipe revokes ObjectURLs and resets file state
-    await page.getByRole('button', { name: 'Clear / Wipe' }).first().click();
-    await expect(restoreLink).toHaveCount(0);
+    await page.getByRole('button', { name: 'Clear / Wipe' }).click();
+    await expect(
+      page.getByText(/drop an encrypted \.enc file|drop any local file to encrypt/i),
+    ).toBeVisible();
 
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);

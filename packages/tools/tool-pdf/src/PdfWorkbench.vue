@@ -17,12 +17,14 @@ import {
   InspectorPanel,
   isPrimaryModifier,
   ProcessingGuardrailStrip,
+  SegmentedControl,
   ShortcutsPopover,
   SuiteButton,
   SuiteSwitch,
   SuiteToast,
   useKeyboardShortcuts,
   useToolSession,
+  type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
 import {
@@ -82,7 +84,26 @@ let redactDragStart: { readonly x: number; readonly y: number } | null = null;
 
 const stripMetadata = ref(true);
 const mobileInspectorOpen = ref(false);
+const showAdvanced = ref(false);
 const showShortcuts = ref(false);
+
+const pdfModeOptions: readonly SegmentedOption[] = [
+  { value: 'organize', label: 'Organize' },
+  { value: 'redact', label: 'Redact' },
+];
+
+function setPdfMode(next: string): void {
+  redactMode.value = next === 'redact';
+}
+
+function triggerBrowserDownload(url: string, filename: string): void {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+}
 
 const processing = ref(false);
 const processingProgress = ref<number | null>(null);
@@ -535,13 +556,15 @@ async function handleExportMergedPdf(subset?: readonly PageDisplayItem[]): Promi
       : subset && subset.length > 0
         ? 'extracted-pages.pdf'
         : 'organized-document.pdf';
-    exportedUrl.value = session.urls.create(blob);
+    const url = session.urls.create(blob);
+    exportedUrl.value = url;
     exportedName.value = filename;
     exportedFile.value = new File([blob], filename, { type: 'application/pdf' });
     exportSummary.value = `Ready: ${filename} (${targetPages.length} ${targetPages.length === 1 ? 'page' : 'pages'}, ${formatByteSize(blob.size)})${hasFlattening ? ' · Flattened & text destroyed' : ''}${stripMetadata.value ? ' · Info & XMP stripped' : ''}.`;
+    triggerBrowserDownload(url, filename);
     lastFailedAction = null;
     session.markClean();
-    toastMessage.value = `PDF ready (${filename}).`;
+    toastMessage.value = `Downloaded ${filename} (${formatByteSize(blob.size)}).`;
   } catch {
     if (!cancelFlag) {
       errorMessage.value = 'Could not export PDF locally.';
@@ -582,13 +605,15 @@ async function handleExportSplitZip(): Promise<void> {
     if (cancelFlag) return;
 
     const filename = 'split-pdfs.zip';
-    exportedUrl.value = session.urls.create(blob);
+    const url = session.urls.create(blob);
+    exportedUrl.value = url;
     exportedName.value = filename;
     exportedFile.value = new File([blob], filename, { type: 'application/zip' });
     exportSummary.value = `Ready: ${filename} (${filenames.length} PDF files, ${formatByteSize(blob.size)}).`;
+    triggerBrowserDownload(url, filename);
     lastFailedAction = null;
     session.markClean();
-    toastMessage.value = `Split into ${filenames.length} PDFs (ZIP ready).`;
+    toastMessage.value = `Downloaded ${filename} (${filenames.length} PDFs).`;
   } catch {
     if (!cancelFlag) {
       errorMessage.value = 'Could not split PDFs into ZIP locally.';
@@ -740,21 +765,20 @@ useKeyboardShortcuts(() => [
   <!-- STAGE 1: Centered dropzone -->
   <section
     v-if="pages.length === 0"
-    class="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center py-8"
+    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
   >
     <header class="mb-6 text-center">
       <h1 class="text-xl font-medium tracking-tight text-ink">
         {{ tool.name }}
       </h1>
-      <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
+      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
         {{ tool.summary }}
       </p>
     </header>
 
     <FileDropzone
       title="Drop PDFs or images to organize or redact"
-      description="Merge PDFs, append JPEG/PNG pages, reorder, split, strip metadata, and permanently rasterize-redact sensitive text."
-      formats="PDF, JPEG, PNG"
+      formats="PDF · JPEG · PNG"
       accept="application/pdf,image/jpeg,image/png"
       multiple
       button-label="Choose PDFs or images"
@@ -763,38 +787,38 @@ useKeyboardShortcuts(() => [
   </section>
 
   <!-- STAGE 2: Visual Thumbnail Grid / Interactive Redact Stage + Inspector -->
-  <section v-else class="flex w-full flex-1 flex-col gap-4 py-2">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <div class="min-w-0">
-        <h1 class="text-lg font-medium tracking-tight text-ink">
+  <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
+    <header class="flex items-start justify-between gap-3 sm:items-center">
+      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+        <h1 class="shrink-0 text-sm font-medium tracking-tight text-ink">
           {{ tool.name }}
         </h1>
-        <p class="mt-0.5 font-mono text-xs text-ink-secondary">
+        <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
+        <p class="w-full truncate font-mono text-xs text-ink-secondary tabular-nums sm:w-auto">
           {{ pages.length }} {{ pages.length === 1 ? 'page' : 'pages' }} ·
           {{ formatByteSize(totalInputBytes) }}
-          <span v-if="totalRedactionCount > 0">
+          <span v-if="totalRedactionCount > 0" class="text-ink">
             · {{ totalRedactionCount }} redaction {{ totalRedactionCount === 1 ? 'box' : 'boxes' }}
           </span>
           <span v-if="selectedPages.length > 0"> · {{ selectedPages.length }} selected</span>
         </p>
       </div>
 
-      <div class="flex items-center gap-2">
-        <SuiteButton
-          :variant="redactMode ? 'primary' : 'outline'"
+      <div class="flex shrink-0 items-center gap-1.5">
+        <SegmentedControl
+          :model-value="redactMode ? 'redact' : 'organize'"
+          :options="pdfModeOptions"
+          label="PDF workspace mode"
           compact
-          shortcut="B"
-          @click="redactMode = !redactMode"
-        >
-          {{ redactMode ? 'Done redacting' : 'Redact mode' }}
-        </SuiteButton>
+          @update:model-value="setPdfMode"
+        />
         <SuiteButton
           variant="outline"
           compact
           class="md:hidden"
           @click="mobileInspectorOpen = true"
         >
-          Options
+          Settings
         </SuiteButton>
         <ShortcutsPopover
           :open="showShortcuts"
@@ -919,12 +943,16 @@ useKeyboardShortcuts(() => [
         </div>
 
         <!-- PAGE THUMBNAIL GRID -->
-        <ul v-else aria-label="PDF pages" class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <ul
+          v-else
+          aria-label="PDF pages"
+          class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+        >
           <li
             v-for="(page, idx) in pages"
             :key="page.id"
             draggable="true"
-            class="flex flex-col rounded-lg border bg-surface p-2.5"
+            class="group flex flex-col rounded-lg border bg-surface p-2 transition-colors"
             :class="
               idx === activeIndex ? 'border-accent' : 'border-border hover:border-border-strong'
             "
@@ -933,23 +961,24 @@ useKeyboardShortcuts(() => [
             @dragover.prevent
             @drop.prevent="onDropOnPage(idx)"
           >
-            <div class="mb-2 flex items-center justify-between gap-2 text-xs">
-              <label class="inline-flex items-center gap-1.5 font-mono text-ink cursor-pointer">
+            <div class="mb-1.5 flex items-center justify-between gap-2 text-xs">
+              <label
+                class="inline-flex items-center gap-1.5 font-mono text-ink tabular-nums cursor-pointer"
+              >
                 <input
                   type="checkbox"
                   :checked="page.selected"
                   :aria-label="`Select page ${idx + 1}`"
-                  class="h-4 w-4 accent-accent cursor-pointer"
+                  class="h-3.5 w-3.5 accent-accent cursor-pointer"
                   @change="togglePageSelected(idx)"
                 />
-                <span>Page {{ idx + 1 }}</span>
+                <span>{{ idx + 1 }}</span>
               </label>
               <span class="truncate font-mono text-[11px] text-ink-muted">
                 <template v-if="page.redactions.length > 0">
                   {{ page.redactions.length }} redacted
                 </template>
                 <template v-else-if="page.rotation > 0">{{ page.rotation }}°</template>
-                <template v-else>{{ page.sourceKind.toUpperCase() }}</template>
               </span>
             </div>
 
@@ -966,13 +995,21 @@ useKeyboardShortcuts(() => [
               <span v-else class="font-mono text-xs text-ink-muted">Rendering…</span>
             </div>
 
-            <div class="mt-2 flex flex-wrap items-center justify-between gap-1">
+            <!-- Quiet hover/focus/active-revealed card action row -->
+            <div
+              class="mt-2 flex flex-wrap items-center justify-between gap-1 transition-opacity"
+              :class="
+                idx === activeIndex
+                  ? 'opacity-100'
+                  : 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100'
+              "
+            >
               <div class="flex items-center gap-1">
                 <button
                   type="button"
                   :disabled="idx === 0"
                   :aria-label="`Move page ${idx + 1} earlier`"
-                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-8 md:min-w-8"
+                  class="inline-flex min-h-11 min-w-9 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-7 md:min-w-7"
                   @click.stop="handleMovePage(idx, idx - 1)"
                 >
                   ←
@@ -981,7 +1018,7 @@ useKeyboardShortcuts(() => [
                   type="button"
                   :disabled="idx === pages.length - 1"
                   :aria-label="`Move page ${idx + 1} later`"
-                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-8 md:min-w-8"
+                  class="inline-flex min-h-11 min-w-9 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-7 md:min-w-7"
                   @click.stop="handleMovePage(idx, idx + 1)"
                 >
                   →
@@ -991,7 +1028,7 @@ useKeyboardShortcuts(() => [
                 <button
                   type="button"
                   :aria-label="`Redact page ${idx + 1}`"
-                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-8 md:min-w-8"
+                  class="inline-flex min-h-11 items-center justify-center rounded border border-border px-2 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7"
                   @click.stop="openRedactForPage(idx)"
                 >
                   Redact
@@ -999,7 +1036,7 @@ useKeyboardShortcuts(() => [
                 <button
                   type="button"
                   :aria-label="`Rotate page ${idx + 1} 90 degrees`"
-                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-8 md:min-w-8"
+                  class="inline-flex min-h-11 min-w-9 items-center justify-center rounded border border-border px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:min-w-7"
                   @click.stop="handleRotatePage(idx)"
                 >
                   ↻
@@ -1007,7 +1044,7 @@ useKeyboardShortcuts(() => [
                 <button
                   type="button"
                   :aria-label="`Delete page ${idx + 1}`"
-                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2 text-xs text-danger hover:bg-surface-subtle cursor-pointer md:min-h-8 md:min-w-8"
+                  class="inline-flex min-h-11 min-w-9 items-center justify-center rounded border border-border px-1.5 text-xs text-danger hover:bg-surface-subtle cursor-pointer md:min-h-7 md:min-w-7"
                   @click.stop="handleDeletePage(idx)"
                 >
                   ×
@@ -1017,21 +1054,13 @@ useKeyboardShortcuts(() => [
           </li>
         </ul>
 
+        <!-- Pinned mobile bottom bar / clean desktop action bar -->
         <div
-          v-if="exportSummary"
-          role="status"
-          class="rounded-md border border-success bg-surface px-3.5 py-2.5 text-xs font-medium text-success"
+          class="sticky bottom-0 z-20 -mx-4 border-t border-border-strong bg-surface px-4 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5"
         >
-          {{ exportSummary }}
-        </div>
-
-        <div class="sticky bottom-0 z-20 rounded-lg border border-border bg-surface p-3">
           <ActionExportBar
-            :download-url="exportedUrl"
-            :download-name="exportedName"
-            :download-label="exportedName ? `Download ${exportedName}` : 'Download'"
             :share-file="exportedFile"
-            clear-label="Clear all"
+            clear-label="Reset"
             :disabled="processing"
             @clear="handleClearAll"
           >
@@ -1078,33 +1107,50 @@ useKeyboardShortcuts(() => [
         </div>
       </div>
 
-      <!-- Inspector -->
+      <!-- Desktop 268px Inspector / Mobile Bottom Sheet -->
       <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="PDF Options" collapsible>
-        <SuiteSwitch
-          v-model="stripMetadata"
-          label="Strip PDF Info & XMP metadata"
-          description="Removes author, title, creator, producer, and XMP streams on export."
-        />
+        <SuiteSwitch v-model="stripMetadata" label="Strip metadata" />
 
-        <SuiteSwitch
-          v-model="flattenAllPages"
-          label="Flatten all pages"
-          description="Rasterizes every page into an image-only PDF so zero selectable text or hidden vectors remain."
-        />
+        <div class="py-2">
+          <button
+            type="button"
+            :aria-expanded="showAdvanced"
+            class="flex w-full items-center justify-between py-1 text-xs text-ink-secondary hover:text-ink cursor-pointer"
+            @click="showAdvanced = !showAdvanced"
+          >
+            <span>Advanced (flatten, select)</span>
+            <span class="font-mono text-[11px] text-ink-muted" aria-hidden="true">
+              {{ showAdvanced ? '▾' : '▸' }}
+            </span>
+          </button>
 
-        <div class="space-y-2 border-t border-border pt-3">
-          <span class="block text-xs font-medium text-ink">Page selection</span>
-          <div class="flex gap-2">
-            <SuiteButton variant="outline" compact class="flex-1" @click="selectAllPages(true)">
-              Select all
-            </SuiteButton>
-            <SuiteButton variant="outline" compact class="flex-1" @click="selectAllPages(false)">
-              Deselect
-            </SuiteButton>
+          <div v-if="showAdvanced" class="mt-2 space-y-2">
+            <SuiteSwitch
+              v-model="flattenAllPages"
+              label="Flatten all pages"
+              description="Rasterizes every page into an image-only PDF with zero selectable text."
+            />
+
+            <div class="space-y-1.5 pt-1">
+              <span class="block text-[11px] font-medium text-ink-secondary">Page selection</span>
+              <div class="flex gap-1.5">
+                <SuiteButton variant="outline" compact class="flex-1" @click="selectAllPages(true)">
+                  Select all
+                </SuiteButton>
+                <SuiteButton
+                  variant="outline"
+                  compact
+                  class="flex-1"
+                  @click="selectAllPages(false)"
+                >
+                  Deselect
+                </SuiteButton>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div class="border-t border-border pt-3">
+        <div class="py-2.5">
           <FileDropzone
             title="Append PDFs or images"
             accept="application/pdf,image/jpeg,image/png"
@@ -1114,6 +1160,9 @@ useKeyboardShortcuts(() => [
             :disabled="processing"
             @files="handleFilesPicked"
           />
+          <p class="mt-2.5 text-[11px] leading-relaxed text-ink-muted">
+            Redacted pages are automatically rasterized on export so underlying text is destroyed.
+          </p>
         </div>
       </InspectorPanel>
     </div>

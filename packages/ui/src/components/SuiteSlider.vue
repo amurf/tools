@@ -47,7 +47,7 @@ function onInput(event: Event): void {
       :max
       :step
       :disabled
-      class="suite-touch-target w-full accent-accent cursor-pointer disabled:opacity-50"
+      class="min-h-10 w-full accent-accent cursor-pointer disabled:opacity-50 md:min-h-6"
       @input="onInput"
     />
   </div>

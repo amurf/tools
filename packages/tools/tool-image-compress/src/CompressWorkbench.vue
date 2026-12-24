@@ -90,6 +90,7 @@ const maxWidthStr = ref('');
 const maxHeightStr = ref('');
 
 const mobileInspectorOpen = ref(false);
+const showAdvanced = ref(false);
 const showShortcuts = ref(false);
 const processing = ref(false);
 const processingProgress = ref<number | null>(null);
@@ -463,21 +464,20 @@ useKeyboardShortcuts(() => [
   <!-- STAGE 1: Clean centered focal dropzone -->
   <section
     v-if="items.length === 0"
-    class="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center py-8"
+    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
   >
     <header class="mb-6 text-center">
       <h1 class="text-xl font-medium tracking-tight text-ink">
         {{ tool.name }}
       </h1>
-      <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
+      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
         {{ tool.summary }}
       </p>
     </header>
 
     <FileDropzone
       title="Drop images to optimize or convert"
-      description="EXIF and GPS metadata are automatically stripped on export."
-      formats="JPEG, PNG, WebP (HEIC converts natively on iOS)"
+      formats="JPEG · PNG · WebP · Paste ⌘V"
       accept="image/jpeg,image/png,image/webp"
       multiple
       enable-paste
@@ -487,38 +487,41 @@ useKeyboardShortcuts(() => [
   </section>
 
   <!-- STAGE 2: Active workbench -->
-  <section v-else class="flex w-full flex-1 flex-col gap-4 py-2">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <div class="min-w-0">
-        <h1 class="text-lg font-medium tracking-tight text-ink">
+  <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
+    <header class="flex items-start justify-between gap-3 sm:items-center">
+      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+        <h1 class="shrink-0 text-sm font-medium tracking-tight text-ink">
           {{ tool.name }}
         </h1>
-        <p v-if="activeItem" class="mt-0.5 font-mono text-xs text-ink-secondary">
+        <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
+        <p
+          v-if="activeItem"
+          class="w-full truncate font-mono text-xs text-ink-secondary tabular-nums sm:w-auto"
+        >
           {{ activeItem.file.name }} · {{ formatByteSize(activeItem.file.size) }}
           <template v-if="activeItem.outputBytes > 0">
             → {{ formatByteSize(activeItem.outputBytes) }}
             <span
               v-if="activeSavings"
-              :class="activeSavings.saved ? 'text-success font-medium' : 'text-ink-muted'"
+              :class="activeSavings.saved ? 'font-medium text-success' : 'text-ink-muted'"
             >
               ({{ activeSavings.label }})
             </span>
           </template>
           <template v-if="totalSavings">
-            · Batch ({{ items.length }}): {{ formatByteSize(totalOriginalBytes) }} →
-            {{ formatByteSize(totalOutputBytes) }} ({{ totalSavings.label }})
+            · {{ items.length }} files ({{ totalSavings.label }})
           </template>
         </p>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex shrink-0 items-center gap-1.5">
         <SuiteButton
           variant="outline"
           compact
           class="md:hidden"
           @click="mobileInspectorOpen = true"
         >
-          Controls
+          Settings
         </SuiteButton>
         <ShortcutsPopover
           :open="showShortcuts"
@@ -620,8 +623,10 @@ useKeyboardShortcuts(() => [
           </button>
         </div>
 
-        <!-- Export bar -->
-        <div class="sticky bottom-0 z-20 rounded-lg border border-border bg-surface p-3">
+        <!-- Pinned mobile bottom bar / clean desktop action bar -->
+        <div
+          class="sticky bottom-0 z-20 -mx-4 border-t border-border-strong bg-surface px-4 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5"
+        >
           <ActionExportBar
             :download-url="activeItem?.outputUrl ?? ''"
             :download-name="activeItem?.outputName ?? ''"
@@ -629,7 +634,7 @@ useKeyboardShortcuts(() => [
               activeItem?.outputName ? `Download ${activeItem.outputName}` : 'Download'
             "
             :share-file="activeItem?.outputFile ?? null"
-            clear-label="Clear all"
+            clear-label="Reset"
             :disabled="processing"
             @downloaded="session.markClean()"
             @shared="session.markClean()"
@@ -658,10 +663,10 @@ useKeyboardShortcuts(() => [
         </div>
       </div>
 
-      <!-- Desktop Inspector / Mobile Swipe-Dismissible Bottom Sheet -->
-      <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="Output settings" collapsible>
-        <div class="space-y-1.5">
-          <span class="block text-xs font-medium text-ink">Format</span>
+      <!-- Desktop 268px Inspector / Mobile Swipe-Dismissible Bottom Sheet -->
+      <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="Output" collapsible>
+        <div class="space-y-1.5 py-2.5">
+          <span class="block text-[11px] font-medium text-ink-secondary">Format</span>
           <SegmentedControl
             :model-value="formatChoice"
             :options="formatOptions"
@@ -673,58 +678,74 @@ useKeyboardShortcuts(() => [
           </p>
         </div>
 
-        <div class="space-y-3">
-          <div class="space-y-1.5">
-            <span class="block text-xs font-medium text-ink">Quality preset</span>
-            <SegmentedControl
-              :model-value="activePreset"
-              :options="presetOptions"
-              label="Quality preset"
-              @update:model-value="setPreset"
-            />
-          </div>
-
-          <SuiteSlider
-            v-model="quality"
-            label="Quality"
-            :min="20"
-            :max="98"
-            :step="1"
-            :value-label="`${quality}%`"
-            :disabled="processing"
+        <div class="space-y-1.5 py-2.5">
+          <span class="block text-[11px] font-medium text-ink-secondary">Quality</span>
+          <SegmentedControl
+            :model-value="activePreset"
+            :options="presetOptions"
+            label="Quality preset"
+            @update:model-value="setPreset"
           />
         </div>
 
-        <div class="space-y-2 border-t border-border pt-3">
-          <span class="block text-xs font-medium text-ink">Resize (aspect-locked)</span>
-          <div class="grid grid-cols-2 gap-2">
-            <SuiteInput
-              v-model="maxWidthStr"
-              label="Max width"
-              type="number"
-              placeholder="Original"
-              monospace
-            />
-            <SuiteInput
-              v-model="maxHeightStr"
-              label="Max height"
-              type="number"
-              placeholder="Original"
-              monospace
-            />
-          </div>
-          <SuiteButton
-            variant="outline"
-            compact
-            :disabled="processing || blockedByGuardrail"
-            class="w-full"
-            @click="compressAllItems"
+        <div class="py-2">
+          <button
+            type="button"
+            :aria-expanded="showAdvanced"
+            class="flex w-full items-center justify-between py-1 text-xs text-ink-secondary hover:text-ink cursor-pointer"
+            @click="showAdvanced = !showAdvanced"
           >
-            Apply settings
-          </SuiteButton>
+            <span>Advanced (quality, resize)</span>
+            <span class="font-mono text-[11px] text-ink-muted" aria-hidden="true">
+              {{ showAdvanced ? '▾' : '▸' }}
+            </span>
+          </button>
+
+          <div v-if="showAdvanced" class="mt-2.5 space-y-3">
+            <SuiteSlider
+              v-model="quality"
+              label="Fine quality"
+              :min="20"
+              :max="98"
+              :step="1"
+              :value-label="`${quality}%`"
+              :disabled="processing"
+            />
+
+            <div class="space-y-2">
+              <span class="block text-[11px] font-medium text-ink-secondary">
+                Max dimensions (aspect-locked)
+              </span>
+              <div class="grid grid-cols-2 gap-2">
+                <SuiteInput
+                  v-model="maxWidthStr"
+                  label="Max width"
+                  type="number"
+                  placeholder="Original"
+                  monospace
+                />
+                <SuiteInput
+                  v-model="maxHeightStr"
+                  label="Max height"
+                  type="number"
+                  placeholder="Original"
+                  monospace
+                />
+              </div>
+              <SuiteButton
+                variant="outline"
+                compact
+                :disabled="processing || blockedByGuardrail"
+                class="w-full"
+                @click="compressAllItems"
+              >
+                Apply resize
+              </SuiteButton>
+            </div>
+          </div>
         </div>
 
-        <div class="border-t border-border pt-3">
+        <div class="py-2.5">
           <FileDropzone
             title="Add more images"
             accept="image/jpeg,image/png,image/webp"
@@ -734,11 +755,10 @@ useKeyboardShortcuts(() => [
             :disabled="processing"
             @files="handleFilesPicked"
           />
+          <p class="mt-2.5 text-[11px] leading-relaxed text-ink-muted">
+            EXIF &amp; GPS metadata are stripped automatically on export.
+          </p>
         </div>
-
-        <p class="text-xs text-ink-muted">
-          EXIF &amp; GPS metadata are stripped automatically on every export.
-        </p>
       </InspectorPanel>
     </div>
 

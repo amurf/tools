@@ -110,22 +110,19 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
       timeout: 20_000,
     });
 
-    // Verify `/edit` offline (exifr + lossless binary metadata strip)
+    // Verify `/edit` offline (exifr + 1-click lossless binary metadata strip)
     await page.goto('/edit', { waitUntil: 'load' });
     await page.getByLabel('Choose image', { exact: true }).setInputFiles({
       name: 'offline-edit.png',
       mimeType: 'image/png',
       buffer: pngBuf,
     });
-    await expect(page.getByRole('button', { name: /strip metadata losslessly/i })).toBeVisible({
-      timeout: 10_000,
-    });
-    await page.getByRole('button', { name: /strip metadata losslessly/i }).click();
-    await expect(page.getByRole('link', { name: /download offline-edit-clean\.png/i })).toBeVisible(
-      { timeout: 10_000 },
-    );
+    const stripBtn = page.getByRole('button', { name: /strip metadata losslessly/i });
+    await expect(stripBtn).toBeVisible({ timeout: 10_000 });
+    const [editDownload] = await Promise.all([page.waitForEvent('download'), stripBtn.click()]);
+    expect(editDownload.suggestedFilename()).toBe('offline-edit-clean.png');
 
-    // Verify `/pdf` offline (pdfjs-dist thumbnail worker + @cantoo/pdf-lib export)
+    // Verify `/pdf` offline (pdfjs-dist thumbnail worker + 1-click @cantoo/pdf-lib export)
     await page.goto('/pdf', { waitUntil: 'load' });
     await page.getByLabel('Choose PDFs or images', { exact: true }).setInputFiles({
       name: 'offline-doc.pdf',
@@ -135,10 +132,10 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
     await expect(page.getByRole('img', { name: /page 1 from offline-doc\.pdf/i })).toBeVisible({
       timeout: 20_000,
     });
-    await page.getByRole('button', { name: /export pdf \(1\)/i }).click();
-    const pdfLink = page.getByRole('link', { name: /download organized-document\.pdf/i });
-    await expect(pdfLink).toBeVisible({ timeout: 15_000 });
-    const [pdfDownload] = await Promise.all([page.waitForEvent('download'), pdfLink.click()]);
+    const [pdfDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /export pdf \(1\)/i }).click(),
+    ]);
     const exportedPdf = await readDownloadBuffer(pdfDownload);
     expect(exportedPdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
 
