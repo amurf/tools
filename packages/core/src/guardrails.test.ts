@@ -322,4 +322,55 @@ describe('guardrail policy evaluator', () => {
     expect(warn.softWarnings.map((w) => w.code)).toEqual(['RESUME_PAGES']);
     expect(warn.canProceedWithOverride).toBe(true);
   });
+
+  it('enforces Passport mobile (>12 MP / >20 MB, 4096 px clamp) and desktop (>40 MP / >50 MB) guardrails', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'passport',
+        device: mobileIos,
+        totalBytes: 20 * BYTES_PER_MB,
+        imageWidth: 4000,
+        imageHeight: 3000,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'passport',
+      device: mobileIos,
+      totalBytes: 21 * BYTES_PER_MB,
+      imageWidth: 5000,
+      imageHeight: 3000,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual([
+      'PASSPORT_MEGAPIXELS',
+      'PASSPORT_SIZE',
+    ]);
+    expect(mobileWarn.fatalFlags.shouldClampCanvasEdge).toBe(true);
+    expect(mobileWarn.fatalFlags.clampMaxEdgePx).toBe(MOBILE_EDIT_MAX_EDGE_PX);
+    expect(mobileWarn.canProceedWithOverride).toBe(true);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'passport',
+        device: desktop,
+        totalBytes: 50 * BYTES_PER_MB,
+        imageWidth: 8000,
+        imageHeight: 5000,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'passport',
+      device: desktop,
+      totalBytes: 51 * BYTES_PER_MB,
+      imageWidth: 8001,
+      imageHeight: 5000,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual([
+      'PASSPORT_MEGAPIXELS',
+      'PASSPORT_SIZE',
+    ]);
+    expect(desktopWarn.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
 });
