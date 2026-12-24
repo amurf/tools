@@ -4,6 +4,7 @@ import { SUITE_NAME, SUITE_REPO_URL, SUITE_SPONSORS_URL } from '@suite/core';
 import { usePwaState } from '../pwa.ts';
 
 type DiagnosticsBannerType = (typeof import('@suite/ui/diagnostics'))['default'];
+type WarmupPanelType = (typeof import('../components/OfflineWarmupPanel.vue'))['default'];
 
 const { canInstall, promptInstall } = usePwaState();
 
@@ -12,13 +13,19 @@ const ossHeadingId = useId();
 const supportHeadingId = useId();
 const showDiagnostics = ref(false);
 const DiagnosticsBannerComp = shallowRef<DiagnosticsBannerType | null>(null);
+const WarmupPanelComp = shallowRef<WarmupPanelType | null>(null);
 
 async function toggleDiagnostics(): Promise<void> {
   if (!showDiagnostics.value && !DiagnosticsBannerComp.value) {
-    const mod = await import('@suite/ui/diagnostics');
-    DiagnosticsBannerComp.value = mod.default;
+    DiagnosticsBannerComp.value = (await import('@suite/ui/diagnostics')).default;
   }
   showDiagnostics.value = !showDiagnostics.value;
+}
+
+async function startWarmup(): Promise<void> {
+  if (!WarmupPanelComp.value) {
+    WarmupPanelComp.value = (await import('../components/OfflineWarmupPanel.vue')).default;
+  }
 }
 </script>
 
@@ -53,6 +60,21 @@ async function toggleDiagnostics(): Promise<void> {
             Offline) after loading once—cached pages and tools continue to run locally.
           </li>
         </ol>
+
+        <div class="mt-5 space-y-2">
+          <component :is="WarmupPanelComp" v-if="WarmupPanelComp" />
+          <button
+            v-else
+            type="button"
+            class="suite-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-accent px-4 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer"
+            @click="startWarmup"
+          >
+            Download all tools for offline use
+          </button>
+          <p class="text-xs leading-relaxed text-ink-muted">
+            On Safari, add to Home Screen so cached tools stay available offline beyond 7 days.
+          </p>
+        </div>
       </section>
 
       <section :aria-labelledby="ossHeadingId" class="border-t border-border pt-6">
@@ -63,17 +85,12 @@ async function toggleDiagnostics(): Promise<void> {
           self-host the entire Suite.
         </p>
         <div class="mt-3 flex flex-wrap items-center gap-4">
-          <a
-            :href="SUITE_REPO_URL"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="suite-touch-target inline-flex items-center text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink"
-          >
+          <a :href="SUITE_REPO_URL" target="_blank" rel="noopener noreferrer" class="suite-link">
             View repository on GitHub ↗
           </a>
           <button
             type="button"
-            class="suite-touch-target inline-flex items-center text-sm font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink hover:decoration-ink cursor-pointer"
+            class="suite-link text-ink-secondary hover:text-ink cursor-pointer"
             @click="toggleDiagnostics"
           >
             {{ showDiagnostics ? 'Hide diagnostics' : 'Diagnostics & bug report' }}
@@ -103,7 +120,7 @@ async function toggleDiagnostics(): Promise<void> {
             :href="SUITE_SPONSORS_URL"
             target="_blank"
             rel="noopener noreferrer"
-            class="suite-touch-target inline-flex items-center text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink"
+            class="suite-link"
           >
             Sponsor on GitHub ↗
           </a>

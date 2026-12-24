@@ -163,6 +163,23 @@
   min-width: 44px;
 }
 
+.suite-link {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--suite-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--suite-border-strong);
+  text-underline-offset: 4px;
+}
+
+.suite-link:hover {
+  text-decoration-color: var(--suite-ink);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
