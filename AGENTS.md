@@ -4,6 +4,10 @@
 
 Scope, Shell boundaries, budgets, and Tool requirements live in `docs/SPEC.md` (read when proposing, implementing, or reviewing Tools). For new Tool proposals or scaffolding, see `docs/agents/new-tool-checklist.md`.
 
+### Design system & UI craft
+
+Linear Focus visual language, unified Tool workbench anatomy, progressive disclosure, and 1-click export UX live in `docs/DESIGN.md` (read when designing, building, or reviewing UI, Tool workbenches, or Shell pages).
+
 ### Coding standards & verification
 
 Judgement-call conventions, Testing Library / Vue 3.5+ practices, and dependency-pin invariants live in `CODING_STANDARDS.md` (read when reviewing code, adding tests, or upgrading dependencies). Run `pnpm verify` for the full local gate.
