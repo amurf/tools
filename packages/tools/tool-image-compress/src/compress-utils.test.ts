@@ -14,6 +14,9 @@ describe('Image Compress utilities', () => {
     expect(resolveOutputFormat('keep', 'image/png')).toBe('png');
     expect(resolveOutputFormat('keep', 'image/webp')).toBe('webp');
     expect(resolveOutputFormat('keep', 'image/jpeg')).toBe('jpeg');
+    expect(resolveOutputFormat('keep', '', 'diagram.PNG')).toBe('png');
+    expect(resolveOutputFormat('keep', '', 'photo.webp')).toBe('webp');
+    expect(resolveOutputFormat('keep', '', 'camera.jpeg')).toBe('jpeg');
     expect(resolveOutputFormat('webp', 'image/jpeg')).toBe('webp');
     expect(formatToMime('webp')).toBe('image/webp');
     expect(buildCompressedFilename('vacation-photo.PNG', 'webp')).toBe('vacation-photo.webp');

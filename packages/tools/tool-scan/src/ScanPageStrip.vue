@@ -57,7 +57,7 @@ function handleInputFiles(event: Event): void {
           :id="addGalleryInputId"
           ref="galleryInputRef"
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept=".jpg,.jpeg,.png,.webp,image/*"
           multiple
           :disabled
           class="sr-only"

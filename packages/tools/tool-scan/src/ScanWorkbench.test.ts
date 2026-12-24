@@ -18,6 +18,8 @@ const workerProcessMock =
 const workerCancelMock = vi.fn<() => void>();
 const workerDisposeMock = vi.fn<() => void>();
 
+let runnerInstances: { disposed: boolean }[] = [];
+
 vi.mock('./scan-engine.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof ScanEngineModule>();
   return {
@@ -30,19 +32,31 @@ vi.mock('./scan-engine.ts', async (importOriginal) => {
       exportPdfMock(...args),
     exportScannedImages: (...args: Parameters<typeof ScanEngineModule.exportScannedImages>) =>
       exportImagesMock(...args),
-    createScanWorkerRunner: () => ({
-      isRunning: () => false,
-      process: (
-        request: ScanWorkerRequest,
-        options?: { readonly onProgress?: (progress: number) => void },
-      ): Promise<ScanWorkerResult> => workerProcessMock(request, options),
-      cancel: (): void => {
-        workerCancelMock();
-      },
-      dispose: (): void => {
-        workerDisposeMock();
-      },
-    }),
+    createScanWorkerRunner: () => {
+      const state = { disposed: false };
+      runnerInstances.push(state);
+      return {
+        isRunning: () => false,
+        process: (
+          request: ScanWorkerRequest,
+          options?: { readonly onProgress?: (progress: number) => void },
+        ): Promise<ScanWorkerResult> => {
+          if (state.disposed) {
+            return Promise.reject(
+              new actual.ScanEngineError('CANCELLED', 'Scan worker was disposed.'),
+            );
+          }
+          return workerProcessMock(request, options);
+        },
+        cancel: (): void => {
+          workerCancelMock();
+        },
+        dispose: (): void => {
+          state.disposed = true;
+          workerDisposeMock();
+        },
+      };
+    },
   };
 });
 
@@ -50,6 +64,7 @@ import ScanWorkbench from './ScanWorkbench.vue';
 
 describe('ScanWorkbench', () => {
   beforeEach(() => {
+    runnerInstances = [];
     decodeMock.mockReset();
     encodeMock.mockReset();
     exportPdfMock.mockReset();
@@ -147,5 +162,85 @@ describe('ScanWorkbench', () => {
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(workerDisposeMock).toHaveBeenCalled();
     expect(screen.getByText('Drop document or receipt photos')).toBeTruthy();
+  });
+
+  it('keeps new workerRunner alive after Reset so subsequent preview/export succeeds, exposes direct download link, broadens accept, and aborts multi-photo intake on Cancel', async () => {
+    const user = userEvent.setup();
+    render(ScanWorkbench);
+
+    const photoInput = screen.getByLabelText('Choose photos');
+    expect(photoInput.getAttribute('accept')).toBe('.jpg,.jpeg,.png,.webp,image/*');
+
+    // Upload 1 photo -> Reset -> Upload again -> Preview & Export must succeed!
+    const photo1 = new File([new Uint8Array([1, 2, 3])], 'page-1.jpg', { type: 'image/jpeg' });
+    await fireEvent.change(photoInput, { target: { files: [photo1] } });
+    await waitFor(() => {
+      expect(screen.getByText(/1 page · Document B&W/i)).toBeTruthy();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(await screen.findByText('Drop document or receipt photos')).toBeTruthy();
+
+    // Second session after Reset
+    const photoInput2 = screen.getByLabelText('Choose photos');
+    const photo2 = new File([new Uint8Array([4, 5, 6])], 'page-2.jpg', { type: 'image/jpeg' });
+    await fireEvent.change(photoInput2, { target: { files: [photo2] } });
+    await waitFor(() => {
+      expect(screen.getByText(/1 page · Document B&W/i)).toBeTruthy();
+    });
+
+    // Switch to Preview mode and verify workerProcess runs cleanly on the live runner
+    await user.click(screen.getByRole('radio', { name: 'Preview' }));
+    await waitFor(() => {
+      expect(workerProcessMock).toHaveBeenCalledTimes(1);
+    });
+
+    // Export PDF and verify ActionExportBar exposes direct Download link for Safari fallback
+    await user.click(screen.getByRole('button', { name: /export pdf \(1\)/i }));
+    await waitFor(() => {
+      expect(exportPdfMock).toHaveBeenCalledTimes(1);
+    });
+    const downloadLink = screen.getByRole('link', { name: /Download scanned-document\.pdf/i });
+    expect(downloadLink.getAttribute('download')).toBe('scanned-document.pdf');
+    expect(downloadLink.getAttribute('href')).toBeTruthy();
+
+    // Test cancelling multi-photo intake mid-loop resets processing and stops remaining files
+    let resolveFirstDecode!: (
+      val: Awaited<ReturnType<typeof ScanEngineModule.decodePhotoFile>>,
+    ) => void;
+    decodeMock.mockReset();
+    decodeMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirstDecode = resolve;
+        }),
+    );
+
+    const addInput = screen.getByLabelText('Add page photos');
+    expect(addInput.getAttribute('accept')).toBe('.jpg,.jpeg,.png,.webp,image/*');
+    const pA = new File([new Uint8Array([1])], 'a.jpg', { type: 'image/jpeg' });
+    const pB = new File([new Uint8Array([2])], 'b.jpg', { type: 'image/jpeg' });
+    void fireEvent.change(addInput, { target: { files: [pA, pB] } });
+
+    const cancelBtn = await screen.findByRole('button', { name: 'Cancel' });
+    await user.click(cancelBtn);
+
+    // Cancel immediately clears processing state
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    });
+
+    // Resolving the first decode after cancel should NOT proceed to decode the second photo
+    resolveFirstDecode({
+      naturalWidth: 100,
+      naturalHeight: 140,
+      width: 100,
+      height: 140,
+      wasClamped: false,
+      rgba: new Uint8ClampedArray(100 * 140 * 4).fill(220),
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(decodeMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/1 page · Document B&W/i)).toBeTruthy();
   });
 });

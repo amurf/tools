@@ -1,6 +1,7 @@
-import { cleanup, render, screen } from '@testing-library/vue';
+import { cleanup, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import GifStage from './GifStage.vue';
 import GifWorkbench from './GifWorkbench.vue';
 
 vi.mock('vue-router', () => ({
@@ -101,5 +102,88 @@ describe('GifWorkbench', () => {
     ).toBeTruthy();
     expect(screen.queryByText(/RAW_INTERNAL_CODEC_ERROR/i)).toBeNull();
     expect(screen.getByText(/Drop a video clip here/i)).toBeTruthy();
+  });
+
+  it('clamps trimEnd so it never rounds past video duration, broadens accept, and handles Stage 2 window drop', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    let seq = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:gif-test-${++seq}`);
+
+    const loadMetadata = vi
+      .fn()
+      .mockResolvedValueOnce({ duration: 2.36, width: 640, height: 360 })
+      .mockResolvedValueOnce({ duration: 4.12, width: 800, height: 600 });
+
+    render(GifWorkbench, { props: { loadMetadata } });
+
+    const fileInput = screen.getByLabelText('Choose video', { exact: true });
+    expect(fileInput.getAttribute('accept')).toBe('video/*,.mp4,.mov,.m4v,.webm,.mkv');
+
+    const firstFile = new File([new Uint8Array([0, 0, 0, 24])], 'clip1.mp4', { type: 'video/mp4' });
+    await user.upload(fileInput, firstFile);
+
+    await screen.findByText(/640×360 · 2\.36s/);
+    const trimEndSlider = screen.getByLabelText<HTMLInputElement>('Trim end', { exact: true });
+    expect(Number(trimEndSlider.value)).toBeLessThanOrEqual(2.36);
+
+    // Dropping a replacement video on window in Stage 2 prevents default navigation and loads it
+    const replacement = new File([new Uint8Array([1, 2, 3, 4])], 'clip2.mkv', {
+      type: 'video/x-matroska',
+    });
+    const dragOverEvent = new Event('dragover', { cancelable: true });
+    window.dispatchEvent(dragOverEvent);
+    expect(dragOverEvent.defaultPrevented).toBe(true);
+
+    const dropEvent = new Event('drop', { cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: { files: [replacement] },
+    });
+    window.dispatchEvent(dropEvent);
+    expect(dropEvent.defaultPrevented).toBe(true);
+
+    await waitFor(() => {
+      expect(screen.getByText(/800×600 · 4\.12s/)).toBeTruthy();
+    });
+    expect(loadMetadata).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps <video> mounted with hidden class when switching to result preview tab', async () => {
+    const user = userEvent.setup();
+    const mountedSpy = vi.fn();
+
+    render(GifStage, {
+      props: {
+        videoUrl: 'blob:video-stage',
+        duration: 5,
+        currentTime: 2.5,
+        isPlaying: false,
+        mode: 'gif',
+        trimStart: 0,
+        trimEnd: 5,
+        loopPreview: true,
+        gifOutput: {
+          url: 'blob:gif-result',
+          filename: 'demo.gif',
+          bytes: 12345,
+          width: 320,
+          height: 180,
+          frameCount: 25,
+          stale: false,
+        },
+        onVideoMounted: mountedSpy,
+      },
+    });
+
+    const video = screen.getByLabelText('Source video preview');
+    expect(video.closest('.hidden')).toBeNull();
+    mountedSpy.mockClear();
+
+    await user.click(screen.getByRole('radio', { name: 'Encoded GIF' }));
+    expect(screen.getByRole('img', { name: 'Encoded animated GIF preview' })).toBeTruthy();
+    // Video stays mounted in DOM (hidden via CSS class) and never emits null
+    expect(screen.getByLabelText('Source video preview')).toBe(video);
+    expect(video.closest('.hidden')).not.toBeNull();
+    expect(mountedSpy).not.toHaveBeenCalledWith(null);
   });
 });

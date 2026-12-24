@@ -133,4 +133,23 @@ describe('detectWebCodecsCapabilities', () => {
     expect(caps.supported).toBe(false);
     expect(caps.unsupportedReason).toBe(WEBCODECS_UNSUPPORTED_NOTICE);
   });
+
+  it('never selects unplayable VP8-in-MP4 when only vp8 is supported', async () => {
+    const env: WebCodecsEnv = {
+      VideoDecoder: FakeVideoDecoder,
+      VideoEncoder: {
+        isConfigSupported: vi.fn(async (cfg: VideoEncoderConfig) => ({
+          supported: cfg.codec === 'vp8',
+          config: cfg,
+        })),
+      },
+      AudioEncoder: {
+        isConfigSupported: vi.fn(async () => ({ supported: true })),
+      },
+    };
+
+    const caps = await detectWebCodecsCapabilities(env);
+    expect(caps.supported).toBe(false);
+    expect(caps.preferredVideoCodec).toBeNull();
+  });
 });

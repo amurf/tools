@@ -326,13 +326,18 @@ function cancelActiveDrag(): void {
   drawQuadOverlay();
 }
 
+let loadSeq = 0;
+
 async function refreshImage(): Promise<void> {
+  const seq = ++loadSeq;
   if (!imageUrl || typeof Image === 'undefined') {
     loadedImg = null;
     drawQuadOverlay();
     return;
   }
-  loadedImg = await loadHtmlImage(imageUrl);
+  const img = await loadHtmlImage(imageUrl);
+  if (seq !== loadSeq) return;
+  loadedImg = img;
   drawQuadOverlay();
 }
 

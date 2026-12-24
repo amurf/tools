@@ -7,6 +7,7 @@ export interface MetadataEntry {
 export interface InspectedMetadata {
   readonly hasMetadata: boolean;
   readonly hasGps: boolean;
+  readonly orientation: number | null;
   readonly entries: readonly MetadataEntry[];
 }
 
@@ -43,7 +44,9 @@ const DISPLAY_FIELDS: readonly {
 export async function inspectImageMetadata(file: Blob): Promise<InspectedMetadata> {
   const exifr = await import('exifr');
   let parsed: unknown;
+  let orientation: number | null = null;
   try {
+    const rawOrientationPromise = exifr.orientation(file).catch(() => undefined);
     parsed = await exifr.parse(file, {
       tiff: true,
       exif: true,
@@ -52,12 +55,21 @@ export async function inspectImageMetadata(file: Blob): Promise<InspectedMetadat
       icc: false,
       iptc: true,
     });
+    const rawOrientation = await rawOrientationPromise;
+    if (typeof rawOrientation === 'number' && Number.isFinite(rawOrientation)) {
+      orientation = rawOrientation;
+    }
   } catch {
-    return { hasMetadata: false, hasGps: false, entries: [] };
+    return { hasMetadata: false, hasGps: false, orientation: null, entries: [] };
   }
 
   if (typeof parsed !== 'object' || parsed === null) {
-    return { hasMetadata: false, hasGps: false, entries: [] };
+    return {
+      hasMetadata: orientation !== null,
+      hasGps: false,
+      orientation,
+      entries: [],
+    };
   }
 
   const record: Record<string, unknown> = {};
@@ -110,8 +122,9 @@ export async function inspectImageMetadata(file: Blob): Promise<InspectedMetadat
   }
 
   return {
-    hasMetadata: entries.length > 0 || Object.keys(record).length > 0,
+    hasMetadata: entries.length > 0 || Object.keys(record).length > 0 || orientation !== null,
     hasGps,
+    orientation,
     entries,
   };
 }

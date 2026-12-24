@@ -166,8 +166,8 @@ defineExpose({ showResultPreview, showSourcePreview });
       </div>
 
       <div
-        v-if="activeView === 'source'"
         class="suite-checker-backdrop flex min-h-64 flex-1 items-center justify-center p-4"
+        :class="activeView === 'source' ? '' : 'hidden'"
       >
         <video
           :ref="setVideoElement"
@@ -185,7 +185,7 @@ defineExpose({ showResultPreview, showSourcePreview });
       </div>
 
       <div
-        v-else-if="mode === 'gif' && gifOutput"
+        v-if="activeView === 'result' && mode === 'gif' && gifOutput"
         class="suite-checker-backdrop flex min-h-64 flex-1 flex-col items-center justify-center gap-3 p-4"
       >
         <img
@@ -208,7 +208,7 @@ defineExpose({ showResultPreview, showSourcePreview });
       </div>
 
       <div
-        v-else-if="mode === 'frame' && stillOutputs.length > 0"
+        v-else-if="activeView === 'result' && mode === 'frame' && stillOutputs.length > 0"
         class="suite-checker-backdrop flex min-h-64 flex-1 flex-col items-center justify-center gap-3 p-4"
       >
         <div
