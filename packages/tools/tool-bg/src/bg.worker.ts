@@ -1,4 +1,9 @@
-import { HEAVY_ASSET_CACHE_NAME } from '@suite/core';
+import {
+  HEAVY_ASSET_CACHE_NAME,
+  createCacheableAssetResponse,
+  isHtmlContentType,
+  isValidHeavyAssetPayload,
+} from '@suite/core';
 import { normalizeU2NetOutputToMask, U2NETP_INPUT_SIZE } from './matte-math.ts';
 
 interface BgWorkerRequest {
@@ -28,7 +33,16 @@ async function fetchSelfAssetBytes(url: string, label: string): Promise<ArrayBuf
       const cache = await caches.open(HEAVY_ASSET_CACHE_NAME);
       const cached = await cache.match(url);
       if (cached) {
-        return await cached.arrayBuffer();
+        if (isHtmlContentType(cached.headers)) {
+          await cache.delete(url).catch(() => {});
+        } else {
+          const cachedBuf = await cached.arrayBuffer();
+          const cachedBytes = new Uint8Array(cachedBuf);
+          if (isValidHeavyAssetPayload(url, cached.headers, cachedBytes)) {
+            return cachedBuf;
+          }
+          await cache.delete(url).catch(() => {});
+        }
       }
     } catch {
       // Fall back to direct same-origin fetch below.
@@ -46,19 +60,20 @@ async function fetchSelfAssetBytes(url: string, label: string): Promise<ArrayBuf
     throw new Error(`Failed to fetch ${label} (HTTP ${response.status}).`);
   }
 
+  if (isHtmlContentType(response.headers)) {
+    throw new Error(`Unexpected HTML response while fetching ${label}.`);
+  }
+
   const buffer = await response.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  if (!isValidHeavyAssetPayload(url, response.headers, bytes)) {
+    throw new Error(`Fetched ${label} payload was empty or corrupted.`);
+  }
 
   if (typeof caches !== 'undefined' && url.startsWith('/assets/')) {
     try {
       const cache = await caches.open(HEAVY_ASSET_CACHE_NAME);
-      await cache.put(
-        url,
-        new Response(buffer.slice(0), {
-          status: response.status,
-          statusText: response.statusText,
-          headers: response.headers,
-        }),
-      );
+      await cache.put(url, createCacheableAssetResponse(bytes, response));
     } catch {
       // Cache write failure is non-fatal for current run.
     }

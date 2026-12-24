@@ -1,3 +1,5 @@
+import { isHtmlContentType } from '@suite/core';
+
 export interface OfflineAssetEntry {
   readonly url: string;
   readonly bytes: number;
@@ -174,6 +176,7 @@ interface CacheQueueItem {
   readonly url: string;
   readonly bytes: number;
   readonly cache: Cache;
+  readonly kind: 'page' | 'asset';
 }
 
 async function warmCacheQueue(
@@ -191,13 +194,27 @@ async function warmCacheQueue(
     if (options.signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
-    const existing = await entry.cache.match(entry.url);
-    if (!existing) {
-      const response = await fetchImpl(entry.url, { signal: options.signal });
+    if (entry.kind === 'page') {
+      const response = await fetchImpl(entry.url, {
+        cache: 'no-cache',
+        signal: options.signal,
+      });
       if (!response.ok) {
         throw new Error(`Failed to download ${entry.url}`);
       }
       await entry.cache.put(entry.url, response.clone());
+    } else {
+      const existing = await entry.cache.match(entry.url);
+      if (!existing || isHtmlContentType(existing.headers)) {
+        const response = await fetchImpl(entry.url, { signal: options.signal });
+        if (!response.ok) {
+          throw new Error(`Failed to download ${entry.url}`);
+        }
+        if (isHtmlContentType(response.headers)) {
+          throw new Error(`Unexpected HTML response while caching asset ${entry.url}`);
+        }
+        await entry.cache.put(entry.url, response.clone());
+      }
     }
     completed += 1;
     completedBytes += entry.bytes;
@@ -237,11 +254,17 @@ export async function warmUpStandardTools(
   ]);
 
   const queue: CacheQueueItem[] = [
-    ...manifest.standard.routes.map((url) => ({ url, bytes: 0, cache: pagesCache })),
+    ...manifest.standard.routes.map((url) => ({
+      url,
+      bytes: 0,
+      cache: pagesCache,
+      kind: 'page' as const,
+    })),
     ...manifest.standard.assets.map((asset) => ({
       url: asset.url,
       bytes: asset.bytes,
       cache: assetsCache,
+      kind: 'asset' as const,
     })),
   ];
 
@@ -268,11 +291,12 @@ export async function warmUpHeavyTool(
   ]);
 
   const queue: CacheQueueItem[] = [
-    { url: tool.route, bytes: 0, cache: pagesCache },
+    { url: tool.route, bytes: 0, cache: pagesCache, kind: 'page' },
     ...tool.assets.map((asset) => ({
       url: asset.url,
       bytes: asset.bytes,
       cache: assetsCache,
+      kind: 'asset' as const,
     })),
   ];
 
@@ -300,12 +324,12 @@ export async function warmUpAllHeavyTools(
   for (const tool of tools) {
     if (!seenRoutes.has(tool.route)) {
       seenRoutes.add(tool.route);
-      queue.push({ url: tool.route, bytes: 0, cache: pagesCache });
+      queue.push({ url: tool.route, bytes: 0, cache: pagesCache, kind: 'page' });
     }
     for (const asset of tool.assets) {
       if (!seenAssets.has(asset.url)) {
         seenAssets.add(asset.url);
-        queue.push({ url: asset.url, bytes: asset.bytes, cache: assetsCache });
+        queue.push({ url: asset.url, bytes: asset.bytes, cache: assetsCache, kind: 'asset' });
       }
     }
   }

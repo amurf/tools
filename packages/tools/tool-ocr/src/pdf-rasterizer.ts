@@ -146,7 +146,12 @@ export async function rasterizePdfPagesSequentially(
   const session = await createEphemeralPdfSession(options.signal);
 
   try {
-    const doc = await session.openDocument(bytes).promise;
+    let doc;
+    try {
+      doc = await session.openDocument(bytes).promise;
+    } catch (error: unknown) {
+      throw classifyPdfError(error);
+    }
     const total = pageNumbers.length;
 
     for (let i = 0; i < total; i++) {
@@ -158,46 +163,49 @@ export async function rasterizePdfPagesSequentially(
         continue;
       }
 
-      const page = await doc.getPage(pageNumber);
-      const renderCanvas = document.createElement('canvas');
       let bitmap: PreparedOcrBitmap;
-
       try {
-        const baseViewport = page.getViewport({ scale: 1 });
-        const scale = computePdfRasterScale(
-          baseViewport.width,
-          baseViewport.height,
-          options.isMobile,
-          options.targetDpi ?? PDF_OCR_TARGET_DPI,
-        );
-        const viewport = page.getViewport({ scale });
-        renderCanvas.width = Math.max(1, Math.round(viewport.width));
-        renderCanvas.height = Math.max(1, Math.round(viewport.height));
+        const page = await doc.getPage(pageNumber);
+        const renderCanvas = document.createElement('canvas');
 
-        const ctx = renderCanvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) {
-          throw new Error('Could not acquire 2D canvas context for PDF rasterization.');
+        try {
+          const baseViewport = page.getViewport({ scale: 1 });
+          const scale = computePdfRasterScale(
+            baseViewport.width,
+            baseViewport.height,
+            options.isMobile,
+            options.targetDpi ?? PDF_OCR_TARGET_DPI,
+          );
+          const viewport = page.getViewport({ scale });
+          renderCanvas.width = Math.max(1, Math.round(viewport.width));
+          renderCanvas.height = Math.max(1, Math.round(viewport.height));
+
+          const ctx = renderCanvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) {
+            throw new Error('Could not acquire 2D canvas context for PDF rasterization.');
+          }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, renderCanvas.width, renderCanvas.height);
+
+          await page.render({ canvas: renderCanvas, canvasContext: ctx, viewport }).promise;
+
+          bitmap = renderSourceToOcrRgba(renderCanvas, {
+            rotation: options.rotation,
+            cropRect: options.cropRect,
+            grayscaleContrast: options.grayscaleContrast,
+            isMobile: options.isMobile,
+          });
+        } finally {
+          releaseCanvas(renderCanvas);
+          page.cleanup();
         }
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, renderCanvas.width, renderCanvas.height);
-
-        await page.render({ canvas: renderCanvas, canvasContext: ctx, viewport }).promise;
-
-        bitmap = renderSourceToOcrRgba(renderCanvas, {
-          rotation: options.rotation,
-          cropRect: options.cropRect,
-          grayscaleContrast: options.grayscaleContrast,
-          isMobile: options.isMobile,
-        });
-      } finally {
-        releaseCanvas(renderCanvas);
-        page.cleanup();
+      } catch (error: unknown) {
+        throw classifyPdfError(error);
       }
 
+      // Invoke onPage outside classifyPdfError so OCR/worker errors are not misclassified as invalid PDF.
       await onPage(pageNumber, bitmap, i, total);
     }
-  } catch (error: unknown) {
-    throw classifyPdfError(error);
   } finally {
     await session.destroy();
   }

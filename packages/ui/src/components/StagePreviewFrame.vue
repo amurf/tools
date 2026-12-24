@@ -19,6 +19,9 @@ const {
   compareEnabled?: boolean;
 }>();
 
+const SPACE_INTERACTIVE_SELECTOR =
+  'button, a, summary, [role="button"], [role="switch"], [role="radio"], [role="checkbox"], input, textarea, select';
+
 const compareMode = ref<'split' | 'hold'>('split');
 const splitPercent = ref(50);
 const holdingOriginal = ref(false);
@@ -27,8 +30,15 @@ const zoomLevel = ref<'fit' | 'actual'>('fit');
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const sliderId = useId();
 let draggingSplit = false;
+let loadSeq = 0;
+let modeBeforeSpaceHold: 'split' | 'hold' | null = null;
 let originalImg: HTMLImageElement | null = null;
 let processedImg: HTMLImageElement | null = null;
+
+function isInteractiveSpaceTarget(target: EventTarget | null): boolean {
+  if (isEditableTarget(target)) return true;
+  return target instanceof Element && target.closest(SPACE_INTERACTIVE_SELECTOR) !== null;
+}
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   if (!src || typeof Image === 'undefined') return Promise.resolve(null);
@@ -87,7 +97,9 @@ function drawCompareCanvas(): void {
 }
 
 async function refreshImages(): Promise<void> {
+  const seq = ++loadSeq;
   const [orig, proc] = await Promise.all([loadImage(originalUrl), loadImage(processedUrl)]);
+  if (seq !== loadSeq) return;
   originalImg = orig;
   processedImg = proc;
   drawCompareCanvas();
@@ -103,6 +115,16 @@ function updateSplitFromPointer(event: PointerEvent): void {
 }
 
 function onPointerDown(event: PointerEvent): void {
+  if (
+    event.currentTarget instanceof Element &&
+    typeof event.currentTarget.setPointerCapture === 'function'
+  ) {
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic PointerEvents without an active pointer may throw.
+    }
+  }
   if (compareMode.value === 'hold') {
     holdingOriginal.value = true;
     return;
@@ -122,19 +144,29 @@ function onPointerUp(): void {
   holdingOriginal.value = false;
 }
 
+function releaseSpaceHold(): void {
+  if (modeBeforeSpaceHold !== null) {
+    compareMode.value = modeBeforeSpaceHold;
+    modeBeforeSpaceHold = null;
+  }
+  holdingOriginal.value = false;
+  draggingSplit = false;
+}
+
 function onSpaceDown(event: KeyboardEvent): void {
-  if (!compareEnabled || event.code !== 'Space' || isEditableTarget(event.target)) return;
+  if (!compareEnabled || event.code !== 'Space' || isInteractiveSpaceTarget(event.target)) return;
   if (!originalUrl || !processedUrl) return;
   event.preventDefault();
+  if (!event.repeat && modeBeforeSpaceHold === null) {
+    modeBeforeSpaceHold = compareMode.value;
+  }
   compareMode.value = 'hold';
   holdingOriginal.value = true;
 }
 
 function onSpaceUp(event: KeyboardEvent): void {
   if (event.code !== 'Space') return;
-  if (holdingOriginal.value) {
-    holdingOriginal.value = false;
-  }
+  releaseSpaceHold();
 }
 
 function onSliderInput(event: Event): void {
@@ -158,14 +190,17 @@ onMounted(() => {
     window.addEventListener('keydown', onSpaceDown);
     window.addEventListener('keyup', onSpaceUp);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('blur', releaseSpaceHold);
   }
 });
 
 onBeforeUnmount(() => {
+  loadSeq += 1;
   if (typeof window !== 'undefined') {
     window.removeEventListener('keydown', onSpaceDown);
     window.removeEventListener('keyup', onSpaceUp);
     window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('blur', releaseSpaceHold);
   }
   const canvas = canvasRef.value;
   if (canvas) {
@@ -240,13 +275,14 @@ onBeforeUnmount(() => {
         ref="canvasRef"
         :aria-label="alt"
         role="img"
-        class="rounded border border-border/60 bg-transparent select-none"
+        class="touch-none rounded border border-border/60 bg-transparent select-none"
         :class="[
           zoomLevel === 'fit' ? 'max-h-[56dvh] max-w-full object-contain' : 'max-w-none',
           compareMode === 'split' ? 'cursor-ew-resize' : 'cursor-pointer',
         ]"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
+        @pointercancel="onPointerUp"
       />
       <slot v-else />
     </div>

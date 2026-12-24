@@ -75,6 +75,7 @@ const {
   setEditorFont,
   handleCancelAssetDownload,
   handleDownloadAssetsAndRun,
+  handleRetryAssetsAndRun,
   runOcr,
   loadPdfPagePreview,
   handleFilesPicked,
@@ -92,9 +93,9 @@ const {
   <!-- STAGE 1: Centered dropzone -->
   <section
     v-if="!hasActiveFile"
-    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
+    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 py-8"
   >
-    <header class="mb-6 text-center">
+    <header class="text-center">
       <h1 class="text-xl font-medium tracking-tight text-ink">
         {{ tool.name }}
       </h1>
@@ -103,17 +104,41 @@ const {
       </p>
     </header>
 
+    <div class="w-full">
+      <HeavyAssetCue
+        asset-label="English OCR engine & language data"
+        :total-bytes="OCR_TOTAL_DISPLAY_BYTES"
+        :state="heavyAssetState"
+        :progress="heavyAssetProgress"
+        :error-message="heavyAssetError"
+        action-label="Download OCR engine"
+        @download="handleDownloadAssetsAndRun"
+        @cancel="handleCancelAssetDownload"
+        @retry="handleRetryAssetsAndRun"
+      />
+    </div>
+
+    <div v-if="processing" class="w-full">
+      <ProcessingGuardrailStrip
+        :active="processing"
+        :status-label
+        :progress="processingProgress"
+        @cancel="handleCancel"
+      />
+    </div>
+
     <FileDropzone
       title="Drop or paste an image or scanned PDF"
       description="English text (v1) · Paste screenshot with ⌘/Ctrl+V"
       formats="PNG · JPEG · WebP · PDF"
       accept="image/png,image/jpeg,image/webp,application/pdf"
       enable-paste
+      :disabled="processing"
       button-label="Choose image or PDF"
       @files="handleFilesPicked"
     />
 
-    <p v-if="errorMessage" role="alert" class="mt-4 text-center text-xs text-danger">
+    <p v-if="errorMessage" role="alert" class="text-center text-xs text-danger">
       {{ errorMessage }}
     </p>
   </section>
@@ -174,7 +199,7 @@ const {
       action-label="Download OCR & extract"
       @download="handleDownloadAssetsAndRun"
       @cancel="handleCancelAssetDownload"
-      @retry="handleDownloadAssetsAndRun"
+      @retry="handleRetryAssetsAndRun"
     />
 
     <ProcessingGuardrailStrip
@@ -309,8 +334,11 @@ const {
               v-if="downloadUrl && downloadName"
               :href="downloadUrl"
               :download="downloadName"
-              class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-subtle md:min-h-8"
-              @click="handleDownloaded"
+              :aria-disabled="processing ? 'true' : undefined"
+              :tabindex="processing ? -1 : undefined"
+              class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-ink md:min-h-8"
+              :class="processing ? 'cursor-not-allowed opacity-50' : 'hover:bg-surface-subtle'"
+              @click="processing ? $event.preventDefault() : handleDownloaded()"
             >
               Download .{{ exportFormat }}
             </a>

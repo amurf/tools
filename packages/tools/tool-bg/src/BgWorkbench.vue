@@ -85,7 +85,8 @@ const {
   busy,
   exportButtonLabel,
   cancelAssetDownload,
-  handleDownloadOrRetryAssets,
+  handleDownloadAssets,
+  handleRetryAssets,
   runSegmentationForCurrentImage,
   handleFilesPicked,
   handleCancelProcessing,
@@ -126,9 +127,9 @@ const {
         :state="assetLoadState"
         :progress="assetDownloadProgress"
         :error-message="assetErrorMessage"
-        @download="handleDownloadOrRetryAssets"
+        @download="handleDownloadAssets"
         @cancel="cancelAssetDownload"
-        @retry="handleDownloadOrRetryAssets"
+        @retry="handleRetryAssets"
       />
     </div>
 
@@ -194,9 +195,9 @@ const {
       :state="assetLoadState"
       :progress="assetDownloadProgress"
       :error-message="assetErrorMessage"
-      @download="handleDownloadOrRetryAssets"
+      @download="handleDownloadAssets"
       @cancel="cancelAssetDownload"
-      @retry="handleDownloadOrRetryAssets"
+      @retry="handleRetryAssets"
     />
 
     <ProcessingGuardrailStrip

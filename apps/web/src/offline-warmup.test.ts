@@ -142,11 +142,82 @@ describe('two-tier offline-warmup', () => {
     expect(assets.has('/assets/u2netp-int8.onnx')).toBe(true);
     expect(pages.has('/ocr')).toBe(false);
 
-    // Warming all heavy tools skips already-cached /bg entries and fetches only /ocr
+    // Warming all heavy tools refreshes HTML routes (with cache: 'no-cache') while skipping already-cached /bg assets
     const callsBeforeAll = fetchImpl.mock.calls.length;
     await warmUpAllHeavyTools(SAMPLE_MANIFEST.heavy, { cacheStorage, fetchImpl });
     expect(pages.has('/ocr')).toBe(true);
     expect(assets.has('/assets/eng_fast.traineddata')).toBe(true);
-    expect(fetchImpl.mock.calls.length - callsBeforeAll).toBe(4);
+    const newCalls = fetchImpl.mock.calls.slice(callsBeforeAll);
+    const newUrls = newCalls.map(([req]) => requestKey(req));
+    expect(newUrls).toEqual([
+      '/bg',
+      '/ocr',
+      '/assets/tool-ocr-1.js',
+      '/assets/tesseract-lstm-1.wasm',
+      '/assets/eng_fast.traineddata',
+    ]);
+    expect(newCalls[0]?.[1]?.cache).toBe('no-cache');
+    expect(newCalls[1]?.[1]?.cache).toBe('no-cache');
+  });
+
+  it('always refreshes cached HTML routes with cache: no-cache to avoid stale chunk references', async () => {
+    const { cacheStorage, pages, assets } = createMockCaches();
+    pages.set('/pdf', new Response('<html>stale-v1</html>', { status: 200 }));
+    assets.set(
+      '/assets/tool-pdf-1.js',
+      new Response('console.log("cached")', {
+        status: 200,
+        headers: { 'Content-Type': 'text/javascript' },
+      }),
+    );
+
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      if (url === '/pdf' || url === '/compress') {
+        return new Response(`<html>fresh-${url}</html>`, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        });
+      }
+      return new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/octet-stream' },
+      });
+    });
+
+    await warmUpStandardTools({ cacheStorage, fetchImpl, manifest: SAMPLE_MANIFEST });
+
+    // /pdf HTML must have been overwritten with fresh response fetched with cache: 'no-cache'
+    expect(await pages.get('/pdf')?.text()).toBe('<html>fresh-/pdf</html>');
+    const pdfCall = fetchImpl.mock.calls.find(([req]) => requestKey(req) === '/pdf');
+    expect(pdfCall?.[1]?.cache).toBe('no-cache');
+
+    // Already-cached immutable JS asset was NOT re-fetched
+    const jsCall = fetchImpl.mock.calls.find(
+      ([req]) => requestKey(req) === '/assets/tool-pdf-1.js',
+    );
+    expect(jsCall).toBeUndefined();
+  });
+
+  it('rejects text/html SPA fallback responses when caching /assets/* entries', async () => {
+    const { cacheStorage, assets } = createMockCaches();
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      if (url.startsWith('/assets/')) {
+        return new Response('<!doctype html><html>SPA fallback</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      }
+      return new Response('<html>ok</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    });
+
+    await expect(
+      warmUpStandardTools({ cacheStorage, fetchImpl, manifest: SAMPLE_MANIFEST }),
+    ).rejects.toThrow(/html/i);
+    expect(assets.size).toBe(0);
   });
 });
