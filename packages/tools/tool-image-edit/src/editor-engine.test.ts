@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  computeWorkingCanvasSize,
+  createHistory,
+  hasAnyVisualEdits,
+  INITIAL_EDITOR_STATE,
+  normalizeRectFromPoints,
+  pushHistory,
+  redoHistory,
+  rotateClockwise,
+  undoHistory,
+} from './editor-engine.ts';
+
+describe('Image Editor engine state, transforms, and mobile clamping', () => {
+  it('tracks undo/redo history cleanly across transforms and operations', () => {
+    let history = createHistory(INITIAL_EDITOR_STATE);
+    expect(hasAnyVisualEdits(history.present)).toBe(false);
+
+    const rotated = {
+      ...history.present,
+      rotation: rotateClockwise(history.present.rotation),
+    };
+    history = pushHistory(history, rotated);
+    expect(history.present.rotation).toBe(90);
+    expect(hasAnyVisualEdits(history.present)).toBe(true);
+
+    const withRedact = {
+      ...history.present,
+      operations: [
+        ...history.present.operations,
+        {
+          kind: 'redact-box' as const,
+          rect: normalizeRectFromPoints({ x: 0.75, y: 0.5 }, { x: 0.25, y: 0.25 }),
+        },
+      ],
+    };
+    history = pushHistory(history, withRedact);
+    expect(history.present.operations).toHaveLength(1);
+    expect(history.present.operations[0]).toMatchObject({
+      kind: 'redact-box',
+      rect: { x: 0.25, y: 0.25, width: 0.5, height: 0.25 },
+    });
+
+    history = undoHistory(history);
+    expect(history.present.operations).toHaveLength(0);
+    expect(history.present.rotation).toBe(90);
+
+    history = undoHistory(history);
+    expect(history.present.rotation).toBe(0);
+    expect(hasAnyVisualEdits(history.present)).toBe(false);
+
+    history = redoHistory(history);
+    expect(history.present.rotation).toBe(90);
+  });
+
+  it('auto-clamps working Canvas to 4096 px max edge on mobile and preserves full resolution on desktop', () => {
+    expect(computeWorkingCanvasSize(6000, 4000, true)).toEqual({
+      width: 4096,
+      height: 2731,
+      scaledForMobile: true,
+    });
+
+    expect(computeWorkingCanvasSize(3000, 5000, true)).toEqual({
+      width: 2458,
+      height: 4096,
+      scaledForMobile: true,
+    });
+
+    expect(computeWorkingCanvasSize(6000, 4000, false)).toEqual({
+      width: 6000,
+      height: 4000,
+      scaledForMobile: false,
+    });
+
+    expect(computeWorkingCanvasSize(1920, 1080, true)).toEqual({
+      width: 1920,
+      height: 1080,
+      scaledForMobile: false,
+    });
+  });
+});
