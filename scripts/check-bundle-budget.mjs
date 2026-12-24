@@ -1,7 +1,14 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { SUITE_ROUTES } from '../packages/core/src/index.ts';
+import { SUITE_ROUTES, SUITE_TOOLS } from '../packages/core/src/index.ts';
+import { readHeavyAssetsManifest } from './fetch-heavy-assets.mjs';
+import {
+  BINARY_MODEL_ASSET_RE,
+  MAX_SINGLE_ASSET_RAW_BYTES,
+  checkSingleAssetCeiling,
+  verifyTwoTierOfflineManifest,
+} from './offline-manifest.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const distDir = path.join(repoRoot, 'apps', 'web', 'dist');
@@ -306,7 +313,7 @@ function checkServiceWorkerPrecache(errors) {
   const swPath = path.join(distDir, 'sw.js');
   if (!existsSync(swPath)) {
     errors.push('Missing generated Service Worker: dist/sw.js');
-    return;
+    return [];
   }
 
   const swCode = readFileSync(swPath, 'utf8');
@@ -318,8 +325,8 @@ function checkServiceWorkerPrecache(errors) {
   let precacheRawBytes = 0;
   let precacheGzBytes = 0;
   for (const url of urlMatches) {
-    if (/(?:^|\/)tool-.*\.(?:js|css)$/i.test(url) || /\.wasm$/i.test(url)) {
-      errors.push(`Service Worker precaches lazy Tool/WASM asset: ${url}`);
+    if (/(?:^|\/)(?:tool|engine)-.*\.(?:js|css)$/i.test(url) || BINARY_MODEL_ASSET_RE.test(url)) {
+      errors.push(`Service Worker precaches lazy Tool/Engine/binary asset: ${url}`);
     }
     const local = path.join(distDir, url.replace(/^\/+/, ''));
     if (existsSync(local)) {
@@ -341,6 +348,51 @@ function checkServiceWorkerPrecache(errors) {
       `Service Worker precache exceeds raw sanity limit: ${formatKB(precacheRawBytes)} > ${formatKB(MAX_PRECACHE_RAW_BYTES)}`,
     );
   }
+
+  return urlMatches;
+}
+
+function checkHeavyAssetGates(swPrecacheUrls, errors) {
+  const ceilingErrors = checkSingleAssetCeiling(distDir, MAX_SINGLE_ASSET_RAW_BYTES);
+  errors.push(...ceilingErrors);
+
+  let largestAssetPath = '';
+  let largestAssetBytes = 0;
+  for (const file of listFilesRecursive(distDir)) {
+    const size = statSync(file).size;
+    if (size > largestAssetBytes) {
+      largestAssetBytes = size;
+      largestAssetPath = path.relative(distDir, file);
+    }
+  }
+  console.log(
+    `  Single-asset ceiling: largest=${largestAssetPath || 'none'} (${formatKB(largestAssetBytes)}, limit <= ${(MAX_SINGLE_ASSET_RAW_BYTES / (1024 * 1024)).toFixed(0)} MB raw)`,
+  );
+
+  const manifestPath = path.join(distDir, 'offline-assets.json');
+  if (!existsSync(manifestPath)) {
+    errors.push('Missing generated two-tier manifest: dist/offline-assets.json');
+    return;
+  }
+
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const heavyAssetsManifest = readHeavyAssetsManifest();
+  const manifestErrors = verifyTwoTierOfflineManifest({
+    distDir,
+    manifest,
+    tools: SUITE_TOOLS,
+    heavyAssetsManifest,
+    swPrecacheUrls,
+  });
+  errors.push(...manifestErrors);
+
+  if (manifestErrors.length === 0) {
+    const standardCount = manifest.standard.routes.length;
+    const heavyCount = manifest.heavy.length;
+    console.log(
+      `  Offline manifest (v2): standard=${standardCount} tool${standardCount === 1 ? '' : 's'} (${formatKB(manifest.standard.totalBytes)}), heavy=${heavyCount} tool${heavyCount === 1 ? '' : 's'}`,
+    );
+  }
 }
 
 function main() {
@@ -356,7 +408,8 @@ function main() {
   checkNoInlineScriptsOrStyles(errors);
   const entryChunkNames = checkShellBudgets(requiredPages, assetsDir, errors);
   checkToolChunkBudgets(assetsDir, entryChunkNames, errors);
-  checkServiceWorkerPrecache(errors);
+  const swPrecacheUrls = checkServiceWorkerPrecache(errors);
+  checkHeavyAssetGates(swPrecacheUrls, errors);
 
   if (errors.length > 0) {
     console.error('\nBundle & static HTML gate FAILED:');
