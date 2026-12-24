@@ -17,6 +17,7 @@
     "@suite/tool-invoice": "workspace:*",
     "@suite/tool-passport": "workspace:*",
     "@suite/tool-pdf": "workspace:*",
+    "@suite/tool-pdf-compress": "workspace:*",
     "@suite/tool-pdf-to-image": "workspace:*",
     "@suite/tool-pdf-to-md": "workspace:*",
     "@suite/tool-resume": "workspace:*",

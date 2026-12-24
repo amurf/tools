@@ -65,6 +65,9 @@ importers:
       '@suite/tool-pdf':
         specifier: workspace:*
         version: link:../../packages/tools/tool-pdf
+      '@suite/tool-pdf-compress':
+        specifier: workspace:*
+        version: link:../../packages/tools/tool-pdf-compress
       '@suite/tool-pdf-to-image':
         specifier: workspace:*
         version: link:../../packages/tools/tool-pdf-to-image
@@ -280,6 +283,30 @@ importers:
       pdfjs-dist:
         specifier: ^6.5.438
         version: 6.5.438
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@6.0.3)
+
+  packages/tools/tool-pdf-compress:
+    dependencies:
+      '@neslinesli93/qpdf-wasm':
+        specifier: 0.3.1
+        version: 0.3.1
+      '@suite/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@suite/engine-image':
+        specifier: workspace:*
+        version: link:../../engines/engine-image
+      '@suite/engine-pdf':
+        specifier: workspace:*
+        version: link:../../engines/engine-pdf
+      '@suite/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      client-zip:
+        specifier: ^2.6.0
+        version: 2.6.0
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
@@ -1069,6 +1096,9 @@ packages:
   '@napi-rs/canvas@1.2.1':
     resolution: {integrity: sha512-dTFJYKi4eE9Yr9FlLi7hN/Q+15VVmpnA1HrKkTzGQuWiVw5MWBL2reLXAaXUMENmzKxtlqYCtCp1NIeQqx+uEA==}
     engines: {node: '>= 10'}
+
+  '@neslinesli93/qpdf-wasm@0.3.1':
+    resolution: {integrity: sha512-pN6wK7JSq66dtmFpncxPAvuOrILm+sdrm1SI8ZKMCl3TSKKHQeCXoes4p8gXNez8dpEhZ0st+qeN4tLbeCm3kw==}
 
   '@one-ini/wasm@0.2.1':
     resolution: {integrity: sha512-TUqERXGNTifZ9y2g3wPxQrw3HpHv/02DsW3D90T9x0hhonrL1ZqpSmNrU2XkoIq0fP1N6gZfVQzy2Fw1ZvGBNg==}
@@ -4531,6 +4561,8 @@ snapshots:
       '@napi-rs/canvas-win32-arm64-msvc': 1.2.1
       '@napi-rs/canvas-win32-x64-msvc': 1.2.1
     optional: true
+
+  '@neslinesli93/qpdf-wasm@0.3.1': {}
 
   '@one-ini/wasm@0.2.1': {}
 
