@@ -169,6 +169,18 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       { timeout: 20_000 },
     );
 
+    // Verify `/invoice` offline (vector PDF export via @suite/engine-pdf)
+    await page.goto('/invoice', { waitUntil: 'load' });
+    await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
+    await page.getByLabel('Business / sender name').fill('Airplane Studio');
+    await page.getByLabel('Line item unit price').fill('50.00');
+    const [invoiceDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /download pdf/i }).click(),
+    ]);
+    const exportedInvoice = await readDownloadBuffer(invoiceDownload);
+    expect(exportedInvoice.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
     // Verify `/resume` offline (@suite/engine-pdf vector PDF export)
     await page.goto('/resume', { waitUntil: 'load' });
     await page.getByRole('button', { name: 'Load sample' }).click();

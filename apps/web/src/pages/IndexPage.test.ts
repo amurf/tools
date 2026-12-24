@@ -58,6 +58,9 @@ describe('IndexPage', () => {
 
     const documentsRegion = screen.getByRole('region', { name: 'Documents & Text' });
     expect(
+      within(documentsRegion).getByRole('link', { name: /Invoice & Receipt Generator/i }),
+    ).toBeTruthy();
+    expect(
       within(documentsRegion).getByRole('link', { name: /Resume \/ CV Builder/i }),
     ).toBeTruthy();
 
