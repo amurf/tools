@@ -15,6 +15,8 @@ export interface GuardrailWarning {
   readonly code:
     | 'PDF_SIZE'
     | 'PDF_PAGES'
+    | 'INVOICE_LINE_ITEMS'
+    | 'INVOICE_LOGO_SIZE'
     | 'RESUME_PAGES'
     | 'COMPRESS_COUNT'
     | 'COMPRESS_TOTAL_SIZE'
@@ -44,6 +46,7 @@ export interface GuardrailInput {
   readonly device: DeviceProfile;
   readonly totalBytes?: number;
   readonly fileCount?: number;
+  readonly itemCount?: number;
   readonly pageCount?: number;
   readonly imageWidth?: number;
   readonly imageHeight?: number;
@@ -92,6 +95,7 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
   const warnings: GuardrailWarning[] = [];
   const totalBytes = input.totalBytes ?? 0;
   const fileCount = input.fileCount ?? 0;
+  const itemCount = input.itemCount ?? 0;
   const pageCount = input.pageCount ?? 0;
   const pixels = computePixels(input.imageWidth, input.imageHeight);
   const maxEdge = Math.max(input.imageWidth ?? 0, input.imageHeight ?? 0);
@@ -133,6 +137,24 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
       }
       if (input.toolId === 'pdf' && isMobile && pixels > IOS_MAX_CANVAS_PIXELS) {
         exceedsIosCanvasLimit = true;
+      }
+      break;
+    }
+
+    case 'invoice': {
+      if (itemCount > 100) {
+        warnings.push({
+          code: 'INVOICE_LINE_ITEMS',
+          message:
+            'Over 100 line items will span multiple PDF pages and may take a moment to render.',
+        });
+      }
+      if (totalBytes > 5 * BYTES_PER_MB) {
+        warnings.push({
+          code: 'INVOICE_LOGO_SIZE',
+          message:
+            'Logo image exceeds 5 MB; it will be downscaled and EXIF-stripped before embedding.',
+        });
       }
       break;
     }
