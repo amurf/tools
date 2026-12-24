@@ -17,3 +17,18 @@
   --color-warning: var(--suite-warning);
   --color-danger: var(--suite-danger);
 }
+
+.suite-checker-backdrop {
+  background-color: var(--suite-surface-subtle);
+  background-image:
+    linear-gradient(45deg, var(--suite-border) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--suite-border) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--suite-border) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--suite-border) 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+}

@@ -1,0 +1,108 @@
+export type OutputFormatChoice = 'keep' | 'jpeg' | 'png' | 'webp';
+export type ResolvedImageFormat = 'jpeg' | 'png' | 'webp';
+export type QualityPreset = 'small' | 'balanced' | 'high';
+
+export const QUALITY_PRESET_VALUES: Record<QualityPreset, number> = {
+  small: 60,
+  balanced: 78,
+  high: 90,
+};
+
+export function resolveOutputFormat(
+  choice: OutputFormatChoice,
+  originalMime: string,
+): ResolvedImageFormat {
+  if (choice !== 'keep') {
+    return choice;
+  }
+  const normalized = originalMime.toLowerCase();
+  if (normalized === 'image/png') return 'png';
+  if (normalized === 'image/webp') return 'webp';
+  return 'jpeg';
+}
+
+const FORMAT_MIME_MAP: Record<ResolvedImageFormat, string> = {
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+
+const FORMAT_EXT_MAP: Record<ResolvedImageFormat, string> = {
+  jpeg: 'jpg',
+  png: 'png',
+  webp: 'webp',
+};
+
+export function formatToMime(format: ResolvedImageFormat): string {
+  return FORMAT_MIME_MAP[format];
+}
+
+export function formatToExtension(format: ResolvedImageFormat): string {
+  return FORMAT_EXT_MAP[format];
+}
+
+export function buildCompressedFilename(originalName: string, format: ResolvedImageFormat): string {
+  const base = originalName.replace(/\.[^.]+$/, '') || 'image';
+  return `${base}.${formatToExtension(format)}`;
+}
+
+/**
+ * Aspect-locked resize calculation that never upscales beyond natural dimensions.
+ */
+export function computeResizedDimensions(
+  naturalWidth: number,
+  naturalHeight: number,
+  maxWidth?: number | null,
+  maxHeight?: number | null,
+): { readonly width: number; readonly height: number } {
+  const validMaxW = maxWidth && maxWidth > 0 ? maxWidth : naturalWidth;
+  const validMaxH = maxHeight && maxHeight > 0 ? maxHeight : naturalHeight;
+  const scale = Math.min(1, validMaxW / naturalWidth, validMaxH / naturalHeight);
+  return {
+    width: Math.max(1, Math.round(naturalWidth * scale)),
+    height: Math.max(1, Math.round(naturalHeight * scale)),
+  };
+}
+
+/**
+ * Verifies genuine WebP container signature ("RIFF" .... "WEBP") to guard against
+ * browsers (such as Safari canvas.toBlob) silently emitting PNG bytes.
+ */
+export function hasWebpSignature(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 12) return false;
+  return (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  );
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function formatByteSavings(
+  originalBytes: number,
+  outputBytes: number,
+): {
+  readonly deltaPercent: number;
+  readonly label: string;
+  readonly saved: boolean;
+} {
+  if (originalBytes <= 0) {
+    return { deltaPercent: 0, label: '0%', saved: false };
+  }
+  const diff = originalBytes - outputBytes;
+  const pct = Math.round((Math.abs(diff) / originalBytes) * 100);
+  if (diff >= 0) {
+    return { deltaPercent: -pct, label: `-${pct}%`, saved: true };
+  }
+  return { deltaPercent: pct, label: `+${pct}%`, saved: false };
+}

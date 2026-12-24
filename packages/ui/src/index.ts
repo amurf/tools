@@ -1,6 +1,7 @@
 export { default as ActionExportBar } from './components/ActionExportBar.vue';
 export { default as DiagnosticsBanner } from './components/DiagnosticsBanner.vue';
 export { default as FileDropzone } from './components/FileDropzone.vue';
+export { default as InspectorPanel } from './components/InspectorPanel.vue';
 export { default as ProcessingGuardrailStrip } from './components/ProcessingGuardrailStrip.vue';
 export { default as QuietFooter } from './components/QuietFooter.vue';
 export {
@@ -12,6 +13,7 @@ export {
   default as ShortcutsPopover,
   type ShortcutDisplayItem,
 } from './components/ShortcutsPopover.vue';
+export { default as StagePreviewFrame } from './components/StagePreviewFrame.vue';
 export { default as StatusPill, type ShellStatus } from './components/StatusPill.vue';
 export { default as SuiteButton } from './components/SuiteButton.vue';
 export { default as SuiteInput } from './components/SuiteInput.vue';
