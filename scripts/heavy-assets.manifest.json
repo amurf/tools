@@ -10,6 +10,16 @@
       "sha256": "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
       "bytes": 4574861,
       "license": "Apache-2.0"
+    },
+    {
+      "id": "ocr-eng-fast-traineddata",
+      "toolId": "ocr",
+      "label": "English OCR language data (tessdata_fast)",
+      "fileName": "eng_fast.traineddata",
+      "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata",
+      "sha256": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+      "bytes": 4113088,
+      "license": "Apache-2.0"
     }
   ]
 }

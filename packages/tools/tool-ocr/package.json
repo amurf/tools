@@ -1,0 +1,18 @@
+{
+  "name": "@suite/tool-ocr",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@suite/core": "workspace:*",
+    "@suite/engine-pdf": "workspace:*",
+    "@suite/ui": "workspace:*",
+    "tesseract.js-core": "6.1.2"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.48"
+  }
+}

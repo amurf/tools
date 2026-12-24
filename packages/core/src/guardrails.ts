@@ -19,6 +19,8 @@ export interface GuardrailWarning {
     | 'INVOICE_LINE_ITEMS'
     | 'INVOICE_LOGO_SIZE'
     | 'RESUME_PAGES'
+    | 'OCR_MEGAPIXELS'
+    | 'OCR_PDF_PAGES'
     | 'COMPRESS_COUNT'
     | 'COMPRESS_TOTAL_SIZE'
     | 'EDIT_MEGAPIXELS'
@@ -194,6 +196,28 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
           code: 'RESUME_PAGES',
           message: 'Resume exceeds 3 pages; most ATS parsers and recruiters prefer 1–2 pages.',
         });
+      }
+      break;
+    }
+
+    case 'ocr': {
+      const maxPixels = (isMobile ? 12 : 40) * 1_000_000;
+      const maxPages = isMobile ? 5 : 20;
+      if (pixels > maxPixels) {
+        warnings.push({
+          code: 'OCR_MEGAPIXELS',
+          message: `High-resolution image (> ${isMobile ? '12 MP' : '40 MP'}) may be slow or require scaling on this device.`,
+        });
+      }
+      if (pageCount > maxPages) {
+        warnings.push({
+          code: 'OCR_PDF_PAGES',
+          message: `Over ${maxPages} PDF pages selected; OCR runs sequentially to protect memory.`,
+        });
+      }
+      if (isMobile && (maxEdge > MOBILE_EDIT_MAX_EDGE_PX || pixels > IOS_MAX_CANVAS_PIXELS)) {
+        shouldClampCanvasEdge = true;
+        clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
       }
       break;
     }
