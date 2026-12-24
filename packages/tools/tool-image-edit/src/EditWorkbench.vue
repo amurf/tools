@@ -801,7 +801,7 @@ useKeyboardShortcuts(() => [
         {{ tool.name }}
       </h1>
       <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        {{ tool.summary }}
+        Redact, annotate, crop, inspect EXIF metadata, and losslessly strip photo metadata.
       </p>
     </header>
 

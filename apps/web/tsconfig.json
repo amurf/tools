@@ -13,6 +13,8 @@
     "../../packages/core/src/**/*.ts",
     "../../packages/ui/src/**/*.ts",
     "../../packages/ui/src/**/*.vue",
+    "../../packages/engines/*/src/**/*.ts",
+    "../../packages/engines/*/src/**/*.d.ts",
     "../../packages/tools/*/src/**/*.ts",
     "../../packages/tools/*/src/**/*.vue"
   ]
