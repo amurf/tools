@@ -6,7 +6,8 @@
   "scripts": {
     "prepare": "vp config --no-agent",
     "dev": "pnpm --filter @suite/web dev",
-    "build": "pnpm --filter @suite/web build",
+    "fetch:heavy-assets": "node scripts/fetch-heavy-assets.mjs",
+    "build": "pnpm fetch:heavy-assets && pnpm --filter @suite/web build",
     "preview": "node scripts/serve-static.mjs",
     "typecheck": "pnpm --filter @suite/web typecheck",
     "fmt": "vp fmt",

@@ -1,11 +1,13 @@
 /// <reference types="vite-ssg" />
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { SUITE_NAME, SUITE_ROUTES, SUITE_TAGLINE, SUITE_TOOLS, getRouteTitle } from '@suite/core';
+import { readHeavyAssetsManifest } from '../../scripts/fetch-heavy-assets.mjs';
+import { buildTwoTierOfflineManifest } from '../../scripts/offline-manifest.mjs';
 
 const unheadNoopPath = path.resolve(import.meta.dirname, 'src/unhead-noop.ts');
 const distDir = path.resolve(import.meta.dirname, 'dist');
@@ -19,26 +21,29 @@ function normalizeId(id: string): string {
   return id.replace(/\\/g, '/');
 }
 
+function writeOfflineAssetsManifest(): void {
+  const assetsDir = path.join(distDir, 'assets');
+  if (!existsSync(assetsDir)) return;
+  const heavyAssetsManifest = readHeavyAssetsManifest();
+  const manifest = buildTwoTierOfflineManifest({
+    distDir,
+    tools: SUITE_TOOLS,
+    heavyAssetsManifest,
+  });
+  writeFileSync(path.join(distDir, 'offline-assets.json'), JSON.stringify(manifest));
+}
+
 /**
- * Emits `dist/offline-assets.json` listing all Tool routes and lazy /assets/*
- * bundles (JS, CSS, Workers, WASM, font) so `/about` can warm up Cache Storage on demand.
+ * Emits two-tier `dist/offline-assets.json` separating Standard Tools (<= 2 MB raw
+ * combined binary/model assets) from opt-in Heavy Assets (> 2 MB raw per Tool)
+ * so `/about` keeps default offline warm-up lean while exposing exact MB totals.
  */
 function suiteOfflineManifestPlugin(): Plugin {
   return {
     name: 'suite-offline-manifest',
     apply: 'build',
     closeBundle() {
-      const assetsDir = path.join(distDir, 'assets');
-      if (!existsSync(assetsDir)) return;
-      const assets = readdirSync(assetsDir)
-        .filter((file) => /\.(?:m?js|css|wasm|woff2)$/i.test(file))
-        .toSorted()
-        .map((file) => `/assets/${file}`);
-      const manifest = {
-        routes: TOOL_ROUTES,
-        assets,
-      };
-      writeFileSync(path.join(distDir, 'offline-assets.json'), JSON.stringify(manifest));
+      writeOfflineAssetsManifest();
     },
   };
 }
@@ -97,6 +102,11 @@ export default defineConfig({
           '**/tool-*.css',
           '**/engine-*.js',
           '**/*.wasm',
+          '**/*.onnx',
+          '**/*.traineddata',
+          '**/*.ort',
+          '**/*.bin',
+          '**/*.gz',
           'offline-assets.json',
         ],
         navigateFallback: null,
@@ -157,6 +167,9 @@ export default defineConfig({
         '',
       );
       return withoutInlineInitialState.replace(/<title>.*?<\/title>/, `<title>${title}</title>`);
+    },
+    onFinished() {
+      writeOfflineAssetsManifest();
     },
   },
 });
