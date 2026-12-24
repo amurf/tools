@@ -7,6 +7,7 @@ export type ToolId =
   | 'fill'
   | 'invoice'
   | 'resume'
+  | 'ocr'
   | 'compress'
   | 'edit'
   | 'passport'
@@ -53,6 +54,7 @@ export const SUITE_TOOLS: readonly ToolMeta[] = [
   defineTool('fill', 'PDF Form Filler', 'pdf'),
   defineTool('invoice', 'Invoice & Receipt Generator', 'documents'),
   defineTool('resume', 'Resume / CV Builder', 'documents'),
+  defineTool('ocr', 'Image & PDF OCR', 'documents'),
   defineTool('compress', 'Image Compress & Convert', 'images'),
   defineTool('edit', 'Image Editor & Redactor', 'images'),
   defineTool('passport', 'Passport & ID Photo Sheet Maker', 'images'),
