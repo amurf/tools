@@ -358,6 +358,10 @@ importers:
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
+    devDependencies:
+      pdfjs-dist:
+        specifier: ^6.5.438
+        version: 6.5.438
 
   packages/tools/tool-pdf-to-image:
     dependencies:

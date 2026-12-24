@@ -1,3 +1,4 @@
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   buildCompressedBatchZip,
@@ -85,14 +86,9 @@ async function runRealQpdfInNode(inputBytes: Uint8Array): Promise<Uint8Array> {
 }
 
 async function extractPdfText(bytes: Uint8Array): Promise<string> {
-  const { loadPdfJs } = await import('@suite/engine-pdf');
-  const pdfjs = await loadPdfJs();
-  const workerRel = '../../../engines/engine-pdf/node_modules/pdfjs-dist/build/pdf.worker.min.mjs';
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL(workerRel, import.meta.url).href;
-
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
-  const loadingTask = pdfjs.getDocument({
+  const loadingTask = getDocument({
     data: copy,
     useSystemFonts: true,
   });
