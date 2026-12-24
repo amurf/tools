@@ -224,6 +224,15 @@ function onWheel(event: WheelEvent): void {
 }
 
 watch(
+  () => mode,
+  () => {
+    activePointers.clear();
+    lastSinglePos = null;
+    lastPinchDist = 0;
+  },
+);
+
+watch(
   () => [
     source,
     dims.widthPx,

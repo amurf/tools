@@ -1,5 +1,4 @@
-import { Buffer } from 'node:buffer';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -7,97 +6,7 @@ import {
   requireBaseOrigin,
   setOfflineMode,
 } from './helpers/privacy.ts';
-
-interface SyntheticVideoFixture {
-  readonly buffer: Buffer;
-  readonly mimeType: string;
-  readonly name: string;
-}
-
-async function makeSyntheticVideoFixture(page: Page): Promise<SyntheticVideoFixture> {
-  const result = await page.evaluate(async () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 160;
-    canvas.height = 120;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Canvas 2D context unavailable');
-    }
-
-    const probeVideo = document.createElement('video');
-    const candidates = [
-      { mime: 'video/mp4', ext: 'mp4' },
-      { mime: 'video/webm;codecs=vp8', ext: 'webm' },
-      { mime: 'video/webm', ext: 'webm' },
-    ];
-
-    const chosen = candidates.find(
-      (c) =>
-        typeof MediaRecorder !== 'undefined' &&
-        MediaRecorder.isTypeSupported(c.mime) &&
-        probeVideo.canPlayType(c.mime) !== '',
-    );
-
-    if (!chosen || typeof canvas.captureStream !== 'function') {
-      throw new Error('Browser cannot synthesize a playable MediaRecorder video fixture');
-    }
-
-    const stream = canvas.captureStream(15);
-    const chunks: Blob[] = [];
-    const recorder = new MediaRecorder(stream, { mimeType: chosen.mime });
-    recorder.addEventListener('dataavailable', (event) => {
-      if (event.data.size > 0) {
-        chunks.push(event.data);
-      }
-    });
-
-    const stopped = new Promise<void>((resolve, reject) => {
-      recorder.addEventListener('stop', () => resolve(), { once: true });
-      recorder.addEventListener('error', () => reject(new Error('MediaRecorder failed')), {
-        once: true,
-      });
-    });
-
-    const colors = ['#dc2626', '#16a34a', '#2563eb', '#d97706', '#7c3aed'];
-    let tick = 0;
-    const drawFrame = () => {
-      ctx.fillStyle = colors[tick % colors.length] ?? '#18181b';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = '#fafafa';
-      ctx.fillRect((tick * 16) % (canvas.width - 24), 48, 24, 24);
-      tick++;
-    };
-
-    drawFrame();
-    recorder.start(100);
-    const interval = window.setInterval(drawFrame, 80);
-
-    await new Promise((resolve) => window.setTimeout(resolve, 650));
-    window.clearInterval(interval);
-    recorder.stop();
-    await stopped;
-
-    for (const track of stream.getTracks()) {
-      track.stop();
-    }
-    canvas.width = 0;
-    canvas.height = 0;
-
-    const blob = new Blob(chunks, { type: chosen.mime.split(';')[0] ?? chosen.mime });
-    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
-    return {
-      bytes,
-      mimeType: blob.type,
-      name: `synthetic-clip.${chosen.ext}`,
-    };
-  });
-
-  return {
-    buffer: Buffer.from(result.bytes),
-    mimeType: result.mimeType,
-    name: result.name,
-  };
-}
+import { makePlayableVideoFixture } from './helpers/video.ts';
 
 test.describe('Video to GIF & Frames (/gif)', () => {
   test('loads a synthetic video, exports a valid GIF89a and zero-EXIF PNG/ZIP frames, and wipes cleanly', async ({
@@ -112,7 +21,7 @@ test.describe('Video to GIF & Frames (/gif)', () => {
       page.getByRole('heading', { level: 1, name: 'Video to GIF & Frames' }),
     ).toBeVisible();
 
-    const videoFixture = await makeSyntheticVideoFixture(page);
+    const videoFixture = await makePlayableVideoFixture(page);
     expect(videoFixture.buffer.byteLength).toBeGreaterThan(256);
 
     await page.getByLabel('Choose video', { exact: true }).setInputFiles({
@@ -202,7 +111,7 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     // Warm up the lazy gif.worker chunk via one online run or direct cache?
     // Load & export once online so the lazy gif.worker module is cached in suite-lazy-assets,
     // then reload offline and verify full Airplane Mode encoding + frame extraction!
-    const videoFixture = await makeSyntheticVideoFixture(page);
+    const videoFixture = await makePlayableVideoFixture(page);
 
     await page.getByLabel('Choose video', { exact: true }).setInputFiles({
       name: videoFixture.name,
@@ -221,8 +130,9 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     // Enter Airplane Mode (offline)
     await setOfflineMode(context, page, true);
 
+    const offlineExt = videoFixture.name.endsWith('.mp4') ? 'mp4' : 'webm';
     await page.getByLabel('Choose video', { exact: true }).setInputFiles({
-      name: 'offline-clip.webm',
+      name: `offline-clip.${offlineExt}`,
       mimeType: videoFixture.mimeType,
       buffer: videoFixture.buffer,
     });

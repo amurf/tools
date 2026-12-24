@@ -77,6 +77,7 @@ export function usePassportWorkbench(refs?: {
     (CanvasImageSource & { readonly width: number; readonly height: number }) | null
   >(null);
   let workingCanvasEl: HTMLCanvasElement | null = null;
+  let sourceImgUrl = '';
   const sourceNaturalWidth = ref(0);
   const sourceNaturalHeight = ref(0);
   const scaledForMobile = ref(false);
@@ -163,6 +164,10 @@ export function usePassportWorkbench(refs?: {
       releaseCanvas(workingCanvasEl);
       workingCanvasEl = null;
     }
+    if (sourceImgUrl) {
+      session.urls.revoke(sourceImgUrl);
+      sourceImgUrl = '';
+    }
     workingSource.value = null;
     stageRef.value?.releaseCanvas();
   }
@@ -199,6 +204,7 @@ export function usePassportWorkbench(refs?: {
     showDiagnostics.value = false;
 
     const tempUrl = session.urls.create(file);
+    let keepTempUrl = false;
     try {
       const img = await loadHtmlImage(tempUrl);
       if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
@@ -240,6 +246,8 @@ export function usePassportWorkbench(refs?: {
             ctx.drawImage(img, 0, 0, clamped.width, clamped.height);
             workingCanvasEl = clampedCanvas;
             workingSource.value = clampedCanvas;
+            sourceNaturalWidth.value = clamped.width;
+            sourceNaturalHeight.value = clamped.height;
             scaledForMobile.value = true;
             session.markDirty();
             return;
@@ -259,6 +267,8 @@ export function usePassportWorkbench(refs?: {
       } else {
         releaseCanvas(canvas);
         workingSource.value = img;
+        sourceImgUrl = tempUrl;
+        keepTempUrl = true;
       }
       scaledForMobile.value = false;
       session.markDirty();
@@ -266,7 +276,9 @@ export function usePassportWorkbench(refs?: {
       errorMessage.value = 'Could not open this image locally. Try a standard JPEG, PNG, or WebP.';
       showDiagnostics.value = true;
     } finally {
-      session.urls.revoke(tempUrl);
+      if (!keepTempUrl) {
+        session.urls.revoke(tempUrl);
+      }
     }
   }
 
@@ -537,15 +549,23 @@ export function usePassportWorkbench(refs?: {
     }
   }
 
+  function onWindowBlur(): void {
+    if (comparingOriginal.value) {
+      comparingOriginal.value = false;
+    }
+  }
+
   onMounted(() => {
     window.addEventListener('keydown', onWindowKeyDown);
     window.addEventListener('keyup', onWindowKeyUp);
+    window.addEventListener('blur', onWindowBlur);
     void import('@suite/engine-image').catch(() => undefined);
   });
 
   onBeforeUnmount(() => {
     window.removeEventListener('keydown', onWindowKeyDown);
     window.removeEventListener('keyup', onWindowKeyUp);
+    window.removeEventListener('blur', onWindowBlur);
     revokeLastExport();
     releaseWorkingSource();
   });
@@ -570,6 +590,8 @@ export function usePassportWorkbench(refs?: {
     showCropMarks,
     includeGap,
     exporting,
+    lastExportUrl,
+    lastExportName,
     lastExportFile,
     mobileInspectorOpen,
     showShortcuts,

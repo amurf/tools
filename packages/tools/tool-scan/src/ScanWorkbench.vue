@@ -95,7 +95,7 @@ const {
         title="Drop document or receipt photos"
         description="Paste, pick from gallery, or add multiple pages for one PDF."
         formats="JPEG · PNG · WebP"
-        accept="image/jpeg,image/png,image/webp"
+        accept=".jpg,.jpeg,.png,.webp,image/*"
         multiple
         enable-paste
         :disabled="processing"
@@ -316,6 +316,9 @@ const {
         </a>
 
         <ActionExportBar
+          :download-url="exportedUrl"
+          :download-name="exportedName"
+          :download-label="exportedName ? `Download ${exportedName}` : 'Download'"
           :share-file="exportedFile"
           clear-label="Reset"
           :disabled="processing"

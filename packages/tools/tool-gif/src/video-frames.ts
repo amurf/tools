@@ -14,6 +14,13 @@ export interface VideoSourceLike {
   removeEventListener(type: string, listener: () => void): void;
 }
 
+export interface VideoLoadableLike extends VideoSourceLike {
+  muted: boolean;
+  playsInline: boolean;
+  preload: string;
+  src: string;
+}
+
 export interface VideoCanvasHandle {
   readonly getWidth: () => number;
   readonly getHeight: () => number;
@@ -117,26 +124,40 @@ function createBrowserVideoCanvas(width: number, height: number): VideoCanvasHan
   };
 }
 
+const DEFAULT_METADATA_TIMEOUT_MS = 15_000;
+const DEFAULT_SEEK_TIMEOUT_MS = 5_000;
+
+export interface VideoTimingOptions {
+  readonly timeoutMs?: number;
+}
+
 /**
  * Loads a local video ObjectURL into a video element and resolves finite duration and dimensions.
  * Handles Chromium MediaRecorder WebM streams whose initial duration reports Infinity.
  */
 export async function loadVideoMetadata(
-  video: HTMLVideoElement,
+  video: VideoLoadableLike,
   objectUrl: string,
   signal?: AbortSignal,
+  options?: VideoTimingOptions,
 ): Promise<VideoMetadata> {
   if (signal?.aborted) {
     throw new VideoFrameError('CANCELLED', 'Video loading cancelled.');
   }
 
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_METADATA_TIMEOUT_MS;
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
 
   await new Promise<void>((resolve, reject) => {
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const cleanup = (): void => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
       video.removeEventListener('loadeddata', onLoaded);
       video.removeEventListener('loadedmetadata', onMeta);
       video.removeEventListener('error', onError);
@@ -152,7 +173,7 @@ export async function loadVideoMetadata(
       done(resolve);
     };
     const onMeta = (): void => {
-      if (video.readyState >= 2 && video.videoWidth > 0) {
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
         done(resolve);
       }
     };
@@ -174,6 +195,16 @@ export async function loadVideoMetadata(
     video.addEventListener('loadedmetadata', onMeta);
     video.addEventListener('error', onError);
     signal?.addEventListener('abort', onAbort);
+    timer = setTimeout(() => {
+      done(() =>
+        reject(
+          new VideoFrameError(
+            'UNSUPPORTED_VIDEO',
+            'Timed out while reading video metadata. Your browser may not support this video format or codec.',
+          ),
+        ),
+      );
+    }, timeoutMs);
 
     video.src = objectUrl;
     video.load();
@@ -181,20 +212,74 @@ export async function loadVideoMetadata(
 
   // Resolve Infinity duration common in MediaRecorder WebM files
   if (!Number.isFinite(video.duration)) {
-    await new Promise<void>((resolve) => {
+    if (signal?.aborted) {
+      throw new VideoFrameError('CANCELLED', 'Video loading cancelled.');
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let probeTimer: ReturnType<typeof setTimeout> | null = null;
+
       const onDurationOrSeek = (): void => {
+        if (Number.isFinite(video.duration) && video.duration > 0) {
+          done(resolve);
+        }
+      };
+      const onProbeError = (): void => {
+        done(() =>
+          reject(
+            new VideoFrameError(
+              'UNSUPPORTED_VIDEO',
+              'Could not determine video duration. Your browser may not support this video codec.',
+            ),
+          ),
+        );
+      };
+      const onProbeAbort = (): void => {
+        done(() => reject(new VideoFrameError('CANCELLED', 'Video loading cancelled.')));
+      };
+      const cleanup = (): void => {
+        if (probeTimer !== null) {
+          clearTimeout(probeTimer);
+          probeTimer = null;
+        }
         video.removeEventListener('durationchange', onDurationOrSeek);
         video.removeEventListener('timeupdate', onDurationOrSeek);
         video.removeEventListener('seeked', onDurationOrSeek);
-        resolve();
+        video.removeEventListener('error', onProbeError);
+        signal?.removeEventListener('abort', onProbeAbort);
       };
+      const done = (fn: () => void): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        fn();
+      };
+
       video.addEventListener('durationchange', onDurationOrSeek);
       video.addEventListener('timeupdate', onDurationOrSeek);
       video.addEventListener('seeked', onDurationOrSeek);
-      video.currentTime = 1e6;
+      video.addEventListener('error', onProbeError);
+      signal?.addEventListener('abort', onProbeAbort);
+      probeTimer = setTimeout(() => {
+        done(() =>
+          reject(
+            new VideoFrameError('UNSUPPORTED_VIDEO', 'Timed out while determining video duration.'),
+          ),
+        );
+      }, timeoutMs);
+
+      try {
+        video.currentTime = 1e6;
+      } catch {
+        onProbeError();
+      }
     });
+
     if (Number.isFinite(video.duration) && video.duration > 0) {
-      await seekVideoToTime(video, 0, signal);
+      await seekVideoToTime(video, 0, signal, {
+        timeoutMs: Math.min(timeoutMs, DEFAULT_SEEK_TIMEOUT_MS),
+      });
     }
   }
 
@@ -219,11 +304,13 @@ export async function seekVideoToTime(
   video: VideoSourceLike,
   timeSeconds: number,
   signal?: AbortSignal,
+  options?: VideoTimingOptions,
 ): Promise<void> {
   if (signal?.aborted) {
     throw new VideoFrameError('CANCELLED', 'Video seek cancelled.');
   }
 
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_SEEK_TIMEOUT_MS;
   const maxTarget =
     Number.isFinite(video.duration) && video.duration > 0
       ? Math.max(0, video.duration - 0.001)
@@ -236,7 +323,12 @@ export async function seekVideoToTime(
 
   await new Promise<void>((resolve, reject) => {
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const cleanup = (): void => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
       video.removeEventListener('seeked', onSeeked);
       video.removeEventListener('error', onError);
       signal?.removeEventListener('abort', onAbort);
@@ -256,6 +348,15 @@ export async function seekVideoToTime(
     video.addEventListener('seeked', onSeeked);
     video.addEventListener('error', onError);
     signal?.addEventListener('abort', onAbort);
+    timer = setTimeout(() => {
+      if (video.readyState >= 2) {
+        done(resolve);
+      } else {
+        done(() =>
+          reject(new VideoFrameError('SEEK_FAILED', 'Timed out while seeking video frame.')),
+        );
+      }
+    }, timeoutMs);
 
     video.currentTime = clamped;
   });

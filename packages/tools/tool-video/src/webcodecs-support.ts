@@ -1,7 +1,7 @@
 export const WEBCODECS_UNSUPPORTED_NOTICE =
   'Requires WebCodecs (supported in Chrome, Safari 26+, and desktop Firefox).';
 
-export type SupportedVideoCodec = 'avc' | 'vp9' | 'vp8';
+export type SupportedVideoCodec = 'avc' | 'vp9';
 export type SupportedAudioCodec = 'aac' | 'opus';
 
 interface VideoEncoderStaticLike {
@@ -36,9 +36,8 @@ const VIDEO_CODEC_PROBES: readonly {
   readonly codec: SupportedVideoCodec;
   readonly codecStrings: readonly string[];
 }[] = [
-  { codec: 'avc', codecStrings: ['avc1.42001f', 'avc1.4d001f', 'avc1.640028'] },
+  { codec: 'avc', codecStrings: ['avc1.42001f', 'avc1.4d001f', 'avc1.640028', 'avc1.640033'] },
   { codec: 'vp9', codecStrings: ['vp09.00.10.08'] },
-  { codec: 'vp8', codecStrings: ['vp8'] },
 ];
 
 const AUDIO_CODEC_PROBES: readonly {

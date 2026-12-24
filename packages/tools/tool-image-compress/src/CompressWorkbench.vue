@@ -110,6 +110,7 @@ const zipBuilding = ref(false);
 const zipDownloadUrl = ref('');
 
 let cancelRequested = false;
+let currentRunId = 0;
 let itemSeq = 0;
 let qualityDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -162,8 +163,11 @@ function setFormatChoice(next: string): void {
 
 function setPreset(next: string): void {
   if (next === 'small' || next === 'balanced' || next === 'high') {
+    if (qualityDebounceTimer !== null) {
+      clearTimeout(qualityDebounceTimer);
+      qualityDebounceTimer = null;
+    }
     quality.value = QUALITY_PRESET_VALUES[next];
-    void compressAllItems();
   }
 }
 
@@ -243,6 +247,12 @@ async function handleFilesPicked(files: File[]): Promise<void> {
 async function compressAllItems(): Promise<void> {
   if (items.value.length === 0 || blockedByGuardrail.value) return;
 
+  if (qualityDebounceTimer !== null) {
+    clearTimeout(qualityDebounceTimer);
+    qualityDebounceTimer = null;
+  }
+
+  const runId = ++currentRunId;
   cancelRequested = false;
   codecRunner.cancel();
   revokeZipUrl();
@@ -258,11 +268,11 @@ async function compressAllItems(): Promise<void> {
   const device = detectDeviceProfile();
   const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
   const total = items.value.length;
-  let currentFormatLabel = 'IMAGE';
+  let failedCount = 0;
 
   try {
     for (let i = 0; i < total; i++) {
-      if (cancelRequested) break;
+      if (cancelRequested || runId !== currentRunId) return;
       const item = items.value[i];
       if (!item) continue;
 
@@ -270,77 +280,104 @@ async function compressAllItems(): Promise<void> {
       item.errorMessage = '';
       statusLabel.value = `Optimizing ${i + 1} of ${total}…`;
 
-      const targetFormat = resolveOutputFormat(formatChoice.value, item.file.type);
-      currentFormatLabel = targetFormat.toUpperCase();
-      const decoded = await decodeImageToRgba(item.file, maxWidth, maxHeight, device);
-      if (cancelRequested) break;
+      const targetFormat = resolveOutputFormat(formatChoice.value, item.file.type, item.file.name);
+      const currentFormatLabel = targetFormat.toUpperCase();
 
-      const encoded = await codecRunner.encode({
-        rgba: decoded.rgba,
-        width: decoded.targetWidth,
-        height: decoded.targetHeight,
-        format: targetFormat,
-        quality: quality.value,
-        allowNativeFallback: isOffline,
-      });
+      try {
+        const decoded = await decodeImageToRgba(item.file, maxWidth, maxHeight, device);
+        if (cancelRequested || runId !== currentRunId) return;
 
-      if (cancelRequested) break;
+        const encoded = await codecRunner.encode({
+          rgba: decoded.rgba,
+          width: decoded.targetWidth,
+          height: decoded.targetHeight,
+          format: targetFormat,
+          quality: quality.value,
+          allowNativeFallback: isOffline,
+        });
 
-      if (item.outputUrl) {
-        session.urls.revoke(item.outputUrl);
+        if (cancelRequested || runId !== currentRunId) return;
+
+        if (item.outputUrl) {
+          session.urls.revoke(item.outputUrl);
+        }
+
+        const outputName = buildCompressedFilename(item.file.name, targetFormat);
+        item.outputUrl = session.urls.create(encoded.blob);
+        item.outputBlob = encoded.blob;
+        item.outputFile = new File([encoded.blob], outputName, { type: encoded.mime });
+        item.outputName = outputName;
+        item.outputBytes = encoded.bytes.byteLength;
+        item.outputWidth = encoded.width;
+        item.outputHeight = encoded.height;
+        item.outputMime = encoded.mime;
+        item.usedNativeFallback = encoded.usedNativeFallback;
+        if (encoded.usedNativeFallback) {
+          nativeFallbackNotice.value = true;
+        }
+        item.status = 'done';
+      } catch (itemError: unknown) {
+        if (runId !== currentRunId) return;
+        if (itemError instanceof ImageCompressError) {
+          if (itemError.code === 'CANCELLED') {
+            return;
+          }
+          if (itemError.code === 'CANVAS_LIMIT_EXCEEDED') {
+            item.status = 'error';
+            item.errorMessage = itemError.message;
+            fatalGuardrailMessage.value = itemError.message;
+            return;
+          }
+          if (itemError.code === 'WASM_UNAVAILABLE') {
+            if (!unavailableOfflineFormats.value.includes(currentFormatLabel)) {
+              unavailableOfflineFormats.value = [
+                ...unavailableOfflineFormats.value,
+                currentFormatLabel,
+              ];
+            }
+          }
+          item.status = 'error';
+          item.errorMessage = itemError.message;
+          errorMessage.value = itemError.message;
+          errorCode.value = itemError.code;
+        } else {
+          item.status = 'error';
+          item.errorMessage = 'Could not decode or optimize this image locally.';
+          errorMessage.value =
+            itemError instanceof Error && itemError.message
+              ? itemError.message
+              : 'Unexpected error optimizing image locally.';
+          errorCode.value = 'COMPRESS_FAILED';
+          showDiagnostics.value = true;
+        }
+        failedCount += 1;
       }
 
-      const outputName = buildCompressedFilename(item.file.name, targetFormat);
-      item.outputUrl = session.urls.create(encoded.blob);
-      item.outputBlob = encoded.blob;
-      item.outputFile = new File([encoded.blob], outputName, { type: encoded.mime });
-      item.outputName = outputName;
-      item.outputBytes = encoded.bytes.byteLength;
-      item.outputWidth = encoded.width;
-      item.outputHeight = encoded.height;
-      item.outputMime = encoded.mime;
-      item.usedNativeFallback = encoded.usedNativeFallback;
-      if (encoded.usedNativeFallback) {
-        nativeFallbackNotice.value = true;
-      }
-      item.status = 'done';
-
+      if (runId !== currentRunId) return;
       processingProgress.value = Math.round(((i + 1) / total) * 100);
+    }
+
+    if (runId !== currentRunId) return;
+    if (failedCount > 0 && completedItems.value.length > 0 && total > 1) {
+      errorMessage.value = `${failedCount} of ${total} images failed to optimize; the remaining ${completedItems.value.length} are ready.`;
     }
     if (!cancelRequested && items.value.some((it) => it.status === 'done')) {
       session.markDirty();
     }
-  } catch (error: unknown) {
-    if (error instanceof ImageCompressError) {
-      if (error.code === 'CANCELLED') {
-        return;
-      }
-      if (error.code === 'CANVAS_LIMIT_EXCEEDED') {
-        fatalGuardrailMessage.value = error.message;
-        return;
-      }
-      if (error.code === 'WASM_UNAVAILABLE') {
-        if (!unavailableOfflineFormats.value.includes(currentFormatLabel)) {
-          unavailableOfflineFormats.value = [
-            ...unavailableOfflineFormats.value,
-            currentFormatLabel,
-          ];
-        }
-      }
-      errorMessage.value = error.message;
-      errorCode.value = error.code;
-    } else {
-      errorMessage.value = 'Unexpected error optimizing image locally.';
-      errorCode.value = 'COMPRESS_FAILED';
-      showDiagnostics.value = true;
-    }
   } finally {
-    processing.value = false;
-    processingProgress.value = null;
+    if (runId === currentRunId) {
+      processing.value = false;
+      processingProgress.value = null;
+    }
   }
 }
 
 function handleCancel(): void {
+  if (qualityDebounceTimer !== null) {
+    clearTimeout(qualityDebounceTimer);
+    qualityDebounceTimer = null;
+  }
+  currentRunId += 1;
   cancelRequested = true;
   codecRunner.cancel();
   processing.value = false;
@@ -354,6 +391,11 @@ function handleAcceptGuardrail(): void {
 }
 
 function handleClearAll(): void {
+  if (qualityDebounceTimer !== null) {
+    clearTimeout(qualityDebounceTimer);
+    qualityDebounceTimer = null;
+  }
+  currentRunId += 1;
   cancelRequested = true;
   codecRunner.cancel();
   processing.value = false;
@@ -474,7 +516,7 @@ useKeyboardShortcuts(() => [
     <FileDropzone
       title="Drop images to optimize or convert"
       formats="JPEG · PNG · WebP · Paste ⌘V"
-      accept="image/jpeg,image/png,image/webp"
+      accept=".jpg,.jpeg,.png,.webp,image/*"
       multiple
       enable-paste
       button-label="Choose images"
@@ -744,7 +786,7 @@ useKeyboardShortcuts(() => [
         <div class="py-2.5">
           <FileDropzone
             title="Add more images"
-            accept="image/jpeg,image/png,image/webp"
+            accept=".jpg,.jpeg,.png,.webp,image/*"
             multiple
             compact
             button-label="Add images"

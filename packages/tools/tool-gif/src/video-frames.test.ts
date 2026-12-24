@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   buildStillFramesZip,
   captureStillFrame,
+  loadVideoMetadata,
   releaseVideoElement,
   sampleVideoFramesRgba,
   seekVideoToTime,
+  VideoFrameError,
   type VideoCanvasHandle,
+  type VideoLoadableLike,
   type VideoSourceLike,
 } from './video-frames.ts';
 
@@ -78,6 +81,213 @@ describe('seekVideoToTime and releaseVideoElement', () => {
     expect(removeAttribute).toHaveBeenCalledWith('src');
     expect(load).toHaveBeenCalledTimes(1);
     expect(getSrc()).toBe('');
+  });
+
+  it('resolves seekVideoToTime cleanly on timeout when readyState >= 2 (same decoded frame)', async () => {
+    const listeners = new Map<string, Set<() => void>>();
+    const video: VideoSourceLike = {
+      duration: 5,
+      videoWidth: 640,
+      videoHeight: 360,
+      readyState: 4,
+      currentTime: 0,
+      pause: vi.fn(),
+      load: vi.fn(),
+      removeAttribute: vi.fn(),
+      addEventListener(type: string, listener: () => void) {
+        const set = listeners.get(type) ?? new Set();
+        set.add(listener);
+        listeners.set(type, set);
+      },
+      removeEventListener(type: string, listener: () => void) {
+        listeners.get(type)?.delete(listener);
+      },
+    };
+
+    await seekVideoToTime(video, 1.25, undefined, { timeoutMs: 20 });
+    expect(video.currentTime).toBe(1.25);
+    expect(listeners.get('seeked')?.size ?? 0).toBe(0);
+    expect(listeners.get('error')?.size ?? 0).toBe(0);
+  });
+
+  it('rejects seekVideoToTime with SEEK_FAILED on timeout when readyState < 2', async () => {
+    const listeners = new Map<string, Set<() => void>>();
+    const video: VideoSourceLike = {
+      duration: 5,
+      videoWidth: 640,
+      videoHeight: 360,
+      readyState: 1,
+      currentTime: 0,
+      pause: vi.fn(),
+      load: vi.fn(),
+      removeAttribute: vi.fn(),
+      addEventListener(type: string, listener: () => void) {
+        const set = listeners.get(type) ?? new Set();
+        set.add(listener);
+        listeners.set(type, set);
+      },
+      removeEventListener(type: string, listener: () => void) {
+        listeners.get(type)?.delete(listener);
+      },
+    };
+
+    await expect(seekVideoToTime(video, 1.25, undefined, { timeoutMs: 20 })).rejects.toMatchObject({
+      name: 'VideoFrameError',
+      code: 'SEEK_FAILED',
+    });
+    expect(listeners.get('seeked')?.size ?? 0).toBe(0);
+    expect(listeners.get('error')?.size ?? 0).toBe(0);
+  });
+});
+
+interface MockMediaElement extends VideoLoadableLike {
+  emit(type: string): void;
+  listenerCount(type: string): number;
+}
+
+function createMockMediaElement(opts: {
+  duration: number;
+  videoWidth: number;
+  videoHeight: number;
+  readyState: number;
+  onLoad?: (el: MockMediaElement) => void;
+  onCurrentTimeSet?: (val: number, el: MockMediaElement) => void;
+}): MockMediaElement {
+  const listeners = new Map<string, Set<() => void>>();
+  let currentTimeValue = 0;
+  const el: MockMediaElement = {
+    muted: false,
+    playsInline: false,
+    preload: '',
+    src: '',
+    duration: opts.duration,
+    videoWidth: opts.videoWidth,
+    videoHeight: opts.videoHeight,
+    readyState: opts.readyState,
+    get currentTime() {
+      return currentTimeValue;
+    },
+    set currentTime(val: number) {
+      currentTimeValue = val;
+      opts.onCurrentTimeSet?.(val, el);
+    },
+    pause: vi.fn(),
+    load: vi.fn(() => {
+      opts.onLoad?.(el);
+    }),
+    removeAttribute: vi.fn(),
+    addEventListener(type: string, listener: () => void) {
+      const set = listeners.get(type) ?? new Set();
+      set.add(listener);
+      listeners.set(type, set);
+    },
+    removeEventListener(type: string, listener: () => void) {
+      listeners.get(type)?.delete(listener);
+    },
+    emit(type: string) {
+      const set = listeners.get(type);
+      if (!set) return;
+      for (const fn of Array.from(set)) {
+        fn();
+      }
+    },
+    listenerCount(type: string) {
+      return listeners.get(type)?.size ?? 0;
+    },
+  };
+  return el;
+}
+
+describe('loadVideoMetadata', () => {
+  it('resolves on loadedmetadata with videoWidth/videoHeight > 0 even when readyState is HAVE_METADATA (1)', async () => {
+    const el = createMockMediaElement({
+      duration: 3.5,
+      videoWidth: 1280,
+      videoHeight: 720,
+      readyState: 1,
+      onLoad: (m) => {
+        queueMicrotask(() => m.emit('loadedmetadata'));
+      },
+    });
+
+    const meta = await loadVideoMetadata(el, 'blob:detached-safari', undefined, { timeoutMs: 50 });
+
+    expect(meta).toEqual({ duration: 3.5, width: 1280, height: 720 });
+    expect(el.listenerCount('loadedmetadata')).toBe(0);
+    expect(el.listenerCount('loadeddata')).toBe(0);
+    expect(el.listenerCount('error')).toBe(0);
+  });
+
+  it('rejects with UNSUPPORTED_VIDEO on metadata timeout and cleans up listeners', async () => {
+    const el = createMockMediaElement({
+      duration: 0,
+      videoWidth: 0,
+      videoHeight: 0,
+      readyState: 0,
+    });
+
+    await expect(
+      loadVideoMetadata(el, 'blob:stalled', undefined, {
+        timeoutMs: 20,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof VideoFrameError && err.code === 'UNSUPPORTED_VIDEO',
+    );
+    expect(el.listenerCount('loadedmetadata')).toBe(0);
+    expect(el.listenerCount('loadeddata')).toBe(0);
+    expect(el.listenerCount('error')).toBe(0);
+  });
+
+  it('wires abort and error handling with listener cleanup into Infinity-duration WebM probe', async () => {
+    const controller = new AbortController();
+    const el = createMockMediaElement({
+      duration: Number.POSITIVE_INFINITY,
+      videoWidth: 320,
+      videoHeight: 240,
+      readyState: 1,
+      onLoad: (m) => {
+        queueMicrotask(() => m.emit('loadedmetadata'));
+      },
+      onCurrentTimeSet: () => {
+        queueMicrotask(() => controller.abort());
+      },
+    });
+
+    await expect(
+      loadVideoMetadata(el, 'blob:inf-webm', controller.signal, {
+        timeoutMs: 50,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof VideoFrameError && err.code === 'CANCELLED',
+    );
+    expect(el.listenerCount('durationchange')).toBe(0);
+    expect(el.listenerCount('timeupdate')).toBe(0);
+    expect(el.listenerCount('seeked')).toBe(0);
+    expect(el.listenerCount('error')).toBe(0);
+  });
+
+  it('rejects with UNSUPPORTED_VIDEO when Infinity-duration probe times out and cleans up listeners', async () => {
+    const el = createMockMediaElement({
+      duration: Number.POSITIVE_INFINITY,
+      videoWidth: 320,
+      videoHeight: 240,
+      readyState: 1,
+      onLoad: (m) => {
+        queueMicrotask(() => m.emit('loadedmetadata'));
+      },
+    });
+
+    await expect(
+      loadVideoMetadata(el, 'blob:inf-timeout', undefined, {
+        timeoutMs: 25,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof VideoFrameError && err.code === 'UNSUPPORTED_VIDEO',
+    );
+    expect(el.listenerCount('durationchange')).toBe(0);
+    expect(el.listenerCount('timeupdate')).toBe(0);
+    expect(el.listenerCount('seeked')).toBe(0);
+    expect(el.listenerCount('error')).toBe(0);
   });
 });
 

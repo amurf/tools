@@ -1,4 +1,7 @@
 import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import {
   BufferTarget,
@@ -7,6 +10,103 @@ import {
   Mp4OutputFormat,
   Output,
 } from '../../packages/tools/tool-video/node_modules/mediabunny/dist/modules/src/index.js';
+
+export interface PlayableVideoFixture {
+  readonly buffer: Buffer;
+  readonly mimeType: string;
+  readonly name: string;
+}
+
+const HELPERS_DIR = dirname(fileURLToPath(import.meta.url));
+const FIXTURES_DIR = resolve(HELPERS_DIR, '..', 'fixtures');
+
+/**
+ * Selects a deterministic 160x120 (~0.8s) pre-encoded video fixture (H.264 MP4 or VP8 WebM)
+ * that the active browser's <video> element decodes cleanly — works on Chromium, macOS WebKit,
+ * and Linux CI WebKit without requiring MediaRecorder or WebCodecs VideoEncoder.
+ */
+export async function makePlayableVideoFixture(page: Page): Promise<PlayableVideoFixture> {
+  const candidates: readonly {
+    readonly filePath: string;
+    readonly mimeType: string;
+    readonly name: string;
+  }[] = [
+    {
+      filePath: resolve(FIXTURES_DIR, 'clip-160x120.mp4'),
+      mimeType: 'video/mp4',
+      name: 'synthetic-clip.mp4',
+    },
+    {
+      filePath: resolve(FIXTURES_DIR, 'clip-160x120.webm'),
+      mimeType: 'video/webm',
+      name: 'synthetic-clip.webm',
+    },
+  ];
+
+  for (const candidate of candidates) {
+    const buffer = readFileSync(candidate.filePath);
+    const bytes = Array.from(buffer);
+    const playable = await page.evaluate(
+      async ({ data, mimeType }) => {
+        const blob = new Blob([new Uint8Array(data)], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = 'auto';
+        video.className = 'sr-only';
+        document.body.appendChild(video);
+
+        try {
+          return await new Promise<boolean>((resolveProbe) => {
+            let settled = false;
+            const finish = (ok: boolean): void => {
+              if (settled) return;
+              settled = true;
+              window.clearTimeout(timer);
+              video.removeEventListener('loadeddata', onReady);
+              video.removeEventListener('error', onFail);
+              resolveProbe(ok);
+            };
+            const onReady = (): void => {
+              finish(
+                video.readyState >= 2 &&
+                  video.videoWidth > 0 &&
+                  video.videoHeight > 0 &&
+                  Number.isFinite(video.duration) &&
+                  video.duration > 0,
+              );
+            };
+            const onFail = (): void => finish(false);
+            const timer = window.setTimeout(() => finish(false), 3000);
+
+            video.addEventListener('loadeddata', onReady);
+            video.addEventListener('error', onFail);
+            video.src = url;
+            video.load();
+          });
+        } finally {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+          video.remove();
+          URL.revokeObjectURL(url);
+        }
+      },
+      { data: bytes, mimeType: candidate.mimeType },
+    );
+
+    if (playable) {
+      return {
+        buffer,
+        mimeType: candidate.mimeType,
+        name: candidate.name,
+      };
+    }
+  }
+
+  throw new Error('Browser could not decode either the H.264 MP4 or VP8 WebM test video fixture.');
+}
 
 interface EncodedChunkPayload {
   readonly data: number[];

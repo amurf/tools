@@ -59,6 +59,7 @@ const {
   errorCode,
   showDiagnostics,
   toastMessage,
+  toastTone,
   outputDimensions,
   effectiveMute,
   bitratePlan,
@@ -115,8 +116,8 @@ const {
         <FileDropzone
           title="Drop a video to trim or compress"
           description="Hardware-accelerated local MP4 export — strips GPS and device metadata automatically."
-          formats=".mp4 · .mov · .webm"
-          accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm"
+          formats=".mp4 · .mov · .m4v · .webm · .mkv"
+          accept="video/*,.mp4,.mov,.m4v,.webm,.mkv"
           button-label="Choose video"
           :disabled="processing || !capabilitiesChecked"
           @files="handleFiles"
@@ -133,6 +134,14 @@ const {
         class="w-full"
         @cancel="handleCancel"
       />
+
+      <div
+        v-if="errorMessage"
+        role="alert"
+        class="w-full rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-danger"
+      >
+        {{ errorMessage }}
+      </div>
 
       <DiagnosticsBanner
         v-if="showDiagnostics && errorMessage"
@@ -199,6 +208,14 @@ const {
         @cancel="handleCancel"
         @override="guardrailAccepted = true"
       />
+
+      <div
+        v-if="errorMessage"
+        role="alert"
+        class="rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-danger"
+      >
+        {{ errorMessage }}
+      </div>
 
       <DiagnosticsBanner
         v-if="showDiagnostics && errorMessage"
@@ -284,6 +301,6 @@ const {
       </div>
     </div>
 
-    <SuiteToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
   </section>
 </template>

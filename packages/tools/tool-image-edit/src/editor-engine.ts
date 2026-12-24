@@ -520,8 +520,8 @@ export function renderEditedCanvas(
 
     bctx.save();
     bctx.translate(fullW / 2, fullH / 2);
-    bctx.rotate((state.rotation * Math.PI) / 180);
     bctx.scale(state.flipH ? -1 : 1, state.flipV ? -1 : 1);
+    bctx.rotate((state.rotation * Math.PI) / 180);
     bctx.drawImage(
       sourceImage,
       -clamped.width / 2,

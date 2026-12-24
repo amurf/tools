@@ -11,6 +11,7 @@ export const QUALITY_PRESET_VALUES: Record<QualityPreset, number> = {
 export function resolveOutputFormat(
   choice: OutputFormatChoice,
   originalMime: string,
+  originalName?: string,
 ): ResolvedImageFormat {
   if (choice !== 'keep') {
     return choice;
@@ -18,6 +19,14 @@ export function resolveOutputFormat(
   const normalized = originalMime.toLowerCase();
   if (normalized === 'image/png') return 'png';
   if (normalized === 'image/webp') return 'webp';
+  if (normalized === 'image/jpeg' || normalized === 'image/jpg') return 'jpeg';
+
+  if (originalName) {
+    const lowerName = originalName.toLowerCase();
+    if (lowerName.endsWith('.png')) return 'png';
+    if (lowerName.endsWith('.webp')) return 'webp';
+    if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'jpeg';
+  }
   return 'jpeg';
 }
 
