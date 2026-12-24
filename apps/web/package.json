@@ -11,6 +11,7 @@
   "dependencies": {
     "@suite/core": "workspace:*",
     "@suite/tool-fill": "workspace:*",
+    "@suite/tool-gif": "workspace:*",
     "@suite/tool-image-compress": "workspace:*",
     "@suite/tool-image-edit": "workspace:*",
     "@suite/tool-invoice": "workspace:*",
@@ -20,6 +21,7 @@
     "@suite/tool-pdf-to-image": "workspace:*",
     "@suite/tool-pdf-to-md": "workspace:*",
     "@suite/tool-resume": "workspace:*",
+    "@suite/tool-scan": "workspace:*",
     "@suite/tool-secret-locker": "workspace:*",
     "@suite/tool-sign": "workspace:*",
     "@suite/tool-stitch": "workspace:*",

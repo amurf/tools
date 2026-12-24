@@ -27,6 +27,11 @@ export interface GuardrailWarning {
     | 'PASSPORT_SIZE'
     | 'STITCH_COUNT'
     | 'STITCH_TOTAL_SIZE'
+    | 'SCAN_PAGES'
+    | 'SCAN_TOTAL_SIZE'
+    | 'GIF_VIDEO_SIZE'
+    | 'GIF_CLIP_DURATION'
+    | 'GIF_FRAME_COUNT'
     | 'LOCK_FILE_SIZE';
   readonly message: string;
 }
@@ -55,6 +60,8 @@ export interface GuardrailInput {
   readonly pageCount?: number;
   readonly imageWidth?: number;
   readonly imageHeight?: number;
+  readonly clipDurationSeconds?: number;
+  readonly frameCount?: number;
   readonly plaintextBytes?: number;
   readonly isLosslessMetadataOnly?: boolean;
 }
@@ -270,6 +277,51 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
         warnings.push({
           code: 'STITCH_TOTAL_SIZE',
           message: `Large total image size (> ${isMobile ? '30 MB' : '100 MB'}) may pressure browser memory.`,
+        });
+      }
+      break;
+    }
+
+    case 'scan': {
+      const maxPages = isMobile ? 12 : 30;
+      const maxBytes = (isMobile ? 30 : 100) * BYTES_PER_MB;
+      if (pageCount > maxPages) {
+        warnings.push({
+          code: 'SCAN_PAGES',
+          message: `Over ${maxPages} scanned pages will process sequentially and may pressure device memory.`,
+        });
+      }
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'SCAN_TOTAL_SIZE',
+          message: `Large photo batch (> ${isMobile ? '30 MB' : '100 MB'}) may be slow or pressure memory on this device.`,
+        });
+      }
+      break;
+    }
+
+    case 'gif': {
+      const maxBytes = (isMobile ? 50 : 200) * BYTES_PER_MB;
+      const maxSeconds = isMobile ? 10 : 20;
+      const maxFrames = isMobile ? 120 : 250;
+      const clipSeconds = input.clipDurationSeconds ?? 0;
+      const frameCount = input.frameCount ?? 0;
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'GIF_VIDEO_SIZE',
+          message: `Large video file (> ${isMobile ? '50 MB' : '200 MB'}) may pressure browser memory on this device.`,
+        });
+      }
+      if (clipSeconds > maxSeconds) {
+        warnings.push({
+          code: 'GIF_CLIP_DURATION',
+          message: `Trimmed clip exceeds ${maxSeconds}s; shorter clips produce much smaller GIFs and encode faster.`,
+        });
+      }
+      if (frameCount > maxFrames) {
+        warnings.push({
+          code: 'GIF_FRAME_COUNT',
+          message: `Clip exceeds ${maxFrames} frames; lower FPS or trim shorter to keep GIF size and RAM safe.`,
         });
       }
       break;
