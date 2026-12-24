@@ -255,4 +255,27 @@ describe('guardrail policy evaluator', () => {
     expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['PDF_SIZE', 'PDF_PAGES']);
     expect(desktopWarn.canProceedWithOverride).toBe(true);
   });
+
+  it('enforces Invoice soft thresholds (>100 line items and >5 MB logo)', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'invoice',
+        device: desktop,
+        itemCount: 100,
+        totalBytes: 5 * BYTES_PER_MB,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const warn = evaluateGuardrails({
+      toolId: 'invoice',
+      device: mobileIos,
+      itemCount: 101,
+      totalBytes: 5 * BYTES_PER_MB + 1,
+    });
+    expect(warn.softWarnings.map((w) => w.code)).toEqual([
+      'INVOICE_LINE_ITEMS',
+      'INVOICE_LOGO_SIZE',
+    ]);
+    expect(warn.canProceedWithOverride).toBe(true);
+  });
 });

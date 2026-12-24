@@ -31,15 +31,22 @@ describe('tools registry and canonical Tool Categories', () => {
 
   it('groups registered Tools into non-empty canonical categories and omits empty categories', () => {
     const groups = groupToolsByCategory();
-    expect(groups.map((group) => group.category.id)).toEqual(['pdf', 'images', 'privacy']);
+    expect(groups.map((group) => group.category.id)).toEqual([
+      'pdf',
+      'documents',
+      'images',
+      'privacy',
+    ]);
     expect(groups.map((group) => group.category.label)).toEqual([
       'PDF',
+      'Documents & Text',
       'Images & Photos',
       'Privacy & Security',
     ]);
     expect(groups[0]?.tools.map((t) => t.id)).toEqual(['pdf', 'pdf-to-image', 'pdf-to-md', 'sign']);
-    expect(groups[1]?.tools.map((t) => t.id)).toEqual(['compress', 'edit']);
-    expect(groups[2]?.tools.map((t) => t.id)).toEqual(['lock']);
+    expect(groups[1]?.tools.map((t) => t.id)).toEqual(['invoice']);
+    expect(groups[2]?.tools.map((t) => t.id)).toEqual(['compress', 'edit']);
+    expect(groups[3]?.tools.map((t) => t.id)).toEqual(['lock']);
   });
 
   it('preserves canonical category order regardless of input order when all 5 categories are populated', () => {
@@ -69,6 +76,7 @@ describe('tools registry and canonical Tool Categories', () => {
       '/pdf-to-image',
       '/pdf-to-md',
       '/sign',
+      '/invoice',
       '/compress',
       '/edit',
       '/lock',
@@ -79,8 +87,10 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getRouteTitle('/pdf-to-image')).toBe(`PDF to Image · ${SUITE_NAME}`);
     expect(getRouteTitle('/pdf-to-md')).toBe(`PDF to Markdown · ${SUITE_NAME}`);
     expect(getRouteTitle('/sign')).toBe(`PDF Signer & Date Stamper · ${SUITE_NAME}`);
+    expect(getRouteTitle('/invoice')).toBe(`Invoice & Receipt Generator · ${SUITE_NAME}`);
     expect(getRouteTitle('/unknown')).toBe(SUITE_NAME);
     expect(getToolById('sign').category).toBe('pdf');
+    expect(getToolById('invoice').category).toBe('documents');
     expect(getToolById('lock').category).toBe('privacy');
     expect(getToolById('pdf-to-image').category).toBe('pdf');
     expect(getToolById('pdf-to-md').category).toBe('pdf');
