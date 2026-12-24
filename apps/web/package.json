@@ -1,0 +1,30 @@
+{
+  "name": "@suite/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite-ssg build",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@suite/core": "workspace:*",
+    "@suite/tool-image-compress": "workspace:*",
+    "@suite/tool-image-edit": "workspace:*",
+    "@suite/tool-pdf": "workspace:*",
+    "@suite/tool-secret-locker": "workspace:*",
+    "@suite/ui": "workspace:*",
+    "vue": "^3.5.48",
+    "vue-router": "^4.6.5",
+    "workbox-window": "^7.4.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.5",
+    "vite-plugin-pwa": "^2.0.0",
+    "vite-ssg": "^29.1.0"
+  }
+}

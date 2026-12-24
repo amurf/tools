@@ -1,0 +1,123 @@
+:root {
+  color-scheme: light dark;
+  --suite-canvas: #fafafa;
+  --suite-surface: #ffffff;
+  --suite-surface-subtle: #f4f4f5;
+  --suite-border: #e4e4e7;
+  --suite-border-strong: #d4d4d8;
+  --suite-ink: #09090b;
+  --suite-ink-secondary: #52525b;
+  --suite-ink-muted: #52525b;
+  --suite-accent: #18181b;
+  --suite-accent-ink: #fafafa;
+  --suite-accent-hover: #27272a;
+  --suite-focus: #18181b;
+  --suite-success: #15803d;
+  --suite-warning: #b45309;
+  --suite-danger: #b91c1c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --suite-canvas: #0e0f11;
+    --suite-surface: #16181d;
+    --suite-surface-subtle: #1e2028;
+    --suite-border: #272932;
+    --suite-border-strong: #373a47;
+    --suite-ink: #f4f4f5;
+    --suite-ink-secondary: #a1a1aa;
+    --suite-ink-muted: #9395a0;
+    --suite-accent: #f4f4f5;
+    --suite-accent-ink: #0e0f11;
+    --suite-accent-hover: #e4e4e7;
+    --suite-focus: #f4f4f5;
+    --suite-success: #4ade80;
+    --suite-warning: #fbbf24;
+    --suite-danger: #f87171;
+  }
+}
+
+@theme {
+  --font-sans: 'Geist Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+
+  --color-canvas: var(--suite-canvas);
+  --color-surface: var(--suite-surface);
+  --color-surface-subtle: var(--suite-surface-subtle);
+  --color-border: var(--suite-border);
+  --color-border-strong: var(--suite-border-strong);
+  --color-ink: var(--suite-ink);
+  --color-ink-secondary: var(--suite-ink-secondary);
+  --color-ink-muted: var(--suite-ink-muted);
+  --color-accent: var(--suite-accent);
+  --color-accent-ink: var(--suite-accent-ink);
+  --color-accent-hover: var(--suite-accent-hover);
+  --color-success: var(--suite-success);
+  --color-warning: var(--suite-warning);
+  --color-danger: var(--suite-danger);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--suite-canvas);
+    color: var(--suite-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--suite-canvas);
+    color: var(--suite-ink);
+  }
+
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  [tabindex] {
+    transition-property: color, background-color, border-color, opacity;
+    transition-duration: 140ms;
+    transition-timing-function: ease-out;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--suite-focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  code,
+  kbd,
+  pre {
+    font-family: var(--font-mono);
+  }
+}
+
+.suite-safe-shell {
+  min-height: 100dvh;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+.suite-touch-target {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

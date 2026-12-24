@@ -1,0 +1,94 @@
+<script setup lang="ts">
+import { useId } from 'vue';
+import { SUITE_NAME, SUITE_REPO_URL, SUITE_SPONSORS_URL } from '@suite/core';
+import { usePwaState } from '../pwa.ts';
+
+const { canInstall, promptInstall } = usePwaState();
+
+const privacyHeadingId = useId();
+const ossHeadingId = useId();
+const supportHeadingId = useId();
+</script>
+
+<template>
+  <article class="mx-auto w-full max-w-xl py-6 sm:py-10">
+    <header class="mb-10">
+      <h1 class="text-2xl font-medium tracking-tight text-ink">About {{ SUITE_NAME }}</h1>
+      <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
+        A minimalist set of local-only browser tools. Everything runs on your device with no
+        accounts, no analytics, and no remote servers.
+      </p>
+    </header>
+
+    <div class="space-y-8">
+      <section :aria-labelledby="privacyHeadingId" class="border-t border-border pt-6">
+        <h2 :id="privacyHeadingId" class="text-base font-medium text-ink">How it's private</h2>
+        <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
+          Every tool executes 100% client-side in your browser and writes zero data to
+          <code class="text-xs text-ink">localStorage</code>,
+          <code class="text-xs text-ink">sessionStorage</code>, or
+          <code class="text-xs text-ink">IndexedDB</code>. A strict zero-egress Content Security
+          Policy blocks external network calls by default.
+        </p>
+        <ol class="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-ink-secondary">
+          <li>
+            Open your browser's
+            <strong class="font-medium text-ink">DevTools Network tab</strong> while using any tool
+            and confirm zero requests leave this origin.
+          </li>
+          <li>
+            Turn on <strong class="font-medium text-ink">Airplane Mode</strong> (or set DevTools to
+            Offline) after loading once—cached pages and tools continue to run locally.
+          </li>
+        </ol>
+      </section>
+
+      <section :aria-labelledby="ossHeadingId" class="border-t border-border pt-6">
+        <h2 :id="ossHeadingId" class="text-base font-medium text-ink">Open source</h2>
+        <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
+          The source code is published under the
+          <strong class="font-medium text-ink">MIT License</strong> so you can inspect, audit, or
+          self-host the entire Suite.
+        </p>
+        <div class="mt-3">
+          <a
+            :href="SUITE_REPO_URL"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="suite-touch-target inline-flex items-center text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink"
+          >
+            View repository on GitHub ↗
+          </a>
+        </div>
+      </section>
+
+      <section :aria-labelledby="supportHeadingId" class="border-t border-border pt-6">
+        <h2 :id="supportHeadingId" class="text-base font-medium text-ink">Support</h2>
+        <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
+          Free and ad-free forever. If these tools save you time, optional sponsorship helps cover
+          maintenance and hosting.
+        </p>
+        <div class="mt-3">
+          <a
+            :href="SUITE_SPONSORS_URL"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="suite-touch-target inline-flex items-center text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink"
+          >
+            Sponsor on GitHub ↗
+          </a>
+        </div>
+      </section>
+
+      <div v-if="canInstall" class="border-t border-border pt-6">
+        <button
+          type="button"
+          class="suite-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-accent px-4 text-sm font-medium text-accent-ink hover:bg-accent-hover cursor-pointer"
+          @click="promptInstall"
+        >
+          Install {{ SUITE_NAME }}
+        </button>
+      </div>
+    </div>
+  </article>
+</template>

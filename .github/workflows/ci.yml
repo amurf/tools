@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.8.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format check (Oxfmt)
+        run: pnpm fmt:check
+
+      - name: Lint & boundary checks (Oxlint)
+        run: pnpm lint
+
+      - name: Typecheck (vue-tsc)
+        run: pnpm typecheck
+
+      - name: Unit tests (Vitest + Testing Library)
+        run: pnpm test:unit
+
+      - name: Workspace manifest boundary gate
+        run: pnpm check:boundaries
+
+      - name: License gate
+        run: pnpm check:licenses
+
+      - name: Production static build (vite-ssg)
+        run: pnpm build
+
+      - name: Bundle budget & zero inline script gate
+        run: pnpm check:bundle
+
+      - name: Install Playwright Chromium & WebKit
+        run: pnpm exec playwright install --with-deps chromium webkit
+
+      - name: Playwright privacy, header & offline E2E gate
+        run: pnpm test:e2e
