@@ -1,0 +1,204 @@
+import type { ToolId } from './tools.ts';
+
+export const BYTES_PER_MB = 1024 * 1024;
+export const IOS_MAX_CANVAS_PIXELS = 16_777_216; // 4096 x 4096
+export const MOBILE_EDIT_MAX_EDGE_PX = 4096;
+export const LOCK_FRAGMENT_MAX_BYTES = 4096;
+export const EDIT_LOSSLESS_MAX_BYTES = 50 * BYTES_PER_MB;
+
+export interface DeviceProfile {
+  readonly isMobile: boolean;
+  readonly isIosSafari: boolean;
+}
+
+export interface GuardrailWarning {
+  readonly code:
+    | 'PDF_SIZE'
+    | 'PDF_PAGES'
+    | 'COMPRESS_COUNT'
+    | 'COMPRESS_TOTAL_SIZE'
+    | 'EDIT_MEGAPIXELS'
+    | 'EDIT_SIZE'
+    | 'LOCK_FILE_SIZE';
+  readonly message: string;
+}
+
+export interface GuardrailFatalFlags {
+  readonly exceedsIosCanvasLimit: boolean;
+  readonly shouldClampCanvasEdge: boolean;
+  readonly clampMaxEdgePx: number | null;
+  readonly useArmoredTextBlock: boolean;
+  readonly exceedsLosslessBypassLimit: boolean;
+}
+
+export interface GuardrailResult {
+  readonly softWarnings: readonly GuardrailWarning[];
+  readonly hasSoftWarning: boolean;
+  readonly fatalFlags: GuardrailFatalFlags;
+  readonly canProceedWithOverride: boolean;
+}
+
+export interface GuardrailInput {
+  readonly toolId: ToolId;
+  readonly device: DeviceProfile;
+  readonly totalBytes?: number;
+  readonly fileCount?: number;
+  readonly pageCount?: number;
+  readonly imageWidth?: number;
+  readonly imageHeight?: number;
+  readonly plaintextBytes?: number;
+  readonly isLosslessMetadataOnly?: boolean;
+}
+
+export function detectDeviceProfile(env?: {
+  readonly userAgent?: string;
+  readonly viewportWidth?: number;
+  readonly coarsePointer?: boolean;
+}): DeviceProfile {
+  const ua = env?.userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  const width = env?.viewportWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 1280);
+  const coarsePointer =
+    env?.coarsePointer ??
+    (typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches);
+
+  const isIosUa =
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (/Macintosh/i.test(ua) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
+  const isSafariUa = /Safari/i.test(ua) && !/Chrome|CriOS|FxiOS|Edg/i.test(ua);
+  const isIosSafari = isIosUa && (isSafariUa || /AppleWebKit/i.test(ua));
+  const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  const isMobile = isMobileUa || isIosUa || (width > 0 && width < 768) || coarsePointer;
+
+  return {
+    isMobile,
+    isIosSafari,
+  };
+}
+
+function computePixels(width?: number, height?: number): number {
+  if (!width || !height || width <= 0 || height <= 0) {
+    return 0;
+  }
+  return width * height;
+}
+
+/**
+ * Evaluates SPEC §5.1 soft amber guardrail warnings and browser-fatal technical flags.
+ */
+export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
+  const warnings: GuardrailWarning[] = [];
+  const totalBytes = input.totalBytes ?? 0;
+  const fileCount = input.fileCount ?? 0;
+  const pageCount = input.pageCount ?? 0;
+  const pixels = computePixels(input.imageWidth, input.imageHeight);
+  const maxEdge = Math.max(input.imageWidth ?? 0, input.imageHeight ?? 0);
+  const { isMobile, isIosSafari } = input.device;
+
+  let exceedsIosCanvasLimit = false;
+  let shouldClampCanvasEdge = false;
+  let clampMaxEdgePx: number | null = null;
+  let useArmoredTextBlock = false;
+  let exceedsLosslessBypassLimit = false;
+
+  switch (input.toolId) {
+    case 'pdf': {
+      const maxBytes = (isMobile ? 25 : 100) * BYTES_PER_MB;
+      const maxPages = isMobile ? 40 : 150;
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'PDF_SIZE',
+          message: `Large PDF input (> ${isMobile ? '25 MB' : '100 MB'}) may be slow or exhaust memory on this device.`,
+        });
+      }
+      if (pageCount > maxPages) {
+        warnings.push({
+          code: 'PDF_PAGES',
+          message: `Document has over ${maxPages} pages; processing runs sequentially to protect memory.`,
+        });
+      }
+      if (isMobile && pixels > IOS_MAX_CANVAS_PIXELS) {
+        exceedsIosCanvasLimit = true;
+      }
+      break;
+    }
+
+    case 'compress': {
+      const maxImages = isMobile ? 20 : 50;
+      const maxBytes = (isMobile ? 50 : 250) * BYTES_PER_MB;
+      if (fileCount > maxImages) {
+        warnings.push({
+          code: 'COMPRESS_COUNT',
+          message: `Large batch (> ${maxImages} images) will process one at a time and may take a moment.`,
+        });
+      }
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'COMPRESS_TOTAL_SIZE',
+          message: `Large total batch size (> ${isMobile ? '50 MB' : '250 MB'}) may pressure browser memory.`,
+        });
+      }
+      if ((isIosSafari || isMobile) && pixels > IOS_MAX_CANVAS_PIXELS) {
+        exceedsIosCanvasLimit = true;
+      }
+      break;
+    }
+
+    case 'edit': {
+      const maxPixels = (isMobile ? 12 : 40) * 1_000_000;
+      const maxBytes = (isMobile ? 20 : 50) * BYTES_PER_MB;
+      if (pixels > maxPixels) {
+        warnings.push({
+          code: 'EDIT_MEGAPIXELS',
+          message: `High-resolution image (> ${isMobile ? '12 MP' : '40 MP'}) may require scaling on this device.`,
+        });
+      }
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'EDIT_SIZE',
+          message: `Large image file (> ${isMobile ? '20 MB' : '50 MB'}) may pressure browser memory.`,
+        });
+      }
+      if (input.isLosslessMetadataOnly) {
+        if (totalBytes > EDIT_LOSSLESS_MAX_BYTES) {
+          exceedsLosslessBypassLimit = true;
+        }
+      } else if (isMobile && maxEdge > MOBILE_EDIT_MAX_EDGE_PX) {
+        shouldClampCanvasEdge = true;
+        clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
+      }
+      if (!input.isLosslessMetadataOnly && isIosSafari && pixels > IOS_MAX_CANVAS_PIXELS) {
+        exceedsIosCanvasLimit = true;
+      }
+      break;
+    }
+
+    case 'lock': {
+      const maxBytes = (isMobile ? 50 : 200) * BYTES_PER_MB;
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'LOCK_FILE_SIZE',
+          message: `Large encrypted file (> ${isMobile ? '50 MB' : '200 MB'}) may require substantial memory on this device.`,
+        });
+      }
+      if ((input.plaintextBytes ?? 0) > LOCK_FRAGMENT_MAX_BYTES) {
+        useArmoredTextBlock = true;
+      }
+      break;
+    }
+  }
+
+  return {
+    softWarnings: warnings,
+    hasSoftWarning: warnings.length > 0,
+    fatalFlags: {
+      exceedsIosCanvasLimit,
+      shouldClampCanvasEdge,
+      clampMaxEdgePx,
+      useArmoredTextBlock,
+      exceedsLosslessBypassLimit,
+    },
+    canProceedWithOverride: !exceedsIosCanvasLimit,
+  };
+}

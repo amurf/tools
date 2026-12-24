@@ -1,6 +1,31 @@
-import './styles/font.css';
-
+export { default as ActionExportBar } from './components/ActionExportBar.vue';
+export { default as DiagnosticsBanner } from './components/DiagnosticsBanner.vue';
+export { default as FileDropzone } from './components/FileDropzone.vue';
+export { default as InspectorPanel } from './components/InspectorPanel.vue';
+export { default as ProcessingGuardrailStrip } from './components/ProcessingGuardrailStrip.vue';
 export { default as QuietFooter } from './components/QuietFooter.vue';
+export {
+  default as SegmentedControl,
+  type SegmentedOption,
+} from './components/SegmentedControl.vue';
 export { default as ShellLayout } from './components/ShellLayout.vue';
+export {
+  default as ShortcutsPopover,
+  type ShortcutDisplayItem,
+} from './components/ShortcutsPopover.vue';
+export { default as StagePreviewFrame } from './components/StagePreviewFrame.vue';
 export { default as StatusPill, type ShellStatus } from './components/StatusPill.vue';
-export { default as ToolStubStage } from './components/ToolStubStage.vue';
+export { default as SuiteButton } from './components/SuiteButton.vue';
+export { default as SuiteInput } from './components/SuiteInput.vue';
+export { default as SuiteSlider } from './components/SuiteSlider.vue';
+export { default as SuiteSwitch } from './components/SuiteSwitch.vue';
+export { default as SuiteToast } from './components/SuiteToast.vue';
+export { default as ToolLazyLoader } from './components/ToolLazyLoader.vue';
+export {
+  hasNonEmptySelection,
+  isEditableTarget,
+  isPrimaryModifier,
+  useKeyboardShortcuts,
+  type ShortcutDefinition,
+} from './composables/useKeyboardShortcuts.ts';
+export { useToolSession } from './composables/useToolSession.ts';

@@ -3,11 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./styles/tokens.css": "./src/styles/tokens.css"
+    "./diagnostics": "./src/components/DiagnosticsBanner.vue",
+    "./styles/font.css": "./src/styles/font.css",
+    "./styles/tokens.css": "./src/styles/tokens.css",
+    "./styles/workbench.css": "./src/styles/workbench.css"
   },
   "dependencies": {
+    "@floating-ui/dom": "^1.7.0",
     "@fontsource-variable/geist": "^5.3.1",
     "@suite/core": "workspace:*"
   },

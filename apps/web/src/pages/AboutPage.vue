@@ -1,13 +1,44 @@
 <script setup lang="ts">
-import { useId } from 'vue';
+import { ref, shallowRef, useId } from 'vue';
 import { SUITE_NAME, SUITE_REPO_URL, SUITE_SPONSORS_URL } from '@suite/core';
 import { usePwaState } from '../pwa.ts';
+
+type DiagnosticsBannerType = (typeof import('@suite/ui/diagnostics'))['default'];
+type WarmupPanelType = (typeof import('../components/OfflineWarmupPanel.vue'))['default'];
 
 const { canInstall, promptInstall } = usePwaState();
 
 const privacyHeadingId = useId();
 const ossHeadingId = useId();
 const supportHeadingId = useId();
+const showDiagnostics = ref(false);
+const DiagnosticsBannerComp = shallowRef<DiagnosticsBannerType | null>(null);
+const WarmupPanelComp = shallowRef<WarmupPanelType | null>(null);
+const panelLoadError = ref('');
+
+async function loadLazy<T>(loader: () => Promise<{ default: T }>): Promise<T | null> {
+  panelLoadError.value = '';
+  try {
+    return (await loader()).default;
+  } catch {
+    panelLoadError.value = 'Connect online once to load this panel offline.';
+    return null;
+  }
+}
+
+async function toggleDiagnostics(): Promise<void> {
+  if (!showDiagnostics.value && !DiagnosticsBannerComp.value) {
+    DiagnosticsBannerComp.value = await loadLazy(() => import('@suite/ui/diagnostics'));
+    if (!DiagnosticsBannerComp.value) return;
+  }
+  showDiagnostics.value = !showDiagnostics.value;
+}
+
+async function startWarmup(): Promise<void> {
+  if (!WarmupPanelComp.value) {
+    WarmupPanelComp.value = await loadLazy(() => import('../components/OfflineWarmupPanel.vue'));
+  }
+}
 </script>
 
 <template>
@@ -41,6 +72,19 @@ const supportHeadingId = useId();
             Offline) after loading once—cached pages and tools continue to run locally.
           </li>
         </ol>
+
+        <div class="mt-5 space-y-2">
+          <component :is="WarmupPanelComp" v-if="WarmupPanelComp" />
+          <button v-else type="button" class="suite-btn-primary" @click="startWarmup">
+            Download all tools for offline use
+          </button>
+          <p v-if="panelLoadError" role="alert" class="text-xs text-ink-secondary">
+            {{ panelLoadError }}
+          </p>
+          <p class="text-xs leading-relaxed text-ink-muted">
+            On Safari, add to Home Screen so cached tools stay available offline beyond 7 days.
+          </p>
+        </div>
       </section>
 
       <section :aria-labelledby="ossHeadingId" class="border-t border-border pt-6">
@@ -50,15 +94,28 @@ const supportHeadingId = useId();
           <strong class="font-medium text-ink">MIT License</strong> so you can inspect, audit, or
           self-host the entire Suite.
         </p>
-        <div class="mt-3">
-          <a
-            :href="SUITE_REPO_URL"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="suite-touch-target inline-flex items-center text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink"
-          >
+        <div class="mt-3 flex flex-wrap items-center gap-4">
+          <a :href="SUITE_REPO_URL" target="_blank" rel="noopener noreferrer" class="suite-link">
             View repository on GitHub ↗
           </a>
+          <button
+            type="button"
+            class="suite-link text-ink-secondary hover:text-ink cursor-pointer"
+            @click="toggleDiagnostics"
+          >
+            {{ showDiagnostics ? 'Hide diagnostics' : 'Diagnostics & bug report' }}
+          </button>
+        </div>
+        <div v-if="showDiagnostics && DiagnosticsBannerComp" class="mt-4">
+          <component
+            :is="DiagnosticsBannerComp"
+            :input="{
+              toolId: 'about',
+              errorCode: 'MANUAL_REPORT',
+              message: 'Manual diagnostics report from About.',
+            }"
+            @dismiss="showDiagnostics = false"
+          />
         </div>
       </section>
 
@@ -73,7 +130,7 @@ const supportHeadingId = useId();
             :href="SUITE_SPONSORS_URL"
             target="_blank"
             rel="noopener noreferrer"
-            class="suite-touch-target inline-flex items-center text-sm font-medium text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink"
+            class="suite-link"
           >
             Sponsor on GitHub ↗
           </a>
@@ -81,11 +138,7 @@ const supportHeadingId = useId();
       </section>
 
       <div v-if="canInstall" class="border-t border-border pt-6">
-        <button
-          type="button"
-          class="suite-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-accent px-4 text-sm font-medium text-accent-ink hover:bg-accent-hover cursor-pointer"
-          @click="promptInstall"
-        >
+        <button type="button" class="suite-btn-primary text-sm" @click="promptInstall">
           Install {{ SUITE_NAME }}
         </button>
       </div>

@@ -15,7 +15,7 @@ export default defineConfig({
       '**/dist/**',
       'playwright-report/**',
       'test-results/**',
-      'docs/*.md',
+      'docs/**/*.md',
       'GLOSSARY.md',
       'CODING_STANDARDS.md',
       'AGENTS.md',
@@ -42,6 +42,7 @@ export default defineConfig({
       // Core JS / OXC strictness
       'no-unused-vars': 'error',
       'unicorn/no-empty-file': 'error',
+      'suite/no-banned-test-imports': 'error',
 
       // Strict Vue 3.5+ <script setup> conventions
       'vue/define-props-declaration': ['error', 'type-based'],
@@ -138,6 +139,20 @@ export default defineConfig({
       {
         files: ['scripts/**/*.ts', 'e2e/**/*.ts', '*.config.{ts,mjs}', 'apps/web/vite.config.ts'],
         env: { node: true },
+      },
+      // Accessible Playwright queries only (no raw CSS .locator() calls)
+      {
+        files: ['e2e/**/*.ts'],
+        rules: {
+          'suite/no-raw-playwright-locator': 'error',
+        },
+      },
+      // Worker.postMessage & ServiceWorker.postMessage take Transferable[], not targetOrigin
+      {
+        files: ['**/*.worker.ts', 'packages/core/src/worker-runner.ts', 'apps/web/src/pwa.ts'],
+        rules: {
+          'unicorn/require-post-message-target-origin': 'off',
+        },
       },
       // Boundary Tier 1: packages/core cannot depend on UI, Tools, or Web entry
       {

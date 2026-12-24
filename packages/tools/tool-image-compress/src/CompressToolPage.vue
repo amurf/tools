@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { getToolById } from '@suite/core';
-import { ToolStubStage } from '@suite/ui';
+import { ToolLazyLoader } from '@suite/ui';
 
-const tool = getToolById('compress');
+const loadWorkbench = () => import('./CompressWorkbench.vue');
 </script>
 
 <template>
-  <ToolStubStage :tool />
+  <ToolLazyLoader tool-id="compress" :load="loadWorkbench" />
 </template>
