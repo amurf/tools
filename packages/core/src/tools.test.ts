@@ -53,7 +53,7 @@ describe('tools registry and canonical Tool Categories', () => {
       'sign',
       'fill',
     ]);
-    expect(groups[1]?.tools.map((t) => t.id)).toEqual(['invoice', 'resume']);
+    expect(groups[1]?.tools.map((t) => t.id)).toEqual(['invoice', 'resume', 'ocr']);
     expect(groups[2]?.tools.map((t) => t.id)).toEqual([
       'compress',
       'edit',
@@ -97,6 +97,7 @@ describe('tools registry and canonical Tool Categories', () => {
       '/fill',
       '/invoice',
       '/resume',
+      '/ocr',
       '/compress',
       '/edit',
       '/passport',
@@ -117,6 +118,7 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getRouteTitle('/fill')).toBe(`PDF Form Filler · ${SUITE_NAME}`);
     expect(getRouteTitle('/invoice')).toBe(`Invoice & Receipt Generator · ${SUITE_NAME}`);
     expect(getRouteTitle('/resume')).toBe(`Resume / CV Builder · ${SUITE_NAME}`);
+    expect(getRouteTitle('/ocr')).toBe(`Image & PDF OCR · ${SUITE_NAME}`);
     expect(getRouteTitle('/passport')).toBe(`Passport & ID Photo Sheet Maker · ${SUITE_NAME}`);
     expect(getRouteTitle('/stitch')).toBe(`Screenshot Stitcher & ID Sheet · ${SUITE_NAME}`);
     expect(getRouteTitle('/scan')).toBe(`Document & Receipt Scanner · ${SUITE_NAME}`);
@@ -131,6 +133,7 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getToolById('fill').category).toBe('pdf');
     expect(getToolById('invoice').category).toBe('documents');
     expect(getToolById('resume').category).toBe('documents');
+    expect(getToolById('ocr').category).toBe('documents');
     expect(getToolById('lock').category).toBe('privacy');
     expect(getToolById('pdf-compress').category).toBe('pdf');
     expect(getToolById('pdf-to-image').category).toBe('pdf');
