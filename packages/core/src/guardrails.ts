@@ -15,6 +15,7 @@ export interface GuardrailWarning {
   readonly code:
     | 'PDF_SIZE'
     | 'PDF_PAGES'
+    | 'PDF_COMPRESS_COUNT'
     | 'INVOICE_LINE_ITEMS'
     | 'INVOICE_LOGO_SIZE'
     | 'RESUME_PAGES'
@@ -120,6 +121,7 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
 
   switch (input.toolId) {
     case 'pdf':
+    case 'pdf-compress':
     case 'pdf-to-image':
     case 'pdf-to-md':
     case 'sign':
@@ -146,6 +148,15 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
           code: 'PDF_PAGES',
           message: `Document has over ${maxPages} pages; processing runs sequentially to protect memory.`,
         });
+      }
+      if (input.toolId === 'pdf-compress') {
+        const maxFiles = isMobile ? 5 : 20;
+        if (fileCount > maxFiles) {
+          warnings.push({
+            code: 'PDF_COMPRESS_COUNT',
+            message: `Large batch (> ${maxFiles} PDFs) will compress sequentially to protect memory.`,
+          });
+        }
       }
       if (input.toolId === 'pdf' && isMobile && pixels > IOS_MAX_CANVAS_PIXELS) {
         exceedsIosCanvasLimit = true;
