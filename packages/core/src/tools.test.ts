@@ -35,12 +35,14 @@ describe('tools registry and canonical Tool Categories', () => {
       'pdf',
       'documents',
       'images',
+      'video',
       'privacy',
     ]);
     expect(groups.map((group) => group.category.label)).toEqual([
       'PDF',
       'Documents & Text',
       'Images & Photos',
+      'Video',
       'Privacy & Security',
     ]);
     expect(groups[0]?.tools.map((t) => t.id)).toEqual([
@@ -52,8 +54,15 @@ describe('tools registry and canonical Tool Categories', () => {
       'fill',
     ]);
     expect(groups[1]?.tools.map((t) => t.id)).toEqual(['invoice', 'resume']);
-    expect(groups[2]?.tools.map((t) => t.id)).toEqual(['compress', 'edit', 'passport', 'stitch']);
-    expect(groups[3]?.tools.map((t) => t.id)).toEqual(['lock']);
+    expect(groups[2]?.tools.map((t) => t.id)).toEqual([
+      'compress',
+      'edit',
+      'passport',
+      'stitch',
+      'scan',
+    ]);
+    expect(groups[3]?.tools.map((t) => t.id)).toEqual(['gif']);
+    expect(groups[4]?.tools.map((t) => t.id)).toEqual(['lock']);
   });
 
   it('preserves canonical category order regardless of input order when all 5 categories are populated', () => {
@@ -91,6 +100,8 @@ describe('tools registry and canonical Tool Categories', () => {
       '/edit',
       '/passport',
       '/stitch',
+      '/scan',
+      '/gif',
       '/lock',
     ]);
     expect(getRouteTitle('/')).toBe(SUITE_NAME);
@@ -105,7 +116,10 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getRouteTitle('/resume')).toBe(`Resume / CV Builder · ${SUITE_NAME}`);
     expect(getRouteTitle('/passport')).toBe(`Passport & ID Photo Sheet Maker · ${SUITE_NAME}`);
     expect(getRouteTitle('/stitch')).toBe(`Screenshot Stitcher & ID Sheet · ${SUITE_NAME}`);
+    expect(getRouteTitle('/scan')).toBe(`Document & Receipt Scanner · ${SUITE_NAME}`);
+    expect(getRouteTitle('/gif')).toBe(`Video to GIF & Frames · ${SUITE_NAME}`);
     expect(getRouteTitle('/unknown')).toBe(SUITE_NAME);
+    expect(getToolById('scan').category).toBe('images');
     expect(getToolById('sign').category).toBe('pdf');
     expect(getToolById('fill').category).toBe('pdf');
     expect(getToolById('invoice').category).toBe('documents');
@@ -116,5 +130,6 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getToolById('pdf-to-md').category).toBe('pdf');
     expect(getToolById('passport').category).toBe('images');
     expect(getToolById('stitch').category).toBe('images');
+    expect(getToolById('gif').category).toBe('video');
   });
 });
