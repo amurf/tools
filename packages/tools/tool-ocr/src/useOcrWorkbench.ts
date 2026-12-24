@@ -27,6 +27,7 @@ import {
 } from '@suite/core';
 import {
   hasNonEmptySelection,
+  isEditableTarget,
   isPrimaryModifier,
   useKeyboardShortcuts,
   useToolSession,
@@ -141,6 +142,9 @@ export function useOcrWorkbench(
 
   const ocrRunner = createOcrRunner();
   let activeAbort: AbortController | null = null;
+  let previewAbort: AbortController | null = null;
+  let previewLoadSeq = 0;
+  let pickSeq = 0;
 
   const hasActiveFile = computed(() => sourceKind.value !== null);
   const blockedByGuardrail = computed(
@@ -245,8 +249,10 @@ export function useOcrWorkbench(
     }
   }
 
-  async function ensureOcrAssetsReady(): Promise<boolean> {
-    if (heavyAssetState.value === 'ready') return true;
+  async function ensureOcrAssetsReady(
+    options: { readonly forceRefresh?: boolean } = {},
+  ): Promise<boolean> {
+    if (!options.forceRefresh && heavyAssetState.value === 'ready') return true;
     if (heavyAssetState.value === 'downloading') return false;
 
     heavyAssetAbort?.abort();
@@ -259,6 +265,7 @@ export function useOcrWorkbench(
     try {
       await ensureHeavyAssetsCached(heavyAssetDescriptors, {
         signal: heavyAssetAbort.signal,
+        forceRefresh: options.forceRefresh,
         onProgress: (p) => {
           heavyAssetProgress.value = Math.round(p.ratio * 100);
         },
@@ -303,6 +310,13 @@ export function useOcrWorkbench(
     }
   }
 
+  async function handleRetryAssetsAndRun(): Promise<void> {
+    const ready = await ensureOcrAssetsReady({ forceRefresh: true });
+    if (ready && hasActiveFile.value && !blockedByGuardrail.value) {
+      await runOcr();
+    }
+  }
+
   function updateGuardrails(): boolean {
     const device = detectDeviceProfile();
     if (sourceKind.value === 'pdf') {
@@ -339,10 +353,12 @@ export function useOcrWorkbench(
       return;
     }
 
-    const cached = await refreshHeavyAssetCacheStatus();
-    if (!cached) {
-      const ok = await ensureOcrAssetsReady();
-      if (!ok) return;
+    if (heavyAssetState.value !== 'ready') {
+      const cached = await refreshHeavyAssetCacheStatus();
+      if (!cached) {
+        const ok = await ensureOcrAssetsReady();
+        if (!ok) return;
+      }
     }
 
     errorMessage.value = '';
@@ -475,9 +491,15 @@ export function useOcrWorkbench(
   async function loadPdfPagePreview(pageNumber: number): Promise<void> {
     const bytes = pdfBytes.value;
     if (!bytes) return;
+    previewAbort?.abort();
+    const ctrl = new AbortController();
+    previewAbort = ctrl;
+    const seq = ++previewLoadSeq;
     try {
-      const { blob, width, height } = await renderPdfPagePreviewBlob(bytes, pageNumber);
-      if (pdfBytes.value !== bytes) return;
+      const { blob, width, height } = await renderPdfPagePreviewBlob(bytes, pageNumber, {
+        signal: ctrl.signal,
+      });
+      if (seq !== previewLoadSeq || ctrl.signal.aborted || pdfBytes.value !== bytes) return;
       revokePreviewUrl();
       imagePreviewUrl.value = session.urls.create(blob);
       imageWidth.value = width;
@@ -485,6 +507,10 @@ export function useOcrWorkbench(
       pdfPreviewPage.value = pageNumber;
     } catch {
       // Preview failure should not block OCR extraction
+    } finally {
+      if (previewAbort === ctrl) {
+        previewAbort = null;
+      }
     }
   }
 
@@ -493,6 +519,7 @@ export function useOcrWorkbench(
     if (!file) return;
 
     handleWipe();
+    const myPickSeq = ++pickSeq;
 
     const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     const isImage = ACCEPTED_IMAGE_MIMES.has(file.type) || ACCEPTED_IMAGE_EXT_RE.test(file.name);
@@ -511,6 +538,10 @@ export function useOcrWorkbench(
       const url = session.urls.create(file);
       try {
         const img = await loadHtmlImage(url);
+        if (myPickSeq !== pickSeq) {
+          session.urls.revoke(url);
+          return;
+        }
         if (!img) {
           throw new Error('Image decode returned null');
         }
@@ -521,12 +552,15 @@ export function useOcrWorkbench(
         mobileTab.value = 'source';
 
         const hasWarning = updateGuardrails();
-        const assetsReady = await refreshHeavyAssetCacheStatus();
+        const assetsReady =
+          heavyAssetState.value === 'ready' ? true : await refreshHeavyAssetCacheStatus();
+        if (myPickSeq !== pickSeq) return;
         if (!hasWarning && assetsReady) {
           await runOcr();
         }
       } catch {
         session.urls.revoke(url);
+        if (myPickSeq !== pickSeq) return;
         errorCode.value = 'INVALID_INPUT';
         errorMessage.value = 'Could not decode that image locally.';
       }
@@ -539,8 +573,9 @@ export function useOcrWorkbench(
 
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
+      if (isAborted(signal) || myPickSeq !== pickSeq) return;
       const { pageCount } = await inspectPdfForOcr(bytes, { signal });
-      if (signal.aborted) return;
+      if (isAborted(signal) || myPickSeq !== pickSeq) return;
 
       sourceKind.value = 'pdf';
       pdfBytes.value = bytes;
@@ -550,16 +585,23 @@ export function useOcrWorkbench(
       mobileTab.value = 'source';
 
       await loadPdfPagePreview(1);
+      if (isAborted(signal) || myPickSeq !== pickSeq) return;
       processing.value = false;
 
       const hasWarning = updateGuardrails();
-      const assetsReady = await refreshHeavyAssetCacheStatus();
+      const assetsReady =
+        heavyAssetState.value === 'ready' ? true : await refreshHeavyAssetCacheStatus();
+      if (isAborted(signal) || myPickSeq !== pickSeq) return;
       if (!hasWarning && assetsReady) {
         await runOcr();
       }
     } catch (error: unknown) {
       processing.value = false;
-      if (signal.aborted || (error instanceof OcrEngineError && error.code === 'CANCELLED')) {
+      if (
+        signal.aborted ||
+        myPickSeq !== pickSeq ||
+        (error instanceof OcrEngineError && error.code === 'CANCELLED')
+      ) {
         return;
       }
       if (error instanceof OcrEngineError) {
@@ -617,8 +659,12 @@ export function useOcrWorkbench(
   }
 
   function handleWipe(): void {
+    pickSeq += 1;
+    previewLoadSeq += 1;
     activeAbort?.abort();
     activeAbort = null;
+    previewAbort?.abort();
+    previewAbort = null;
     heavyAssetAbort?.abort();
     heavyAssetAbort = null;
     ocrRunner.cancel();
@@ -653,7 +699,16 @@ export function useOcrWorkbench(
   }
 
   function handleWindowPaste(event: ClipboardEvent): void {
-    if (!hasActiveFile.value) return;
+    if (!hasActiveFile.value || processing.value || isEditableTarget(event.target)) return;
+    const files = event.clipboardData?.files;
+    if (files && files.length > 0) {
+      const first = files[0];
+      if (first) {
+        event.preventDefault();
+        void handleFilesPicked([first]);
+        return;
+      }
+    }
     const items = event.clipboardData?.items;
     if (!items) return;
     for (const item of Array.from(items)) {
@@ -668,9 +723,34 @@ export function useOcrWorkbench(
     }
   }
 
-  watch([unwrapParagraphs, exportFormat], () => {
+  function handleStage2DragOver(event: DragEvent): void {
+    if (!hasActiveFile.value) return;
+    event.preventDefault();
+  }
+
+  function handleStage2Drop(event: DragEvent): void {
+    if (!hasActiveFile.value) return;
+    event.preventDefault();
+    if (processing.value) return;
+    const dropped = event.dataTransfer?.files;
+    if (dropped && dropped.length > 0) {
+      void handleFilesPicked(Array.from(dropped));
+    }
+  }
+
+  watch(unwrapParagraphs, () => {
     if (hasRunOcr.value && ocrPages.value.length > 0) {
       userEditedText.value = false;
+      rebuildFormattedText();
+    } else if (extractedText.value) {
+      refreshDownloadArtifact(extractedText.value);
+    }
+  });
+
+  watch(exportFormat, () => {
+    if (userEditedText.value) {
+      refreshDownloadArtifact(extractedText.value);
+    } else if (hasRunOcr.value && ocrPages.value.length > 0) {
       rebuildFormattedText();
     } else if (extractedText.value) {
       refreshDownloadArtifact(extractedText.value);
@@ -687,15 +767,23 @@ export function useOcrWorkbench(
     void refreshHeavyAssetCacheStatus();
     if (typeof window !== 'undefined') {
       window.addEventListener('paste', handleWindowPaste);
+      window.addEventListener('dragover', handleStage2DragOver);
+      window.addEventListener('drop', handleStage2Drop);
     }
   });
 
   onBeforeUnmount(() => {
+    pickSeq += 1;
+    previewLoadSeq += 1;
     if (typeof window !== 'undefined') {
       window.removeEventListener('paste', handleWindowPaste);
+      window.removeEventListener('dragover', handleStage2DragOver);
+      window.removeEventListener('drop', handleStage2Drop);
     }
     activeAbort?.abort();
     activeAbort = null;
+    previewAbort?.abort();
+    previewAbort = null;
     heavyAssetAbort?.abort();
     heavyAssetAbort = null;
     ocrRunner.dispose();
@@ -741,7 +829,7 @@ export function useOcrWorkbench(
       allowInInput: true,
       match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
       handler: () => {
-        if (downloadUrl.value && downloadAnchorRef.value) {
+        if (!processing.value && downloadUrl.value && downloadAnchorRef.value) {
           downloadAnchorRef.value.click();
           handleDownloaded();
         }
@@ -817,6 +905,7 @@ export function useOcrWorkbench(
     setEditorFont,
     handleCancelAssetDownload,
     handleDownloadAssetsAndRun,
+    handleRetryAssetsAndRun,
     runOcr,
     loadPdfPagePreview,
     handleFilesPicked,

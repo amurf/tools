@@ -1,4 +1,4 @@
-import { HEAVY_ASSET_CACHE_NAME } from '@suite/core';
+import { HEAVY_ASSET_CACHE_NAME, isHtmlContentType, isValidHeavyAssetPayload } from '@suite/core';
 import {
   isTesseractCoreModule,
   runTesseractLstmOcr,
@@ -67,7 +67,15 @@ async function loadSameOriginBinary(url: string, label: string): Promise<Uint8Ar
       const cache = await caches.open(HEAVY_ASSET_CACHE_NAME);
       const cached = await cache.match(url);
       if (cached?.ok) {
-        return new Uint8Array(await cached.arrayBuffer());
+        if (isHtmlContentType(cached.headers)) {
+          await cache.delete(url).catch(() => {});
+        } else {
+          const cachedBytes = new Uint8Array(await cached.arrayBuffer());
+          if (isValidHeavyAssetPayload(url, cached.headers, cachedBytes)) {
+            return cachedBytes;
+          }
+          await cache.delete(url).catch(() => {});
+        }
       }
     } catch {
       // Fall through to same-origin fetch
@@ -88,7 +96,16 @@ async function loadSameOriginBinary(url: string, label: string): Promise<Uint8Ar
     throw new Error(`HEAVY_ASSET_UNAVAILABLE: HTTP ${response.status} loading ${label}.`);
   }
 
-  return new Uint8Array(await response.arrayBuffer());
+  if (isHtmlContentType(response.headers)) {
+    throw new Error(`HEAVY_ASSET_UNAVAILABLE: Unexpected HTML response loading ${label}.`);
+  }
+
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (!isValidHeavyAssetPayload(url, response.headers, bytes)) {
+    throw new Error(`HEAVY_ASSET_UNAVAILABLE: Invalid or empty payload loading ${label}.`);
+  }
+
+  return bytes;
 }
 
 async function createWorkerCore(options: TesseractCoreInitOptions): Promise<TesseractCoreModule> {

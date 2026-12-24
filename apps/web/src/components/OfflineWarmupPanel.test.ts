@@ -9,10 +9,16 @@ function requestKey(req: RequestInfo | URL): string {
   return req instanceof URL ? req.href : req.url;
 }
 
-function stubBrowserCacheAndFetch(manifest: OfflineAssetsManifest): {
+function stubBrowserCacheAndFetch(
+  manifest: OfflineAssetsManifest,
+  initialAssets: Readonly<Record<string, Response>> = {},
+): {
   readonly fetchedUrls: string[];
 } {
   const stores = new Map<string, Map<string, Response>>();
+  if (Object.keys(initialAssets).length > 0) {
+    stores.set('suite-lazy-assets', new Map(Object.entries(initialAssets)));
+  }
   const fetchedUrls: string[] = [];
 
   const cacheStorage: CacheStorage = {
@@ -153,5 +159,63 @@ describe('OfflineWarmupPanel', () => {
     expect(fetchedUrls).toContain('/bg');
     expect(fetchedUrls).toContain('/assets/u2netp-int8.onnx');
     expect(fetchedUrls).not.toContain('/ocr');
+  });
+
+  it('detects already-cached heavy tools on mount and reports bulk progress in Download all heavy', async () => {
+    const user = userEvent.setup();
+    const manifest: OfflineAssetsManifest = {
+      version: 2,
+      heavyThresholdBytes: 2 * 1024 * 1024,
+      standard: {
+        routes: ['/pdf'],
+        assets: [{ url: '/assets/tool-pdf-1.js', bytes: 100_000 }],
+        totalBytes: 100_000,
+      },
+      heavy: [
+        {
+          toolId: 'bg',
+          name: 'Background Remover',
+          route: '/bg',
+          assets: [
+            { url: '/assets/ort-wasm-simd.wasm', bytes: 10 * 1024 * 1024 },
+            { url: '/assets/u2netp-int8.onnx', bytes: 4.5 * 1024 * 1024 },
+          ],
+          binaryBytes: 14.5 * 1024 * 1024,
+          totalBytes: 14.5 * 1024 * 1024,
+        },
+        {
+          toolId: 'ocr',
+          name: 'Text Extractor (OCR)',
+          route: '/ocr',
+          assets: [
+            { url: '/assets/tesseract-lstm.wasm', bytes: 2.5 * 1024 * 1024 },
+            { url: '/assets/eng_fast.traineddata', bytes: 1.5 * 1024 * 1024 },
+          ],
+          binaryBytes: 4 * 1024 * 1024,
+          totalBytes: 4 * 1024 * 1024,
+        },
+      ],
+    };
+
+    stubBrowserCacheAndFetch(manifest, {
+      '/assets/ort-wasm-simd.wasm': new Response(new Uint8Array([0x00, 0x61, 0x73, 0x6d]), {
+        status: 200,
+      }),
+      '/assets/u2netp-int8.onnx': new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
+    });
+
+    render(OfflineWarmupPanel);
+
+    // Already-cached Background Remover should immediately show cached offline on mount
+    await waitFor(() => {
+      expect(screen.getByText(/background remover cached offline/i)).toBeTruthy();
+    });
+    expect(screen.queryByText(/text extractor \(ocr\) cached offline/i)).toBeNull();
+
+    // Clicking Download all heavy caches the remaining heavy tool
+    await user.click(screen.getByRole('button', { name: /download all heavy/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/text extractor \(ocr\) cached offline/i)).toBeTruthy();
+    });
   });
 });
