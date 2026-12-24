@@ -51,6 +51,10 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
     summary: 'Redact, annotate, crop, inspect EXIF metadata, and losslessly strip photo metadata.',
     iconPath: 'M4.5 2v9.5H14M2 4.5h9.5V14',
   },
+  scan: {
+    summary: 'Dewarp document photos, clean scan shadows, and export multi-page PDFs.',
+    iconPath: 'M3 5.5V3h2.5M10.5 3H13v2.5M13 10.5V13h-2.5M5.5 13H3v-2.5M4.5 8h7',
+  },
   lock: {
     summary:
       'Encrypt text into zero-server #fragment links or lock any file into an encrypted .enc archive.',

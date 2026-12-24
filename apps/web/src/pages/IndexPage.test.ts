@@ -72,6 +72,9 @@ describe('IndexPage', () => {
     expect(
       within(imagesRegion).getByRole('link', { name: /Image Editor & Redactor/i }),
     ).toBeTruthy();
+    expect(
+      within(imagesRegion).getByRole('link', { name: /Document & Receipt Scanner/i }),
+    ).toBeTruthy();
 
     const privacyRegion = screen.getByRole('region', { name: 'Privacy & Security' });
     expect(within(privacyRegion).getByRole('link', { name: /Secret Locker/i })).toBeTruthy();
