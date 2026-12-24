@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { RouterLink } from 'vue-router';
 import { formatByteSize, type HeavyAssetLoadState } from '@suite/core';
 import SuiteButton from './SuiteButton.vue';
 
@@ -77,7 +78,9 @@ const formattedSize = computed(() => formatByteSize(totalBytes));
         <strong class="font-medium text-ink">{{ assetLabel }}</strong>
         (<span class="font-mono tabular-nums">{{ formattedSize }}</span>) needs a one-time download
         while online, or download heavy tools in
-        <a href="/about" class="suite-link text-ink underline underline-offset-4">About</a>.
+        <RouterLink to="/about" class="suite-link text-ink underline underline-offset-4">
+          About </RouterLink
+        >.
       </p>
       <SuiteButton variant="primary" @click="emit('retry')">Retry</SuiteButton>
     </div>

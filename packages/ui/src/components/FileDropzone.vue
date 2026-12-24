@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useId } from 'vue';
+import { isEditableTarget } from '../composables/useKeyboardShortcuts.ts';
 
 const {
   title = 'Drop files here',
@@ -33,6 +34,12 @@ const isWindowDragOver = ref(false);
 const isZoneDragOver = ref(false);
 let dragDepth = 0;
 
+function resetDragState(): void {
+  dragDepth = 0;
+  isWindowDragOver.value = false;
+  isZoneDragOver.value = false;
+}
+
 function emitPickedFiles(fileList: FileList | File[] | null | undefined): void {
   if (!fileList || disabled) return;
   const arr = Array.from(fileList);
@@ -53,11 +60,15 @@ function triggerPicker(): void {
   }
 }
 
+function onZoneDragOver(): void {
+  if (!disabled) {
+    isZoneDragOver.value = true;
+  }
+}
+
 function onZoneDrop(event: DragEvent): void {
   event.preventDefault();
-  isZoneDragOver.value = false;
-  isWindowDragOver.value = false;
-  dragDepth = 0;
+  resetDragState();
   emitPickedFiles(event.dataTransfer?.files);
 }
 
@@ -71,11 +82,14 @@ function onWindowDragEnter(event: DragEvent): void {
 }
 
 function onWindowDragOver(event: DragEvent): void {
-  if (disabled) return;
   event.preventDefault();
 }
 
-function onWindowDragLeave(): void {
+function onWindowDragLeave(event: DragEvent): void {
+  if (event.relatedTarget === null) {
+    resetDragState();
+    return;
+  }
   dragDepth = Math.max(0, dragDepth - 1);
   if (dragDepth === 0) {
     isWindowDragOver.value = false;
@@ -83,21 +97,32 @@ function onWindowDragLeave(): void {
 }
 
 function onWindowDrop(event: DragEvent): void {
-  if (disabled) return;
   event.preventDefault();
-  dragDepth = 0;
-  isWindowDragOver.value = false;
-  isZoneDragOver.value = false;
+  resetDragState();
+  if (disabled) return;
   if (event.dataTransfer?.files && event.dataTransfer.files.length > 0) {
     emitPickedFiles(event.dataTransfer.files);
   }
 }
 
 function onWindowPaste(event: ClipboardEvent): void {
-  if (!enablePaste || disabled) return;
-  const items = event.clipboardData?.files;
-  if (items && items.length > 0) {
-    emitPickedFiles(items);
+  if (!enablePaste || disabled || isEditableTarget(event.target)) return;
+  const files = event.clipboardData?.files;
+  if (files && files.length > 0) {
+    emitPickedFiles(files);
+    return;
+  }
+  const items = event.clipboardData?.items;
+  if (!items || items.length === 0) return;
+  const pastedImages: File[] = [];
+  for (const item of Array.from(items)) {
+    if (item.kind === 'file' && item.type.startsWith('image/')) {
+      const file = item.getAsFile();
+      if (file) pastedImages.push(file);
+    }
+  }
+  if (pastedImages.length > 0) {
+    emitPickedFiles(pastedImages);
   }
 }
 
@@ -107,6 +132,8 @@ onMounted(() => {
   window.addEventListener('dragover', onWindowDragOver);
   window.addEventListener('dragleave', onWindowDragLeave);
   window.addEventListener('drop', onWindowDrop);
+  window.addEventListener('dragend', resetDragState);
+  window.addEventListener('blur', resetDragState);
   if (enablePaste) {
     window.addEventListener('paste', onWindowPaste);
   }
@@ -118,6 +145,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('dragover', onWindowDragOver);
   window.removeEventListener('dragleave', onWindowDragLeave);
   window.removeEventListener('drop', onWindowDrop);
+  window.removeEventListener('dragend', resetDragState);
+  window.removeEventListener('blur', resetDragState);
   window.removeEventListener('paste', onWindowPaste);
 });
 </script>
@@ -135,7 +164,7 @@ onBeforeUnmount(() => {
             : 'border-border hover:border-border-strong',
         disabled ? 'opacity-50' : '',
       ]"
-      @dragover.prevent="isZoneDragOver = true"
+      @dragover.prevent="onZoneDragOver"
       @dragleave="isZoneDragOver = false"
       @drop.stop="onZoneDrop"
     >

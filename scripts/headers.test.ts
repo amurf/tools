@@ -36,6 +36,32 @@ describe('Cloudflare Pages _headers parser', () => {
     expect(assetHeaders['X-Content-Type-Options']).toBe('nosniff');
   });
 
+  it('supports Cloudflare Pages ! Header-Name detach directives and rejects malformed detach lines', () => {
+    const rules = parseHeadersFile(
+      [
+        '/*',
+        '  Cache-Control: no-cache',
+        '  X-Custom-Debug: enabled',
+        '',
+        '/assets/*',
+        '  ! Cache-Control',
+        '  Cache-Control: public, max-age=31536000, immutable',
+        '  ! X-Custom-Debug',
+      ].join('\n'),
+    );
+
+    const rootHeaders = getHeadersForPath(rules, '/');
+    expect(rootHeaders['Cache-Control']).toBe('no-cache');
+    expect(rootHeaders['X-Custom-Debug']).toBe('enabled');
+
+    const assetHeaders = getHeadersForPath(rules, '/assets/app-123.js');
+    expect(assetHeaders['Cache-Control']).toBe(IMMUTABLE_ASSET_CACHE_CONTROL);
+    expect('X-Custom-Debug' in assetHeaders).toBe(false);
+
+    expect(() => parseHeadersFile('/*\n  !')).toThrow(/Malformed header detach line/);
+    expect(() => parseHeadersFile('/*\n  ! Bad: Value')).toThrow(/Malformed header detach line/);
+  });
+
   it('rejects malformed header lines', () => {
     expect(() => parseHeadersFile('  Orphan-Header: value')).toThrow(/before any path pattern/);
     expect(() => parseHeadersFile('/*\n  NoColonLine')).toThrow(/Malformed header line/);
@@ -53,6 +79,12 @@ describe('Cloudflare Pages _headers parser', () => {
       expect(pageHeaders[name]).toBe(expected);
     }
     expect(pageHeaders['cache-control']).toBe('no-cache');
+
+    const assetsRule = rules.find((rule) => rule.pattern === '/assets/*');
+    expect(assetsRule?.headers).toEqual([
+      ['Cache-Control', null],
+      ['Cache-Control', IMMUTABLE_ASSET_CACHE_CONTROL],
+    ]);
 
     const assetHeaders = toLowerCaseKeys(getHeadersForPath(rules, '/assets/index-abc.js'));
     expect(assetHeaders['cache-control']).toBe(IMMUTABLE_ASSET_CACHE_CONTROL);

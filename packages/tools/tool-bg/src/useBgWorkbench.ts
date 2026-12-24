@@ -15,6 +15,7 @@ import {
   type HeavyAssetLoadState,
 } from '@suite/core';
 import {
+  isEditableTarget,
   isPrimaryModifier,
   useKeyboardShortcuts,
   useToolSession,
@@ -123,6 +124,8 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
   const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
 
   let previewSeq = 0;
+  let pickSeq = 0;
+  let lastDownloadUrl = '';
   let previewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const hasImage = computed(() => sourceFile.value !== null && decodedImage.value !== null);
@@ -171,8 +174,10 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     }
   }
 
-  async function downloadHeavyAssets(): Promise<boolean> {
-    if (assetLoadState.value === 'ready') return true;
+  async function downloadHeavyAssets(
+    opts: { readonly forceRefresh?: boolean } = {},
+  ): Promise<boolean> {
+    if (!opts.forceRefresh && assetLoadState.value === 'ready') return true;
 
     assetAbortCtrl?.abort();
     const ctrl = new AbortController();
@@ -185,6 +190,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
       await ensureHeavyAssetsCached(heavyAssets, {
         isOffline: isOfflineFn,
         signal: ctrl.signal,
+        forceRefresh: opts.forceRefresh,
         onProgress: (p) => {
           assetDownloadProgress.value = Math.round(p.ratio * 100);
         },
@@ -218,8 +224,15 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     assetAbortCtrl?.abort();
   }
 
-  async function handleDownloadOrRetryAssets(): Promise<void> {
+  async function handleDownloadAssets(): Promise<void> {
     const ready = await downloadHeavyAssets();
+    if (ready && hasImage.value && !hasMask.value && !blockedByGuardrail.value) {
+      await runSegmentationForCurrentImage();
+    }
+  }
+
+  async function handleRetryAssets(): Promise<void> {
+    const ready = await downloadHeavyAssets({ forceRefresh: true });
     if (ready && hasImage.value && !hasMask.value && !blockedByGuardrail.value) {
       await runSegmentationForCurrentImage();
     }
@@ -346,47 +359,55 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     const file = files[0];
     if (!file) return;
 
-    runner.cancel();
+    const myPickSeq = ++pickSeq;
     errorMessage.value = '';
     errorCode.value = '';
     showDiagnostics.value = false;
-    trimWasEmpty.value = false;
-    upscaledMask.value = null;
 
-    if (originalUrl.value) {
-      session.urls.revoke(originalUrl.value);
-      originalUrl.value = '';
-    }
-    if (processedUrl.value) {
-      session.urls.revoke(processedUrl.value);
-      processedUrl.value = '';
-    }
-    previewBlob.value = null;
-    shareFile.value = null;
-
+    let decoded: DecodedBgImage;
     try {
-      const decoded = await decodeImageFn(file, device);
-      sourceFile.value = file;
-      decodedImage.value = decoded;
-      originalUrl.value = session.urls.create(file);
-
-      const check = evaluateGuardrails({
-        toolId: 'bg',
-        device,
-        totalBytes: file.size,
-        imageWidth: decoded.naturalWidth,
-        imageHeight: decoded.naturalHeight,
-      });
-      guardrailWarnings.value = check.softWarnings;
-      guardrailAccepted.value = !check.hasSoftWarning;
-
-      if (!blockedByGuardrail.value) {
-        await runSegmentationForCurrentImage();
-      }
+      decoded = await decodeImageFn(file, device);
     } catch (error: unknown) {
+      if (myPickSeq !== pickSeq) return;
       errorMessage.value =
         error instanceof Error ? error.message : 'Could not decode image. Use PNG, JPEG, or WebP.';
       errorCode.value = 'DECODE_FAILED';
+      return;
+    }
+
+    if (myPickSeq !== pickSeq) return;
+
+    // Decode succeeded — now cancel previous inference and atomically swap active Stage 2 state.
+    runner.cancel();
+    trimWasEmpty.value = false;
+    upscaledMask.value = null;
+
+    const prevOriginalUrl = originalUrl.value;
+    const prevProcessedUrl = processedUrl.value;
+    const nextOriginalUrl = session.urls.create(file);
+
+    sourceFile.value = file;
+    decodedImage.value = decoded;
+    originalUrl.value = nextOriginalUrl;
+    processedUrl.value = '';
+    previewBlob.value = null;
+    shareFile.value = null;
+
+    if (prevOriginalUrl) session.urls.revoke(prevOriginalUrl);
+    if (prevProcessedUrl) session.urls.revoke(prevProcessedUrl);
+
+    const check = evaluateGuardrails({
+      toolId: 'bg',
+      device,
+      totalBytes: file.size,
+      imageWidth: decoded.naturalWidth,
+      imageHeight: decoded.naturalHeight,
+    });
+    guardrailWarnings.value = check.softWarnings;
+    guardrailAccepted.value = !check.hasSoftWarning;
+
+    if (!blockedByGuardrail.value) {
+      await runSegmentationForCurrentImage();
     }
   }
 
@@ -424,11 +445,14 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
         quality: exportQuality.value,
       });
       const fileName = buildCutoutFilename(sourceFile.value?.name ?? 'image', targetFormat);
+      if (lastDownloadUrl) {
+        session.urls.revoke(lastDownloadUrl);
+      }
       const url = session.urls.create(exported.blob);
+      lastDownloadUrl = url;
 
       triggerBrowserDownload(url, fileName);
 
-      setTimeout(() => session.urls.revoke(url), 1000);
       shareFile.value = new File([exported.blob], fileName, { type: exported.mime });
       session.markClean();
       showToast(
@@ -456,18 +480,50 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
       return;
     }
 
+    // Pass Promise<Blob> synchronously inside the user gesture so Safari allows ClipboardItem write.
+    const existingBlob = previewBlob.value;
+    const blobPromise: Promise<Blob> = existingBlob
+      ? Promise.resolve(existingBlob)
+      : (async () => {
+          const cutout = computeCurrentCutout();
+          if (!cutout) {
+            throw new Error('Cutout unavailable for copy.');
+          }
+          const rendered = await renderCutoutFn(cutout, { format: 'png', quality: 92 });
+          return rendered.blob;
+        })();
+
     try {
-      let pngBlob = previewBlob.value;
-      if (!pngBlob) {
-        const cutout = computeCurrentCutout();
-        if (!cutout) return;
-        const rendered = await renderCutoutFn(cutout, { format: 'png', quality: 92 });
-        pngBlob = rendered.blob;
-      }
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+      session.markClean();
       showToast('Cutout copied to clipboard.', 'success');
     } catch {
       showToast('Could not copy image to clipboard.', 'danger');
+    }
+  }
+
+  function handleWindowPaste(event: ClipboardEvent): void {
+    if (!hasImage.value || busy.value || isEditableTarget(event.target)) return;
+    const files = event.clipboardData?.files;
+    if (files && files.length > 0) {
+      const first = files[0];
+      if (first?.type.startsWith('image/')) {
+        event.preventDefault();
+        void handleFilesPicked([first]);
+        return;
+      }
+    }
+    const items = event.clipboardData?.items;
+    if (!items) return;
+    for (const item of Array.from(items)) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const pasted = item.getAsFile();
+        if (pasted) {
+          event.preventDefault();
+          void handleFilesPicked([pasted]);
+          return;
+        }
+      }
     }
   }
 
@@ -476,7 +532,9 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
       clearTimeout(previewDebounceTimer);
       previewDebounceTimer = null;
     }
+    pickSeq++;
     previewSeq++;
+    lastDownloadUrl = '';
     runner.cancel();
     assetAbortCtrl?.abort();
     processing.value = false;
@@ -524,9 +582,16 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
 
   onMounted(() => {
     void checkInitialAssetCache();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('paste', handleWindowPaste);
+    }
   });
 
   onBeforeUnmount(() => {
+    pickSeq++;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('paste', handleWindowPaste);
+    }
     if (previewDebounceTimer !== null) {
       clearTimeout(previewDebounceTimer);
     }
@@ -556,6 +621,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
       id: 'copy-cutout',
       keys: '⌘C',
       label: 'Copy cutout PNG',
+      requireEmptySelection: true,
       match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 'c',
       handler: () => {
         if (hasMask.value && !busy.value) void handleCopyImage();
@@ -641,7 +707,8 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     blockedByGuardrail,
     exportButtonLabel,
     cancelAssetDownload,
-    handleDownloadOrRetryAssets,
+    handleDownloadAssets,
+    handleRetryAssets,
     runSegmentationForCurrentImage,
     handleFilesPicked,
     handleCancelProcessing,

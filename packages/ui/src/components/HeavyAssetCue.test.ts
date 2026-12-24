@@ -1,11 +1,25 @@
 import { cleanup, render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import HeavyAssetCue from './HeavyAssetCue.vue';
 
 afterEach(() => {
   cleanup();
 });
+
+async function createTestRouter() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: { template: '<div />' } },
+      { path: '/about', component: { template: '<div />' } },
+    ],
+  });
+  await router.push('/');
+  await router.isReady();
+  return router;
+}
 
 describe('HeavyAssetCue', () => {
   it('shows transparent one-time download size before first fetch and emits download on click', async () => {
@@ -41,20 +55,28 @@ describe('HeavyAssetCue', () => {
     expect(view.emitted().cancel).toHaveLength(1);
   });
 
-  it('renders calm SPEC §5.2 offline recovery banner with Retry and About link when uncached offline', async () => {
+  it('renders calm SPEC §5.2 offline recovery banner with Retry and SPA About RouterLink when uncached offline', async () => {
     const user = userEvent.setup();
+    const router = await createTestRouter();
     const view = render(HeavyAssetCue, {
       props: {
         assetLabel: 'Background removal model',
         totalBytes: 14_500_000,
         state: 'offline-uncached',
       },
+      global: {
+        plugins: [router],
+      },
     });
 
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain('one-time download while online');
     expect(alert.textContent).toContain('13.83 MB');
-    expect(screen.getByRole('link', { name: /about/i }).getAttribute('href')).toBe('/about');
+    const aboutLink = screen.getByRole('link', { name: /about/i });
+    expect(aboutLink.getAttribute('href')).toBe('/about');
+
+    await user.click(aboutLink);
+    expect(router.currentRoute.value.path).toBe('/about');
 
     await user.click(screen.getByRole('button', { name: /retry/i }));
     expect(view.emitted().retry).toHaveLength(1);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import '@suite/ui/styles/workbench.css';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { formatByteSize } from '@suite/core';
+import { formatByteSize, isHeavyAssetSetCached } from '@suite/core';
 import {
   fetchOfflineAssetsManifest,
   warmUpAllHeavyTools,
@@ -25,6 +25,8 @@ const total = ref<number>(0);
 const manifest = ref<OfflineAssetsManifest | null>(null);
 const heavyStates = ref<Record<string, HeavyProgressState>>({});
 const bulkHeavyState = ref<TierState>('idle');
+const bulkHeavyDone = ref<number>(0);
+const bulkHeavyTotal = ref<number>(0);
 
 let standardAbortCtrl: AbortController | null = null;
 const heavyAbortCtrls = new Map<string, AbortController>();
@@ -49,6 +51,31 @@ function setHeavyState(toolId: string, next: HeavyProgressState): void {
   heavyStates.value = { ...heavyStates.value, [toolId]: next };
 }
 
+async function inspectCachedHeavyTools(tools: readonly HeavyToolOfflineEntry[]): Promise<void> {
+  if (tools.length === 0) return;
+  const updates: Record<string, HeavyProgressState> = {};
+  await Promise.all(
+    tools.map(async (tool) => {
+      if (tool.assets.length === 0) return;
+      try {
+        const cached = await isHeavyAssetSetCached(tool.assets);
+        if (cached) {
+          updates[tool.toolId] = {
+            state: 'ready',
+            done: tool.assets.length + 1,
+            total: tool.assets.length + 1,
+          };
+        }
+      } catch {
+        // Ignore Cache Storage access errors in restricted browsing contexts.
+      }
+    }),
+  );
+  if (Object.keys(updates).length > 0) {
+    heavyStates.value = { ...heavyStates.value, ...updates };
+  }
+}
+
 async function runWarmup(): Promise<void> {
   standardAbortCtrl?.abort();
   standardAbortCtrl = new AbortController();
@@ -59,6 +86,7 @@ async function runWarmup(): Promise<void> {
     const loadedManifest =
       manifest.value ?? (await fetchOfflineAssetsManifest({ signal: standardAbortCtrl.signal }));
     manifest.value = loadedManifest;
+    const inspectPromise = inspectCachedHeavyTools(loadedManifest.heavy);
     await warmUpStandardTools({
       manifest: loadedManifest,
       signal: standardAbortCtrl.signal,
@@ -67,6 +95,7 @@ async function runWarmup(): Promise<void> {
         total.value = totalCount;
       },
     });
+    await inspectPromise;
     state.value = 'ready';
   } catch (error: unknown) {
     if (error instanceof DOMException && error.name === 'AbortError') {
@@ -121,9 +150,17 @@ async function runAllHeavyWarmup(): Promise<void> {
   bulkHeavyAbortCtrl?.abort();
   bulkHeavyAbortCtrl = new AbortController();
   bulkHeavyState.value = 'running';
+  bulkHeavyDone.value = 0;
+  bulkHeavyTotal.value = 0;
 
   try {
-    await warmUpAllHeavyTools(heavyTools.value, { signal: bulkHeavyAbortCtrl.signal });
+    await warmUpAllHeavyTools(heavyTools.value, {
+      signal: bulkHeavyAbortCtrl.signal,
+      onProgress: ({ completed, total: totalCount }) => {
+        bulkHeavyDone.value = completed;
+        bulkHeavyTotal.value = totalCount;
+      },
+    });
     const nextStates: Record<string, HeavyProgressState> = { ...heavyStates.value };
     for (const tool of heavyTools.value) {
       nextStates[tool.toolId] = {
@@ -229,14 +266,18 @@ onBeforeUnmount(() => {
         >
           Download all heavy ({{ formatByteSize(heavyTotalBytes) }})
         </button>
-        <button
-          v-else-if="bulkHeavyState === 'running'"
-          type="button"
-          class="suite-touch-target inline-flex items-center justify-center rounded border border-border-strong px-2.5 text-xs text-ink hover:bg-surface-subtle cursor-pointer"
-          @click="cancelAllHeavyWarmup"
-        >
-          Cancel all
-        </button>
+        <div v-else-if="bulkHeavyState === 'running'" class="flex items-center gap-2 text-xs">
+          <span class="font-mono tabular-nums text-ink-secondary">
+            {{ bulkHeavyDone }}/{{ bulkHeavyTotal || '…' }}
+          </span>
+          <button
+            type="button"
+            class="suite-touch-target inline-flex items-center justify-center rounded border border-border-strong px-2.5 text-xs text-ink hover:bg-surface-subtle cursor-pointer"
+            @click="cancelAllHeavyWarmup"
+          >
+            Cancel all
+          </button>
+        </div>
       </div>
 
       <ul class="space-y-2">
