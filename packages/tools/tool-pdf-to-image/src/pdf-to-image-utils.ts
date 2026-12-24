@@ -1,13 +1,15 @@
-import type { QuarterTurnDegrees } from '@suite/core';
+import {
+  parsePageRange as parseCorePageRange,
+  type PageRangeResult,
+  type QuarterTurnDegrees,
+} from '@suite/core';
 
 export const MOBILE_MAX_RENDER_PIXELS = 16_000_000;
 
 export type PdfRenderDpi = 150 | 200 | 300;
 export type PdfImageFormat = 'png' | 'jpeg' | 'webp';
 
-export type PageRangeParseResult =
-  | { readonly ok: true; readonly pages: readonly number[] }
-  | { readonly ok: false; readonly error: string };
+export type PageRangeParseResult = PageRangeResult;
 
 export interface PageRenderDimensions {
   readonly width: number;
@@ -42,69 +44,7 @@ export function formatToMime(format: PdfImageFormat): string {
  * deduplicated, ascending 1-based page numbers.
  */
 export function parsePageRange(input: string, totalPages: number): PageRangeParseResult {
-  const trimmed = input.trim();
-  if (trimmed === '') {
-    return { ok: true, pages: [] };
-  }
-  if (!Number.isInteger(totalPages) || totalPages < 1) {
-    return { ok: false, error: 'Load a PDF before selecting pages.' };
-  }
-
-  const selected = new Set<number>();
-  const parts = trimmed.split(',');
-
-  for (const rawPart of parts) {
-    const part = rawPart.trim();
-    if (part === '') {
-      return { ok: false, error: 'Empty segment in page range (e.g. "1-3, 5").' };
-    }
-
-    if (part.includes('-')) {
-      const bounds = part.split('-');
-      if (bounds.length !== 2) {
-        return { ok: false, error: `Invalid range "${part}". Use "start-end", e.g. "1-3".` };
-      }
-      const startStr = bounds[0]?.trim() ?? '';
-      const endStr = bounds[1]?.trim() ?? '';
-      if (!/^\d+$/.test(startStr) || !/^\d+$/.test(endStr)) {
-        return { ok: false, error: `Invalid range "${part}". Use positive page numbers.` };
-      }
-      const start = Number.parseInt(startStr, 10);
-      const end = Number.parseInt(endStr, 10);
-      if (start < 1 || end < 1 || start > totalPages || end > totalPages) {
-        return {
-          ok: false,
-          error: `Range "${part}" is outside pages 1–${totalPages}.`,
-        };
-      }
-      if (start > end) {
-        return {
-          ok: false,
-          error: `Range "${part}" is reversed. Start page must be <= end page.`,
-        };
-      }
-      for (let page = start; page <= end; page += 1) {
-        selected.add(page);
-      }
-    } else {
-      if (!/^\d+$/.test(part)) {
-        return { ok: false, error: `Invalid page number "${part}".` };
-      }
-      const page = Number.parseInt(part, 10);
-      if (page < 1 || page > totalPages) {
-        return {
-          ok: false,
-          error: `Page ${page} is outside pages 1–${totalPages}.`,
-        };
-      }
-      selected.add(page);
-    }
-  }
-
-  return {
-    ok: true,
-    pages: Array.from(selected).toSorted((a, b) => a - b),
-  };
+  return parseCorePageRange(input, totalPages, { emptyMeansAll: false, allowAllKeyword: false });
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   getToolById,
   LOCK_FRAGMENT_MAX_BYTES,
   toExactArrayBuffer,
+  triggerBrowserDownload,
   type GuardrailWarning,
 } from '@suite/core';
 import {
@@ -47,15 +48,6 @@ const targetOptions: readonly SegmentedOption[] = [
   { value: 'text', label: 'Text' },
   { value: 'file', label: 'File (.enc)' },
 ];
-
-function triggerBrowserDownload(url: string, filename: string): void {
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-}
 
 const shortcutsList: readonly ShortcutDisplayItem[] = [
   { keys: '⌘/Ctrl + C', label: 'Copy output or secret' },

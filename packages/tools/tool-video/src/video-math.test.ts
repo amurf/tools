@@ -70,7 +70,7 @@ describe('video-math', () => {
   });
 
   describe('computeBitratePlan', () => {
-    it('budgets Discord 10 MB preset safely below 10 MB accounting for container overhead and audio', () => {
+    it('budgets Discord/Chat 8 MB preset safely below 8 MB accounting for container overhead and audio', () => {
       const plan = computeBitratePlan({
         preset: 'discord',
         durationSeconds: 30,
@@ -80,12 +80,12 @@ describe('video-math', () => {
         muteAudio: false,
       });
 
-      expect(plan.targetBytes).toBe(10 * 1024 * 1024);
+      expect(plan.targetBytes).toBe(8 * 1024 * 1024);
       expect(plan.audioIncluded).toBe(true);
       expect(plan.audioBitrateBps).toBe(128_000);
-      expect(plan.videoBitrateBps).toBeGreaterThan(2_000_000);
-      expect(plan.videoBitrateBps).toBeLessThan(2_700_000);
-      expect(plan.estimatedBytes).toBeLessThan(10 * 1024 * 1024);
+      expect(plan.videoBitrateBps).toBeGreaterThan(1_600_000);
+      expect(plan.videoBitrateBps).toBeLessThan(2_200_000);
+      expect(plan.estimatedBytes).toBeLessThan(8 * 1024 * 1024);
       expect(plan.hitMinimumFloor).toBe(false);
     });
 

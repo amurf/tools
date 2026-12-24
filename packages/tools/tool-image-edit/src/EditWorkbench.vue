@@ -8,6 +8,7 @@ import {
   getToolById,
   loadHtmlImage,
   toExactArrayBuffer,
+  triggerBrowserDownload,
   type GuardrailWarning,
 } from '@suite/core';
 import {
@@ -531,15 +532,6 @@ function setThickness(next: string): void {
   if (Number.isFinite(parsed) && parsed > 0) {
     markupThickness.value = parsed;
   }
-}
-
-function triggerBrowserDownload(url: string, filename: string): void {
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
 }
 
 async function handleExport(): Promise<void> {

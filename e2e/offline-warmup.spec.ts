@@ -142,6 +142,23 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     const exportedPdf = await readDownloadBuffer(pdfDownload);
     expect(exportedPdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
 
+    // Verify `/pdf-compress` offline (qpdf-wasm worker)
+    await page.goto('/pdf-compress', { waitUntil: 'load' });
+    await page.getByLabel('Choose PDFs', { exact: true }).setInputFiles({
+      name: 'offline-compress.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    const compressDownloadLink = page.getByRole('link', { name: 'Download PDF' });
+    await expect(compressDownloadLink).toBeVisible({ timeout: 25_000 });
+    const [compressDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      compressDownloadLink.click(),
+    ]);
+    expect((await readDownloadBuffer(compressDownload)).subarray(0, 5).toString('ascii')).toBe(
+      '%PDF-',
+    );
+
     // Verify `/pdf-to-image` offline (pdfjs-dist renderer + PNG export)
     await page.goto('/pdf-to-image', { waitUntil: 'load' });
     await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
@@ -172,6 +189,41 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       { timeout: 20_000 },
     );
 
+    // Verify `/sign` offline (signature & date stamping via @suite/engine-pdf)
+    await page.goto('/sign', { waitUntil: 'load' });
+    await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
+      name: 'offline-sign.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    const signDateRadio = page.getByRole('radio', { name: 'Date' });
+    await expect(signDateRadio).toBeVisible({ timeout: 20_000 });
+    await signDateRadio.click();
+    const signDateBtn = page.getByRole('button', { name: 'Place date stamp' });
+    await expect(signDateBtn).toBeVisible({ timeout: 10_000 });
+    await signDateBtn.click();
+    const [signDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /export flattened pdf/i }).click(),
+    ]);
+    expect((await readDownloadBuffer(signDownload)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Verify `/fill` offline (PDF form filling via @suite/engine-pdf)
+    await page.goto('/fill', { waitUntil: 'load' });
+    await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
+      name: 'offline-fill.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    const fillTextBtn = page.getByRole('button', { name: '+ Text box' });
+    await expect(fillTextBtn).toBeVisible({ timeout: 20_000 });
+    await fillTextBtn.click();
+    const [fillDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /export flattened pdf/i }).click(),
+    ]);
+    expect((await readDownloadBuffer(fillDownload)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
     // Verify `/invoice` offline (vector PDF export via @suite/engine-pdf)
     await page.goto('/invoice', { waitUntil: 'load' });
     await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
@@ -195,6 +247,38 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       '%PDF-',
     );
 
+    // Verify `/passport` offline (passport framing + EXIF-free JPEG export)
+    await page.goto('/passport', { waitUntil: 'load' });
+    await page.getByLabel('Choose photo', { exact: true }).setInputFiles({
+      name: 'offline-passport.png',
+      mimeType: 'image/png',
+      buffer: pngBuf,
+    });
+    const passportExportBtn = page.getByRole('button', { name: /Export JPEG \(<= 240 KB\)/i });
+    await expect(passportExportBtn).toBeVisible({ timeout: 15_000 });
+    const [passportDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      passportExportBtn.click(),
+    ]);
+    const passportJpeg = await readDownloadBuffer(passportDownload);
+    expect(passportJpeg[0]).toBe(0xff);
+    expect(passportJpeg[1]).toBe(0xd8);
+
+    // Verify `/stitch` offline (image stitching + PNG export)
+    await page.goto('/stitch', { waitUntil: 'load' });
+    await page.getByLabel('Choose images', { exact: true }).setInputFiles([
+      { name: 'offline-a.png', mimeType: 'image/png', buffer: pngBuf },
+      { name: 'offline-b.png', mimeType: 'image/png', buffer: pngBuf },
+    ]);
+    const stitchExportBtn = page.getByRole('button', { name: 'Export PNG' });
+    await expect(stitchExportBtn).toBeVisible({ timeout: 15_000 });
+    const [stitchDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      stitchExportBtn.click(),
+    ]);
+    const stitchedPng = await readDownloadBuffer(stitchDownload);
+    expect(stitchedPng.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
     // Verify `/scan` offline (perspective dewarp worker + metadata-free PDF export)
     await page.goto('/scan', { waitUntil: 'load' });
     await page.getByLabel('Choose photos', { exact: true }).setInputFiles({
@@ -209,6 +293,27 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       scanExportBtn.click(),
     ]);
     expect((await readDownloadBuffer(scanDownload)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Verify `/gif` offline (GIF encoder worker + frame capture)
+    await page.goto('/gif', { waitUntil: 'load' });
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Video to GIF & Frames' }),
+    ).toBeVisible({ timeout: 10_000 });
+    if (mp4Buf) {
+      await page.getByLabel('Choose video', { exact: true }).setInputFiles({
+        name: 'offline-gif.mp4',
+        mimeType: 'video/mp4',
+        buffer: mp4Buf,
+      });
+      const gifExportBtn = page.getByRole('button', { name: /Export GIF \(\.gif\)/i });
+      await expect(gifExportBtn).toBeVisible({ timeout: 15_000 });
+      const [gifDownload] = await Promise.all([
+        page.waitForEvent('download'),
+        gifExportBtn.click(),
+      ]);
+      const exportedGif = await readDownloadBuffer(gifDownload);
+      expect(exportedGif.subarray(0, 6).toString('ascii')).toBe('GIF89a');
+    }
 
     // Verify `/video` offline (WebCodecs + lazy mediabunny Worker MP4 export)
     await page.goto('/video', { waitUntil: 'load' });

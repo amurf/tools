@@ -1,7 +1,7 @@
 import { BYTES_PER_MB } from '@suite/core';
 
 export type CompressionMode = 'lossless' | 'balanced' | 'smallest';
-export type TargetSizePreset = 'none' | '1mb' | '2mb' | '5mb' | '10mb';
+export type TargetSizePreset = 'none' | '1mb' | '2mb' | '5mb';
 
 export interface CompressionSettings {
   readonly mode: CompressionMode;
@@ -10,7 +10,6 @@ export interface CompressionSettings {
   readonly grayscale: boolean;
   readonly stripMetadata: boolean;
   readonly targetPreset: TargetSizePreset;
-  readonly keepLargerOutput: boolean;
 }
 
 export interface ImagePassConfig {
@@ -42,7 +41,6 @@ const TARGET_PRESET_BYTES: Readonly<Record<TargetSizePreset, number | null>> = {
   '1mb': 1 * BYTES_PER_MB,
   '2mb': 2 * BYTES_PER_MB,
   '5mb': 5 * BYTES_PER_MB,
-  '10mb': 10 * BYTES_PER_MB,
 };
 
 const MODE_DEFAULTS: Readonly<Record<CompressionMode, CompressionSettings>> = {
@@ -53,7 +51,6 @@ const MODE_DEFAULTS: Readonly<Record<CompressionMode, CompressionSettings>> = {
     grayscale: false,
     stripMetadata: true,
     targetPreset: 'none',
-    keepLargerOutput: false,
   },
   balanced: {
     mode: 'balanced',
@@ -62,7 +59,6 @@ const MODE_DEFAULTS: Readonly<Record<CompressionMode, CompressionSettings>> = {
     grayscale: false,
     stripMetadata: true,
     targetPreset: 'none',
-    keepLargerOutput: false,
   },
   smallest: {
     mode: 'smallest',
@@ -71,7 +67,6 @@ const MODE_DEFAULTS: Readonly<Record<CompressionMode, CompressionSettings>> = {
     grayscale: false,
     stripMetadata: true,
     targetPreset: 'none',
-    keepLargerOutput: false,
   },
 };
 
@@ -124,15 +119,15 @@ export function buildTargetCompressionLadder(
 export function computeCompressionTelemetry(
   originalBytes: number,
   candidateBytes: number,
-  options: { readonly targetBytes?: number | null; readonly keepLargerOutput?: boolean } = {},
+  options: { readonly targetBytes?: number | null; readonly mustUseCandidate?: boolean } = {},
 ): CompressionTelemetry {
   const safeOriginal = Math.max(0, originalBytes);
   const safeCandidate = Math.max(0, candidateBytes);
-  const keepLarger = options.keepLargerOutput ?? false;
+  const mustUseCandidate = options.mustUseCandidate ?? false;
   const targetBytes = options.targetBytes ?? null;
 
   const wasAlreadyOptimal = safeCandidate >= safeOriginal;
-  const keptOriginal = wasAlreadyOptimal && !keepLarger;
+  const keptOriginal = wasAlreadyOptimal && !mustUseCandidate;
   const finalBytes = keptOriginal ? safeOriginal : safeCandidate;
   const savedBytes = safeOriginal - finalBytes;
 

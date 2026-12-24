@@ -183,128 +183,13 @@ function checkWebpMagic(bytes: Uint8Array): boolean {
   );
 }
 
-const PNG_METADATA_CHUNKS = new Set(['eXIf', 'tEXt', 'iTXt', 'zTXt', 'tIME']);
-
-function stripPngMetadataChunks(bytes: Uint8Array): Uint8Array {
-  if (
-    bytes.byteLength < 8 ||
-    bytes[0] !== 0x89 ||
-    bytes[1] !== 0x50 ||
-    bytes[2] !== 0x4e ||
-    bytes[3] !== 0x47
-  ) {
-    return bytes;
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const kept: Uint8Array[] = [bytes.subarray(0, 8)];
-  let totalLen = 8;
-  let offset = 8;
-  let strippedAny = false;
-
-  while (offset + 12 <= bytes.byteLength) {
-    const dataLen = view.getUint32(offset, false);
-    const chunkEnd = offset + 12 + dataLen;
-    if (chunkEnd > bytes.byteLength) {
-      return bytes;
-    }
-    const type = String.fromCharCode(
-      bytes[offset + 4] ?? 0,
-      bytes[offset + 5] ?? 0,
-      bytes[offset + 6] ?? 0,
-      bytes[offset + 7] ?? 0,
-    );
-    if (PNG_METADATA_CHUNKS.has(type)) {
-      strippedAny = true;
-    } else {
-      const slice = bytes.subarray(offset, chunkEnd);
-      kept.push(slice);
-      totalLen += slice.byteLength;
-    }
-    offset = chunkEnd;
-  }
-
-  if (!strippedAny) return bytes;
-  const out = new Uint8Array(totalLen);
-  let cursor = 0;
-  for (const part of kept) {
-    out.set(part, cursor);
-    cursor += part.byteLength;
-  }
-  return out;
-}
-
-function stripJpegMetadataSegments(bytes: Uint8Array): Uint8Array {
-  if (bytes.byteLength < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
-    return bytes;
-  }
-  const kept: Uint8Array[] = [bytes.subarray(0, 2)];
-  let totalLen = 2;
-  let offset = 2;
-  let strippedAny = false;
-
-  while (offset + 1 < bytes.byteLength && bytes[offset] === 0xff) {
-    let markerPos = offset + 1;
-    while (markerPos < bytes.byteLength && bytes[markerPos] === 0xff) {
-      markerPos += 1;
-    }
-    if (markerPos >= bytes.byteLength) break;
-    const marker = bytes[markerPos] ?? 0;
-
-    // SOS (0xDA) or EOI (0xD9): keep remainder verbatim
-    if (marker === 0xda || marker === 0xd9) {
-      const rest = bytes.subarray(offset);
-      kept.push(rest);
-      totalLen += rest.byteLength;
-      offset = bytes.byteLength;
-      break;
-    }
-
-    // Standalone markers without length
-    if ((marker >= 0xd0 && marker <= 0xd8) || marker === 0x01) {
-      const segEnd = markerPos + 1;
-      const slice = bytes.subarray(offset, segEnd);
-      kept.push(slice);
-      totalLen += slice.byteLength;
-      offset = segEnd;
-      continue;
-    }
-
-    if (markerPos + 2 >= bytes.byteLength) return bytes;
-    const segLen = ((bytes[markerPos + 1] ?? 0) << 8) | (bytes[markerPos + 2] ?? 0);
-    const segEnd = markerPos + 1 + segLen;
-    if (segLen < 2 || segEnd > bytes.byteLength) return bytes;
-
-    // Drop APP1 (EXIF/XMP), APP13 (IPTC), and COM (comment)
-    if (marker === 0xe1 || marker === 0xed || marker === 0xfe) {
-      strippedAny = true;
-    } else {
-      const slice = bytes.subarray(offset, segEnd);
-      kept.push(slice);
-      totalLen += slice.byteLength;
-    }
-    offset = segEnd;
-  }
-
-  if (!strippedAny) return bytes;
-  if (offset < bytes.byteLength) {
-    const tail = bytes.subarray(offset);
-    kept.push(tail);
-    totalLen += tail.byteLength;
-  }
-
-  const out = new Uint8Array(totalLen);
-  let cursor = 0;
-  for (const part of kept) {
-    out.set(part, cursor);
-    cursor += part.byteLength;
-  }
-  return out;
-}
-
-function stripExportedImageMetadata(bytes: Uint8Array, format: PdfImageFormat): Uint8Array {
-  if (format === 'png') return stripPngMetadataChunks(bytes);
-  if (format === 'jpeg') return stripJpegMetadataSegments(bytes);
-  return bytes;
+async function stripExportedImageMetadata(
+  bytes: Uint8Array,
+  format: PdfImageFormat,
+): Promise<Uint8Array> {
+  if (format === 'webp') return bytes;
+  const { stripJpegMetadata, stripPngMetadata } = await import('@suite/engine-image');
+  return format === 'png' ? stripPngMetadata(bytes) : stripJpegMetadata(bytes);
 }
 
 async function encodeCanvasToBlob(
@@ -706,7 +591,7 @@ export async function exportPdfPagesToImages(
         outputBytes = raster.bytes;
       }
 
-      const cleanBytes = stripExportedImageMetadata(outputBytes, options.format);
+      const cleanBytes = await stripExportedImageMetadata(outputBytes, options.format);
       const filename = formatPageFilename(sourceFileName, pageNumber, totalPages, options.format);
       filenames.push(filename);
       entries.push({ name: filename, input: cleanBytes });

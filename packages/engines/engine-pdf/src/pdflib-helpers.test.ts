@@ -30,10 +30,13 @@ describe('engine-pdf metadata stripping, /Sig detection, stamping, and scale hel
     doc.setCreator('Word');
     doc.setProducer('Acrobat');
 
-    const xmpStream = doc.context.flateStream('<x:xmpmeta>SecretXMP</x:xmpmeta>', {
-      Type: 'Metadata',
-      Subtype: 'XML',
-    });
+    const xmpStream = doc.context.stream(
+      new TextEncoder().encode('<x:xmpmeta>SecretXMP</x:xmpmeta>'),
+      {
+        Type: 'Metadata',
+        Subtype: 'XML',
+      },
+    );
     const xmpRef = doc.context.register(xmpStream);
     doc.catalog.set(PDFName.of('Metadata'), xmpRef);
 

@@ -2,12 +2,16 @@ export {
   copyTextToClipboard,
   formatByteSize,
   loadHtmlImage,
+  releaseCanvas,
   rotateClockwise90,
   rotateNormalizedBox90,
   toExactArrayBuffer,
+  triggerBrowserDownload,
   type NormalizedBox,
   type QuarterTurnDegrees,
 } from './bytes.ts';
+
+export { parsePageRange, type PageRangeResult, type ParsePageRangeOptions } from './page-range.ts';
 
 export {
   SUITE_NAME,
