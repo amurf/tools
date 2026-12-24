@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ShallowRef } from 'vue';
 import {
   copyTextToClipboard,
   detectDeviceProfile,
@@ -17,6 +17,7 @@ import {
 import {
   reconstructMarkdown,
   type ExtractedPdfPage,
+  type MarkdownInlineRun,
   type MarkdownPreviewBlock,
   type ReconstructStats,
 } from './layout-reconstructor.ts';
@@ -41,6 +42,143 @@ export const PDF_TO_MD_VIEW_MODE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'markdown', label: 'Markdown' },
   { value: 'preview', label: 'Preview' },
 ];
+
+function parseInlineMarkdownRuns(line: string): MarkdownInlineRun[] {
+  const runs: MarkdownInlineRun[] = [];
+  const tokenRe = /(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
+  let lastIdx = 0;
+  let match = tokenRe.exec(line);
+  while (match !== null) {
+    if (match.index > lastIdx) {
+      runs.push({ kind: 'text', text: line.slice(lastIdx, match.index) });
+    }
+    const token = match[0];
+    if (token.startsWith('***') && token.endsWith('***')) {
+      runs.push({ kind: 'boldItalic', text: token.slice(3, -3) });
+    } else if (token.startsWith('**') && token.endsWith('**')) {
+      runs.push({ kind: 'bold', text: token.slice(2, -2) });
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      runs.push({ kind: 'italic', text: token.slice(1, -1) });
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      runs.push({ kind: 'code', text: token.slice(1, -1) });
+    }
+    lastIdx = match.index + token.length;
+    match = tokenRe.exec(line);
+  }
+  if (lastIdx < line.length) {
+    runs.push({ kind: 'text', text: line.slice(lastIdx) });
+  }
+  return runs.length > 0 ? runs : [{ kind: 'text', text: line }];
+}
+
+function parseTableCells(rowLine: string): string[] {
+  return rowLine
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim());
+}
+
+function parseMarkdownToPreviewBlocks(markdown: string): MarkdownPreviewBlock[] {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const blocks: MarkdownPreviewBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const raw = lines[i] ?? '';
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    if (trimmed.startsWith('```')) {
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !(lines[i] ?? '').trim().startsWith('```')) {
+        codeLines.push(lines[i] ?? '');
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      blocks.push({ kind: 'code', content: codeLines.join('\n') });
+      continue;
+    }
+
+    if (/^---+$/.test(trimmed)) {
+      blocks.push({ kind: 'hr' });
+      i += 1;
+      continue;
+    }
+
+    const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+    if (headingMatch) {
+      const hashes = (headingMatch[1] ?? '#').length;
+      const level: 1 | 2 | 3 = hashes <= 1 ? 1 : hashes === 2 ? 2 : 3;
+      blocks.push({ kind: 'heading', level, text: (headingMatch[2] ?? '').trim() });
+      i += 1;
+      continue;
+    }
+
+    // GFM table
+    const nextTrimmed = (lines[i + 1] ?? '').trim();
+    if (trimmed.includes('|') && /^\|?[\s:-]+\|[\s|:-]*$/.test(nextTrimmed)) {
+      const headers = parseTableCells(trimmed);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length) {
+        const rowLine = (lines[i] ?? '').trim();
+        if (!rowLine || !rowLine.includes('|')) break;
+        rows.push(parseTableCells(rowLine));
+        i += 1;
+      }
+      blocks.push({ kind: 'table', headers, rows });
+      continue;
+    }
+
+    // Ordered or unordered list
+    const unorderedMatch = /^(\s*)[-*+]\s+(.+)$/.exec(raw);
+    const orderedMatch = /^(\s*)\d+\.\s+(.+)$/.exec(raw);
+    if (unorderedMatch || orderedMatch) {
+      const ordered = Boolean(orderedMatch);
+      const items: { readonly indent: number; readonly runs: readonly MarkdownInlineRun[] }[] = [];
+      while (i < lines.length) {
+        const line = lines[i] ?? '';
+        const m = ordered ? /^(\s*)\d+\.\s+(.+)$/.exec(line) : /^(\s*)[-*+]\s+(.+)$/.exec(line);
+        if (!m) break;
+        const spaces = (m[1] ?? '').length;
+        const indent = Math.min(2, Math.floor(spaces / 2));
+        items.push({ indent, runs: parseInlineMarkdownRuns((m[2] ?? '').trim()) });
+        i += 1;
+      }
+      blocks.push({ kind: 'list', ordered, items });
+      continue;
+    }
+
+    // Paragraph (join contiguous plain lines)
+    const paraLines: string[] = [trimmed];
+    i += 1;
+    while (i < lines.length) {
+      const look = lines[i] ?? '';
+      const lookTrim = look.trim();
+      if (
+        !lookTrim ||
+        lookTrim.startsWith('```') ||
+        /^---+$/.test(lookTrim) ||
+        /^#{1,3}\s+/.test(lookTrim) ||
+        /^(\s*)[-*+]\s+/.test(look) ||
+        /^(\s*)\d+\.\s+/.test(look)
+      ) {
+        break;
+      }
+      paraLines.push(lookTrim);
+      i += 1;
+    }
+    blocks.push({ kind: 'paragraph', runs: parseInlineMarkdownRuns(paraLines.join(' ')) });
+  }
+
+  return blocks;
+}
 
 export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElement | null>) {
   const tool = getToolById('pdf-to-md');
@@ -249,10 +387,6 @@ export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElem
       return;
     }
 
-    sourceName.value = file.name;
-    sourceSize.value = file.size;
-    downloadName.value = deriveMarkdownFilename(file.name);
-
     cancelFlag = false;
     const signal = beginAbortableOp();
     processing.value = true;
@@ -260,10 +394,13 @@ export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElem
 
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      sourceBytes.value = bytes;
-
       const count = await inspectPdfPageCount(bytes, { signal });
       if (isCancelled()) return;
+
+      sourceName.value = file.name;
+      sourceSize.value = file.size;
+      downloadName.value = deriveMarkdownFilename(file.name);
+      sourceBytes.value = bytes;
       totalPages.value = count;
 
       const check = evaluateGuardrails({
@@ -314,6 +451,7 @@ export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElem
   function handleMarkdownEdited(event: Event): void {
     if (!(event.target instanceof HTMLTextAreaElement)) return;
     markdownText.value = event.target.value;
+    previewBlocks.value = parseMarkdownToPreviewBlocks(markdownText.value);
     refreshDownloadArtifact(markdownText.value);
     session.markDirty();
   }
@@ -368,7 +506,23 @@ export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElem
     },
   );
 
+  function preventStage2FileDrop(event: DragEvent): void {
+    if (!hasActiveFile.value) return;
+    event.preventDefault();
+  }
+
+  onMounted(() => {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('dragover', preventStage2FileDrop);
+      window.addEventListener('drop', preventStage2FileDrop);
+    }
+  });
+
   onBeforeUnmount(() => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('dragover', preventStage2FileDrop);
+      window.removeEventListener('drop', preventStage2FileDrop);
+    }
     cancelFlag = true;
     activeAbort?.abort();
     activeAbort = null;

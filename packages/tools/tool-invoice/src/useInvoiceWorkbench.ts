@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -62,6 +62,10 @@ export const INVOICE_DISCOUNT_TYPE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'percent', label: '%' },
   { value: 'fixed', label: 'Fixed' },
 ];
+
+function preventWindowFileNavigation(event: DragEvent): void {
+  event.preventDefault();
+}
 
 export function useInvoiceWorkbench() {
   const tool = getToolById('invoice');
@@ -233,16 +237,20 @@ export function useInvoiceWorkbench() {
     } catch {
       logoRawBytes.value = 0;
       errorCode.value = 'LOGO_DECODE_FAILED';
-      errorMessage.value = 'Could not process logo image. Use PNG, JPEG, or WebP.';
+      errorMessage.value = 'Could not process logo image. Use PNG or JPEG.';
     }
   }
 
+  let lastExportUrl = '';
+
   function triggerBlobDownload(blob: Blob, filename: string): void {
+    if (lastExportUrl) {
+      session.urls.revoke(lastExportUrl);
+      lastExportUrl = '';
+    }
     const url = session.urls.create(blob);
+    lastExportUrl = url;
     triggerBrowserDownload(url, filename);
-    setTimeout(() => {
-      session.urls.revoke(url);
-    }, 15_000);
   }
 
   async function handleDownloadPdf(): Promise<void> {
@@ -257,6 +265,7 @@ export function useInvoiceWorkbench() {
       const blob = new Blob([toExactArrayBuffer(result.bytes)], { type: 'application/pdf' });
       lastExportedFile.value = new File([blob], filename, { type: 'application/pdf' });
       triggerBlobDownload(blob, filename);
+      session.markClean();
 
       const pageNote = result.pageCount > 1 ? ` (${result.pageCount} pages)` : '';
       const glyphNote = result.hadWinAnsiSubstitutions ? ' · non-Latin chars normalized' : '';
@@ -278,6 +287,7 @@ export function useInvoiceWorkbench() {
     const filename = buildInvoiceFilename(draft.value, 'invoice.json');
     const blob = new Blob([json], { type: 'application/json' });
     triggerBlobDownload(blob, filename);
+    session.markClean();
     showToast(`Saved ${filename}`, 'success');
   }
 
@@ -316,15 +326,23 @@ export function useInvoiceWorkbench() {
     isDraggingJson.value = false;
     const file = event.dataTransfer?.files[0];
     if (!file) return;
-    if (file.name.toLowerCase().endsWith('.json') || file.type === 'application/json') {
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith('.json') || file.type === 'application/json') {
       void importTemplateFile(file);
-    } else if (file.type === 'image/png' || file.type === 'image/jpeg') {
+    } else if (
+      file.type === 'image/png' ||
+      file.type === 'image/jpeg' ||
+      lower.endsWith('.png') ||
+      lower.endsWith('.jpg') ||
+      lower.endsWith('.jpeg')
+    ) {
       void handleLogoUpload(file);
     }
   }
 
   function wipeSession(): void {
     clearLogo();
+    lastExportUrl = '';
     draft.value = createDefaultInvoiceDraft();
     lastExportedFile.value = null;
     errorMessage.value = '';
@@ -333,6 +351,20 @@ export function useInvoiceWorkbench() {
     session.markClean();
     showToast('All invoice fields wiped from memory', 'default');
   }
+
+  onMounted(() => {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('dragover', preventWindowFileNavigation);
+      window.addEventListener('drop', preventWindowFileNavigation);
+    }
+  });
+
+  onBeforeUnmount(() => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('dragover', preventWindowFileNavigation);
+      window.removeEventListener('drop', preventWindowFileNavigation);
+    }
+  });
 
   session.onCleanup(() => {
     clearLogo();

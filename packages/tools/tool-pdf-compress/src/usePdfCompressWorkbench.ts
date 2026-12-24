@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -92,6 +92,7 @@ export function usePdfCompressWorkbench() {
 
   const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
   const guardrailAccepted = ref<boolean>(false);
+  const intakeErrorMessage = ref<string>('');
   const errorMessage = ref<string>('');
   const errorCode = ref<PdfCompressErrorCode | ''>('');
   const wasmUnavailableOffline = ref<boolean>(false);
@@ -391,11 +392,13 @@ export function usePdfCompressWorkbench() {
   async function handleFilesPicked(files: File[]): Promise<void> {
     if (files.length === 0) return;
 
+    intakeErrorMessage.value = '';
     errorMessage.value = '';
     errorCode.value = '';
     wasmUnavailableOffline.value = false;
 
     const added: PdfQueueItem[] = [];
+    const rejectedMessages: string[] = [];
     for (const file of files) {
       const raw = new Uint8Array(await file.arrayBuffer());
       try {
@@ -420,11 +423,18 @@ export function usePdfCompressWorkbench() {
       } catch (error: unknown) {
         if (error instanceof PdfCompressError) {
           errorCode.value = error.code;
-          errorMessage.value = error.message;
+          rejectedMessages.push(`${file.name}: ${error.message}`);
         } else {
           errorCode.value = 'INVALID_PDF';
-          errorMessage.value = 'Could not read one of the selected PDF files.';
+          rejectedMessages.push(`${file.name}: Could not read this PDF file.`);
         }
+      }
+    }
+
+    if (rejectedMessages.length > 0) {
+      intakeErrorMessage.value = rejectedMessages[0] ?? 'Some dropped files were skipped.';
+      if (added.length === 0) {
+        errorMessage.value = intakeErrorMessage.value;
       }
     }
 
@@ -500,6 +510,7 @@ export function usePdfCompressWorkbench() {
       const zipBlob = await buildCompressedBatchZip(entries);
       const url = session.urls.create(zipBlob);
       triggerBrowserDownload(url, 'compressed-pdfs.zip');
+      session.markClean();
       toastMessage.value = `Downloaded ${entries.length} PDFs (.zip)`;
     } catch {
       errorCode.value = 'PROCESSING_FAILED';
@@ -507,6 +518,11 @@ export function usePdfCompressWorkbench() {
     } finally {
       zipBuilding.value = false;
     }
+  }
+
+  function markExportDownloaded(): void {
+    session.markClean();
+    toastMessage.value = 'Compressed PDF downloaded';
   }
 
   function triggerPrimaryExport(): void {
@@ -517,7 +533,7 @@ export function usePdfCompressWorkbench() {
     const item = activeItem.value;
     if (item?.outputUrl) {
       triggerBrowserDownload(item.outputUrl, item.outputName);
-      toastMessage.value = 'Compressed PDF downloaded';
+      markExportDownloaded();
     }
   }
 
@@ -528,6 +544,7 @@ export function usePdfCompressWorkbench() {
     processingProgress.value = null;
     guardrailWarnings.value = [];
     guardrailAccepted.value = false;
+    intakeErrorMessage.value = '';
     errorMessage.value = '';
     errorCode.value = '';
     wasmUnavailableOffline.value = false;
@@ -612,7 +629,23 @@ export function usePdfCompressWorkbench() {
     },
   ]);
 
+  function preventStage2FileDrop(event: DragEvent): void {
+    if (items.value.length === 0) return;
+    event.preventDefault();
+  }
+
+  onMounted(() => {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('dragover', preventStage2FileDrop);
+      window.addEventListener('drop', preventStage2FileDrop);
+    }
+  });
+
   onBeforeUnmount(() => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('dragover', preventStage2FileDrop);
+      window.removeEventListener('drop', preventStage2FileDrop);
+    }
     cleanupWorkersAndTimers();
     qpdfRunner.dispose();
   });
@@ -636,6 +669,7 @@ export function usePdfCompressWorkbench() {
     zipBuilding,
     guardrailWarnings,
     guardrailAccepted,
+    intakeErrorMessage,
     errorMessage,
     errorCode,
     wasmUnavailableOffline,
@@ -661,6 +695,7 @@ export function usePdfCompressWorkbench() {
     cancelActiveProcessing,
     acceptGuardrailOverride,
     downloadBatchZip,
+    markExportDownloaded,
     resetAll,
   };
 }

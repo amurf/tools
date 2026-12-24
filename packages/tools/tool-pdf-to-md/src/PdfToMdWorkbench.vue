@@ -91,9 +91,18 @@ const {
     <FileDropzone
       title="Drop a PDF to convert to Markdown"
       formats="PDF"
-      accept="application/pdf"
+      accept=".pdf,application/pdf"
       button-label="Choose PDF"
+      :disabled="processing"
       @files="handleFilesPicked"
+    />
+
+    <ProcessingGuardrailStrip
+      :active="processing"
+      :status-label
+      :progress="processingProgress"
+      class="mt-4 w-full"
+      @cancel="handleCancel"
     />
 
     <p v-if="errorMessage" role="alert" class="mt-4 text-center text-xs text-danger">
@@ -245,7 +254,7 @@ const {
             @clear="handleWipe"
           >
             <a
-              v-if="downloadUrl && downloadName"
+              v-if="downloadUrl && downloadName && !processing"
               :href="downloadUrl"
               :download="downloadName"
               class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-subtle md:min-h-8"

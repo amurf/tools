@@ -114,26 +114,40 @@ export function hitTestPageStamps(
   const halfHandleX = HANDLE_TOUCH_SIZE_CSS_PX / 2 / Math.max(1, viewport.width);
   const halfHandleY = HANDLE_TOUCH_SIZE_CSS_PX / 2 / Math.max(1, viewport.height);
 
-  // Check selected stamp's >= 44x44px handles first (delete top-right, resize bottom-right)
+  // Check selected stamp's >= 44x44px handles first (delete top-right, resize bottom-right).
+  // When both handle hit areas overlap on short stamps, pick whichever center is strictly closer.
   if (selectedStampId) {
     const selected = pageStamps.find((stamp) => stamp.id === selectedStampId);
     if (selected) {
       const { x, y, width, height } = selected.rect;
       const deleteCx = x + width;
       const deleteCy = y;
-      if (
-        Math.abs(point.x - deleteCx) <= halfHandleX &&
-        Math.abs(point.y - deleteCy) <= halfHandleY
-      ) {
-        return { stampId: selected.id, target: 'delete' };
-      }
-
       const resizeCx = x + width;
       const resizeCy = y + height;
-      if (
-        Math.abs(point.x - resizeCx) <= halfHandleX &&
-        Math.abs(point.y - resizeCy) <= halfHandleY
-      ) {
+
+      const hitDelete =
+        Math.abs(point.x - deleteCx) <= halfHandleX && Math.abs(point.y - deleteCy) <= halfHandleY;
+      const hitResize =
+        Math.abs(point.x - resizeCx) <= halfHandleX && Math.abs(point.y - resizeCy) <= halfHandleY;
+
+      if (hitDelete && hitResize) {
+        const distDelete = Math.hypot(
+          (point.x - deleteCx) * viewport.width,
+          (point.y - deleteCy) * viewport.height,
+        );
+        const distResize = Math.hypot(
+          (point.x - resizeCx) * viewport.width,
+          (point.y - resizeCy) * viewport.height,
+        );
+        return {
+          stampId: selected.id,
+          target: distResize < distDelete ? 'resize' : 'delete',
+        };
+      }
+      if (hitDelete) {
+        return { stampId: selected.id, target: 'delete' };
+      }
+      if (hitResize) {
         return { stampId: selected.id, target: 'resize' };
       }
     }

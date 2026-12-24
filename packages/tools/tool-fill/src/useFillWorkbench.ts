@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -126,12 +126,14 @@ export function useFillWorkbench() {
   const unsupportedChars = ref<readonly string[]>([]);
 
   const exportedUrl = ref('');
+  const exportedName = ref('');
   const exportedFile = shallowRef<File | null>(null);
 
   let activeAbort: AbortController | null = null;
   let cancelRequested = false;
   let idSeq = 0;
   let cachedEngine: typeof PdfEngineNs | null = null;
+  let dragBaselineSnapshot: FillAnnotation[] | null = null;
 
   async function loadPdfEngine(): Promise<typeof PdfEngineNs> {
     cachedEngine ??= await import('@suite/engine-pdf');
@@ -200,6 +202,7 @@ export function useFillWorkbench() {
   function undo(): void {
     const prev = undoStack.value[undoStack.value.length - 1];
     if (!prev) return;
+    dragBaselineSnapshot = null;
     redoStack.value = [...redoStack.value, cloneAnnotations(annotations.value)];
     undoStack.value = undoStack.value.slice(0, -1);
     annotations.value = cloneAnnotations(prev);
@@ -210,16 +213,19 @@ export function useFillWorkbench() {
       selectedAnnotationId.value = null;
     }
     clearExportArtifact();
+    session.markDirty();
     refreshWinAnsiWarning();
   }
 
   function redo(): void {
     const next = redoStack.value[redoStack.value.length - 1];
     if (!next) return;
+    dragBaselineSnapshot = null;
     undoStack.value = [...undoStack.value, cloneAnnotations(annotations.value)];
     redoStack.value = redoStack.value.slice(0, -1);
     annotations.value = cloneAnnotations(next);
     clearExportArtifact();
+    session.markDirty();
     refreshWinAnsiWarning();
   }
 
@@ -228,6 +234,7 @@ export function useFillWorkbench() {
       session.urls.revoke(exportedUrl.value);
       exportedUrl.value = '';
     }
+    exportedName.value = '';
     exportedFile.value = null;
   }
 
@@ -282,6 +289,7 @@ export function useFillWorkbench() {
     cancelRequested = true;
     activeAbort?.abort();
     activeAbort = null;
+    dragBaselineSnapshot = null;
     releasePagePreview();
     releaseSignatureImages();
     clearExportArtifact();
@@ -452,9 +460,11 @@ export function useFillWorkbench() {
       const current = fieldValues.value[field.name] === true;
       fieldValues.value = { ...fieldValues.value, [field.name]: !current };
       clearExportArtifact();
+      session.markDirty();
     } else if (field.kind === 'radio' && payload.optionValue) {
       fieldValues.value = { ...fieldValues.value, [field.name]: payload.optionValue };
       clearExportArtifact();
+      session.markDirty();
     }
   }
 
@@ -464,6 +474,7 @@ export function useFillWorkbench() {
   }): void {
     fieldValues.value = { ...fieldValues.value, [payload.name]: payload.value };
     clearExportArtifact();
+    session.markDirty();
     refreshWinAnsiWarning();
   }
 
@@ -517,6 +528,7 @@ export function useFillWorkbench() {
       toolMode.value = 'select';
     }
     clearExportArtifact();
+    session.markDirty();
     refreshWinAnsiWarning();
   }
 
@@ -578,6 +590,7 @@ export function useFillWorkbench() {
     selectedFieldName.value = null;
     toolMode.value = 'select';
     clearExportArtifact();
+    session.markDirty();
     toastMessage.value = 'Signature placed on page.';
   }
 
@@ -585,6 +598,7 @@ export function useFillWorkbench() {
     readonly annotationId: string;
     readonly rect: NormalizedBox;
   }): void {
+    dragBaselineSnapshot ??= cloneAnnotations(annotations.value);
     annotations.value = annotations.value.map((ann) =>
       ann.id === payload.annotationId ? { ...ann, rect: payload.rect } : ann,
     );
@@ -594,11 +608,17 @@ export function useFillWorkbench() {
     readonly annotationId: string;
     readonly rect: NormalizedBox;
   }): void {
-    pushUndoSnapshot(annotations.value);
+    if (dragBaselineSnapshot) {
+      pushUndoSnapshot(dragBaselineSnapshot);
+      dragBaselineSnapshot = null;
+    } else {
+      pushUndoSnapshot(annotations.value);
+    }
     annotations.value = annotations.value.map((ann) =>
       ann.id === payload.annotationId ? { ...ann, rect: payload.rect } : ann,
     );
     clearExportArtifact();
+    session.markDirty();
   }
 
   function deleteAnnotation(annotationId: string): void {
@@ -609,6 +629,7 @@ export function useFillWorkbench() {
       selectedAnnotationId.value = null;
     }
     clearExportArtifact();
+    session.markDirty();
     refreshWinAnsiWarning();
   }
 
@@ -619,6 +640,7 @@ export function useFillWorkbench() {
       ann.id === id && (ann.kind === 'text' || ann.kind === 'date') ? { ...ann, text } : ann,
     );
     clearExportArtifact();
+    session.markDirty();
     refreshWinAnsiWarning();
   }
 
@@ -631,6 +653,7 @@ export function useFillWorkbench() {
         : ann,
     );
     clearExportArtifact();
+    session.markDirty();
   }
 
   function updateSelectedAnnotationInk(color: SignatureInkColor): void {
@@ -640,6 +663,7 @@ export function useFillWorkbench() {
       ann.id === id && ann.kind !== 'signature' ? { ...ann, inkColor: color } : ann,
     );
     clearExportArtifact();
+    session.markDirty();
   }
 
   function updateSelectedAnnotationWeight(weight: FillFontWeight): void {
@@ -651,6 +675,7 @@ export function useFillWorkbench() {
         : ann,
     );
     clearExportArtifact();
+    session.markDirty();
   }
 
   function nudgeSelectedAnnotation(dx: number, dy: number): void {
@@ -661,6 +686,7 @@ export function useFillWorkbench() {
       ann.id === sel.id ? { ...ann, rect: nudgeFillRect(ann.rect, dx, dy) } : ann,
     );
     clearExportArtifact();
+    session.markDirty();
   }
 
   async function exportPdf(): Promise<void> {
@@ -697,8 +723,10 @@ export function useFillWorkbench() {
       const blob = new Blob([toExactArrayBuffer(outBytes)], { type: 'application/pdf' });
       const url = session.urls.create(blob);
       exportedUrl.value = url;
+      exportedName.value = outName;
       exportedFile.value = new File([blob], outName, { type: 'application/pdf' });
       triggerBrowserDownload(url, outName);
+      session.markClean();
       toastMessage.value = flattenForm.value
         ? `Exported flattened ${outName}.`
         : `Exported editable ${outName}.`;
@@ -730,7 +758,7 @@ export function useFillWorkbench() {
       id: 'fill-shortcuts',
       keys: '?',
       label: 'Toggle shortcuts',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key === '?',
+      match: (e) => hasDocument.value && !e.metaKey && !e.ctrlKey && !e.altKey && e.key === '?',
       handler: () => {
         showShortcuts.value = !showShortcuts.value;
       },
@@ -739,7 +767,12 @@ export function useFillWorkbench() {
       id: 'fill-escape',
       keys: 'Esc',
       label: 'Deselect / return to select',
-      match: (e) => e.key === 'Escape',
+      match: (e) =>
+        e.key === 'Escape' &&
+        (showShortcuts.value ||
+          mobileInspectorOpen.value ||
+          Boolean(selectedAnnotationId.value) ||
+          toolMode.value !== 'select'),
       allowInInput: true,
       handler: () => {
         if (showShortcuts.value) {
@@ -757,46 +790,50 @@ export function useFillWorkbench() {
       id: 'fill-export',
       keys: '⌘/Ctrl + S',
       label: 'Export filled PDF',
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
+      match: (e) => hasDocument.value && isPrimaryModifier(e) && e.key.toLowerCase() === 's',
       allowInInput: true,
       handler: () => {
-        if (hasDocument.value) void exportPdf();
+        void exportPdf();
       },
     },
     {
       id: 'fill-undo',
       keys: '⌘/Ctrl + Z',
       label: 'Undo annotation',
-      match: (e) => isPrimaryModifier(e) && !e.shiftKey && e.key.toLowerCase() === 'z',
+      match: (e) =>
+        hasDocument.value && isPrimaryModifier(e) && !e.shiftKey && e.key.toLowerCase() === 'z',
       handler: () => {
-        if (hasDocument.value) undo();
+        undo();
       },
     },
     {
       id: 'fill-redo',
       keys: '⌘/Ctrl + ⇧ + Z',
       label: 'Redo annotation',
-      match: (e) => isPrimaryModifier(e) && e.shiftKey && e.key.toLowerCase() === 'z',
+      match: (e) =>
+        hasDocument.value && isPrimaryModifier(e) && e.shiftKey && e.key.toLowerCase() === 'z',
       handler: () => {
-        if (hasDocument.value) redo();
+        redo();
       },
     },
     {
       id: 'fill-text-mode',
       keys: 'T',
       label: 'Place text mode',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 't',
+      match: (e) =>
+        hasDocument.value && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 't',
       handler: () => {
-        if (hasDocument.value) setToolMode('text');
+        setToolMode('text');
       },
     },
     {
       id: 'fill-check-mode',
       keys: 'X',
       label: 'Checkmark mode',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'x',
+      match: (e) =>
+        hasDocument.value && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'x',
       handler: () => {
-        if (hasDocument.value) setToolMode('check');
+        setToolMode('check');
       },
     },
     {
@@ -804,7 +841,11 @@ export function useFillWorkbench() {
       keys: 'Delete',
       label: 'Remove selected annotation',
       match: (e) =>
-        !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace'),
+        Boolean(selectedAnnotationId.value) &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        (e.key === 'Delete' || e.key === 'Backspace'),
       handler: () => {
         if (selectedAnnotationId.value) {
           deleteAnnotation(selectedAnnotationId.value);
@@ -815,7 +856,13 @@ export function useFillWorkbench() {
       id: 'fill-left',
       keys: '←',
       label: 'Previous page or nudge left',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'ArrowLeft',
+      match: (e) =>
+        (Boolean(selectedAnnotationId.value) ||
+          (hasDocument.value && currentPageIndex.value > 0)) &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key === 'ArrowLeft',
       handler: (e) => {
         if (selectedAnnotationId.value) {
           nudgeSelectedAnnotation(e.shiftKey ? -0.02 : -0.005, 0);
@@ -828,7 +875,13 @@ export function useFillWorkbench() {
       id: 'fill-right',
       keys: '→',
       label: 'Next page or nudge right',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'ArrowRight',
+      match: (e) =>
+        (Boolean(selectedAnnotationId.value) ||
+          (hasDocument.value && currentPageIndex.value < pageCount.value - 1)) &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key === 'ArrowRight',
       handler: (e) => {
         if (selectedAnnotationId.value) {
           nudgeSelectedAnnotation(e.shiftKey ? 0.02 : 0.005, 0);
@@ -841,31 +894,53 @@ export function useFillWorkbench() {
       id: 'fill-up',
       keys: '↑',
       label: 'Nudge selected annotation up',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'ArrowUp',
+      match: (e) =>
+        Boolean(selectedAnnotationId.value) &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key === 'ArrowUp',
       handler: (e) => {
-        if (selectedAnnotationId.value) {
-          nudgeSelectedAnnotation(0, e.shiftKey ? -0.02 : -0.005);
-        }
+        nudgeSelectedAnnotation(0, e.shiftKey ? -0.02 : -0.005);
       },
     },
     {
       id: 'fill-down',
       keys: '↓',
       label: 'Nudge selected annotation down',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key === 'ArrowDown',
+      match: (e) =>
+        Boolean(selectedAnnotationId.value) &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key === 'ArrowDown',
       handler: (e) => {
-        if (selectedAnnotationId.value) {
-          nudgeSelectedAnnotation(0, e.shiftKey ? 0.02 : 0.005);
-        }
+        nudgeSelectedAnnotation(0, e.shiftKey ? 0.02 : 0.005);
       },
     },
   ]);
+
+  function preventStage2FileDrop(event: DragEvent): void {
+    if (!hasDocument.value) return;
+    event.preventDefault();
+  }
+
+  onMounted(() => {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('dragover', preventStage2FileDrop);
+      window.addEventListener('drop', preventStage2FileDrop);
+    }
+  });
 
   session.onCleanup(() => {
     wipeAllState();
   });
 
   onBeforeUnmount(() => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('dragover', preventStage2FileDrop);
+      window.removeEventListener('drop', preventStage2FileDrop);
+    }
     wipeAllState();
   });
 
@@ -910,6 +985,8 @@ export function useFillWorkbench() {
     showDiagnostics,
     toastMessage,
     unsupportedChars,
+    exportedUrl,
+    exportedName,
     exportedFile,
     hasDocument,
     blockedByGuardrail,

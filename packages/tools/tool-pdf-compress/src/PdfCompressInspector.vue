@@ -41,18 +41,18 @@ const emit = defineEmits<{
   'update:mobileOpen': [open: boolean];
 }>();
 
-const modeOptions: readonly SegmentedOption[] = [
-  { value: 'lossless', label: 'Lossless' },
-  { value: 'balanced', label: 'Balanced' },
-  { value: 'smallest', label: 'Smallest' },
-];
+const modeOptions = computed<readonly SegmentedOption[]>(() => [
+  { value: 'lossless', label: 'Lossless', disabled },
+  { value: 'balanced', label: 'Balanced', disabled },
+  { value: 'smallest', label: 'Smallest', disabled },
+]);
 
-const targetOptions: readonly SegmentedOption[] = [
-  { value: 'none', label: 'Auto' },
-  { value: '1mb', label: '1 MB' },
-  { value: '2mb', label: '2 MB' },
-  { value: '5mb', label: '5 MB' },
-];
+const targetOptions = computed<readonly SegmentedOption[]>(() => [
+  { value: 'none', label: 'Auto', disabled },
+  { value: '1mb', label: '1 MB', disabled },
+  { value: '2mb', label: '2 MB', disabled },
+  { value: '5mb', label: '5 MB', disabled },
+]);
 
 const MODE_DESCRIPTIONS: Readonly<Record<CompressionMode, string>> = {
   lossless:

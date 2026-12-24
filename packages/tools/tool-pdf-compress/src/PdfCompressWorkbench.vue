@@ -36,6 +36,7 @@ const {
   zipBuilding,
   guardrailWarnings,
   guardrailAccepted,
+  intakeErrorMessage,
   errorMessage,
   errorCode,
   wasmUnavailableOffline,
@@ -61,6 +62,7 @@ const {
   cancelActiveProcessing,
   acceptGuardrailOverride,
   downloadBatchZip,
+  markExportDownloaded,
   resetAll,
 } = usePdfCompressWorkbench();
 </script>
@@ -167,6 +169,16 @@ const {
           Compressing, re-encoding images, or stripping metadata will invalidate cryptographic
           digital signatures in the output PDF.
         </p>
+      </div>
+
+      <!-- Batch Intake Rejection Notice (preserved across compression passes) -->
+      <div
+        v-if="intakeErrorMessage"
+        role="alert"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/35 bg-surface px-3 py-2 text-xs text-warning"
+      >
+        <span>{{ intakeErrorMessage }}</span>
+        <SuiteButton variant="ghost" compact @click="intakeErrorMessage = ''">Dismiss</SuiteButton>
       </div>
 
       <!-- Offline Uncached WASM Recovery Banner -->
@@ -282,6 +294,7 @@ const {
                   :download="item.outputName"
                   class="rounded border border-border px-2 py-1 text-[11px] text-ink-secondary hover:border-border-strong hover:text-ink"
                   :aria-label="`Download ${item.outputName}`"
+                  @click="markExportDownloaded"
                 >
                   Save
                 </a>
@@ -346,7 +359,7 @@ const {
         :share-file="items.length === 1 ? (activeItem?.outputFile ?? null) : null"
         clear-label="Reset"
         :disabled="processing || blockedByGuardrail"
-        @downloaded="toastMessage = 'Compressed PDF downloaded'"
+        @downloaded="markExportDownloaded"
         @shared="toastMessage = 'Compressed PDF shared'"
         @clear="resetAll"
       >

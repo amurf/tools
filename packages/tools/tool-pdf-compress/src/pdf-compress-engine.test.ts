@@ -413,4 +413,84 @@ describe('pdf-compress-engine', () => {
     expect(zipText).toContain('tax-compressed.pdf');
     expect(zipText).toContain('tax-compressed-2.pdf');
   });
+
+  it('(e) skips DCTDecode JPEGs with DeviceCMYK ColorSpace or non-identity /Decode arrays to prevent inverted colors', async () => {
+    const { loadPdfLib } = await import('@suite/engine-pdf');
+    const { PDFDocument, PDFName, PDFRawStream } = await loadPdfLib();
+
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([612, 792]);
+
+    const fakeJpeg = new Uint8Array(4096);
+    fakeJpeg[0] = 0xff;
+    fakeJpeg[1] = 0xd8;
+    fakeJpeg[2] = 0xff;
+    fakeJpeg[3] = 0xe0;
+    fakeJpeg[fakeJpeg.length - 2] = 0xff;
+    fakeJpeg[fakeJpeg.length - 1] = 0xd9;
+
+    // 1) DeviceCMYK DCTDecode image (must be skipped)
+    const cmykDict = doc.context.obj({
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 200,
+      Height: 200,
+      ColorSpace: 'DeviceCMYK',
+      BitsPerComponent: 8,
+      Filter: 'DCTDecode',
+      Length: fakeJpeg.byteLength,
+    });
+    const cmykRef = doc.context.register(PDFRawStream.of(cmykDict, fakeJpeg));
+
+    // 2) DeviceRGB DCTDecode image with inverted Decode array [1 0 1 0 1 0] (must be skipped)
+    const invertedRgbDict = doc.context.obj({
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 200,
+      Height: 200,
+      ColorSpace: 'DeviceRGB',
+      BitsPerComponent: 8,
+      Filter: 'DCTDecode',
+      Decode: [1, 0, 1, 0, 1, 0],
+      Length: fakeJpeg.byteLength,
+    });
+    const invertedRgbRef = doc.context.register(PDFRawStream.of(invertedRgbDict, fakeJpeg));
+
+    // 3) Standard DeviceRGB DCTDecode with identity Decode [0 1 0 1 0 1] (safe to optimize)
+    const safeRgbDict = doc.context.obj({
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 200,
+      Height: 200,
+      ColorSpace: 'DeviceRGB',
+      BitsPerComponent: 8,
+      Filter: 'DCTDecode',
+      Decode: [0, 1, 0, 1, 0, 1],
+      Length: fakeJpeg.byteLength,
+    });
+    const safeRgbRef = doc.context.register(PDFRawStream.of(safeRgbDict, fakeJpeg));
+
+    const resources = page.node.Resources();
+    resources?.set(
+      PDFName.of('XObject'),
+      doc.context.obj({ ImCmyk: cmykRef, ImInv: invertedRgbRef, ImSafe: safeRgbRef }),
+    );
+    const pdfBytes = await doc.save({ useObjectStreams: false });
+
+    let reencoderCalls = 0;
+    const countingReencoder: EmbeddedImageReencoder = async (input) => {
+      reencoderCalls += 1;
+      return deterministicTestReencoder(input);
+    };
+
+    const result = await compressPdfDocument(pdfBytes, getDefaultModeSettings('balanced'), {
+      compactPdf: async (bytes) => bytes,
+      reencodeImage: countingReencoder,
+    });
+
+    // Only the safe identity DeviceRGB image should have been passed to the reencoder
+    expect(result.imagesInspected).toBe(3);
+    expect(reencoderCalls).toBe(1);
+    expect(result.imagesOptimized).toBe(1);
+  });
 });
