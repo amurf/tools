@@ -1,4 +1,4 @@
-export type ToolId = 'pdf' | 'pdf-to-image' | 'pdf-to-md' | 'compress' | 'edit' | 'lock';
+export type ToolId = 'pdf' | 'pdf-to-image' | 'pdf-to-md' | 'sign' | 'compress' | 'edit' | 'lock';
 
 export type ToolCategoryId = 'pdf' | 'documents' | 'images' | 'video' | 'privacy';
 
@@ -50,6 +50,12 @@ export const SUITE_TOOLS: readonly ToolMeta[] = [
     id: 'pdf-to-md',
     route: '/pdf-to-md',
     name: 'PDF to Markdown',
+    category: 'pdf',
+  },
+  {
+    id: 'sign',
+    route: '/sign',
+    name: 'PDF Signer & Date Stamper',
     category: 'pdf',
   },
   {

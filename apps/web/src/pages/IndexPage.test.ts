@@ -1,3 +1,4 @@
+import { SUITE_TOOLS } from '@suite/core';
 import { cleanup, render, screen, within } from '@testing-library/vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
@@ -12,12 +13,7 @@ async function renderIndexPage() {
     history: createMemoryHistory(),
     routes: [
       { path: '/', component: IndexPage },
-      { path: '/pdf', component: { template: '<div />' } },
-      { path: '/pdf-to-image', component: { template: '<div />' } },
-      { path: '/pdf-to-md', component: { template: '<div />' } },
-      { path: '/compress', component: { template: '<div />' } },
-      { path: '/edit', component: { template: '<div />' } },
-      { path: '/lock', component: { template: '<div />' } },
+      ...SUITE_TOOLS.map((tool) => ({ path: tool.route, component: { template: '<div />' } })),
     ],
   });
   await router.push('/');
@@ -56,6 +52,9 @@ describe('IndexPage', () => {
     expect(within(pdfRegion).getByRole('link', { name: /PDF to Image/i })).toBeTruthy();
     expect(within(pdfRegion).getByText(/rasterize-redact PDFs/i)).toBeTruthy();
     expect(within(pdfRegion).getByRole('link', { name: /PDF to Markdown/i })).toBeTruthy();
+    expect(
+      within(pdfRegion).getByRole('link', { name: /PDF Signer & Date Stamper/i }),
+    ).toBeTruthy();
 
     const imagesRegion = screen.getByRole('region', { name: 'Images & Photos' });
     expect(

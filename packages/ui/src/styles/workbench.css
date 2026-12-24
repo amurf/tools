@@ -5,7 +5,7 @@
  */
 @import 'tailwindcss/theme' reference;
 @import 'tailwindcss/utilities' source("..");
-@source "../../tools";
+@source "../../../tools";
 @theme reference {
   --color-canvas: var(--suite-canvas);
   --color-surface: var(--suite-surface);

@@ -37,7 +37,7 @@ describe('tools registry and canonical Tool Categories', () => {
       'Images & Photos',
       'Privacy & Security',
     ]);
-    expect(groups[0]?.tools.map((t) => t.id)).toEqual(['pdf', 'pdf-to-image', 'pdf-to-md']);
+    expect(groups[0]?.tools.map((t) => t.id)).toEqual(['pdf', 'pdf-to-image', 'pdf-to-md', 'sign']);
     expect(groups[1]?.tools.map((t) => t.id)).toEqual(['compress', 'edit']);
     expect(groups[2]?.tools.map((t) => t.id)).toEqual(['lock']);
   });
@@ -68,6 +68,7 @@ describe('tools registry and canonical Tool Categories', () => {
       '/pdf',
       '/pdf-to-image',
       '/pdf-to-md',
+      '/sign',
       '/compress',
       '/edit',
       '/lock',
@@ -77,7 +78,9 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getRouteTitle('/pdf')).toBe(`PDF Organizer & Redactor · ${SUITE_NAME}`);
     expect(getRouteTitle('/pdf-to-image')).toBe(`PDF to Image · ${SUITE_NAME}`);
     expect(getRouteTitle('/pdf-to-md')).toBe(`PDF to Markdown · ${SUITE_NAME}`);
+    expect(getRouteTitle('/sign')).toBe(`PDF Signer & Date Stamper · ${SUITE_NAME}`);
     expect(getRouteTitle('/unknown')).toBe(SUITE_NAME);
+    expect(getToolById('sign').category).toBe('pdf');
     expect(getToolById('lock').category).toBe('privacy');
     expect(getToolById('pdf-to-image').category).toBe('pdf');
     expect(getToolById('pdf-to-md').category).toBe('pdf');

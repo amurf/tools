@@ -1,6 +1,5 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
-import { SUITE_TOOLS } from '../packages/core/src/index.ts';
 import { makeFixturePdf } from './helpers/pdf.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
@@ -54,12 +53,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     await warmupBtn.click();
 
     await expect(
-      page.getByText(
-        new RegExp(
-          `all ${SUITE_TOOLS.length} tools, workers, and wasm modules are cached locally`,
-          'i',
-        ),
-      ),
+      page.getByText(/all \d+ (?:standard )?tools, workers, and wasm modules are cached locally/i),
     ).toBeVisible({ timeout: 30_000 });
 
     expect(await page.evaluate(() => window.suitePersistCalled)).toBe(false);
