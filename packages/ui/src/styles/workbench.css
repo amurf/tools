@@ -23,6 +23,41 @@
   --color-danger: var(--suite-danger);
 }
 
+@layer base {
+  h3,
+  h4,
+  pre,
+  dl,
+  dd {
+    margin: 0;
+  }
+
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+    background-color: transparent;
+    margin: 0;
+    transition:
+      color 140ms ease-out,
+      background-color 140ms ease-out,
+      border-color 140ms ease-out,
+      opacity 140ms ease-out;
+  }
+
+  img,
+  canvas {
+    display: block;
+    max-width: 100%;
+  }
+
+  kbd,
+  pre {
+    font-family: var(--font-mono);
+  }
+}
+
 .suite-checker-backdrop {
   background-color: var(--suite-surface-subtle);
   background-image:
