@@ -56,6 +56,10 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
     iconPath:
       'M3 2.5h10v11H3zM8 7.5a1.8 1.8 0 100-3.6 1.8 1.8 0 000 3.6zM5.2 11.5a2.8 2.8 0 015.6 0',
   },
+  stitch: {
+    summary: 'Stitch screenshots, build photo grids, or print ID front/back sheets.',
+    iconPath: 'M3 2.5h10v4.5H3zM3 9h10v4.5H3z',
+  },
   lock: {
     summary:
       'Encrypt text into zero-server #fragment links or lock any file into an encrypted .enc archive.',

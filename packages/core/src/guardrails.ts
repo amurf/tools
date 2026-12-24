@@ -24,6 +24,8 @@ export interface GuardrailWarning {
     | 'EDIT_SIZE'
     | 'PASSPORT_MEGAPIXELS'
     | 'PASSPORT_SIZE'
+    | 'STITCH_COUNT'
+    | 'STITCH_TOTAL_SIZE'
     | 'LOCK_FILE_SIZE';
   readonly message: string;
 }
@@ -240,6 +242,24 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
       if (isMobile && (maxEdge > MOBILE_EDIT_MAX_EDGE_PX || pixels > IOS_MAX_CANVAS_PIXELS)) {
         shouldClampCanvasEdge = true;
         clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
+      }
+      break;
+    }
+
+    case 'stitch': {
+      const maxImages = isMobile ? 8 : 20;
+      const maxBytes = (isMobile ? 30 : 100) * BYTES_PER_MB;
+      if (fileCount > maxImages) {
+        warnings.push({
+          code: 'STITCH_COUNT',
+          message: `Large stitch batch (> ${maxImages} images) may be slow or scaled down to stay within browser canvas limits.`,
+        });
+      }
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'STITCH_TOTAL_SIZE',
+          message: `Large total image size (> ${isMobile ? '30 MB' : '100 MB'}) may pressure browser memory.`,
+        });
       }
       break;
     }
