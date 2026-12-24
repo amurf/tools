@@ -47,6 +47,10 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@suite/tool-resume'),
   },
   {
+    path: '/ocr',
+    component: () => import('@suite/tool-ocr'),
+  },
+  {
     path: '/compress',
     component: () => import('@suite/tool-image-compress'),
   },

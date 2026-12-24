@@ -41,6 +41,10 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
     summary: 'Build ATS-clean PDF resumes with portable .resume.json files.',
     iconPath: 'M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2.5',
   },
+  ocr: {
+    summary: 'Extract English text from images and scanned PDFs.',
+    iconPath: 'M3 5V3h2M11 3h2v2M13 11v2h-2M5 13H3v-2M5.5 6.5h5M5.5 9.5h3.5',
+  },
   compress: {
     summary: 'Batch compress, resize, convert JPEG/PNG/WebP, and strip EXIF.',
     iconPath: 'M3 5.5h3.5V2M13 10.5H9.5V14M6.5 5.5L2.5 1.5M9.5 10.5l4 4',
