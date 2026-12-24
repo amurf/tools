@@ -1,6 +1,6 @@
 # New Tool Checklist & Issue Template
 
-Reference for proposing, reviewing, or scaffolding a new **Tool** in the **Suite**. Use canonical terms from [GLOSSARY.md](../../GLOSSARY.md) (**Suite**, **Shell**, **Tool**, **Stateless Tool**).
+Reference for proposing, reviewing, or scaffolding a new **Tool** in the **Suite**. Use canonical terms from [GLOSSARY.md](../../GLOSSARY.md) (**Suite**, **Shell**, **Tool**, **Stateless Tool**, **Tool Category**, **Engine**, **Heavy Asset**).
 
 ## Inclusion & Privacy Bar
 
@@ -9,17 +9,17 @@ Every new **Tool** must satisfy [docs/SPEC.md](../SPEC.md) §1.2 and these stand
 - **Stateless & zero-egress**: Zero writes to `localStorage`, `sessionStorage`, or `IndexedDB`; zero external network requests (`connect-src 'self'`).
 - **CSP & Vue template gate** ([scripts/headers.mjs](../../scripts/headers.mjs), [scripts/check-vue-templates.mjs](../../scripts/check-vue-templates.mjs)): Strict `style-src 'self'` and `script-src 'self' 'wasm-unsafe-eval'` (no `'unsafe-eval'`). Templates must omit `v-html`, `v-show`, `style`/`:style`, and `data-testid`; use Vue 3.5 same-name `:prop` shorthand.
 - **Permissive runtime licenses** ([scripts/check-licenses.mjs](../../scripts/check-licenses.mjs)): Allowlist is `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `0BSD`, `ISC`, `MPL-2.0` (`OFL-1.1` only for `@fontsource*` packages). Before recommending or adding a dependency, verify exact SPDX metadata with `npm view <pkg> version license dependencies`.
-- **Bundle & Worker budgets** ([docs/adr/0001-shell-budget-and-ui-primitives.md](../adr/0001-shell-budget-and-ui-primitives.md), [docs/adr/0002-pdf-on-demand-engine-chunking.md](../adr/0002-pdf-on-demand-engine-chunking.md)): Initial **Shell** `<= 80 KB gz` (`<= 45 KB gz` JS+CSS); per-**Tool** lazy JS chunk `<= 200 KB gz`. Keep heavy engines/WASM behind dynamic `import()` on intake/export inside ephemeral single-threaded Web Workers (zero `SharedArrayBuffer`) terminated on finish, cancel, wipe, or unmount.
+- **Bundle, Engine & Heavy Asset budgets** ([ADR-0001](../adr/0001-shell-budget-and-ui-primitives.md), [ADR-0002](../adr/0002-pdf-on-demand-engine-chunking.md), [ADR-0003](../adr/0003-lazy-shared-engine-packages.md), [ADR-0004](../adr/0004-heavy-assets-warmup-and-sourcing.md)): Initial **Shell** `<= 80 KB gz` (`<= 45 KB gz` JS+CSS); per-**Tool** lazy JS chunk `<= 200 KB gz`; single on-demand asset hard cap `<= 15 MB` raw. Keep heavy engines/WASM behind dynamic `import()` on intake/export inside ephemeral single-threaded Web Workers (zero `SharedArrayBuffer`) terminated on finish, cancel, wipe, or unmount. Classify any **Tool** with `> 2 MB` raw combined on-demand binaries/models as carrying **Heavy Assets** (excluded from default `/about` warm-up; pinned-URL + SHA-256 build fetch; explicit MB readout). Record any new `> 200 KB` raw runtime dependency in [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md).
 - **Mobile, UX & diagnostics safety**: Follow [docs/DESIGN.md](../DESIGN.md) for Linear Focus anatomy, progressive disclosure, aligned inspector controls, and 1-click export. Enforce soft-warn size/count guardrails, `>= 44×44px` touch targets, `100dvh` safe-area layout, immediate `canvas.width = 0; height = 0` and `ObjectURL` cleanup, and zero user content/filenames/secrets in `DiagnosticsBanner`.
 
 ## Suite Registration Touchpoints
 
-When scaffolding a **Tool**, wire all of these without breaking unidirectional boundaries (`packages/tools/*` imports only `@suite/ui` and `@suite/core`, never sibling tools):
+When scaffolding a **Tool**, wire all of these without breaking unidirectional boundaries (`packages/tools/*` imports only `@suite/ui`, `@suite/core`, and dynamically imported `packages/engines/*` — never sibling tools):
 
-1. `packages/tools/tool-<id>` (lazy-imported workbench + unit tests).
-2. `@suite/core` (`SUITE_ROUTES`, `SUITE_TOOLS`).
-3. `apps/web` (lazy route entry + `offline-assets.json` if shipping on-demand engines/WASM).
-4. `scripts/check-bundle-budget.mjs` (`expectedToolPrefixByPage`).
+1. `packages/tools/tool-<id>` (lazy-imported workbench + unit tests) and, where shared across 2+ **Tools**, a lazy **Engine** in `packages/engines/*`.
+2. `@suite/core` (`SUITE_ROUTES`, `SUITE_TOOLS` with **Tool Category** assignment — keeping index-only copy/icons out of `app.js`).
+3. `apps/web` (lazy route entry + two-tier `offline-assets.json` classification if shipping on-demand engines/WASM/**Heavy Assets**).
+4. `scripts/check-bundle-budget.mjs` (`expectedToolPrefixByPage`) and [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md) if introducing a `> 200 KB` raw lazy runtime.
 
 ## GitHub Issue Template (Tool Proposals)
 

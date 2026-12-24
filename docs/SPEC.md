@@ -1,7 +1,7 @@
 # Product & Architecture Spec: Privacy-Focused Zero-Cloud Web Suite (v1)
 
 > **Status**: Build-ready handoff spec (MIT open-source v1)
-> **Domain Vocabulary**: Canonical terms (**Suite**, **Shell**, **Tool**, **Stateless Tool**, **Stateful Tool**) are defined in [GLOSSARY.md](../GLOSSARY.md).
+> **Domain Vocabulary**: Canonical terms (**Suite**, **Shell**, **Tool**, **Stateless Tool**, **Stateful Tool**, **Tool Category**, **Engine**, **Heavy Asset**) are defined in [GLOSSARY.md](../GLOSSARY.md).
 > **Branding Placeholder**: Working identifiers `Suite` and `suite.tld` are used throughout; final naming, domain, and launch copy are an explicit **Milestone 4 pre-launch gate**.
 
 ---
@@ -30,7 +30,7 @@ Every **Tool** added to the **Suite** must satisfy all four criteria:
 ### 1.4 Standing Constraints
 - **100% Stateless Tools & zero `localStorage` writes in v1**: Every **Tool** transforms local input into local output and starts clean with sensible defaults on each visit. No `localStorage`, `sessionStorage`, or `IndexedDB` writes in v1 (reconciling earlier notes; Cache Storage is used strictly by the Service Worker for static app/WASM assets).
 - **Zero telemetry & manual diagnostics only**: Silent network tab during normal use; zero analytics, zero remote font/CDN calls, and zero automated crash-reporting SDKs.
-- **Evergreen browsers**: Modern Chrome, Firefox, and Safari (last 2 major versions) on desktop and mobile (iOS Safari, Android Chrome).
+- **Evergreen browsers**: Modern Chrome, Firefox, and Safari (last 2 major versions) on desktop and mobile (iOS Safari, Android Chrome). Post-v1 **Tools** gated on hardware WebCodecs (such as `/video`) must use runtime feature detection and honest graceful degradation (e.g. mute/video-only export if `AudioEncoder` is absent, and a calm unsupported notice on Firefox for Android) rather than falling back to `ffmpeg.wasm`.
 - **Permissive-only dependencies**: MIT, Apache-2.0, BSD, ISC, and MPL-2.0 for runtime code (with SIL OFL-1.1 permitted strictly for self-hosted font assets, and standard permissive/data licenses permitted in dev-only tooling). Strictly ban AGPL, GPL, and LGPL dependencies across all scopes in v1.
 
 ---
@@ -97,7 +97,7 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 
 ### 3.1 Zero-Enterprise-Chrome Navigation
 - **No Tool switcher, sidebar, or cross-Tool command palette**: Each **Tool** presents as an independent, focused single-purpose web app.
-- **Root Index (`/`)**: Minimalist typographic index—**Suite** name, one crisp positioning sentence, clean plain list/grid of the 4 v1 **Tools**, and quiet footer. Zero marketing hero blocks or promo cards.
+- **Root Index (`/`)**: Minimalist typographic index—**Suite** name, one crisp positioning sentence, clean plain list/grid of **Tools** (a flat 2×2 grid for the 4 v1 **Tools**, scaling post-v1 into calm hairline-headed static **Tool Categories**: *PDF*, *Documents & Text*, *Images & Photos*, *Video*, and *Privacy & Security* with zero search bar or navigation chrome, keeping index-only copy/icons out of `app.js`), and quiet footer. Zero marketing hero blocks or promo cards.
 - **Inside a Tool (`suite.tld/<tool>`)**:
   - **Top row**: Zero navigation chrome or back-arrow header links so each **Tool** feels genuinely independent; surface only, strictly when applicable, a conditional `Offline · Ready` or `Update available · Reload` pill in the top-right corner (invisible while online and up-to-date).
   - **Bottom cue**: Quiet static `Local · Open Source · About` cue tucked unobtrusively below the workspace without competing with sticky mobile action bars.
@@ -158,8 +158,9 @@ Direct TypeScript/Vue source exports (`"./src/index.ts"` compiled by `apps/web`'
 ├── apps/
 │   └── web/                    # Vite + vite-ssg + vite-plugin-pwa entry, lazy routes, public/_headers, PWA manifest/icons
 ├── packages/
-│   ├── ui/                     # Tailwind CSS v4 (@theme tokens), self-hosted WOFF2 font, Shell layout, 9 primitives (reka-ui)
-│   ├── core/                   # Zero-UI utilities: ephemeral Worker runner, lazy WASM loader, file I/O + ObjectURL registry, diagnostics builder
+│   ├── ui/                     # Tailwind CSS v4 (@theme tokens), self-hosted WOFF2 font, Shell layout, 9 primitives
+│   ├── core/                   # Zero-UI Shell-safe utilities: ephemeral Worker runner, lazy WASM loader, file I/O + ObjectURL registry, diagnostics builder
+│   ├── engines/                # Post-v1 lazy-only shared Engines (e.g. @suite/engine-pdf, @suite/engine-image; ADR-0003)
 │   └── tools/
 │       ├── tool-pdf/           # /pdf
 │       ├── tool-image-compress/# /compress
@@ -171,15 +172,16 @@ Direct TypeScript/Vue source exports (`"./src/index.ts"` compiled by `apps/web`'
 ```
 
 - **Unidirectional Dependency Boundaries** (enforced via `package.json` + Oxlint via Vite+):
-  - `packages/tools/*` may depend only on `packages/ui` and `packages/core` (never sibling `tool-*` packages).
-  - `packages/ui` and `packages/core` never import from `packages/tools/*`.
-  - `apps/web` imports `packages/tools/*` exclusively via dynamic route `() => import(...)` so no **Tool**'s code enters the initial **Shell** chunk.
+  - `packages/tools/*` may depend only on `packages/ui`, `packages/core`, and dynamically imported `packages/engines/*` (never sibling `tool-*` packages).
+  - `packages/engines/*` may depend only on `packages/core` (zero UI, zero `packages/tools/*`; see [ADR-0003](adr/0003-lazy-shared-engine-packages.md)).
+  - `packages/ui` and `packages/core` never import from `packages/tools/*` or `packages/engines/*`.
+  - `apps/web` imports `packages/tools/*` exclusively via dynamic route `() => import(...)` and never imports `packages/engines/*`, so no **Tool** or **Engine** code enters the initial **Shell** chunk.
 
 ### 4.3 Offline PWA & Service Worker (`vite-plugin-pwa` / Workbox)
 - **Update lifecycle**: `registerType: 'prompt'` + `injectRegister: false`. Surfaces the quiet `Update available · Reload` pill without ever force-reloading over active user work.
 - **Lean precache (~100–150 KB)**: Precache only the **Shell** JS/CSS, self-hosted variable font, icons/manifest, and pre-rendered `/` and `/about` routes.
 - **Lazy per-Tool runtime cache**: Content-hashed `/assets/*` JS chunks, Worker scripts, and `.wasm` binaries are cached on first use (`CacheFirst`).
-- **Opt-in full offline warm-up**: `/about` provides a 1-click *"Download all tools for offline use"* button that fetches and populates Cache Storage for all 4 **Tools**' chunks and WASM modules on demand.
+- **Opt-in full offline warm-up & Heavy Asset split**: `/about` provides a 1-click *"Download all tools for offline use"* button that populates Cache Storage for Standard **Tools** (`<= 2 MB` raw on-demand assets per **Tool**). Post-v1 **Tools** carrying **Heavy Assets** (`> 2 MB` raw combined binary/model assets, e.g. `/ocr`, `/bg`) are separated in `offline-assets.json` into an explicit opt-in warm-up with transparent MB readouts, sourced at build time via pinned-URL + SHA-256 fetch, and capped at `<= 15 MB` raw per asset (see [ADR-0004](adr/0004-heavy-assets-warmup-and-sourcing.md)).
 
 ### 4.4 Scrubbed Manual Diagnostics Schema
 Both **"Copy debug info"** and pre-filled **"Report on GitHub"** issue URLs emit a compact, human-readable Markdown key-value block built strictly from a **closed allowlist**:
@@ -240,7 +242,8 @@ iOS Safari enforces a hard `16,777,216 px` (`4096×4096`) single-canvas limit, a
 
 ### 5.3 CI-Enforced Bundle Budgets (Gzipped)
 - **Initial Shell payload** (`/`, `/about`, or empty **Tool** route before heavy libs load): **`<= 80 KB gz`** total (`<= 35 KB` self-hosted variable font + `<= 45 KB` JS/CSS).
-- **Per-Tool lazy JS chunk** (excluding on-demand `pdfjs-dist` worker and lazy `.wasm` binaries): **`<= 200 KB gz`**.
+- **Per-Tool lazy JS chunk** (excluding on-demand `pdfjs-dist` worker, lazy **Engines**, and lazy `.wasm`/model binaries): **`<= 200 KB gz`**.
+- **Heavy Assets & Runtime Ledger** (post-v1, [ADR-0004](adr/0004-heavy-assets-warmup-and-sourcing.md)): Single on-demand asset hard cap **`<= 15 MB` raw**; any **Tool** whose on-demand binary/model set exceeds **`2 MB` raw** must be classified in the Heavy tier of `offline-assets.json`; every lazy chunk, WASM binary, or model `> 200 KB` raw is printed in the automated Heavy Runtime Ledger and tracked in [docs/HEAVY_RUNTIMES.md](HEAVY_RUNTIMES.md).
 
 ---
 
