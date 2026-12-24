@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@suite/core": "workspace:*",
+    "@suite/tool-fill": "workspace:*",
     "@suite/tool-image-compress": "workspace:*",
     "@suite/tool-image-edit": "workspace:*",
     "@suite/tool-invoice": "workspace:*",

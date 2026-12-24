@@ -31,6 +31,10 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@suite/tool-sign'),
   },
   {
+    path: '/fill',
+    component: () => import('@suite/tool-fill'),
+  },
+  {
     path: '/invoice',
     component: () => import('@suite/tool-invoice'),
   },

@@ -3,6 +3,7 @@ export type ToolId =
   | 'pdf-to-image'
   | 'pdf-to-md'
   | 'sign'
+  | 'fill'
   | 'invoice'
   | 'compress'
   | 'edit'
@@ -42,6 +43,7 @@ export const SUITE_TOOLS: readonly ToolMeta[] = [
   defineTool('pdf-to-image', 'PDF to Image', 'pdf'),
   defineTool('pdf-to-md', 'PDF to Markdown', 'pdf'),
   defineTool('sign', 'PDF Signer & Date Stamper', 'pdf'),
+  defineTool('fill', 'PDF Form Filler', 'pdf'),
   defineTool('invoice', 'Invoice & Receipt Generator', 'documents'),
   defineTool('compress', 'Image Compress & Convert', 'images'),
   defineTool('edit', 'Image Editor & Redactor', 'images'),
