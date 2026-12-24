@@ -19,7 +19,9 @@
     "check:templates": "node scripts/check-vue-templates.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
-    "verify": "pnpm check && pnpm typecheck && pnpm test:unit && pnpm check:boundaries && pnpm check:templates && pnpm check:licenses && pnpm build && pnpm check:bundle && pnpm test:e2e"
+    "verify:fast": "pnpm check && pnpm typecheck && pnpm test:unit && pnpm check:boundaries && pnpm check:templates && pnpm check:licenses",
+    "verify:build": "pnpm build && pnpm check:bundle",
+    "verify": "pnpm verify:fast && pnpm verify:build && pnpm test:e2e"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

@@ -30,6 +30,19 @@ describe('Vue template CSP/XSS guardrail', () => {
     expect(violations[4]).toContain('inline style attribute');
   });
 
+  it('rejects data-testid and redundant same-name v-bind attributes', () => {
+    const sfc = `
+      <template>
+        <div data-testid="card" :status-label="statusLabel" :open="open" :title="otherTitle" />
+      </template>
+    `;
+    const violations = checkVueTemplateSource(sfc, 'Shorthand.vue');
+    expect(violations).toHaveLength(3);
+    expect(violations[0]).toContain('data-testid');
+    expect(violations[1]).toContain(':status-label="statusLabel"');
+    expect(violations[2]).toContain(':open="open"');
+  });
+
   it('ignores script blocks outside <template>', () => {
     const sfc = `
       <script setup lang="ts">

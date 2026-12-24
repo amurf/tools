@@ -1,3 +1,8 @@
+/*
+ * Lazy Tool & secondary-panel CSS (never imported by Shell routes).
+ * Must keep `@import 'tailwindcss/theme' reference;` so responsive breakpoint variants
+ * (sm:, md:, etc.) emit cleanly without duplicating root theme variables from app.css.
+ */
 @import 'tailwindcss/theme' reference;
 @import 'tailwindcss/utilities' source("..");
 @source "../../tools";

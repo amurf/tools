@@ -81,7 +81,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('link', { name: /← Suite/i })).toHaveCount(0);
 
     // Three Transparency Sheet sections only (no permanent fourth section)
-    await expect(page.locator('article section')).toHaveCount(3);
+    await expect(page.getByRole('article').getByRole('region')).toHaveCount(3);
     await expect(page.getByRole('heading', { level: 2, name: "How it's private" })).toBeVisible();
     await expect(page.getByText(/DevTools Network tab/i)).toBeVisible();
     await expect(page.getByText(/Airplane Mode/i)).toBeVisible();
