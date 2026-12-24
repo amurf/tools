@@ -1,15 +1,42 @@
 /// <reference types="vite-ssg" />
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
-import { SUITE_NAME, SUITE_ROUTES, SUITE_TAGLINE, getRouteTitle } from '@suite/core';
+import { SUITE_NAME, SUITE_ROUTES, SUITE_TAGLINE, SUITE_TOOLS, getRouteTitle } from '@suite/core';
 
 const unheadNoopPath = path.resolve(import.meta.dirname, 'src/unhead-noop.ts');
+const distDir = path.resolve(import.meta.dirname, 'dist');
+const TOOL_ROUTES = SUITE_TOOLS.map((tool) => tool.route);
 
 function normalizeId(id: string): string {
   return id.replace(/\\/g, '/');
+}
+
+/**
+ * Emits `dist/offline-assets.json` listing all Tool routes and lazy /assets/*
+ * bundles (JS, CSS, Workers, WASM, font) so `/about` can warm up Cache Storage on demand.
+ */
+function suiteOfflineManifestPlugin(): Plugin {
+  return {
+    name: 'suite-offline-manifest',
+    apply: 'build',
+    closeBundle() {
+      const assetsDir = path.join(distDir, 'assets');
+      if (!existsSync(assetsDir)) return;
+      const assets = readdirSync(assetsDir)
+        .filter((file) => /\.(?:m?js|css|wasm|woff2)$/i.test(file))
+        .toSorted()
+        .map((file) => `/assets/${file}`);
+      const manifest = {
+        routes: TOOL_ROUTES,
+        assets,
+      };
+      writeFileSync(path.join(distDir, 'offline-assets.json'), JSON.stringify(manifest));
+    },
+  };
 }
 
 export default defineConfig({
@@ -28,6 +55,7 @@ export default defineConfig({
   plugins: [
     vue(),
     tailwindcss(),
+    suiteOfflineManifestPlugin(),
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
@@ -60,7 +88,7 @@ export default defineConfig({
           'favicon.svg',
           'assets/{app,IndexPage,AboutPage,geist,virtual_pwa,workbox}*.{js,css,woff2}',
         ],
-        globIgnores: ['**/tool-*.js', '**/tool-*.css', '**/*.wasm'],
+        globIgnores: ['**/tool-*.js', '**/tool-*.css', '**/*.wasm', 'offline-assets.json'],
         navigateFallback: null,
         cleanupOutdatedCaches: true,
         runtimeCaching: [
@@ -69,6 +97,18 @@ export default defineConfig({
             handler: 'CacheFirst',
             options: {
               cacheName: 'suite-lazy-assets',
+            },
+          },
+          {
+            urlPattern: ({ url, sameOrigin }) =>
+              sameOrigin &&
+              (url.pathname === '/pdf' ||
+                url.pathname === '/compress' ||
+                url.pathname === '/edit' ||
+                url.pathname === '/lock'),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'suite-tool-pages',
             },
           },
         ],

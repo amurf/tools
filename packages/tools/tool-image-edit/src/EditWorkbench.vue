@@ -886,9 +886,10 @@ useKeyboardShortcuts(() => [
     <div
       v-if="errorMessage"
       role="alert"
-      class="rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs font-medium text-danger"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
     >
-      {{ errorMessage }}
+      <p class="font-medium text-danger">{{ errorMessage }}</p>
+      <SuiteButton variant="outline" compact @click="handleExport"> Retry </SuiteButton>
     </div>
 
     <div v-if="showDiagnostics">
