@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { getToolById } from '@suite/core';
-import { ToolStubStage } from '@suite/ui';
+import { ToolLazyLoader } from '@suite/ui';
 
-const tool = getToolById('edit');
+const loadWorkbench = () => import('./EditWorkbench.vue');
 </script>
 
 <template>
-  <ToolStubStage :tool />
+  <ToolLazyLoader tool-id="edit" :load="loadWorkbench" />
 </template>

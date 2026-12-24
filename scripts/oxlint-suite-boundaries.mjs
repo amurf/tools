@@ -53,9 +53,64 @@ const noStaticToolImport = defineRule({
   },
 });
 
+const BANNED_TEST_IMPORTS = {
+  vitest: 'Import Vitest APIs from "vite-plus/test" instead of "vitest".',
+  '@vue/test-utils': 'Use "@testing-library/vue" and "@testing-library/user-event" instead.',
+};
+
+const noBannedTestImports = defineRule({
+  meta: {
+    type: 'problem',
+    messages: {
+      bannedTestImport: '{{message}}',
+    },
+  },
+  create(context) {
+    return {
+      ImportDeclaration(node) {
+        const source = node.source?.value;
+        if (typeof source === 'string' && Object.hasOwn(BANNED_TEST_IMPORTS, source)) {
+          context.report({
+            node: node.source,
+            messageId: 'bannedTestImport',
+            data: { message: BANNED_TEST_IMPORTS[source] },
+          });
+        }
+      },
+    };
+  },
+});
+
+const noRawPlaywrightLocator = defineRule({
+  meta: {
+    type: 'suggestion',
+    messages: {
+      rawLocator:
+        'Prefer accessible Playwright queries (getByRole, getByLabel, getByText) over raw .locator() CSS selectors.',
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const callee = node.callee;
+        if (
+          callee?.type === 'MemberExpression' &&
+          !callee.computed &&
+          callee.property?.type === 'Identifier' &&
+          callee.property.name === 'locator'
+        ) {
+          context.report({ node: callee.property, messageId: 'rawLocator' });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: 'suite' },
   rules: {
     'no-static-tool-import': noStaticToolImport,
+    'no-banned-test-imports': noBannedTestImports,
+    'no-raw-playwright-locator': noRawPlaywrightLocator,
   },
 });

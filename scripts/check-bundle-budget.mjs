@@ -218,8 +218,26 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
       );
     }
     if (shellCodeGzBytes > MAX_SHELL_CODE_GZ_BYTES) {
+      const breakdown = [...jsFiles, ...cssFiles]
+        .map((file) => `${path.basename(file)}=${formatKB(gzipSize(file))}`)
+        .toSorted()
+        .join(', ');
+      const appFile = [...jsFiles].find((file) => /^app-.*\.js$/.test(path.basename(file)));
+      let runtimeHint = '';
+      if (appFile) {
+        const appCode = readFileSync(appFile, 'utf8');
+        const heavyHits = [];
+        if (appCode.includes('teleport start anchor')) heavyHits.push('Teleport');
+        if (appCode.includes('Async component timed out')) heavyHits.push('defineAsyncComponent');
+        if (appCode.includes('__v_raw') && appCode.includes('findLastIndex')) {
+          heavyHits.push('reactive(collectionHandlers)');
+        }
+        if (heavyHits.length > 0) {
+          runtimeHint = ` | heavy Vue exports in app.js: ${heavyHits.join(', ')}`;
+        }
+      }
       errors.push(
-        `${page}: Initial Shell JS+CSS exceeds 45 KB gz budget: ${formatKB(shellCodeGzBytes)} > ${formatKB(MAX_SHELL_CODE_GZ_BYTES)}`,
+        `${page}: Initial Shell JS+CSS exceeds 45 KB gz budget: ${formatKB(shellCodeGzBytes)} > ${formatKB(MAX_SHELL_CODE_GZ_BYTES)} [${breakdown}${runtimeHint}]`,
       );
     }
     if (shellTotalBytes > MAX_SHELL_TOTAL_GZ_BYTES) {
@@ -250,6 +268,36 @@ function checkToolChunkBudgets(assetsDir, entryChunkNames, errors) {
     );
     if (totalGz > MAX_TOOL_CHUNK_GZ_BYTES) {
       errors.push(`Tool chunk graph ${chunk} exceeds 200 KB gz budget: ${formatKB(totalGz)}`);
+    }
+  }
+
+  // Transparently report on-demand heavy library chunks loaded dynamically after file intake
+  const onDemandPatterns = [
+    { label: '@cantoo/pdf-lib (on-demand PDF engine)', regex: /^es-.*\.js$/ },
+    { label: 'pdfjs-dist main (on-demand PDF renderer)', regex: /^pdf-.*\.js$/ },
+    { label: 'exifr (on-demand EXIF inspector)', regex: /^full\.esm-.*\.js$/ },
+    { label: 'client-zip (on-demand ZIP builder)', regex: /^client-zip-.*\.js$/ },
+  ];
+  for (const { label, regex } of onDemandPatterns) {
+    for (const file of findMatchingAssets(assetsDir, regex)) {
+      console.log(
+        `  On-demand lib ${label} (${path.basename(file)}): ${formatKB(gzipSize(file))} gz`,
+      );
+    }
+  }
+
+  // Verify workbench.css emits responsive md: rules (guards against missing `@import 'tailwindcss/theme' reference;`)
+  const workbenchCssFiles = findMatchingAssets(assetsDir, /^workbench-.*\.css$/);
+  if (workbenchCssFiles.length === 0) {
+    errors.push('Missing lazy workbench-*.css asset in dist/assets/.');
+  } else {
+    for (const cssFile of workbenchCssFiles) {
+      const css = readFileSync(cssFile, 'utf8');
+      if (!/@media\s*\((?:min-width:\s*48rem|width\s*>=\s*48rem)\)/.test(css)) {
+        errors.push(
+          `${path.basename(cssFile)} is missing md: responsive rules (check "@import 'tailwindcss/theme' reference;").`,
+        );
+      }
     }
   }
 }

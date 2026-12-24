@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  BYTES_PER_MB,
+  evaluateGuardrails,
+  LOCK_FRAGMENT_MAX_BYTES,
+  MOBILE_EDIT_MAX_EDGE_PX,
+  type DeviceProfile,
+} from './guardrails.ts';
+
+const mobileIos: DeviceProfile = { isMobile: true, isIosSafari: true };
+const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
+
+describe('guardrail policy evaluator', () => {
+  it('enforces PDF mobile (>25 MB / >40 pages) and desktop (>100 MB / >150 pages) soft thresholds', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'pdf',
+        device: mobileIos,
+        totalBytes: 25 * BYTES_PER_MB,
+        pageCount: 40,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'pdf',
+      device: mobileIos,
+      totalBytes: 26 * BYTES_PER_MB,
+      pageCount: 41,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual(['PDF_SIZE', 'PDF_PAGES']);
+    expect(mobileWarn.canProceedWithOverride).toBe(true);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'pdf',
+        device: desktop,
+        totalBytes: 100 * BYTES_PER_MB,
+        pageCount: 150,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'pdf',
+      device: desktop,
+      totalBytes: 101 * BYTES_PER_MB,
+      pageCount: 151,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['PDF_SIZE', 'PDF_PAGES']);
+  });
+
+  it('enforces Image Compress mobile (>20 images / >50 MB), desktop (>50 images / >250 MB), and iOS 16 MP canvas guard', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'compress',
+        device: mobileIos,
+        fileCount: 20,
+        totalBytes: 50 * BYTES_PER_MB,
+        imageWidth: 4096,
+        imageHeight: 4096,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'compress',
+      device: mobileIos,
+      fileCount: 21,
+      totalBytes: 51 * BYTES_PER_MB,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual([
+      'COMPRESS_COUNT',
+      'COMPRESS_TOTAL_SIZE',
+    ]);
+    expect(mobileWarn.fatalFlags.exceedsIosCanvasLimit).toBe(true);
+    expect(mobileWarn.canProceedWithOverride).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'compress',
+      device: desktop,
+      fileCount: 51,
+      totalBytes: 251 * BYTES_PER_MB,
+      imageWidth: 6000,
+      imageHeight: 4000,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual([
+      'COMPRESS_COUNT',
+      'COMPRESS_TOTAL_SIZE',
+    ]);
+    expect(desktopWarn.fatalFlags.exceedsIosCanvasLimit).toBe(false);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
+
+  it('enforces Image Edit mobile (>12 MP / >20 MB, 4096 px clamp), desktop (>40 MP / >50 MB), and lossless bypass', () => {
+    const mobileVisual = evaluateGuardrails({
+      toolId: 'edit',
+      device: mobileIos,
+      totalBytes: 21 * BYTES_PER_MB,
+      imageWidth: 5000,
+      imageHeight: 3000,
+      isLosslessMetadataOnly: false,
+    });
+    expect(mobileVisual.softWarnings.map((w) => w.code)).toEqual(['EDIT_MEGAPIXELS', 'EDIT_SIZE']);
+    expect(mobileVisual.fatalFlags.shouldClampCanvasEdge).toBe(true);
+    expect(mobileVisual.fatalFlags.clampMaxEdgePx).toBe(MOBILE_EDIT_MAX_EDGE_PX);
+
+    const mobileLossless = evaluateGuardrails({
+      toolId: 'edit',
+      device: mobileIos,
+      totalBytes: 45 * BYTES_PER_MB,
+      imageWidth: 8000,
+      imageHeight: 6000,
+      isLosslessMetadataOnly: true,
+    });
+    expect(mobileLossless.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(mobileLossless.fatalFlags.exceedsIosCanvasLimit).toBe(false);
+    expect(mobileLossless.fatalFlags.exceedsLosslessBypassLimit).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'edit',
+      device: desktop,
+      totalBytes: 51 * BYTES_PER_MB,
+      imageWidth: 8000,
+      imageHeight: 6000,
+      isLosslessMetadataOnly: true,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['EDIT_MEGAPIXELS', 'EDIT_SIZE']);
+    expect(desktopWarn.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(desktopWarn.fatalFlags.exceedsLosslessBypassLimit).toBe(true);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
+
+  it('enforces Secret Locker file size thresholds (>50 MB mobile / >200 MB desktop) and >4 KB armored text switch', () => {
+    const mobileFile = evaluateGuardrails({
+      toolId: 'lock',
+      device: mobileIos,
+      totalBytes: 51 * BYTES_PER_MB,
+    });
+    expect(mobileFile.softWarnings.map((w) => w.code)).toEqual(['LOCK_FILE_SIZE']);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'lock',
+        device: desktop,
+        totalBytes: 200 * BYTES_PER_MB,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopFile = evaluateGuardrails({
+      toolId: 'lock',
+      device: desktop,
+      totalBytes: 201 * BYTES_PER_MB,
+    });
+    expect(desktopFile.softWarnings.map((w) => w.code)).toEqual(['LOCK_FILE_SIZE']);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'lock',
+        device: desktop,
+        plaintextBytes: LOCK_FRAGMENT_MAX_BYTES,
+      }).fatalFlags.useArmoredTextBlock,
+    ).toBe(false);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'lock',
+        device: desktop,
+        plaintextBytes: LOCK_FRAGMENT_MAX_BYTES + 1,
+      }).fatalFlags.useArmoredTextBlock,
+    ).toBe(true);
+  });
+});
