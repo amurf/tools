@@ -29,7 +29,7 @@ describe('tools registry and canonical Tool Categories', () => {
     }
   });
 
-  it('groups v1 Tools into non-empty canonical categories and omits empty categories', () => {
+  it('groups registered Tools into non-empty canonical categories and omits empty categories', () => {
     const groups = groupToolsByCategory();
     expect(groups.map((group) => group.category.id)).toEqual(['pdf', 'images', 'privacy']);
     expect(groups.map((group) => group.category.label)).toEqual([
@@ -37,7 +37,7 @@ describe('tools registry and canonical Tool Categories', () => {
       'Images & Photos',
       'Privacy & Security',
     ]);
-    expect(groups[0]?.tools.map((t) => t.id)).toEqual(['pdf', 'pdf-to-md']);
+    expect(groups[0]?.tools.map((t) => t.id)).toEqual(['pdf', 'pdf-to-image', 'pdf-to-md']);
     expect(groups[1]?.tools.map((t) => t.id)).toEqual(['compress', 'edit']);
     expect(groups[2]?.tools.map((t) => t.id)).toEqual(['lock']);
   });
@@ -66,6 +66,7 @@ describe('tools registry and canonical Tool Categories', () => {
       '/',
       '/about',
       '/pdf',
+      '/pdf-to-image',
       '/pdf-to-md',
       '/compress',
       '/edit',
@@ -74,9 +75,11 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getRouteTitle('/')).toBe(SUITE_NAME);
     expect(getRouteTitle('/about')).toBe(`About · ${SUITE_NAME}`);
     expect(getRouteTitle('/pdf')).toBe(`PDF Organizer & Redactor · ${SUITE_NAME}`);
+    expect(getRouteTitle('/pdf-to-image')).toBe(`PDF to Image · ${SUITE_NAME}`);
     expect(getRouteTitle('/pdf-to-md')).toBe(`PDF to Markdown · ${SUITE_NAME}`);
     expect(getRouteTitle('/unknown')).toBe(SUITE_NAME);
     expect(getToolById('lock').category).toBe('privacy');
+    expect(getToolById('pdf-to-image').category).toBe('pdf');
     expect(getToolById('pdf-to-md').category).toBe('pdf');
   });
 });
