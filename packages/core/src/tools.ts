@@ -9,6 +9,7 @@ export type ToolId =
   | 'compress'
   | 'edit'
   | 'passport'
+  | 'stitch'
   | 'lock';
 
 export type ToolCategoryId = 'pdf' | 'documents' | 'images' | 'video' | 'privacy';
@@ -51,6 +52,7 @@ export const SUITE_TOOLS: readonly ToolMeta[] = [
   defineTool('compress', 'Image Compress & Convert', 'images'),
   defineTool('edit', 'Image Editor & Redactor', 'images'),
   defineTool('passport', 'Passport & ID Photo Sheet Maker', 'images'),
+  defineTool('stitch', 'Screenshot Stitcher & ID Sheet', 'images'),
   defineTool('lock', 'Secret Locker', 'privacy'),
 ];
 
