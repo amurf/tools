@@ -182,6 +182,12 @@ function handleFilePicked(files: File[]): void {
   }
 }
 
+function onPlaintextInput(event: Event): void {
+  if (event.target instanceof HTMLTextAreaElement) {
+    plaintext.value = event.target.value;
+  }
+}
+
 async function handleLockText(): Promise<void> {
   errorMessage.value = '';
   errorCode.value = '';
@@ -598,10 +604,11 @@ onMounted(() => {
             </div>
             <textarea
               :id="plaintextId"
-              v-model="plaintext"
+              :value="plaintext"
               rows="4"
               placeholder="Paste an API key, recovery code, or note…"
               class="w-full rounded-md border border-border bg-canvas p-3 text-sm text-ink placeholder:text-ink-muted focus:border-border-strong"
+              @input="onPlaintextInput"
             />
             <p v-if="willUseArmoredBlock" class="text-xs text-ink-secondary">
               Over 4 KB — outputs a copyable armored block so messaging apps never truncate it.
