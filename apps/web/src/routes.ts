@@ -51,6 +51,10 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@suite/tool-image-edit'),
   },
   {
+    path: '/stitch',
+    component: () => import('@suite/tool-stitch'),
+  },
+  {
     path: '/lock',
     component: () => import('@suite/tool-secret-locker'),
   },

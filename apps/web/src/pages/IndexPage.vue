@@ -51,6 +51,10 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
     summary: 'Redact, annotate, crop, inspect EXIF metadata, and losslessly strip photo metadata.',
     iconPath: 'M4.5 2v9.5H14M2 4.5h9.5V14',
   },
+  stitch: {
+    summary: 'Stitch screenshots, build photo grids, or print ID front/back sheets.',
+    iconPath: 'M3 2.5h10v4.5H3zM3 9h10v4.5H3z',
+  },
   lock: {
     summary:
       'Encrypt text into zero-server #fragment links or lock any file into an encrypted .enc archive.',

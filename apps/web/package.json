@@ -20,6 +20,7 @@
     "@suite/tool-resume": "workspace:*",
     "@suite/tool-secret-locker": "workspace:*",
     "@suite/tool-sign": "workspace:*",
+    "@suite/tool-stitch": "workspace:*",
     "@suite/ui": "workspace:*",
     "vue": "^3.5.48",
     "vue-router": "^4.6.5",
