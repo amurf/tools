@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import '@suite/ui/styles/workbench.css';
-import { computed, nextTick, onMounted, ref, useId } from 'vue';
-import { getToolById, LOCK_FRAGMENT_MAX_BYTES } from '@suite/core';
+import { computed, nextTick, onMounted, ref, shallowRef, useId } from 'vue';
+import {
+  detectDeviceProfile,
+  evaluateGuardrails,
+  getToolById,
+  LOCK_FRAGMENT_MAX_BYTES,
+  type GuardrailWarning,
+} from '@suite/core';
 import {
   ActionExportBar,
   DiagnosticsBanner,
+  FileDropzone,
   isPrimaryModifier,
+  ProcessingGuardrailStrip,
   SegmentedControl,
   ShortcutsPopover,
   SuiteButton,
@@ -17,7 +25,9 @@ import {
   type ShortcutDisplayItem,
 } from '@suite/ui';
 import {
+  decryptFileSecret,
   decryptTextSecret,
+  encryptFileSecret,
   encryptTextSecret,
   extractEncodedPayload,
   SecretLockerError,
@@ -35,23 +45,44 @@ const modeOptions: readonly SegmentedOption[] = [
   { value: 'unlock', label: 'Unlock' },
 ];
 
+const targetOptions: readonly SegmentedOption[] = [
+  { value: 'text', label: 'Text' },
+  { value: 'file', label: 'File (.enc)' },
+];
+
 const shortcutsList: readonly ShortcutDisplayItem[] = [
   { keys: '⌘/Ctrl + C', label: 'Copy output or secret' },
-  { keys: 'Esc', label: 'Close popover / clear error' },
+  { keys: 'Esc', label: 'Close popover / cancel' },
   { keys: '?', label: 'Toggle shortcuts' },
 ];
 
 const mode = ref<'lock' | 'unlock'>('lock');
+const targetKind = ref<'text' | 'file'>('text');
+
+// Text state
 const plaintext = ref('');
 const passphrase = ref('');
 const lockedOutput = ref('');
 const lockedOutputKind = ref<'fragment' | 'armored' | null>(null);
-
 const unlockInput = ref('');
 const unlockPassphrase = ref('');
 const decryptedText = ref('');
 
+// File (.enc) state
+const selectedFile = shallowRef<File | null>(null);
+const fileGuardrailWarnings = ref<readonly GuardrailWarning[]>([]);
+const fileGuardrailAccepted = ref(false);
+const encryptedFileUrl = ref('');
+const encryptedFileName = ref('');
+const encryptedShareFile = shallowRef<File | null>(null);
+const decryptedFileUrl = ref('');
+const decryptedFileName = ref('');
+const decryptedFileSize = ref(0);
+const decryptedShareFile = shallowRef<File | null>(null);
+
+// Shared status state
 const busy = ref(false);
+const statusLabel = ref('Deriving Argon2id key…');
 const errorMessage = ref('');
 const errorCode = ref('');
 const showRetryKdf = ref(false);
@@ -62,17 +93,43 @@ const toastMessage = ref('');
 const plaintextId = useId();
 const unlockInputId = useId();
 const unlockPassphraseRef = ref<InstanceType<typeof SuiteInput> | null>(null);
+const fileUnlockPassphraseRef = ref<InstanceType<typeof SuiteInput> | null>(null);
 
 const plaintextByteCount = computed(() => new TextEncoder().encode(plaintext.value).byteLength);
 const willUseArmoredBlock = computed(() => plaintextByteCount.value > LOCK_FRAGMENT_MAX_BYTES);
 
-const activeCopyableText = computed(() =>
-  mode.value === 'lock' ? lockedOutput.value : decryptedText.value,
+const fileBlockedByGuardrail = computed(
+  () => fileGuardrailWarnings.value.length > 0 && !fileGuardrailAccepted.value,
 );
+
+const activeCopyableText = computed(() => {
+  if (targetKind.value !== 'text') return '';
+  return mode.value === 'lock' ? lockedOutput.value : decryptedText.value;
+});
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
 
 function setMode(next: string): void {
   if (next === 'lock' || next === 'unlock') {
     mode.value = next;
+    errorMessage.value = '';
+    showRetryKdf.value = false;
+  }
+}
+
+function setTargetKind(next: string): void {
+  if (next === 'text' || next === 'file') {
+    targetKind.value = next;
     errorMessage.value = '';
     showRetryKdf.value = false;
   }
@@ -83,7 +140,50 @@ function handleGeneratePassphrase(): void {
   toastMessage.value = 'Generated local passphrase.';
 }
 
-async function handleLock(): Promise<void> {
+function resetFileExports(): void {
+  if (encryptedFileUrl.value) {
+    session.urls.revoke(encryptedFileUrl.value);
+    encryptedFileUrl.value = '';
+  }
+  if (decryptedFileUrl.value) {
+    session.urls.revoke(decryptedFileUrl.value);
+    decryptedFileUrl.value = '';
+  }
+  encryptedFileName.value = '';
+  encryptedShareFile.value = null;
+  decryptedFileName.value = '';
+  decryptedFileSize.value = 0;
+  decryptedShareFile.value = null;
+}
+
+function handleFilePicked(files: File[]): void {
+  const file = files[0];
+  if (!file) return;
+
+  resetFileExports();
+  selectedFile.value = file;
+  errorMessage.value = '';
+  showRetryKdf.value = false;
+  targetKind.value = 'file';
+
+  const result = evaluateGuardrails({
+    toolId: 'lock',
+    device: detectDeviceProfile(),
+    totalBytes: file.size,
+  });
+  fileGuardrailWarnings.value = result.softWarnings;
+  fileGuardrailAccepted.value = !result.hasSoftWarning;
+
+  if (file.name.toLowerCase().endsWith('.enc')) {
+    mode.value = 'unlock';
+    unlockPassphrase.value = '';
+    void nextTick().then(() => fileUnlockPassphraseRef.value?.focus());
+  } else {
+    mode.value = 'lock';
+  }
+}
+
+async function handleLockText(): Promise<void> {
   errorMessage.value = '';
   errorCode.value = '';
   showRetryKdf.value = false;
@@ -99,6 +199,7 @@ async function handleLock(): Promise<void> {
   }
 
   busy.value = true;
+  statusLabel.value = 'Deriving Argon2id key & encrypting text…';
   try {
     const result = await encryptTextSecret(plaintext.value, passphrase.value, kdfRunner.deriveKey);
     lockedOutputKind.value = result.mode;
@@ -116,7 +217,7 @@ async function handleLock(): Promise<void> {
   }
 }
 
-async function handleUnlock(): Promise<void> {
+async function handleUnlockText(): Promise<void> {
   errorMessage.value = '';
   errorCode.value = '';
   showRetryKdf.value = false;
@@ -132,6 +233,7 @@ async function handleUnlock(): Promise<void> {
   }
 
   busy.value = true;
+  statusLabel.value = 'Deriving Argon2id key & unlocking text…';
   try {
     decryptedText.value = await decryptTextSecret(
       unlockInput.value,
@@ -144,6 +246,100 @@ async function handleUnlock(): Promise<void> {
   } finally {
     busy.value = false;
   }
+}
+
+async function handleLockFile(): Promise<void> {
+  errorMessage.value = '';
+  errorCode.value = '';
+  showRetryKdf.value = false;
+  showDiagnostics.value = false;
+
+  const file = selectedFile.value;
+  if (!file) {
+    errorMessage.value = 'Choose or drop a local file to encrypt.';
+    return;
+  }
+  if (fileBlockedByGuardrail.value) {
+    errorMessage.value = 'Acknowledge the large file warning above to continue.';
+    return;
+  }
+  if (!passphrase.value) {
+    errorMessage.value = 'Enter or generate a passphrase first.';
+    return;
+  }
+
+  resetFileExports();
+  busy.value = true;
+  statusLabel.value = 'Deriving Argon2id key & encrypting file…';
+  try {
+    const rawBytes = new Uint8Array(await file.arrayBuffer());
+    const result = await encryptFileSecret(
+      {
+        name: file.name,
+        mime: file.type || 'application/octet-stream',
+        bytes: rawBytes,
+      },
+      passphrase.value,
+      kdfRunner.deriveKey,
+    );
+    const blob = new Blob([toExactArrayBuffer(result.bytes)], {
+      type: 'application/octet-stream',
+    });
+    encryptedFileUrl.value = session.urls.create(blob);
+    encryptedFileName.value = result.outputFilename;
+    encryptedShareFile.value = new File([blob], result.outputFilename, {
+      type: 'application/octet-stream',
+    });
+    session.markDirty();
+  } catch (error: unknown) {
+    handleLockerError(error, 'CRYPTO_FILE_LOCK_FAILED');
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleUnlockFile(): Promise<void> {
+  errorMessage.value = '';
+  errorCode.value = '';
+  showRetryKdf.value = false;
+  showDiagnostics.value = false;
+
+  const file = selectedFile.value;
+  if (!file) {
+    errorMessage.value = 'Choose or drop an encrypted .enc file.';
+    return;
+  }
+  if (fileBlockedByGuardrail.value) {
+    errorMessage.value = 'Acknowledge the large file warning above to continue.';
+    return;
+  }
+  if (!unlockPassphrase.value) {
+    errorMessage.value = 'Enter the passphrase to unlock.';
+    return;
+  }
+
+  resetFileExports();
+  busy.value = true;
+  statusLabel.value = 'Deriving Argon2id key & unlocking file…';
+  try {
+    const rawBytes = new Uint8Array(await file.arrayBuffer());
+    const restored = await decryptFileSecret(rawBytes, unlockPassphrase.value, kdfRunner.deriveKey);
+    const blob = new Blob([toExactArrayBuffer(restored.bytes)], { type: restored.mime });
+    decryptedFileUrl.value = session.urls.create(blob);
+    decryptedFileName.value = restored.filename;
+    decryptedFileSize.value = restored.bytes.byteLength;
+    decryptedShareFile.value = new File([blob], restored.filename, { type: restored.mime });
+  } catch (error: unknown) {
+    handleLockerError(error, 'CRYPTO_FILE_UNLOCK_FAILED');
+  } finally {
+    busy.value = false;
+  }
+}
+
+function handleCancelWork(): void {
+  kdfRunner.cancel();
+  busy.value = false;
+  toastMessage.value = 'Operation cancelled.';
 }
 
 function handleLockerError(error: unknown, fallbackCode: string): void {
@@ -160,10 +356,10 @@ function handleLockerError(error: unknown, fallbackCode: string): void {
 }
 
 function handleRetry(): void {
-  if (mode.value === 'lock') {
-    void handleLock();
+  if (targetKind.value === 'file') {
+    void (mode.value === 'lock' ? handleLockFile() : handleUnlockFile());
   } else {
-    void handleUnlock();
+    void (mode.value === 'lock' ? handleLockText() : handleUnlockText());
   }
 }
 
@@ -178,6 +374,7 @@ function handleUnlockInputChange(event: Event): void {
 
 function handleClearWipe(): void {
   kdfRunner.cancel();
+  busy.value = false;
   plaintext.value = '';
   passphrase.value = '';
   lockedOutput.value = '';
@@ -185,6 +382,10 @@ function handleClearWipe(): void {
   unlockInput.value = '';
   unlockPassphrase.value = '';
   decryptedText.value = '';
+  selectedFile.value = null;
+  fileGuardrailWarnings.value = [];
+  fileGuardrailAccepted.value = false;
+  resetFileExports();
   errorMessage.value = '';
   errorCode.value = '';
   showRetryKdf.value = false;
@@ -195,7 +396,7 @@ function handleClearWipe(): void {
   if (typeof window !== 'undefined' && window.location.hash) {
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
   }
-  toastMessage.value = 'Cleared all secret fields and URL fragment.';
+  toastMessage.value = 'Cleared all secret fields, files, and URL fragment.';
 }
 
 async function copyActiveResult(): Promise<void> {
@@ -223,11 +424,13 @@ useKeyboardShortcuts(() => [
   {
     id: 'escape',
     keys: 'Esc',
-    label: 'Close popover / clear error',
+    label: 'Close popover / cancel',
     allowInInput: true,
     match: (e) => e.key === 'Escape',
     handler: () => {
-      if (showShortcuts.value) {
+      if (busy.value) {
+        handleCancelWork();
+      } else if (showShortcuts.value) {
         showShortcuts.value = false;
       } else if (errorMessage.value) {
         errorMessage.value = '';
@@ -252,6 +455,7 @@ function applyHashPayload(): void {
   if (hash && hash.length > 1) {
     const payload = extractEncodedPayload(hash);
     if (payload) {
+      targetKind.value = 'text';
       mode.value = 'unlock';
       unlockInput.value = hash;
       unlockPassphrase.value = '';
@@ -284,7 +488,7 @@ onMounted(() => {
         </h1>
         <p class="mt-1 text-sm leading-relaxed text-ink-secondary">
           Encrypt text into zero-server <code class="text-xs text-ink">#fragment</code> links or
-          armored blocks.
+          lock any local file into an encrypted <code class="text-xs text-ink">.enc</code> archive.
         </p>
       </div>
       <ShortcutsPopover
@@ -296,15 +500,27 @@ onMounted(() => {
     </header>
 
     <div class="rounded-lg border border-border bg-surface p-5 sm:p-6">
-      <SegmentedControl
-        :model-value="mode"
-        :options="modeOptions"
-        label="Secret Locker mode"
-        @update:model-value="setMode"
-      />
+      <div class="grid gap-2.5 sm:grid-cols-2">
+        <SegmentedControl
+          :model-value="mode"
+          :options="modeOptions"
+          label="Secret Locker action"
+          @update:model-value="setMode"
+        />
+        <SegmentedControl
+          :model-value="targetKind"
+          :options="targetOptions"
+          label="Secret Locker format"
+          @update:model-value="setTargetKind"
+        />
+      </div>
 
-      <!-- LOCK MODE -->
-      <form v-if="mode === 'lock'" class="mt-5 space-y-4" @submit.prevent="handleLock">
+      <!-- TEXT LOCK MODE -->
+      <form
+        v-if="targetKind === 'text' && mode === 'lock'"
+        class="mt-5 space-y-4"
+        @submit.prevent="handleLockText"
+      >
         <div class="space-y-1.5">
           <div class="flex items-center justify-between gap-2">
             <label :for="plaintextId" class="text-xs font-medium text-ink"> Secret text </label>
@@ -343,6 +559,12 @@ onMounted(() => {
             </button>
           </template>
         </SuiteInput>
+
+        <ProcessingGuardrailStrip
+          :active="busy"
+          :status-label="statusLabel"
+          @cancel="handleCancelWork"
+        />
 
         <div class="flex flex-wrap items-center gap-2 pt-1">
           <SuiteButton type="submit" variant="primary" :disabled="busy">
@@ -386,8 +608,12 @@ onMounted(() => {
         </div>
       </form>
 
-      <!-- UNLOCK MODE -->
-      <form v-else class="mt-5 space-y-4" @submit.prevent="handleUnlock">
+      <!-- TEXT UNLOCK MODE -->
+      <form
+        v-else-if="targetKind === 'text' && mode === 'unlock'"
+        class="mt-5 space-y-4"
+        @submit.prevent="handleUnlockText"
+      >
         <div class="space-y-1.5">
           <label :for="unlockInputId" class="text-xs font-medium text-ink">
             Encrypted link or armored block
@@ -409,6 +635,12 @@ onMounted(() => {
           type="password"
           placeholder="Enter passphrase to unlock"
           monospace
+        />
+
+        <ProcessingGuardrailStrip
+          :active="busy"
+          :status-label="statusLabel"
+          @cancel="handleCancelWork"
         />
 
         <div class="flex flex-wrap items-center gap-2 pt-1">
@@ -444,6 +676,128 @@ onMounted(() => {
         </div>
       </form>
 
+      <!-- FILE (.enc) LOCK OR UNLOCK MODE -->
+      <form
+        v-else
+        class="mt-5 space-y-4"
+        @submit.prevent="mode === 'lock' ? handleLockFile() : handleUnlockFile()"
+      >
+        <FileDropzone
+          :title="
+            selectedFile
+              ? `${selectedFile.name} (${formatBytes(selectedFile.size)})`
+              : mode === 'unlock'
+                ? 'Drop an encrypted .enc file'
+                : 'Drop any local file to encrypt'
+          "
+          :description="
+            selectedFile
+              ? 'Choose another file to replace the current selection.'
+              : 'Dropping a .enc file switches directly to Unlock mode.'
+          "
+          :button-label="selectedFile ? 'Replace file' : 'Choose file'"
+          :accept="mode === 'unlock' ? '.enc,application/octet-stream' : ''"
+          :compact="Boolean(selectedFile)"
+          :disabled="busy"
+          @files="handleFilePicked"
+        />
+
+        <ProcessingGuardrailStrip
+          :active="busy"
+          :status-label="statusLabel"
+          :warnings="fileGuardrailWarnings"
+          :override-accepted="fileGuardrailAccepted"
+          @cancel="handleCancelWork"
+          @override="fileGuardrailAccepted = true"
+        />
+
+        <SuiteInput
+          v-if="mode === 'lock'"
+          v-model="passphrase"
+          label="Passphrase"
+          type="password"
+          placeholder="Enter a strong passphrase"
+          monospace
+        >
+          <template #label-action>
+            <button
+              type="button"
+              class="text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink cursor-pointer"
+              @click="handleGeneratePassphrase"
+            >
+              Generate passphrase
+            </button>
+          </template>
+        </SuiteInput>
+
+        <SuiteInput
+          v-else
+          ref="fileUnlockPassphraseRef"
+          v-model="unlockPassphrase"
+          label="Passphrase"
+          type="password"
+          placeholder="Enter passphrase to unlock file"
+          monospace
+        />
+
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <SuiteButton
+            type="submit"
+            variant="primary"
+            :disabled="busy || !selectedFile || fileBlockedByGuardrail"
+          >
+            {{ busy ? 'Working…' : mode === 'lock' ? 'Lock file (.enc)' : 'Unlock file' }}
+          </SuiteButton>
+          <SuiteButton
+            v-if="selectedFile || encryptedFileUrl || decryptedFileUrl"
+            variant="ghost"
+            :disabled="busy"
+            class="ml-auto"
+            @click="handleClearWipe"
+          >
+            Clear / Wipe
+          </SuiteButton>
+        </div>
+
+        <div
+          v-if="mode === 'lock' && encryptedFileUrl"
+          class="space-y-3 rounded-md border border-border bg-surface-subtle p-4"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-success">Encrypted archive ready</span>
+            <span class="font-mono text-xs text-ink-muted">{{ encryptedFileName }}</span>
+          </div>
+          <ActionExportBar
+            :download-url="encryptedFileUrl"
+            :download-name="encryptedFileName"
+            :download-label="`Download ${encryptedFileName}`"
+            :share-file="encryptedShareFile"
+            clear-label="Clear / Wipe"
+            @clear="handleClearWipe"
+          />
+        </div>
+
+        <div
+          v-if="mode === 'unlock' && decryptedFileUrl"
+          class="space-y-3 rounded-md border border-border bg-surface-subtle p-4"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-success">File restored</span>
+            <span class="font-mono text-xs text-ink-muted">
+              {{ decryptedFileName }} · {{ formatBytes(decryptedFileSize) }}
+            </span>
+          </div>
+          <ActionExportBar
+            :download-url="decryptedFileUrl"
+            :download-name="decryptedFileName"
+            :download-label="`Download ${decryptedFileName}`"
+            :share-file="decryptedShareFile"
+            clear-label="Clear / Wipe"
+            @clear="handleClearWipe"
+          />
+        </div>
+      </form>
+
       <!-- Error / Offline KDF Retry Banner -->
       <div
         v-if="errorMessage"
@@ -463,13 +817,15 @@ onMounted(() => {
             toolId: 'lock',
             errorCode: errorCode || 'CRYPTO_FAILED',
             message: errorMessage || 'Secret Locker operation failed.',
+            fileMime: selectedFile?.type,
+            fileSizeBytes: selectedFile?.size,
           }"
           @dismiss="showDiagnostics = false"
         />
       </div>
 
       <p class="mt-5 border-t border-border pt-3 text-center text-xs text-ink-muted">
-        Stays on your device · URL #fragments are never sent to servers
+        Stays on your device · Original filenames are encrypted inside .enc files
       </p>
     </div>
 

@@ -1,5 +1,7 @@
 export { default as ActionExportBar } from './components/ActionExportBar.vue';
 export { default as DiagnosticsBanner } from './components/DiagnosticsBanner.vue';
+export { default as FileDropzone } from './components/FileDropzone.vue';
+export { default as ProcessingGuardrailStrip } from './components/ProcessingGuardrailStrip.vue';
 export { default as QuietFooter } from './components/QuietFooter.vue';
 export {
   default as SegmentedControl,

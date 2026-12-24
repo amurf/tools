@@ -1,7 +1,9 @@
+import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
+  readDownloadBuffer,
   requireBaseOrigin,
 } from './helpers/privacy.ts';
 
@@ -92,6 +94,86 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     await expect(page.locator('pre code').first()).toContainText('Zero-cloud secret paragraph', {
       timeout: 15_000,
     });
+
+    await context.setOffline(false);
+    await assertZeroStorageAndNoInlineScripts(page, record);
+  });
+
+  test('round-trips encrypted .enc file download, auto-unlocks .enc drop/pick, supports cancel and offline mode', async ({
+    context,
+    page,
+    baseURL,
+  }) => {
+    const baseOrigin = requireBaseOrigin(baseURL);
+    const record = await attachPrivacyMonitors(page, baseOrigin);
+
+    await page.goto('/lock', { waitUntil: 'networkidle' });
+    await expect(page.getByRole('heading', { level: 1, name: 'Secret Locker' })).toBeVisible();
+
+    await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      if (!reg.active) throw new Error('SW not active');
+    });
+
+    // Switch to File (.enc) mode and pick a local binary file
+    await page.getByRole('radio', { name: 'File (.enc)' }).click();
+    const originalContent = Buffer.from(
+      'Top-secret local file payload 2026!\nBinary: \x00\x01\x02\xff',
+    );
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'tax-statement.txt',
+      mimeType: 'text/plain',
+      buffer: originalContent,
+    });
+
+    await page.getByLabel('Passphrase', { exact: true }).fill('vault-file-pass-42');
+    await page.getByRole('button', { name: 'Lock file (.enc)' }).click();
+
+    const downloadEncLink = page.getByRole('link', { name: /download tax-statement\.txt\.enc/i });
+    await expect(downloadEncLink).toBeVisible({ timeout: 15_000 });
+
+    const [encDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      downloadEncLink.click(),
+    ]);
+    expect(encDownload.suggestedFilename()).toBe('tax-statement.txt.enc');
+    const encBuffer = await readDownloadBuffer(encDownload);
+    expect(encBuffer.toString('latin1')).not.toContain('tax-statement.txt');
+
+    // Switch to offline Airplane Mode, pick the .enc file -> auto-enters Unlock with passphrase focused
+    await context.setOffline(true);
+    await page.evaluate(() => {
+      if (navigator.onLine) {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+      }
+      window.dispatchEvent(new Event('offline'));
+    });
+
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'tax-statement.txt.enc',
+      mimeType: 'application/octet-stream',
+      buffer: encBuffer,
+    });
+
+    const unlockPassphrase = page.getByLabel('Passphrase', { exact: true });
+    await expect(unlockPassphrase).toBeFocused({ timeout: 5000 });
+    await unlockPassphrase.fill('vault-file-pass-42');
+    await page.getByRole('button', { name: 'Unlock file' }).click();
+
+    const restoreLink = page.getByRole('link', { name: /download tax-statement\.txt/i });
+    await expect(restoreLink).toBeVisible({ timeout: 15_000 });
+
+    const [restoredDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      restoreLink.click(),
+    ]);
+    expect(restoredDownload.suggestedFilename()).toBe('tax-statement.txt');
+    const restoredBuffer = await readDownloadBuffer(restoredDownload);
+    expect(restoredBuffer.equals(originalContent)).toBe(true);
+
+    // Clear / Wipe revokes ObjectURLs and resets file state
+    await page.getByRole('button', { name: 'Clear / Wipe' }).first().click();
+    await expect(restoreLink).toHaveCount(0);
 
     await context.setOffline(false);
     await assertZeroStorageAndNoInlineScripts(page, record);
