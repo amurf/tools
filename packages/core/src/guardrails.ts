@@ -26,6 +26,8 @@ export interface GuardrailWarning {
     | 'PASSPORT_SIZE'
     | 'STITCH_COUNT'
     | 'STITCH_TOTAL_SIZE'
+    | 'SCAN_PAGES'
+    | 'SCAN_TOTAL_SIZE'
     | 'LOCK_FILE_SIZE';
   readonly message: string;
 }
@@ -259,6 +261,24 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
         warnings.push({
           code: 'STITCH_TOTAL_SIZE',
           message: `Large total image size (> ${isMobile ? '30 MB' : '100 MB'}) may pressure browser memory.`,
+        });
+      }
+      break;
+    }
+
+    case 'scan': {
+      const maxPages = isMobile ? 12 : 30;
+      const maxBytes = (isMobile ? 30 : 100) * BYTES_PER_MB;
+      if (pageCount > maxPages) {
+        warnings.push({
+          code: 'SCAN_PAGES',
+          message: `Over ${maxPages} scanned pages will process sequentially and may pressure device memory.`,
+        });
+      }
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'SCAN_TOTAL_SIZE',
+          message: `Large photo batch (> ${isMobile ? '30 MB' : '100 MB'}) may be slow or pressure memory on this device.`,
         });
       }
       break;

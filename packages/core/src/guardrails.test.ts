@@ -417,4 +417,42 @@ describe('guardrail policy evaluator', () => {
     ]);
     expect(desktopWarn.canProceedWithOverride).toBe(true);
   });
+
+  it('enforces Document Scanner mobile (>12 pages / >30 MB) and desktop (>30 pages / >100 MB) soft thresholds', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'scan',
+        device: mobileIos,
+        pageCount: 12,
+        totalBytes: 30 * BYTES_PER_MB,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'scan',
+      device: mobileIos,
+      pageCount: 13,
+      totalBytes: 31 * BYTES_PER_MB,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual(['SCAN_PAGES', 'SCAN_TOTAL_SIZE']);
+    expect(mobileWarn.canProceedWithOverride).toBe(true);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'scan',
+        device: desktop,
+        pageCount: 30,
+        totalBytes: 100 * BYTES_PER_MB,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'scan',
+      device: desktop,
+      pageCount: 31,
+      totalBytes: 101 * BYTES_PER_MB,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['SCAN_PAGES', 'SCAN_TOTAL_SIZE']);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
 });
