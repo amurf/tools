@@ -2,7 +2,7 @@
 
 ### Product & architecture spec
 
-V1 scope, Shell boundaries, budgets, and per-Tool requirements live in `docs/SPEC.md` (read when implementing or reviewing v1 features).
+Scope, Shell boundaries, budgets, and Tool requirements live in `docs/SPEC.md` (read when proposing, implementing, or reviewing Tools). For new Tool proposals or scaffolding, see `docs/agents/new-tool-checklist.md`.
 
 ### Coding standards & verification
 

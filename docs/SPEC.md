@@ -124,6 +124,7 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 - **Exit Cleanup**: Navigating away from a **Tool** or closing/reloading immediately unmounts the **Tool**, terminates active Web Workers, and revokes all `ObjectURL`s (prompting *"Discard unsaved changes?"* only when unexported edits exist).
 
 ### 3.4 Shared UI Kit (9 Strict Monochrome Primitives in `packages/ui`)
+*(Implemented with native `<dialog>` and `@floating-ui/dom` instead of `reka-ui` to stay within the `<= 45 KB gz` Shell JS+CSS budget; see [ADR-0001](adr/0001-shell-budget-and-ui-primitives.md).)*
 1. **Dropzone / File Intake**: Centered idle dropzone, full-window drag-over veil, `<input type="file">`, and clipboard paste.
 2. **Action / Export Bar**: `<a download>`, feature-detected mobile `navigator.share({ files })`, 1-click Copy (with checkmark morph), and Clear/Reset.
 3. **Inspector / Bottom Sheet**: `1px`-bordered desktop side panel / swipe-dismissible mobile bottom sheet (`reka-ui` Dialog/Sheet).
@@ -213,7 +214,7 @@ Both **"Copy debug info"** and pre-filled **"Report on GitHub"** issue URLs emit
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 ```
-*(Milestone 1 CSP smoke note: verify whether `reka-ui` positioning/popovers or canvas overlays require `style-src-attr 'unsafe-inline'` for element `style=""` attributes while keeping `<style>` tags strictly blocked. `COOP` + `COEP: require-corp` works cleanly on 100% self-hosted assets, acts as a browser tripwire against accidental external embeds, and future-proofs v2.)*
+*(Enforced strictly with `style-src 'self'` — zero inline `style`/`:style`, `v-show`, or `v-html` — via `scripts/headers.mjs` and `scripts/check-vue-templates.mjs`. `COOP` + `COEP: require-corp` works cleanly on 100% self-hosted assets, acts as a browser tripwire against accidental external embeds, and future-proofs v2.)*
 
 ---
 
