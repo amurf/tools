@@ -15,6 +15,7 @@ export interface GuardrailWarning {
   readonly code:
     | 'PDF_SIZE'
     | 'PDF_PAGES'
+    | 'PDF_COMPRESS_COUNT'
     | 'INVOICE_LINE_ITEMS'
     | 'INVOICE_LOGO_SIZE'
     | 'RESUME_PAGES'
@@ -28,6 +29,9 @@ export interface GuardrailWarning {
     | 'STITCH_TOTAL_SIZE'
     | 'SCAN_PAGES'
     | 'SCAN_TOTAL_SIZE'
+    | 'GIF_VIDEO_SIZE'
+    | 'GIF_CLIP_DURATION'
+    | 'GIF_FRAME_COUNT'
     | 'VIDEO_SIZE'
     | 'VIDEO_DURATION'
     | 'LOCK_FILE_SIZE';
@@ -59,6 +63,8 @@ export interface GuardrailInput {
   readonly imageWidth?: number;
   readonly imageHeight?: number;
   readonly durationSeconds?: number;
+  readonly clipDurationSeconds?: number;
+  readonly frameCount?: number;
   readonly plaintextBytes?: number;
   readonly isLosslessMetadataOnly?: boolean;
 }
@@ -119,6 +125,7 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
 
   switch (input.toolId) {
     case 'pdf':
+    case 'pdf-compress':
     case 'pdf-to-image':
     case 'pdf-to-md':
     case 'sign':
@@ -145,6 +152,15 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
           code: 'PDF_PAGES',
           message: `Document has over ${maxPages} pages; processing runs sequentially to protect memory.`,
         });
+      }
+      if (input.toolId === 'pdf-compress') {
+        const maxFiles = isMobile ? 5 : 20;
+        if (fileCount > maxFiles) {
+          warnings.push({
+            code: 'PDF_COMPRESS_COUNT',
+            message: `Large batch (> ${maxFiles} PDFs) will compress sequentially to protect memory.`,
+          });
+        }
       }
       if (input.toolId === 'pdf' && isMobile && pixels > IOS_MAX_CANVAS_PIXELS) {
         exceedsIosCanvasLimit = true;
@@ -283,6 +299,33 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
         warnings.push({
           code: 'SCAN_TOTAL_SIZE',
           message: `Large photo batch (> ${isMobile ? '30 MB' : '100 MB'}) may be slow or pressure memory on this device.`,
+        });
+      }
+      break;
+    }
+
+    case 'gif': {
+      const maxBytes = (isMobile ? 50 : 200) * BYTES_PER_MB;
+      const maxSeconds = isMobile ? 10 : 20;
+      const maxFrames = isMobile ? 120 : 250;
+      const clipSeconds = input.clipDurationSeconds ?? 0;
+      const frameCount = input.frameCount ?? 0;
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'GIF_VIDEO_SIZE',
+          message: `Large video file (> ${isMobile ? '50 MB' : '200 MB'}) may pressure browser memory on this device.`,
+        });
+      }
+      if (clipSeconds > maxSeconds) {
+        warnings.push({
+          code: 'GIF_CLIP_DURATION',
+          message: `Trimmed clip exceeds ${maxSeconds}s; shorter clips produce much smaller GIFs and encode faster.`,
+        });
+      }
+      if (frameCount > maxFrames) {
+        warnings.push({
+          code: 'GIF_FRAME_COUNT',
+          message: `Clip exceeds ${maxFrames} frames; lower FPS or trim shorter to keep GIF size and RAM safe.`,
         });
       }
       break;

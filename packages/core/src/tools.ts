@@ -1,5 +1,6 @@
 export type ToolId =
   | 'pdf'
+  | 'pdf-compress'
   | 'pdf-to-image'
   | 'pdf-to-md'
   | 'sign'
@@ -11,6 +12,7 @@ export type ToolId =
   | 'passport'
   | 'stitch'
   | 'scan'
+  | 'gif'
   | 'video'
   | 'lock';
 
@@ -45,6 +47,7 @@ function defineTool(id: ToolId, name: string, category: ToolCategoryId): ToolMet
 
 export const SUITE_TOOLS: readonly ToolMeta[] = [
   defineTool('pdf', 'PDF Organizer & Redactor', 'pdf'),
+  defineTool('pdf-compress', 'PDF Size Compressor', 'pdf'),
   defineTool('pdf-to-image', 'PDF to Image', 'pdf'),
   defineTool('pdf-to-md', 'PDF to Markdown', 'pdf'),
   defineTool('sign', 'PDF Signer & Date Stamper', 'pdf'),
@@ -56,6 +59,7 @@ export const SUITE_TOOLS: readonly ToolMeta[] = [
   defineTool('passport', 'Passport & ID Photo Sheet Maker', 'images'),
   defineTool('stitch', 'Screenshot Stitcher & ID Sheet', 'images'),
   defineTool('scan', 'Document & Receipt Scanner', 'images'),
+  defineTool('gif', 'Video to GIF & Frames', 'video'),
   defineTool('video', 'Video Trimmer & Compressor', 'video'),
   defineTool('lock', 'Secret Locker', 'privacy'),
 ];
