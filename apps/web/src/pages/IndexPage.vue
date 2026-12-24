@@ -20,6 +20,11 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
     iconPath:
       'M2.5 3.5h11a1 1 0 011 1v7a1 1 0 01-1 1h-11a1 1 0 01-1-1v-7a1 1 0 011-1zM4.5 10.5l2.5-2.5 2 2 2.5-3 2 3.5',
   },
+  sign: {
+    summary:
+      'Draw, type, or upload ink signatures and date stamps onto PDFs with optional flattening.',
+    iconPath: 'M3 13.5h10M3.5 10.5l6.8-6.8a1.4 1.4 0 012 2L5.5 12.5 3 13l.5-2.5z',
+  },
   compress: {
     summary:
       'Batch optimize, resize, convert between JPEG, PNG, and WebP, and strip EXIF metadata.',

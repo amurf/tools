@@ -104,7 +104,8 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
 
   switch (input.toolId) {
     case 'pdf':
-    case 'pdf-to-image': {
+    case 'pdf-to-image':
+    case 'sign': {
       const maxBytes = (isMobile ? 25 : 100) * BYTES_PER_MB;
       const maxPages = isMobile ? (input.toolId === 'pdf-to-image' ? 30 : 40) : 150;
       if (totalBytes > maxBytes) {
