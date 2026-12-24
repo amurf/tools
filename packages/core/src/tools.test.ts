@@ -50,7 +50,7 @@ describe('tools registry and canonical Tool Categories', () => {
       'sign',
       'fill',
     ]);
-    expect(groups[1]?.tools.map((t) => t.id)).toEqual(['invoice']);
+    expect(groups[1]?.tools.map((t) => t.id)).toEqual(['invoice', 'resume']);
     expect(groups[2]?.tools.map((t) => t.id)).toEqual(['compress', 'edit']);
     expect(groups[3]?.tools.map((t) => t.id)).toEqual(['lock']);
   });
@@ -84,6 +84,7 @@ describe('tools registry and canonical Tool Categories', () => {
       '/sign',
       '/fill',
       '/invoice',
+      '/resume',
       '/compress',
       '/edit',
       '/lock',
@@ -96,10 +97,12 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getRouteTitle('/sign')).toBe(`PDF Signer & Date Stamper · ${SUITE_NAME}`);
     expect(getRouteTitle('/fill')).toBe(`PDF Form Filler · ${SUITE_NAME}`);
     expect(getRouteTitle('/invoice')).toBe(`Invoice & Receipt Generator · ${SUITE_NAME}`);
+    expect(getRouteTitle('/resume')).toBe(`Resume / CV Builder · ${SUITE_NAME}`);
     expect(getRouteTitle('/unknown')).toBe(SUITE_NAME);
     expect(getToolById('sign').category).toBe('pdf');
     expect(getToolById('fill').category).toBe('pdf');
     expect(getToolById('invoice').category).toBe('documents');
+    expect(getToolById('resume').category).toBe('documents');
     expect(getToolById('lock').category).toBe('privacy');
     expect(getToolById('pdf-to-image').category).toBe('pdf');
     expect(getToolById('pdf-to-md').category).toBe('pdf');

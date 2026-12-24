@@ -17,6 +17,7 @@ export interface GuardrailWarning {
     | 'PDF_PAGES'
     | 'INVOICE_LINE_ITEMS'
     | 'INVOICE_LOGO_SIZE'
+    | 'RESUME_PAGES'
     | 'COMPRESS_COUNT'
     | 'COMPRESS_TOTAL_SIZE'
     | 'EDIT_MEGAPIXELS'
@@ -154,6 +155,16 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
           code: 'INVOICE_LOGO_SIZE',
           message:
             'Logo image exceeds 5 MB; it will be downscaled and EXIF-stripped before embedding.',
+        });
+      }
+      break;
+    }
+
+    case 'resume': {
+      if (pageCount > 3) {
+        warnings.push({
+          code: 'RESUME_PAGES',
+          message: 'Resume exceeds 3 pages; most ATS parsers and recruiters prefer 1–2 pages.',
         });
       }
       break;
