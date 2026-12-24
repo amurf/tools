@@ -9,7 +9,7 @@ The overall product and brand housing the collection of browser-based utilities 
 _Avoid_: Platform, ecosystem, collection
 
 **Shell**:
-The minimal shared user interface foundation across the **Suite** that provides design tokens, shared interaction primitives, quiet links to the **Suite** index and trust disclosure, offline/update cues, and manual error diagnostics—without cross-**Tool** chrome or global settings.
+The minimal shared user interface foundation across the **Suite** that provides design tokens, shared interaction primitives, quiet trust disclosure, offline/update cues, and manual error diagnostics—without cross-**Tool** chrome or global settings.
 _Avoid_: Chrome, frame, wrapper, host app
 
 **Tool**:

@@ -1,0 +1,38 @@
+{
+  "name": "privacy-web-suite",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @suite/web dev",
+    "build": "pnpm --filter @suite/web build",
+    "preview": "node scripts/serve-static.mjs",
+    "typecheck": "pnpm --filter @suite/web typecheck",
+    "fmt": "vp fmt",
+    "fmt:check": "vp fmt --check",
+    "lint": "vp lint",
+    "check": "vp check",
+    "test:unit": "vp test run",
+    "test:e2e": "playwright test",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check:bundle": "node scripts/check-bundle-budget.mjs",
+    "check:licenses": "node scripts/check-licenses.mjs",
+    "verify": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm check:boundaries && pnpm check:licenses && pnpm build && pnpm check:bundle && pnpm test:e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@testing-library/user-event": "^14.6.15",
+    "@testing-library/vue": "^8.1.0",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "^6.0.3",
+    "vite-plus": "^1.12.0",
+    "vue": "^3.5.48",
+    "vue-tsc": "^3.4.4"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@10.8.1"
+}

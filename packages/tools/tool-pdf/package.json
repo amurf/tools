@@ -1,0 +1,16 @@
+{
+  "name": "@suite/tool-pdf",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@suite/core": "workspace:*",
+    "@suite/ui": "workspace:*"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.48"
+  }
+}

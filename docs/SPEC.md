@@ -11,7 +11,7 @@
 ### 1.1 Archetype & Primary Audience
 - **Archetype**: A cohesive, free, open-source, zero-cloud **Suite** of quick, useful, everyday single-purpose **Tools** on a single origin (`suite.tld/<tool>`). Each **Tool** feels like a calm, independent web app while sharing one unmistakable minimalist signature style and whisper-quiet **Shell**.
 - **Primary Audience**: Everyday web users and tech-savvy generalists on both desktop and mobile who want fast, clean, private alternatives to ad-riddled, paywalled, or clunky single-purpose utility sites.
-- **Discovery & Retention Model**: **Tool**-first discovery (clean standalone routes capturing search and direct word-of-mouth links), **Suite**-level retention (after completing a job, the quiet `/` link and offline PWA install convert one-off visitors into repeat **Suite** users).
+- **Discovery & Retention Model**: **Tool**-first discovery (clean standalone routes capturing search and direct word-of-mouth links), **Suite**-level retention (direct `/` discovery and offline PWA install convert one-off visitors into repeat **Suite** users).
 
 ### 1.2 Tool Inclusion Bar
 Every **Tool** added to the **Suite** must satisfy all four criteria:
@@ -31,7 +31,7 @@ Every **Tool** added to the **Suite** must satisfy all four criteria:
 - **100% Stateless Tools & zero `localStorage` writes in v1**: Every **Tool** transforms local input into local output and starts clean with sensible defaults on each visit. No `localStorage`, `sessionStorage`, or `IndexedDB` writes in v1 (reconciling earlier notes; Cache Storage is used strictly by the Service Worker for static app/WASM assets).
 - **Zero telemetry & manual diagnostics only**: Silent network tab during normal use; zero analytics, zero remote font/CDN calls, and zero automated crash-reporting SDKs.
 - **Evergreen browsers**: Modern Chrome, Firefox, and Safari (last 2 major versions) on desktop and mobile (iOS Safari, Android Chrome).
-- **Permissive-only dependencies**: MIT, Apache-2.0, BSD, ISC, and MPL-2.0 only. Strictly ban AGPL, GPL, and LGPL dependencies in v1.
+- **Permissive-only dependencies**: MIT, Apache-2.0, BSD, ISC, and MPL-2.0 for runtime code (with SIL OFL-1.1 permitted strictly for self-hosted font assets, and standard permissive/data licenses permitted in dev-only tooling). Strictly ban AGPL, GPL, and LGPL dependencies across all scopes in v1.
 
 ---
 
@@ -99,7 +99,7 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 - **No Tool switcher, sidebar, or cross-Tool command palette**: Each **Tool** presents as an independent, focused single-purpose web app.
 - **Root Index (`/`)**: Minimalist typographic index—**Suite** name, one crisp positioning sentence, clean plain list/grid of the 4 v1 **Tools**, and quiet footer. Zero marketing hero blocks or promo cards.
 - **Inside a Tool (`suite.tld/<tool>`)**:
-  - **Top row**: Airy, borderless header containing only a subtle left link back to `/` (e.g., `← Suite`) and, strictly when applicable, a conditional `Offline · Ready` or `Update available · Reload` pill on the right (invisible while online and up-to-date).
+  - **Top row**: Zero navigation chrome or back-arrow header links so each **Tool** feels genuinely independent; surface only, strictly when applicable, a conditional `Offline · Ready` or `Update available · Reload` pill in the top-right corner (invisible while online and up-to-date).
   - **Bottom cue**: Quiet static `Local · Open Source · About` cue tucked unobtrusively below the workspace without competing with sticky mobile action bars.
 
 ### 3.2 Visual Identity, Tokens & Typography
@@ -135,8 +135,8 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 9. **Keyboard Shortcut & `<kbd>` Tooltip Helper**: Input-safe shortcut registry, `<kbd>` tooltips (`reka-ui` Tooltip), and `?` popover (`reka-ui` Popover).
 
 ### 3.5 Hard Anti-Scope-Creep Shell Boundaries
-- **Shell owns**: Automatic light/dark CSS tokens, self-hosted variable font, the 9 primitives, quiet `/` link & `Local · Open Source · About` cue, `/about`, conditional offline/update pill, scrubbed diagnostics helper, and `100dvh` safe-area layout.
-- **Shell strictly forbids**: Tool-switcher chrome, sidebars, cross-**Tool** command palettes, manual theme toggles, cross-**Tool** data passing, global settings pages, promotional banners, or eager-loading any **Tool**'s JS/WASM/Worker code.
+- **Shell owns**: Automatic light/dark CSS tokens, self-hosted variable font, the 9 primitives, quiet `Local · Open Source · About` cue, `/about`, conditional offline/update pill, scrubbed diagnostics helper, and `100dvh` safe-area layout.
+- **Shell strictly forbids**: Tool-switcher chrome, header back-arrow links, sidebars, cross-**Tool** command palettes, manual theme toggles, cross-**Tool** data passing, global settings pages, promotional banners, or eager-loading any **Tool**'s JS/WASM/Worker code.
 
 ---
 
@@ -169,7 +169,7 @@ Direct TypeScript/Vue source exports (`"./src/index.ts"` compiled by `apps/web`'
 └── GLOSSARY.md                 # Canonical domain vocabulary
 ```
 
-- **Unidirectional Dependency Boundaries** (enforced via `package.json` + ESLint):
+- **Unidirectional Dependency Boundaries** (enforced via `package.json` + Oxlint via Vite+):
   - `packages/tools/*` may depend only on `packages/ui` and `packages/core` (never sibling `tool-*` packages).
   - `packages/ui` and `packages/core` never import from `packages/tools/*`.
   - `apps/web` imports `packages/tools/*` exclusively via dynamic route `() => import(...)` so no **Tool**'s code enters the initial **Shell** chunk.

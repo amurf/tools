@@ -1,0 +1,324 @@
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { SUITE_ROUTES } from '../packages/core/src/index.ts';
+
+const repoRoot = path.resolve(import.meta.dirname, '..');
+const distDir = path.join(repoRoot, 'apps', 'web', 'dist');
+
+const MAX_FONT_BYTES = 35 * 1024; // 35 KB
+const MAX_SHELL_CODE_GZ_BYTES = 45 * 1024; // 45 KB gz (all startup JS + CSS)
+const MAX_SHELL_TOTAL_GZ_BYTES = 80 * 1024; // 80 KB gz (font + all startup JS + CSS)
+const MAX_TOOL_CHUNK_GZ_BYTES = 200 * 1024; // 200 KB gz per Tool lazy JS graph
+const MAX_PRECACHE_GZ_BYTES = 150 * 1024; // <= 150 KB gz lean Shell precache
+const MAX_PRECACHE_RAW_BYTES = 200 * 1024; // <= 200 KB raw sanity ceiling
+
+function formatKB(bytes) {
+  return `${(bytes / 1024).toFixed(2)} KB`;
+}
+
+function gzipSize(filePath) {
+  return gzipSync(readFileSync(filePath), { level: 9 }).length;
+}
+
+function routeToHtmlFile(route) {
+  return route === '/' ? 'index.html' : `${route.replace(/^\/+/, '')}.html`;
+}
+
+function listFilesRecursive(dir) {
+  const results = [];
+  for (const entry of readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    if (statSync(full).isDirectory()) {
+      results.push(...listFilesRecursive(full));
+    } else {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+function extractHtmlAssetPaths(html) {
+  const assets = new Set();
+  const attrRegex = /\b(?:src|href)=["'](\/assets\/[^"']+)["']/gi;
+  let match;
+  while ((match = attrRegex.exec(html)) !== null) {
+    assets.add(match[1]);
+  }
+  return assets;
+}
+
+function extractCssFontPaths(css) {
+  const fonts = new Set();
+  const urlRegex = /url\(["']?(\/assets\/[^"')]+\.woff2)["']?\)/gi;
+  let match;
+  while ((match = urlRegex.exec(css)) !== null) {
+    fonts.add(match[1]);
+  }
+  return fonts;
+}
+
+function findMatchingAssets(assetsDir, regex) {
+  if (!existsSync(assetsDir)) return [];
+  return readdirSync(assetsDir)
+    .filter((file) => regex.test(file))
+    .map((file) => path.join(assetsDir, file));
+}
+
+function collectTransitiveLazyJsImports(entryFilePath, assetsDir, entryChunkNames) {
+  const visited = new Set([entryFilePath]);
+  const queue = [entryFilePath];
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    const code = readFileSync(current, 'utf8');
+    // Match static ES imports of sibling chunks inside assets/: `from"./Foo-abc.js"` or `import"./Foo-abc.js"`
+    const importRegex = /(?:from|import)\s*["']\.\/([^"']+\.js)["']/g;
+    let match;
+    while ((match = importRegex.exec(code)) !== null) {
+      const targetName = match[1];
+      if (entryChunkNames.has(targetName)) continue;
+      const targetPath = path.join(assetsDir, targetName);
+      if (existsSync(targetPath) && !visited.has(targetPath)) {
+        visited.add(targetPath);
+        queue.push(targetPath);
+      }
+    }
+  }
+
+  return visited;
+}
+
+function checkRequiredRoutes(errors) {
+  const requiredPages = SUITE_ROUTES.map(routeToHtmlFile);
+  for (const page of requiredPages) {
+    if (!existsSync(path.join(distDir, page))) {
+      errors.push(`Missing pre-rendered static route file: ${page}`);
+    }
+  }
+  return requiredPages;
+}
+
+function checkNoInlineScriptsOrStyles(errors) {
+  const htmlFiles = listFilesRecursive(distDir).filter((file) => file.endsWith('.html'));
+  for (const htmlFile of htmlFiles) {
+    const rel = path.relative(distDir, htmlFile);
+    const html = readFileSync(htmlFile, 'utf8');
+
+    const scriptTags = html.match(/<script\b[^>]*>/gi) ?? [];
+    for (const tag of scriptTags) {
+      if (!/\bsrc\s*=/i.test(tag)) {
+        errors.push(`Inline <script> detected in ${rel}: ${tag}`);
+      }
+    }
+
+    if (/<style\b/i.test(html)) {
+      errors.push(`Inline <style> detected in ${rel}`);
+    }
+  }
+}
+
+function checkShellBudgets(requiredPages, assetsDir, errors) {
+  const startupPwaChunks = [
+    ...findMatchingAssets(assetsDir, /^virtual_pwa-register-.*\.js$/),
+    ...findMatchingAssets(assetsDir, /^workbox-window.*\.js$/),
+  ];
+
+  const routeChunkByPage = {
+    'index.html': /^IndexPage-.*\.js$/,
+    'about.html': /^AboutPage-.*\.js$/,
+  };
+
+  const shellOnlyPages = new Set(['index.html', 'about.html']);
+  const expectedToolPrefixByPage = {
+    'pdf.html': 'tool-pdf-',
+    'compress.html': 'tool-image-compress-',
+    'edit.html': 'tool-image-edit-',
+    'lock.html': 'tool-secret-locker-',
+  };
+  const shellEntryChunkNames = new Set();
+
+  console.log('Shell bundle budget report (/, /about, and empty Tool routes before heavy libs):');
+
+  for (const page of requiredPages) {
+    const full = path.join(distDir, page);
+    if (!existsSync(full)) continue;
+
+    const isShellOnlyPage = shellOnlyPages.has(page);
+    const allowedToolPrefix = expectedToolPrefixByPage[page];
+    const jsFiles = new Set(startupPwaChunks);
+    const cssFiles = new Set();
+    const fontFiles = new Set();
+
+    const routeChunkPattern = routeChunkByPage[page];
+    if (routeChunkPattern) {
+      for (const routeChunk of findMatchingAssets(assetsDir, routeChunkPattern)) {
+        jsFiles.add(routeChunk);
+      }
+    }
+
+    const html = readFileSync(full, 'utf8');
+    for (const assetPath of extractHtmlAssetPaths(html)) {
+      const localPath = path.join(distDir, assetPath.replace(/^\/+/, ''));
+      if (!existsSync(localPath)) {
+        errors.push(`Referenced asset missing on disk: ${assetPath}`);
+        continue;
+      }
+      const baseName = path.basename(localPath);
+      if (/^tool-.*\.(?:js|css)$/i.test(baseName)) {
+        if (isShellOnlyPage) {
+          errors.push(`Shell page ${page} eagerly references Tool chunk: ${assetPath}`);
+        } else if (allowedToolPrefix && !baseName.startsWith(allowedToolPrefix)) {
+          errors.push(`Tool page ${page} references sibling Tool chunk: ${assetPath}`);
+        }
+      }
+      if (assetPath.endsWith('.js')) {
+        jsFiles.add(localPath);
+        if (isShellOnlyPage) {
+          shellEntryChunkNames.add(baseName);
+        }
+      } else if (assetPath.endsWith('.css')) {
+        cssFiles.add(localPath);
+        const css = readFileSync(localPath, 'utf8');
+        for (const fontPath of extractCssFontPaths(css)) {
+          const localFont = path.join(distDir, fontPath.replace(/^\/+/, ''));
+          if (existsSync(localFont)) {
+            fontFiles.add(localFont);
+          } else {
+            errors.push(`Referenced font missing on disk: ${fontPath}`);
+          }
+        }
+      }
+    }
+
+    if (fontFiles.size !== 1) {
+      errors.push(
+        `Expected exactly 1 self-hosted variable WOFF2 font in ${page} Shell CSS, found ${fontFiles.size}`,
+      );
+    }
+
+    let fontRawBytes = 0;
+    for (const file of fontFiles) {
+      fontRawBytes += statSync(file).size;
+    }
+
+    let shellCodeGzBytes = 0;
+    for (const file of [...jsFiles, ...cssFiles]) {
+      shellCodeGzBytes += gzipSize(file);
+    }
+
+    const shellTotalBytes = fontRawBytes + shellCodeGzBytes;
+    console.log(
+      `  ${page}: font=${formatKB(fontRawBytes)} (<= ${formatKB(MAX_FONT_BYTES)}), JS+CSS=${formatKB(shellCodeGzBytes)} gz (<= ${formatKB(MAX_SHELL_CODE_GZ_BYTES)}), total=${formatKB(shellTotalBytes)} (<= ${formatKB(MAX_SHELL_TOTAL_GZ_BYTES)})`,
+    );
+
+    if (fontRawBytes > MAX_FONT_BYTES) {
+      errors.push(
+        `${page}: Self-hosted WOFF2 font exceeds 35 KB budget: ${formatKB(fontRawBytes)} > ${formatKB(MAX_FONT_BYTES)}`,
+      );
+    }
+    if (shellCodeGzBytes > MAX_SHELL_CODE_GZ_BYTES) {
+      errors.push(
+        `${page}: Initial Shell JS+CSS exceeds 45 KB gz budget: ${formatKB(shellCodeGzBytes)} > ${formatKB(MAX_SHELL_CODE_GZ_BYTES)}`,
+      );
+    }
+    if (shellTotalBytes > MAX_SHELL_TOTAL_GZ_BYTES) {
+      errors.push(
+        `${page}: Initial Shell total exceeds 80 KB gz budget: ${formatKB(shellTotalBytes)} > ${formatKB(MAX_SHELL_TOTAL_GZ_BYTES)}`,
+      );
+    }
+  }
+
+  return shellEntryChunkNames;
+}
+
+function checkToolChunkBudgets(assetsDir, entryChunkNames, errors) {
+  if (!existsSync(assetsDir)) return;
+  const toolChunks = readdirSync(assetsDir)
+    .filter((file) => /^tool-.*\.js$/i.test(file))
+    .toSorted();
+
+  for (const chunk of toolChunks) {
+    const chunkPath = path.join(assetsDir, chunk);
+    const graphFiles = collectTransitiveLazyJsImports(chunkPath, assetsDir, entryChunkNames);
+    let totalGz = 0;
+    for (const file of graphFiles) {
+      totalGz += gzipSize(file);
+    }
+    console.log(
+      `  Lazy Tool ${chunk} (${graphFiles.size} chunk${graphFiles.size === 1 ? '' : 's'}): ${formatKB(totalGz)} gz (limit <= ${formatKB(MAX_TOOL_CHUNK_GZ_BYTES)})`,
+    );
+    if (totalGz > MAX_TOOL_CHUNK_GZ_BYTES) {
+      errors.push(`Tool chunk graph ${chunk} exceeds 200 KB gz budget: ${formatKB(totalGz)}`);
+    }
+  }
+}
+
+function checkServiceWorkerPrecache(errors) {
+  const swPath = path.join(distDir, 'sw.js');
+  if (!existsSync(swPath)) {
+    errors.push('Missing generated Service Worker: dist/sw.js');
+    return;
+  }
+
+  const swCode = readFileSync(swPath, 'utf8');
+  const urlMatches = [...swCode.matchAll(/url:\s*"([^"]+)"/g)].map((m) => m[1]);
+  if (urlMatches.length === 0) {
+    errors.push('Service Worker precache manifest appears empty.');
+  }
+
+  let precacheRawBytes = 0;
+  let precacheGzBytes = 0;
+  for (const url of urlMatches) {
+    if (/(?:^|\/)tool-.*\.(?:js|css)$/i.test(url) || /\.wasm$/i.test(url)) {
+      errors.push(`Service Worker precaches lazy Tool/WASM asset: ${url}`);
+    }
+    const local = path.join(distDir, url.replace(/^\/+/, ''));
+    if (existsSync(local)) {
+      precacheRawBytes += statSync(local).size;
+      precacheGzBytes += gzipSize(local);
+    }
+  }
+
+  console.log(
+    `  SW precache (${urlMatches.length} files): ${formatKB(precacheGzBytes)} gz / ${formatKB(precacheRawBytes)} raw (limit <= ${formatKB(MAX_PRECACHE_GZ_BYTES)} gz)`,
+  );
+  if (precacheGzBytes > MAX_PRECACHE_GZ_BYTES) {
+    errors.push(
+      `Service Worker precache exceeds 150 KB gz lean Shell budget: ${formatKB(precacheGzBytes)} > ${formatKB(MAX_PRECACHE_GZ_BYTES)}`,
+    );
+  }
+  if (precacheRawBytes > MAX_PRECACHE_RAW_BYTES) {
+    errors.push(
+      `Service Worker precache exceeds raw sanity limit: ${formatKB(precacheRawBytes)} > ${formatKB(MAX_PRECACHE_RAW_BYTES)}`,
+    );
+  }
+}
+
+function main() {
+  if (!existsSync(distDir)) {
+    console.error(`Build output missing at ${distDir}. Run "pnpm build" first.`);
+    process.exit(1);
+  }
+
+  const errors = [];
+  const assetsDir = path.join(distDir, 'assets');
+
+  const requiredPages = checkRequiredRoutes(errors);
+  checkNoInlineScriptsOrStyles(errors);
+  const entryChunkNames = checkShellBudgets(requiredPages, assetsDir, errors);
+  checkToolChunkBudgets(assetsDir, entryChunkNames, errors);
+  checkServiceWorkerPrecache(errors);
+
+  if (errors.length > 0) {
+    console.error('\nBundle & static HTML gate FAILED:');
+    for (const err of errors) {
+      console.error(`  - ${err}`);
+    }
+    process.exit(1);
+  }
+
+  console.log('\nBundle & static HTML gate PASSED.');
+}
+
+main();

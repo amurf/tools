@@ -1,0 +1,5 @@
+@import 'tailwindcss';
+@source "../";
+@source "../../../../packages/ui/src";
+@source "../../../../packages/tools";
+@import '@suite/ui/styles/tokens.css';
