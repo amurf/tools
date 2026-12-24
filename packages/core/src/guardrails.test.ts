@@ -455,4 +455,54 @@ describe('guardrail policy evaluator', () => {
     expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['SCAN_PAGES', 'SCAN_TOTAL_SIZE']);
     expect(desktopWarn.canProceedWithOverride).toBe(true);
   });
+
+  it('enforces Video-to-GIF mobile (>50 MB / >10s / >120 frames) and desktop (>200 MB / >20s / >250 frames) soft thresholds', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'gif',
+        device: mobileIos,
+        totalBytes: 50 * BYTES_PER_MB,
+        clipDurationSeconds: 10,
+        frameCount: 120,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'gif',
+      device: mobileIos,
+      totalBytes: 51 * BYTES_PER_MB,
+      clipDurationSeconds: 10.1,
+      frameCount: 121,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual([
+      'GIF_VIDEO_SIZE',
+      'GIF_CLIP_DURATION',
+      'GIF_FRAME_COUNT',
+    ]);
+    expect(mobileWarn.canProceedWithOverride).toBe(true);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'gif',
+        device: desktop,
+        totalBytes: 200 * BYTES_PER_MB,
+        clipDurationSeconds: 20,
+        frameCount: 250,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'gif',
+      device: desktop,
+      totalBytes: 201 * BYTES_PER_MB,
+      clipDurationSeconds: 20.5,
+      frameCount: 251,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual([
+      'GIF_VIDEO_SIZE',
+      'GIF_CLIP_DURATION',
+      'GIF_FRAME_COUNT',
+    ]);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
 });
