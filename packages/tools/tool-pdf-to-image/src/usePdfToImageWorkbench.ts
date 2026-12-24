@@ -245,10 +245,15 @@ export function usePdfToImageWorkbench(
   }
 
   async function handleFilesPicked(files: File[]): Promise<void> {
+    if (files.length === 0) return;
     const file = files.find(
       (entry) => entry.type === 'application/pdf' || entry.name.toLowerCase().endsWith('.pdf'),
     );
-    if (!file) return;
+    if (!file) {
+      errorCode.value = 'INVALID_PDF';
+      errorMessage.value = 'Unsupported file type. Please choose a PDF (.pdf) file.';
+      return;
+    }
 
     handleWipe();
     cancelFlag = false;
@@ -501,11 +506,15 @@ export function usePdfToImageWorkbench(
     session.markClean();
   }
 
-  watch([format, dpi, quality, transparentBackground], () => {
+  watch([format, dpi, transparentBackground], () => {
     clearExport();
     if (viewMode.value === 'preview') {
       void loadActivePreview();
     }
+  });
+
+  watch(quality, () => {
+    clearExport();
   });
 
   watch([viewMode, activePageNumber], () => {

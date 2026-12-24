@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue';
 import { SuiteButton, SuiteInput } from '@suite/ui';
 import {
   nextResumeItemId,
@@ -16,6 +17,38 @@ const emit = defineEmits<{
   'update:education': [next: ResumeEducationItem[]];
   'update:skills': [next: ResumeSkillGroup[]];
 }>();
+
+const skillDrafts = ref<Record<string, string>>({});
+
+function parseSkillItems(rawCommaList: string): string[] {
+  return rawCommaList
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
+function itemsEqual(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, idx) => item === b[idx]);
+}
+
+watch(
+  () => skills,
+  (nextSkills) => {
+    const nextDrafts: Record<string, string> = {};
+    for (const group of nextSkills) {
+      const existing = skillDrafts.value[group.id];
+      if (existing !== undefined && itemsEqual(parseSkillItems(existing), group.items)) {
+        nextDrafts[group.id] = existing;
+      }
+    }
+    skillDrafts.value = nextDrafts;
+  },
+  { immediate: true },
+);
+
+function getSkillDraft(group: ResumeSkillGroup): string {
+  return skillDrafts.value[group.id] ?? group.items.join(', ');
+}
 
 function moveItem<T>(list: readonly T[], index: number, delta: -1 | 1): T[] {
   const target = index + delta;
@@ -75,10 +108,8 @@ function updateSkillCategory(id: string, category: string): void {
 }
 
 function updateSkillItems(id: string, rawCommaList: string): void {
-  const items = rawCommaList
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part, idx, arr) => part.length > 0 || idx < arr.length - 1);
+  skillDrafts.value = { ...skillDrafts.value, [id]: rawCommaList };
+  const items = parseSkillItems(rawCommaList);
   emit(
     'update:skills',
     skills.map((group) => (group.id === id ? { ...group, items } : group)),
@@ -86,6 +117,8 @@ function updateSkillItems(id: string, rawCommaList: string): void {
 }
 
 function removeSkillGroup(id: string): void {
+  const { [id]: _removed, ...rest } = skillDrafts.value;
+  skillDrafts.value = rest;
   emit(
     'update:skills',
     skills.filter((group) => group.id !== id),
@@ -215,7 +248,7 @@ function moveSkillGroup(index: number, delta: -1 | 1): void {
           @update:model-value="updateSkillCategory(group.id, $event)"
         />
         <SuiteInput
-          :model-value="group.items.join(', ')"
+          :model-value="getSkillDraft(group)"
           :label="`Skill group ${idx + 1} items`"
           placeholder="TypeScript, Python, SQL"
           @update:model-value="updateSkillItems(group.id, $event)"

@@ -88,10 +88,18 @@ const {
     <FileDropzone
       title="Drop a PDF to convert to images"
       formats="PDF"
-      accept="application/pdf"
+      accept=".pdf,application/pdf"
       button-label="Choose PDF"
       :disabled="processing"
       @files="handleFilesPicked"
+    />
+
+    <ProcessingGuardrailStrip
+      :active="processing"
+      :status-label
+      :progress="processingProgress"
+      class="mt-4 w-full"
+      @cancel="handleCancel"
     />
 
     <div
@@ -318,6 +326,9 @@ const {
           class="sticky bottom-0 z-20 -mx-4 border-t border-border-strong bg-surface px-4 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5"
         >
           <ActionExportBar
+            :download-url="exportedUrl"
+            :download-name="exportedName"
+            download-label="Download last export"
             :share-file="exportedFile"
             clear-label="Wipe"
             :disabled="processing"

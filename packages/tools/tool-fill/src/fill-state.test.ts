@@ -155,4 +155,41 @@ describe('fill-state geometry, hit-testing, and filename helpers', () => {
     });
     expect(miss).toBeNull();
   });
+
+  it('prefers the closer handle on short checkmarks so resizing never accidentally deletes', () => {
+    const viewport = { width: 600, height: 800 };
+    // Short checkmark (0.025 * 800 = 20px tall < 22px touch handle radius)
+    const shortMark: readonly FillAnnotation[] = [
+      {
+        id: 'mark-1',
+        kind: 'mark',
+        markSymbol: 'check',
+        pageIndex: 0,
+        rect: { x: 0.4, y: 0.4, width: 0.045, height: 0.025 },
+        inkColor: 'black',
+      },
+    ];
+
+    expect(
+      hitTestFillPage({
+        pageIndex: 0,
+        point: { x: 0.445, y: 0.425 },
+        viewport,
+        annotations: shortMark,
+        selectedAnnotationId: 'mark-1',
+        fields: [],
+      }),
+    ).toEqual({ kind: 'annotation-resize', annotationId: 'mark-1' });
+
+    expect(
+      hitTestFillPage({
+        pageIndex: 0,
+        point: { x: 0.445, y: 0.4 },
+        viewport,
+        annotations: shortMark,
+        selectedAnnotationId: 'mark-1',
+        fields: [],
+      }),
+    ).toEqual({ kind: 'annotation-delete', annotationId: 'mark-1' });
+  });
 });

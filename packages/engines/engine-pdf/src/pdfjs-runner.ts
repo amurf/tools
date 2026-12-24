@@ -1,4 +1,4 @@
-import type * as PdfJsNs from 'pdfjs-dist';
+import type * as PdfJsNs from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 export const PDF_MAX_THUMBNAIL_PIXELS = 500_000; // <= 0.5 MP per SPEC §2.1 & §5.1
 export const PDF_MOBILE_MAX_RASTER_PIXELS = 16_000_000; // <= 16 MP mobile Safari safety ceiling
@@ -21,6 +21,18 @@ export function computePdfThumbnailScale(
   return Math.max(0.15, Math.min(1.0, maxScaleForArea));
 }
 
+export function computePdfPreviewScale(
+  pageWidthPt: number,
+  pageHeightPt: number,
+  maxWidthPx = 1120,
+  maxPixels = PDF_MOBILE_MAX_RASTER_PIXELS,
+): number {
+  const desiredScale = Math.min(2.2, Math.max(1.0, maxWidthPx / Math.max(1, pageWidthPt)));
+  const area = Math.max(1, pageWidthPt * pageHeightPt);
+  const maxAreaScale = Math.sqrt(maxPixels / area);
+  return Math.max(0.1, Math.min(desiredScale, maxAreaScale));
+}
+
 export function computePdfRasterScale(
   pageWidthPt: number,
   pageHeightPt: number,
@@ -37,12 +49,12 @@ export function computePdfRasterScale(
 }
 
 /**
- * Lazily loads `pdfjs-dist` and configures its self-hosted worker bundle URL.
+ * Lazily loads `pdfjs-dist` legacy build and configures its self-hosted worker bundle URL.
  */
 export async function loadPdfJs(): Promise<PdfJsModule> {
   const [pdfjs, workerMod] = await Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    import('pdfjs-dist/legacy/build/pdf.mjs'),
+    import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
   ]);
   pdfjs.GlobalWorkerOptions.workerSrc = workerMod.default;
   return pdfjs;

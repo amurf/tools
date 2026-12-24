@@ -193,12 +193,16 @@ async function handleImportFiles(files: File[]): Promise<void> {
   }
 }
 
+let lastExportUrl = '';
+
 function triggerBlobDownload(blob: Blob, filename: string): void {
+  if (lastExportUrl) {
+    session.urls.revoke(lastExportUrl);
+    lastExportUrl = '';
+  }
   const url = session.urls.create(blob);
+  lastExportUrl = url;
   triggerBrowserDownload(url, filename);
-  setTimeout(() => {
-    session.urls.revoke(url);
-  }, 1500);
 }
 
 async function handleExportPdf(): Promise<void> {
@@ -240,6 +244,7 @@ function handleWipe(): void {
   showDiagnostics.value = false;
   atsPageWarningAccepted.value = false;
   mobileInspectorOpen.value = false;
+  lastExportUrl = '';
   session.urls.revokeAll();
   session.markClean();
   toastMessage.value = 'Resume fields wiped.';

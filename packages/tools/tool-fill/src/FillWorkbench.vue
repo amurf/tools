@@ -57,6 +57,8 @@ const {
   showDiagnostics,
   toastMessage,
   unsupportedChars,
+  exportedUrl,
+  exportedName,
   exportedFile,
   hasDocument,
   blockedByGuardrail,
@@ -356,6 +358,9 @@ const {
 
     <!-- Pinned Bottom Action / Export Bar -->
     <ActionExportBar
+      :download-url="exportedUrl"
+      :download-name="exportedName"
+      download-label="Download last export"
       :share-file="exportedFile"
       clear-label="Wipe"
       :disabled="processing"
