@@ -28,6 +28,8 @@ export interface GuardrailWarning {
     | 'STITCH_TOTAL_SIZE'
     | 'SCAN_PAGES'
     | 'SCAN_TOTAL_SIZE'
+    | 'BG_MEGAPIXELS'
+    | 'BG_SIZE'
     | 'GIF_VIDEO_SIZE'
     | 'GIF_CLIP_DURATION'
     | 'GIF_FRAME_COUNT'
@@ -285,6 +287,28 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
           code: 'SCAN_TOTAL_SIZE',
           message: `Large photo batch (> ${isMobile ? '30 MB' : '100 MB'}) may be slow or pressure memory on this device.`,
         });
+      }
+      break;
+    }
+
+    case 'bg': {
+      const maxPixels = (isMobile ? 12 : 40) * 1_000_000;
+      const maxBytes = (isMobile ? 20 : 50) * BYTES_PER_MB;
+      if (pixels > maxPixels) {
+        warnings.push({
+          code: 'BG_MEGAPIXELS',
+          message: `High-resolution image (> ${isMobile ? '12 MP' : '40 MP'}) may require scaling on this device.`,
+        });
+      }
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'BG_SIZE',
+          message: `Large image file (> ${isMobile ? '20 MB' : '50 MB'}) may pressure browser memory.`,
+        });
+      }
+      if (isMobile && (maxEdge > MOBILE_EDIT_MAX_EDGE_PX || pixels > IOS_MAX_CANVAS_PIXELS)) {
+        shouldClampCanvasEdge = true;
+        clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
       }
       break;
     }
