@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  SUITE_NAME,
+  SUITE_ROUTES,
+  SUITE_TOOLS,
+  SUITE_TOOL_CATEGORIES,
+  getRouteTitle,
+  getToolById,
+  groupToolsByCategory,
+  type ToolMeta,
+} from './index.ts';
+
+describe('tools registry and canonical Tool Categories', () => {
+  it('defines the 5 canonical Tool Categories in stable order', () => {
+    expect(SUITE_TOOL_CATEGORIES).toEqual([
+      { id: 'pdf', label: 'PDF' },
+      { id: 'documents', label: 'Documents & Text' },
+      { id: 'images', label: 'Images & Photos' },
+      { id: 'video', label: 'Video' },
+      { id: 'privacy', label: 'Privacy & Security' },
+    ]);
+  });
+
+  it('keeps SUITE_TOOLS Shell metadata lean without index-only summaries or formats', () => {
+    for (const tool of SUITE_TOOLS) {
+      const keys = Object.keys(tool);
+      expect(keys).toHaveLength(4);
+      expect(new Set(keys)).toEqual(new Set(['category', 'id', 'name', 'route']));
+    }
+  });
+
+  it('groups v1 Tools into non-empty canonical categories and omits empty categories', () => {
+    const groups = groupToolsByCategory();
+    expect(groups.map((group) => group.category.id)).toEqual(['pdf', 'images', 'privacy']);
+    expect(groups.map((group) => group.category.label)).toEqual([
+      'PDF',
+      'Images & Photos',
+      'Privacy & Security',
+    ]);
+    expect(groups[0]?.tools.map((t) => t.id)).toEqual(['pdf']);
+    expect(groups[1]?.tools.map((t) => t.id)).toEqual(['compress', 'edit']);
+    expect(groups[2]?.tools.map((t) => t.id)).toEqual(['lock']);
+  });
+
+  it('preserves canonical category order regardless of input order when all 5 categories are populated', () => {
+    const sampleTools: readonly ToolMeta[] = [
+      { id: 'lock', route: '/lock', name: 'Secret Locker', category: 'privacy' },
+      { id: 'edit', route: '/edit', name: 'Video Sample', category: 'video' },
+      { id: 'compress', route: '/compress', name: 'Docs Sample', category: 'documents' },
+      { id: 'pdf', route: '/pdf', name: 'PDF Organizer & Redactor', category: 'pdf' },
+      { id: 'compress', route: '/compress', name: 'Image Compress', category: 'images' },
+    ];
+
+    const groups = groupToolsByCategory(sampleTools);
+    expect(groups.map((group) => group.category.id)).toEqual([
+      'pdf',
+      'documents',
+      'images',
+      'video',
+      'privacy',
+    ]);
+  });
+
+  it('derives canonical routes and route titles', () => {
+    expect(SUITE_ROUTES).toEqual(['/', '/about', '/pdf', '/compress', '/edit', '/lock']);
+    expect(getRouteTitle('/')).toBe(SUITE_NAME);
+    expect(getRouteTitle('/about')).toBe(`About · ${SUITE_NAME}`);
+    expect(getRouteTitle('/pdf')).toBe(`PDF Organizer & Redactor · ${SUITE_NAME}`);
+    expect(getRouteTitle('/unknown')).toBe(SUITE_NAME);
+    expect(getToolById('lock').category).toBe('privacy');
+  });
+});

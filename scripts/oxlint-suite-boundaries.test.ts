@@ -70,3 +70,54 @@ ruleTester.run('no-raw-playwright-locator', plugin.rules['no-raw-playwright-loca
     },
   ],
 });
+
+ruleTester.run('no-static-engine-import', plugin.rules['no-static-engine-import'], {
+  valid: [
+    "import { formatByteSize } from '@suite/core';",
+    {
+      code: "import type { PdfPageGeometry } from '@suite/engine-pdf';",
+      filename: 'tool.ts',
+    },
+    {
+      code: "import { type PdfPageGeometry } from '@suite/engine-pdf';",
+      filename: 'tool.ts',
+    },
+    {
+      code: "export type { PdfPageGeometry } from '@suite/engine-pdf';",
+      filename: 'tool.ts',
+    },
+    "export async function loadPdfEngine() { return import('@suite/engine-pdf'); }",
+    "export const loadImageEngine = () => import('@suite/engine-image');",
+  ],
+  invalid: [
+    {
+      code: "import { stripPdfMetadata } from '@suite/engine-pdf';",
+      errors: [{ messageId: 'staticEngineImport' }],
+    },
+    {
+      code: "import '@suite/engine-image';",
+      errors: [{ messageId: 'staticEngineImport' }],
+    },
+    {
+      code: "import { type PdfPageGeometry, stripPdfMetadata } from '@suite/engine-pdf';",
+      filename: 'tool.ts',
+      errors: [{ messageId: 'staticEngineImport' }],
+    },
+    {
+      code: "export { stripPdfMetadata } from '@suite/engine-pdf';",
+      errors: [{ messageId: 'staticEngineImport' }],
+    },
+    {
+      code: "export * from '@suite/engine-image';",
+      errors: [{ messageId: 'staticEngineImport' }],
+    },
+    {
+      code: "import x from '../../../engines/engine-pdf/src/index.ts';",
+      errors: [{ messageId: 'staticEngineImport' }],
+    },
+    {
+      code: "const eager = import('@suite/engine-pdf');",
+      errors: [{ messageId: 'eagerDynamicEngineImport' }],
+    },
+  ],
+});

@@ -68,6 +68,14 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('status')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
 
+    // Renders static Tool Category headings (omitting empty categories) with zero search chrome
+    await expect(page.getByRole('heading', { level: 2, name: 'PDF' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Images & Photos' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Privacy & Security' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Documents & Text' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 2, name: 'Video' })).toHaveCount(0);
+    await expect(page.getByRole('searchbox')).toHaveCount(0);
+
     // Lists all 4 v1 Tools
     await expect(page.getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Image Compress & Convert/i })).toBeVisible();

@@ -772,7 +772,7 @@ useKeyboardShortcuts(() => [
         {{ tool.name }}
       </h1>
       <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        {{ tool.summary }}
+        Merge, reorder, rotate, split, strip metadata, and permanently rasterize-redact PDFs.
       </p>
     </header>
 

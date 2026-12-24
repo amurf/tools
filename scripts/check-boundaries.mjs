@@ -2,19 +2,19 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const repoRoot = path.resolve(import.meta.dirname, '..');
+const defaultRepoRoot = path.resolve(import.meta.dirname, '..');
 
-function listToolPackageDirs() {
-  const toolsRoot = path.join(repoRoot, 'packages', 'tools');
-  if (!existsSync(toolsRoot)) return [];
-  return readdirSync(toolsRoot)
-    .map((entry) => path.join(toolsRoot, entry))
+function listPackageDirsUnder(rootDir, ...segments) {
+  const parent = path.join(rootDir, ...segments);
+  if (!existsSync(parent)) return [];
+  return readdirSync(parent)
+    .map((entry) => path.join(parent, entry))
     .filter((full) => statSync(full).isDirectory() && existsSync(path.join(full, 'package.json')))
     .toSorted();
 }
 
-function checkManifest(relPath, forbiddenPatterns, errors) {
-  const full = path.join(repoRoot, relPath);
+function checkManifest(rootDir, relPath, forbiddenPatterns, errors) {
+  const full = path.join(rootDir, relPath);
   if (!existsSync(full)) return;
   const pkg = JSON.parse(readFileSync(full, 'utf8'));
   const allDeps = [
@@ -31,27 +31,50 @@ function checkManifest(relPath, forbiddenPatterns, errors) {
   }
 }
 
-export function verifyWorkspaceBoundaries() {
+/**
+ * @param {string} [rootDir]
+ * @returns {string[]}
+ */
+export function verifyWorkspaceBoundaries(rootDir = defaultRepoRoot) {
+  /** @type {string[]} */
   const errors = [];
 
   checkManifest(
+    rootDir,
     'packages/core/package.json',
-    [/^@suite\/ui$/, /^@suite\/web$/, /^@suite\/tool-/],
+    [/^@suite\/ui$/, /^@suite\/web$/, /^@suite\/engine-/, /^@suite\/tool-/],
     errors,
   );
-  checkManifest('packages/ui/package.json', [/^@suite\/web$/, /^@suite\/tool-/], errors);
+  checkManifest(
+    rootDir,
+    'packages/ui/package.json',
+    [/^@suite\/web$/, /^@suite\/engine-/, /^@suite\/tool-/],
+    errors,
+  );
+  checkManifest(rootDir, 'apps/web/package.json', [/^@suite\/engine-/], errors);
 
-  for (const toolDir of listToolPackageDirs()) {
-    const relPath = path.relative(repoRoot, path.join(toolDir, 'package.json'));
-    checkManifest(relPath, [/^@suite\/web$/, /^@suite\/tool-/], errors);
+  for (const engineDir of listPackageDirsUnder(rootDir, 'packages', 'engines')) {
+    const relPath = path.relative(rootDir, path.join(engineDir, 'package.json'));
+    checkManifest(
+      rootDir,
+      relPath,
+      [/^@suite\/ui$/, /^@suite\/web$/, /^@suite\/tool-/, /^@suite\/engine-/],
+      errors,
+    );
+  }
+
+  for (const toolDir of listPackageDirsUnder(rootDir, 'packages', 'tools')) {
+    const relPath = path.relative(rootDir, path.join(toolDir, 'package.json'));
+    checkManifest(rootDir, relPath, [/^@suite\/web$/, /^@suite\/tool-/], errors);
   }
 
   return errors;
 }
 
 function main() {
-  const toolCount = listToolPackageDirs().length;
-  const errors = verifyWorkspaceBoundaries();
+  const engineCount = listPackageDirsUnder(defaultRepoRoot, 'packages', 'engines').length;
+  const toolCount = listPackageDirsUnder(defaultRepoRoot, 'packages', 'tools').length;
+  const errors = verifyWorkspaceBoundaries(defaultRepoRoot);
 
   if (errors.length > 0) {
     console.error('Workspace manifest boundary gate FAILED:');
@@ -62,7 +85,7 @@ function main() {
   }
 
   console.log(
-    `Workspace manifest boundary gate PASSED (core, ui, and ${toolCount} tool packages verified).`,
+    `Workspace manifest boundary gate PASSED (core, ui, ${engineCount} engine, and ${toolCount} tool packages verified).`,
   );
 }
 
