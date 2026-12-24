@@ -30,6 +30,10 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
       'Draw, type, or upload ink signatures and date stamps onto PDFs with optional flattening.',
     iconPath: 'M3 13.5h10M3.5 10.5l6.8-6.8a1.4 1.4 0 012 2L5.5 12.5 3 13l.5-2.5z',
   },
+  fill: {
+    summary: 'Fill PDF form fields, type text, place marks, and sign offline.',
+    iconPath: 'M3.5 2.5h9v11h-9zM5.5 5.5h5M5.5 8h5M5.5 10.5h3',
+  },
   compress: {
     summary:
       'Batch optimize, resize, convert between JPEG, PNG, and WebP, and strip EXIF metadata.',

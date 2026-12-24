@@ -44,6 +44,9 @@ importers:
       '@suite/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@suite/tool-fill':
+        specifier: workspace:*
+        version: link:../../packages/tools/tool-fill
       '@suite/tool-image-compress':
         specifier: workspace:*
         version: link:../../packages/tools/tool-image-compress
@@ -122,6 +125,28 @@ importers:
       '@suite/core':
         specifier: workspace:*
         version: link:../../core
+      pdfjs-dist:
+        specifier: ^6.5.438
+        version: 6.5.438
+
+  packages/tools/tool-fill:
+    dependencies:
+      '@suite/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@suite/engine-pdf':
+        specifier: workspace:*
+        version: link:../../engines/engine-pdf
+      '@suite/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@6.0.3)
+    devDependencies:
+      '@cantoo/pdf-lib':
+        specifier: ^2.11.1
+        version: 2.11.1(html-entities@2.6.1)
       pdfjs-dist:
         specifier: ^6.5.438
         version: 6.5.438
