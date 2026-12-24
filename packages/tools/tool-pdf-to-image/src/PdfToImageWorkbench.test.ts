@@ -1,0 +1,209 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import {
+  PdfToImageError,
+  type exportPdfPagesToImages as ExportFn,
+  type inspectPdfAndRenderThumbnails as InspectFn,
+  type renderSinglePagePreview as PreviewFn,
+} from './pdf-to-image-engine.ts';
+import type * as PdfToImageEngineModule from './pdf-to-image-engine.ts';
+
+const inspectMock = vi.fn<typeof InspectFn>();
+const exportMock = vi.fn<typeof ExportFn>();
+const previewMock = vi.fn<typeof PreviewFn>();
+
+vi.mock('./pdf-to-image-engine.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof PdfToImageEngineModule>();
+  return {
+    ...actual,
+    inspectPdfAndRenderThumbnails: (
+      ...args: Parameters<typeof InspectFn>
+    ): ReturnType<typeof InspectFn> => inspectMock(...args),
+    exportPdfPagesToImages: (...args: Parameters<typeof ExportFn>): ReturnType<typeof ExportFn> =>
+      exportMock(...args),
+    renderSinglePagePreview: (
+      ...args: Parameters<typeof PreviewFn>
+    ): ReturnType<typeof PreviewFn> => previewMock(...args),
+  };
+});
+
+import PdfToImageWorkbench from './PdfToImageWorkbench.vue';
+
+describe('PdfToImageWorkbench', () => {
+  beforeEach(() => {
+    inspectMock.mockReset();
+    exportMock.mockReset();
+    previewMock.mockReset();
+    previewMock.mockResolvedValue(new Blob(['preview'], { type: 'image/png' }));
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('shows inline explanation when an encrypted PDF is dropped in Stage 1', async () => {
+    inspectMock.mockRejectedValueOnce(
+      new PdfToImageError(
+        'ENCRYPTED_PDF',
+        'This PDF is password-protected or encrypted. Unlock it first before converting pages to images.',
+      ),
+    );
+
+    render(PdfToImageWorkbench);
+    expect(screen.getByRole('heading', { level: 1, name: 'PDF to Image' })).toBeTruthy();
+
+    const fileInput = screen.getByLabelText('Choose PDF');
+    const encryptedFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'locked.pdf', {
+      type: 'application/pdf',
+    });
+    await fireEvent.change(fileInput, { target: { files: [encryptedFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('password-protected');
+    });
+  });
+
+  it('supports range selection, format/DPI controls, live dimensions, export, and 1-click Wipe', async () => {
+    const user = userEvent.setup();
+
+    inspectMock.mockImplementationOnce(
+      async (
+        _bytes: Uint8Array,
+        callbacks: {
+          onMeta: (
+            pages: readonly {
+              pageNumber: number;
+              widthPt: number;
+              heightPt: number;
+              rotation: 0;
+            }[],
+          ) => void;
+          onThumbnail: (pageNumber: number, blob: Blob) => void;
+        },
+      ) => {
+        const metas = [
+          { pageNumber: 1, widthPt: 612, heightPt: 792, rotation: 0 as const },
+          { pageNumber: 2, widthPt: 612, heightPt: 792, rotation: 0 as const },
+          { pageNumber: 3, widthPt: 612, heightPt: 792, rotation: 0 as const },
+        ];
+        callbacks.onMeta(metas);
+        for (const meta of metas) {
+          callbacks.onThumbnail(meta.pageNumber, new Blob(['thumb'], { type: 'image/jpeg' }));
+        }
+        return metas;
+      },
+    );
+
+    exportMock.mockResolvedValueOnce({
+      kind: 'zip',
+      blob: new Blob([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], { type: 'application/zip' }),
+      bytes: new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
+      filename: 'payslip-pages.zip',
+      mime: 'application/zip',
+      pageCount: 2,
+      filenames: ['payslip-page-01.jpg', 'payslip-page-03.jpg'],
+      wasClampedAny: false,
+    });
+
+    render(PdfToImageWorkbench);
+    const fileInput = screen.getByLabelText('Choose PDF');
+    const pdfFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'payslip.pdf', {
+      type: 'application/pdf',
+    });
+    await fireEvent.change(fileInput, { target: { files: [pdfFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/3 pages ·/i)).toBeTruthy();
+    });
+
+    // Default 150 DPI shows 1275 × 1650 px
+    expect(screen.getAllByText(/1275 × 1650/i).length).toBeGreaterThan(0);
+
+    // Switch DPI to 300 DPI -> updates live estimated pixel dimensions to 2550 × 3300 px
+    await user.click(screen.getByRole('radio', { name: /300 DPI/i }));
+    expect(screen.getAllByText(/2550 × 3300/i).length).toBeGreaterThan(0);
+
+    // Switch format to JPEG -> shows quality slider and hides Transparent background switch
+    await user.click(screen.getByRole('radio', { name: 'JPEG' }));
+    expect(screen.getByLabelText(/Quality/i)).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: /Transparent background/i })).toBeNull();
+
+    // Enter page range "1, 3" and apply
+    const rangeInput = screen.getByLabelText('Page range');
+    await user.clear(rangeInput);
+    await user.type(rangeInput, '1, 3{Enter}');
+    expect(screen.getByRole('button', { name: /Export ZIP \(2 pages\)/i })).toBeTruthy();
+
+    // Trigger batch ZIP export
+    await user.click(screen.getByRole('button', { name: /Export ZIP \(2 pages\)/i }));
+    await waitFor(() => {
+      expect(exportMock).toHaveBeenCalledTimes(1);
+    });
+    expect(exportMock.mock.calls[0]?.[3]).toEqual([1, 3]);
+    expect(exportMock.mock.calls[0]?.[4]).toMatchObject({
+      format: 'jpeg',
+      dpi: 300,
+    });
+
+    // 1-click Wipe returns to Stage 1
+    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Choose PDF')).toBeTruthy();
+    });
+  });
+
+  it('offers 1-click PNG/JPEG fallback when WebP encoder is unavailable offline', async () => {
+    const user = userEvent.setup();
+
+    inspectMock.mockImplementationOnce(
+      async (
+        _bytes: Uint8Array,
+        callbacks: {
+          onMeta: (
+            pages: readonly {
+              pageNumber: number;
+              widthPt: number;
+              heightPt: number;
+              rotation: 0;
+            }[],
+          ) => void;
+          onThumbnail: (pageNumber: number, blob: Blob) => void;
+        },
+      ) => {
+        const metas = [{ pageNumber: 1, widthPt: 612, heightPt: 792, rotation: 0 as const }];
+        callbacks.onMeta(metas);
+        callbacks.onThumbnail(1, new Blob(['thumb'], { type: 'image/jpeg' }));
+        return metas;
+      },
+    );
+
+    exportMock.mockRejectedValueOnce(
+      new PdfToImageError(
+        'WEBP_OFFLINE_UNAVAILABLE',
+        'WebP encoder needs a one-time download while online. Switch to PNG or JPEG to export offline now.',
+      ),
+    );
+
+    render(PdfToImageWorkbench);
+    const pdfFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'one.pdf', {
+      type: 'application/pdf',
+    });
+    await fireEvent.change(screen.getByLabelText('Choose PDF'), { target: { files: [pdfFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/1 page/i)).toBeTruthy();
+    });
+
+    await user.click(screen.getByRole('radio', { name: 'WebP' }));
+    await user.click(screen.getByRole('button', { name: /Export WebP/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Switch to PNG' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Switch to JPEG' })).toBeTruthy();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Switch to PNG' }));
+    expect(screen.getByRole('button', { name: /Export PNG/i })).toBeTruthy();
+  });
+});

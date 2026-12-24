@@ -1,4 +1,4 @@
-export type ToolId = 'pdf' | 'compress' | 'edit' | 'lock';
+export type ToolId = 'pdf' | 'pdf-to-image' | 'compress' | 'edit' | 'lock';
 
 export type ToolCategoryId = 'pdf' | 'documents' | 'images' | 'video' | 'privacy';
 
@@ -38,6 +38,12 @@ export const SUITE_TOOLS: readonly ToolMeta[] = [
     id: 'pdf',
     route: '/pdf',
     name: 'PDF Organizer & Redactor',
+    category: 'pdf',
+  },
+  {
+    id: 'pdf-to-image',
+    route: '/pdf-to-image',
+    name: 'PDF to Image',
     category: 'pdf',
   },
   {

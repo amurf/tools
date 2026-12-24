@@ -13,6 +13,7 @@ async function renderIndexPage() {
     routes: [
       { path: '/', component: IndexPage },
       { path: '/pdf', component: { template: '<div />' } },
+      { path: '/pdf-to-image', component: { template: '<div />' } },
       { path: '/compress', component: { template: '<div />' } },
       { path: '/edit', component: { template: '<div />' } },
       { path: '/lock', component: { template: '<div />' } },
@@ -51,6 +52,7 @@ describe('IndexPage', () => {
 
     const pdfRegion = screen.getByRole('region', { name: 'PDF' });
     expect(within(pdfRegion).getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeTruthy();
+    expect(within(pdfRegion).getByRole('link', { name: /PDF to Image/i })).toBeTruthy();
     expect(within(pdfRegion).getByText(/rasterize-redact PDFs/i)).toBeTruthy();
 
     const imagesRegion = screen.getByRole('region', { name: 'Images & Photos' });
