@@ -79,3 +79,20 @@ export {
   type ToolCleanupControllerOptions,
   type UrlApiLike,
 } from './object-url-registry.ts';
+
+export {
+  HEAVY_ASSET_CACHE_NAME,
+  HEAVY_ASSET_MAX_SINGLE_BYTES,
+  HEAVY_ASSET_THRESHOLD_BYTES,
+  HeavyAssetLoadError,
+  ensureHeavyAssetsCached,
+  getHeavyAssetsTotalBytes,
+  isHeavyAssetSetCached,
+  type EnsureHeavyAssetsOptions,
+  type EnsureHeavyAssetsResult,
+  type HeavyAssetCacheCheckOptions,
+  type HeavyAssetDescriptor,
+  type HeavyAssetLoadErrorCode,
+  type HeavyAssetLoadState,
+  type HeavyAssetProgress,
+} from './heavy-assets.ts';

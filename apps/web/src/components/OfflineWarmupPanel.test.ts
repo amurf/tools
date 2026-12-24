@@ -1,0 +1,157 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import OfflineWarmupPanel from './OfflineWarmupPanel.vue';
+import type { OfflineAssetsManifest } from '../offline-warmup.ts';
+
+function requestKey(req: RequestInfo | URL): string {
+  if (typeof req === 'string') return req;
+  return req instanceof URL ? req.href : req.url;
+}
+
+function stubBrowserCacheAndFetch(manifest: OfflineAssetsManifest): {
+  readonly fetchedUrls: string[];
+} {
+  const stores = new Map<string, Map<string, Response>>();
+  const fetchedUrls: string[] = [];
+
+  const cacheStorage: CacheStorage = {
+    open: async (name: string) => {
+      let store = stores.get(name);
+      if (!store) {
+        store = new Map();
+        stores.set(name, store);
+      }
+      return {
+        match: async (req: RequestInfo | URL) => store.get(requestKey(req))?.clone(),
+        put: async (req: RequestInfo | URL, res: Response) => {
+          store.set(requestKey(req), res.clone());
+        },
+        add: async () => {},
+        addAll: async () => {},
+        delete: async () => true,
+        keys: async () => [],
+        matchAll: async () => [],
+      };
+    },
+    has: async () => true,
+    delete: async () => true,
+    keys: async () => [...stores.keys()],
+    match: async () => undefined,
+  };
+
+  vi.stubGlobal('caches', cacheStorage);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      fetchedUrls.push(url);
+      if (url === '/offline-assets.json') {
+        return new Response(JSON.stringify(manifest), { status: 200 });
+      }
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+    }),
+  );
+
+  return { fetchedUrls };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('OfflineWarmupPanel', () => {
+  it('warms standard tools cleanly and omits the Heavy Assets section when no heavy tools exist', async () => {
+    const manifest: OfflineAssetsManifest = {
+      version: 2,
+      heavyThresholdBytes: 2 * 1024 * 1024,
+      standard: {
+        routes: ['/pdf', '/compress', '/edit', '/lock'],
+        assets: [{ url: '/assets/tool-pdf-1.js', bytes: 100_000 }],
+        totalBytes: 100_000,
+      },
+      heavy: [],
+    };
+    stubBrowserCacheAndFetch(manifest);
+
+    render(OfflineWarmupPanel);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/all 4 tools, workers, and wasm modules are cached locally/i),
+      ).toBeTruthy();
+    });
+    expect(screen.queryByText(/optional heavy offline tools/i)).toBeNull();
+  });
+
+  it('caches only Standard Tools by default and offers explicit opt-in Heavy Asset warm-up with exact MB totals', async () => {
+    const user = userEvent.setup();
+    const manifest: OfflineAssetsManifest = {
+      version: 2,
+      heavyThresholdBytes: 2 * 1024 * 1024,
+      standard: {
+        routes: ['/pdf', '/compress', '/edit', '/lock'],
+        assets: [{ url: '/assets/tool-pdf-1.js', bytes: 100_000 }],
+        totalBytes: 100_000,
+      },
+      heavy: [
+        {
+          toolId: 'bg',
+          name: 'Background Remover',
+          route: '/bg',
+          assets: [
+            { url: '/assets/ort-wasm-simd.wasm', bytes: 10 * 1024 * 1024 },
+            { url: '/assets/u2netp-int8.onnx', bytes: 4.5 * 1024 * 1024 },
+          ],
+          binaryBytes: 14.5 * 1024 * 1024,
+          totalBytes: 14.5 * 1024 * 1024,
+        },
+        {
+          toolId: 'ocr',
+          name: 'Text Extractor (OCR)',
+          route: '/ocr',
+          assets: [
+            { url: '/assets/tesseract-lstm.wasm', bytes: 2.5 * 1024 * 1024 },
+            { url: '/assets/eng_fast.traineddata', bytes: 1.5 * 1024 * 1024 },
+          ],
+          binaryBytes: 4 * 1024 * 1024,
+          totalBytes: 4 * 1024 * 1024,
+        },
+      ],
+    };
+    const { fetchedUrls } = stubBrowserCacheAndFetch(manifest);
+
+    render(OfflineWarmupPanel);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/all 4 standard tools, workers, and wasm modules are cached locally/i),
+      ).toBeTruthy();
+    });
+
+    // Heavy assets MUST NOT have been fetched automatically
+    expect(fetchedUrls).not.toContain('/bg');
+    expect(fetchedUrls).not.toContain('/assets/u2netp-int8.onnx');
+    expect(fetchedUrls).not.toContain('/ocr');
+
+    // Heavy opt-in section displays exact MB totals
+    expect(screen.getByText(/optional heavy offline tools/i)).toBeTruthy();
+    expect(screen.getByText(/opt-in ml & ocr models/i).textContent).toContain('18.50 MB');
+    expect(screen.getByRole('button', { name: /download all heavy \(18\.50 MB\)/i })).toBeTruthy();
+    expect(screen.getByText('Background Remover')).toBeTruthy();
+    expect(screen.getByText('Text Extractor (OCR)')).toBeTruthy();
+
+    // Opt in to Background Remover only
+    await user.click(
+      screen.getByRole('button', { name: /download background remover \(14\.50 MB\)/i }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/background remover cached offline/i)).toBeTruthy();
+    });
+    expect(fetchedUrls).toContain('/bg');
+    expect(fetchedUrls).toContain('/assets/u2netp-int8.onnx');
+    expect(fetchedUrls).not.toContain('/ocr');
+  });
+});
