@@ -4,7 +4,9 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import {
   detectDeviceProfile,
   evaluateGuardrails,
+  formatByteSize,
   getToolById,
+  toExactArrayBuffer,
   type GuardrailWarning,
 } from '@suite/core';
 import {
@@ -31,6 +33,7 @@ import {
   renderPdfPagePreview,
   renderPdfThumbnailsSequential,
   rotatePageDegrees,
+  rotateRedactionBoxClockwise,
   type PdfPageItem,
   type PdfSourceAsset,
   type RedactionBox,
@@ -98,7 +101,15 @@ const toastMessage = ref('');
 const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 
 let cancelFlag = false;
+let activeAbort: AbortController | null = null;
+let lastFailedAction: (() => Promise<void>) | null = null;
 let idSeq = 0;
+
+function beginAbortableOp(): AbortSignal {
+  activeAbort?.abort();
+  activeAbort = new AbortController();
+  return activeAbort.signal;
+}
 
 const activePage = computed(() => pages.value[activeIndex.value] ?? null);
 const selectedPages = computed(() => pages.value.filter((p) => p.selected));
@@ -108,18 +119,6 @@ const totalRedactionCount = computed(() =>
 const blockedByGuardrail = computed(
   () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
 );
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return copy.buffer;
-}
 
 function clearExport(): void {
   if (exportedUrl.value) {
@@ -203,8 +202,9 @@ async function loadRedactPreview(): Promise<void> {
 
   releaseRedactCanvas();
   redactLoading.value = true;
+  const signal = beginAbortableOp();
   try {
-    const blob = await renderPdfPagePreview(asset, page);
+    const blob = await renderPdfPagePreview(asset, page, signal);
     if (!blob || !redactMode.value) return;
     const url = session.urls.create(blob);
     redactPreviewUrl.value = url;
@@ -335,6 +335,8 @@ async function handleFilesPicked(files: File[]): Promise<void> {
     readonly pageIds: Map<number, string>;
   }[] = [];
 
+  const signal = beginAbortableOp();
+  lastFailedAction = () => handleFilesPicked(files);
   processing.value = true;
   statusLabel.value = 'Loading pages…';
   processingProgress.value = 0;
@@ -412,9 +414,10 @@ async function handleFilesPicked(files: File[]): Promise<void> {
           renderedCount += 1;
           processingProgress.value = Math.round((renderedCount / Math.max(1, totalPdfPages)) * 100);
         },
-        { shouldCancel: () => cancelFlag },
+        { shouldCancel: () => cancelFlag, signal },
       );
     }
+    lastFailedAction = null;
   } catch {
     errorMessage.value =
       'Could not load PDF pages (if offline, download all tools in About while online).';
@@ -429,6 +432,9 @@ function handleRotatePage(index: number): void {
   const page = pages.value[index];
   if (!page) return;
   page.rotation = rotatePageDegrees(page.rotation);
+  if (page.redactions.length > 0) {
+    page.redactions = page.redactions.map(rotateRedactionBoxClockwise);
+  }
   clearExport();
   session.markDirty();
   if (redactMode.value && index === activeIndex.value) {
@@ -500,6 +506,8 @@ async function handleExportMergedPdf(subset?: readonly PageDisplayItem[]): Promi
   errorMessage.value = '';
   showDiagnostics.value = false;
   cancelFlag = false;
+  const signal = beginAbortableOp();
+  lastFailedAction = () => handleExportMergedPdf(subset);
   processing.value = true;
   processingProgress.value = 0;
   const hasFlattening = flattenAllPages.value || targetPages.some((p) => p.redactions.length > 0);
@@ -512,6 +520,7 @@ async function handleExportMergedPdf(subset?: readonly PageDisplayItem[]): Promi
       stripMetadata: stripMetadata.value,
       flattenAllPages: flattenAllPages.value,
       isMobile: detectDeviceProfile().isMobile,
+      signal,
       onProgress: (pct) => {
         processingProgress.value = pct;
       },
@@ -528,7 +537,8 @@ async function handleExportMergedPdf(subset?: readonly PageDisplayItem[]): Promi
     exportedUrl.value = session.urls.create(blob);
     exportedName.value = filename;
     exportedFile.value = new File([blob], filename, { type: 'application/pdf' });
-    exportSummary.value = `Ready: ${filename} (${targetPages.length} ${targetPages.length === 1 ? 'page' : 'pages'}, ${formatSize(blob.size)})${hasFlattening ? ' · Flattened & text destroyed' : ''}${stripMetadata.value ? ' · Info & XMP stripped' : ''}.`;
+    exportSummary.value = `Ready: ${filename} (${targetPages.length} ${targetPages.length === 1 ? 'page' : 'pages'}, ${formatByteSize(blob.size)})${hasFlattening ? ' · Flattened & text destroyed' : ''}${stripMetadata.value ? ' · Info & XMP stripped' : ''}.`;
+    lastFailedAction = null;
     session.markClean();
     toastMessage.value = `PDF ready (${filename}).`;
   } catch {
@@ -551,6 +561,8 @@ async function handleExportSplitZip(): Promise<void> {
   errorMessage.value = '';
   showDiagnostics.value = false;
   cancelFlag = false;
+  const signal = beginAbortableOp();
+  lastFailedAction = () => handleExportSplitZip();
   processing.value = true;
   processingProgress.value = 0;
   statusLabel.value = 'Splitting PDFs into ZIP…';
@@ -560,6 +572,7 @@ async function handleExportSplitZip(): Promise<void> {
       stripMetadata: stripMetadata.value,
       flattenAllPages: flattenAllPages.value,
       isMobile: detectDeviceProfile().isMobile,
+      signal,
       onProgress: (pct) => {
         processingProgress.value = pct;
       },
@@ -571,7 +584,8 @@ async function handleExportSplitZip(): Promise<void> {
     exportedUrl.value = session.urls.create(blob);
     exportedName.value = filename;
     exportedFile.value = new File([blob], filename, { type: 'application/zip' });
-    exportSummary.value = `Ready: ${filename} (${filenames.length} PDF files, ${formatSize(blob.size)}).`;
+    exportSummary.value = `Ready: ${filename} (${filenames.length} PDF files, ${formatByteSize(blob.size)}).`;
+    lastFailedAction = null;
     session.markClean();
     toastMessage.value = `Split into ${filenames.length} PDFs (ZIP ready).`;
   } catch {
@@ -587,13 +601,26 @@ async function handleExportSplitZip(): Promise<void> {
 
 function handleCancel(): void {
   cancelFlag = true;
+  activeAbort?.abort();
+  activeAbort = null;
   processing.value = false;
   processingProgress.value = null;
   toastMessage.value = 'PDF operation cancelled.';
 }
 
+function handleRetryFailedAction(): void {
+  errorMessage.value = '';
+  const action = lastFailedAction;
+  if (action) {
+    void action();
+  }
+}
+
 function handleClearAll(): void {
   cancelFlag = true;
+  activeAbort?.abort();
+  activeAbort = null;
+  lastFailedAction = null;
   processing.value = false;
   processingProgress.value = null;
   redactMode.value = false;
@@ -620,6 +647,9 @@ watch([redactMode, activeIndex], () => {
 });
 
 onBeforeUnmount(() => {
+  cancelFlag = true;
+  activeAbort?.abort();
+  activeAbort = null;
   releaseRedactCanvas();
 });
 
@@ -740,7 +770,7 @@ useKeyboardShortcuts(() => [
         </h1>
         <p class="mt-0.5 font-mono text-xs text-ink-secondary">
           {{ pages.length }} {{ pages.length === 1 ? 'page' : 'pages' }} ·
-          {{ formatSize(totalInputBytes) }}
+          {{ formatByteSize(totalInputBytes) }}
           <span v-if="totalRedactionCount > 0">
             · {{ totalRedactionCount }} redaction {{ totalRedactionCount === 1 ? 'box' : 'boxes' }}
           </span>
@@ -776,7 +806,7 @@ useKeyboardShortcuts(() => [
 
     <ProcessingGuardrailStrip
       :active="processing"
-      :status-label="statusLabel"
+      :status-label
       :progress="processingProgress"
       :warnings="guardrailWarnings"
       :override-accepted="guardrailAccepted"
@@ -790,7 +820,7 @@ useKeyboardShortcuts(() => [
       class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
     >
       <p class="font-medium text-danger">{{ errorMessage }}</p>
-      <SuiteButton variant="outline" compact @click="errorMessage = ''"> Retry </SuiteButton>
+      <SuiteButton variant="outline" compact @click="handleRetryFailedAction"> Retry </SuiteButton>
     </div>
 
     <div v-if="showDiagnostics">
@@ -941,7 +971,7 @@ useKeyboardShortcuts(() => [
                   type="button"
                   :disabled="idx === 0"
                   :aria-label="`Move page ${idx + 1} earlier`"
-                  class="inline-flex h-8 w-8 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30"
+                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-8 md:min-w-8"
                   @click.stop="handleMovePage(idx, idx - 1)"
                 >
                   ←
@@ -950,7 +980,7 @@ useKeyboardShortcuts(() => [
                   type="button"
                   :disabled="idx === pages.length - 1"
                   :aria-label="`Move page ${idx + 1} later`"
-                  class="inline-flex h-8 w-8 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30"
+                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-8 md:min-w-8"
                   @click.stop="handleMovePage(idx, idx + 1)"
                 >
                   →
@@ -960,7 +990,7 @@ useKeyboardShortcuts(() => [
                 <button
                   type="button"
                   :aria-label="`Redact page ${idx + 1}`"
-                  class="inline-flex h-8 items-center justify-center rounded border border-border px-2 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-8 md:min-w-8"
                   @click.stop="openRedactForPage(idx)"
                 >
                   Redact
@@ -968,7 +998,7 @@ useKeyboardShortcuts(() => [
                 <button
                   type="button"
                   :aria-label="`Rotate page ${idx + 1} 90 degrees`"
-                  class="inline-flex h-8 items-center justify-center rounded border border-border px-2 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-8 md:min-w-8"
                   @click.stop="handleRotatePage(idx)"
                 >
                   ↻
@@ -976,7 +1006,7 @@ useKeyboardShortcuts(() => [
                 <button
                   type="button"
                   :aria-label="`Delete page ${idx + 1}`"
-                  class="inline-flex h-8 items-center justify-center rounded border border-border px-2 text-xs text-danger hover:bg-surface-subtle cursor-pointer"
+                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2 text-xs text-danger hover:bg-surface-subtle cursor-pointer md:min-h-8 md:min-w-8"
                   @click.stop="handleDeletePage(idx)"
                 >
                   ×

@@ -10,6 +10,10 @@ import { SUITE_NAME, SUITE_ROUTES, SUITE_TAGLINE, SUITE_TOOLS, getRouteTitle } f
 const unheadNoopPath = path.resolve(import.meta.dirname, 'src/unhead-noop.ts');
 const distDir = path.resolve(import.meta.dirname, 'dist');
 const TOOL_ROUTES = SUITE_TOOLS.map((tool) => tool.route);
+// Non-zero match index in full URL ensures Workbox RegExpRoute restricts matching to sameOrigin.
+const TOOL_ROUTES_REGEX = new RegExp(
+  `://[^/]+(?:${TOOL_ROUTES.map((route) => route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?:[?#]|$)`,
+);
 
 function normalizeId(id: string): string {
   return id.replace(/\\/g, '/');
@@ -86,7 +90,7 @@ export default defineConfig({
         globPatterns: [
           '{index,about}.html',
           'favicon.svg',
-          'assets/{app,IndexPage,AboutPage,geist,virtual_pwa,workbox}*.{js,css,woff2}',
+          'assets/{app,IndexPage,AboutPage,DiagnosticsBanner,OfflineWarmupPanel,geist,virtual_pwa,workbox}*.{js,css,woff2}',
         ],
         globIgnores: ['**/tool-*.js', '**/tool-*.css', '**/*.wasm', 'offline-assets.json'],
         navigateFallback: null,
@@ -100,12 +104,7 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: ({ url, sameOrigin }) =>
-              sameOrigin &&
-              (url.pathname === '/pdf' ||
-                url.pathname === '/compress' ||
-                url.pathname === '/edit' ||
-                url.pathname === '/lock'),
+            urlPattern: TOOL_ROUTES_REGEX,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'suite-tool-pages',

@@ -49,6 +49,7 @@ export interface ExportPdfOptions {
   readonly rasterizePage?: PageRasterizer;
   readonly onProgress?: (progress: number) => void;
   readonly shouldCancel?: () => boolean;
+  readonly signal?: AbortSignal;
 }
 
 const MAX_THUMBNAIL_PIXELS = 500_000; // <= 0.5 MP per SPEC §2.1 & §5.1
@@ -58,6 +59,19 @@ export function rotatePageDegrees(current: 0 | 90 | 180 | 270): 0 | 90 | 180 | 2
   if (current === 90) return 180;
   if (current === 180) return 270;
   return 0;
+}
+
+/**
+ * Rotates a normalized redaction box 90° clockwise so it stays aligned with rotated page content.
+ */
+export function rotateRedactionBoxClockwise(box: RedactionBox): RedactionBox {
+  return {
+    id: box.id,
+    x: Math.max(0, 1 - (box.y + box.height)),
+    y: box.x,
+    width: box.height,
+    height: box.width,
+  };
 }
 
 export function movePageItem<T>(list: readonly T[], fromIndex: number, toIndex: number): T[] {
@@ -123,10 +137,15 @@ export async function renderPdfThumbnailsSequential(
   pdfBytes: Uint8Array,
   pageIndices: readonly number[],
   onThumbnail: (pageIndex: number, blob: Blob) => void,
-  options: { readonly shouldCancel?: () => boolean } = {},
+  options: { readonly shouldCancel?: () => boolean; readonly signal?: AbortSignal } = {},
 ): Promise<void> {
   const pdfjs = await loadPdfJs();
   const worker = new pdfjs.PDFWorker();
+  const onAbort = (): void => {
+    worker.destroy();
+  };
+  options.signal?.addEventListener('abort', onAbort, { once: true });
+
   const dataCopy = new Uint8Array(pdfBytes.byteLength);
   dataCopy.set(pdfBytes);
 
@@ -139,7 +158,7 @@ export async function renderPdfThumbnailsSequential(
   try {
     const pdf = await loadingTask.promise;
     for (const pageIndex of pageIndices) {
-      if (options.shouldCancel?.()) break;
+      if (options.shouldCancel?.() || options.signal?.aborted) break;
       const page = await pdf.getPage(pageIndex + 1);
       const baseVp = page.getViewport({ scale: 1 });
       const scale = computeThumbnailScale(baseVp.width, baseVp.height);
@@ -155,7 +174,7 @@ export async function renderPdfThumbnailsSequential(
           const blob = await new Promise<Blob | null>((resolve) =>
             canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.78),
           );
-          if (blob && !options.shouldCancel?.()) {
+          if (blob && !options.shouldCancel?.() && !options.signal?.aborted) {
             onThumbnail(pageIndex, blob);
           }
         }
@@ -166,6 +185,7 @@ export async function renderPdfThumbnailsSequential(
       }
     }
   } finally {
+    options.signal?.removeEventListener('abort', onAbort);
     await loadingTask.destroy().catch(() => undefined);
     worker.destroy();
   }
@@ -173,11 +193,12 @@ export async function renderPdfThumbnailsSequential(
 
 /**
  * Renders a single PDF page onto a preview image Blob for interactive redaction.
- * Terminates its ephemeral PDFWorker immediately after rendering.
+ * Terminates its ephemeral PDFWorker immediately after rendering or abort.
  */
 export async function renderPdfPagePreview(
   asset: PdfSourceAsset,
   pageItem: PdfPageItem,
+  signal?: AbortSignal,
 ): Promise<Blob | null> {
   if (asset.kind !== 'pdf') {
     const copy = new Uint8Array(asset.bytes.byteLength);
@@ -189,6 +210,11 @@ export async function renderPdfPagePreview(
 
   const pdfjs = await loadPdfJs();
   const worker = new pdfjs.PDFWorker();
+  const onAbort = (): void => {
+    worker.destroy();
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
   const dataCopy = new Uint8Array(asset.bytes.byteLength);
   dataCopy.set(asset.bytes);
   const loadingTask = pdfjs.getDocument({
@@ -221,6 +247,7 @@ export async function renderPdfPagePreview(
       page.cleanup();
     }
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     await loadingTask.destroy().catch(() => undefined);
     worker.destroy();
   }
@@ -338,12 +365,16 @@ async function rasterizeImageAsset(
   }
 }
 
-async function createBrowserPdfRasterizer(): Promise<{
+async function createBrowserPdfRasterizer(signal?: AbortSignal): Promise<{
   readonly rasterize: PageRasterizer;
   readonly cleanup: () => Promise<void>;
 }> {
   const pdfjs = await loadPdfJs();
   const worker = new pdfjs.PDFWorker();
+  const onAbort = (): void => {
+    worker.destroy();
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
   const openedTasks = new Map<
     string,
     {
@@ -402,6 +433,7 @@ async function createBrowserPdfRasterizer(): Promise<{
   };
 
   async function cleanup(): Promise<void> {
+    signal?.removeEventListener('abort', onAbort);
     for (const entry of openedTasks.values()) {
       await entry.task.destroy().catch(() => undefined);
     }
@@ -444,7 +476,7 @@ export async function buildOrganizedPdf(
     (p) => options.flattenAllPages === true || p.redactions.length > 0,
   );
   const browserRasterizer =
-    needsRaster && !options.rasterizePage ? await createBrowserPdfRasterizer() : null;
+    needsRaster && !options.rasterizePage ? await createBrowserPdfRasterizer(options.signal) : null;
   const rasterizeFn = options.rasterizePage ?? browserRasterizer?.rasterize ?? null;
 
   const total = Math.max(1, pages.length);

@@ -1,4 +1,4 @@
-import { SUITE_REPO_URL, SUITE_VERSION, type ToolId } from './tools.ts';
+import { SUITE_REPO_URL, SUITE_TOOLS, SUITE_VERSION, type ToolId } from './tools.ts';
 
 export type DiagnosticsToolId = ToolId | 'shell' | 'about';
 
@@ -50,10 +50,7 @@ export interface EnvironmentLike {
 }
 
 const ALLOWED_TOOL_IDS: ReadonlySet<string> = new Set<DiagnosticsToolId>([
-  'pdf',
-  'compress',
-  'edit',
-  'lock',
+  ...SUITE_TOOLS.map((tool) => tool.id),
   'shell',
   'about',
 ]);

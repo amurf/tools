@@ -7,6 +7,7 @@ import {
   computeThumbnailScale,
   movePageItem,
   rotatePageDegrees,
+  rotateRedactionBoxClockwise,
   type PageRasterizer,
   type PdfPageItem,
   type PdfSourceAsset,
@@ -198,5 +199,20 @@ describe('PDF Organizer & Redactor engine', () => {
 
     const mobileRaster = computeRasterScale(2400, 3200, true, 200);
     expect(2400 * mobileRaster * (3200 * mobileRaster)).toBeLessThanOrEqual(16_000_050);
+
+    const rotatedBox = rotateRedactionBoxClockwise({
+      id: 'b1',
+      x: 0.25,
+      y: 0.25,
+      width: 0.5,
+      height: 0.25,
+    });
+    expect(rotatedBox).toEqual({
+      id: 'b1',
+      x: 0.5,
+      y: 0.25,
+      width: 0.25,
+      height: 0.5,
+    });
   });
 });

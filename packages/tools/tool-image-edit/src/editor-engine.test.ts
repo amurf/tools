@@ -7,6 +7,9 @@ import {
   normalizeRectFromPoints,
   pushHistory,
   redoHistory,
+  remapOperationsForCrop,
+  remapOperationsForFlipH,
+  remapOperationsForRotate90,
   rotateClockwise,
   undoHistory,
 } from './editor-engine.ts';
@@ -76,6 +79,30 @@ describe('Image Editor engine state, transforms, and mobile clamping', () => {
       width: 1920,
       height: 1080,
       scaledForMobile: false,
+    });
+  });
+
+  it('preserves and remaps redactions cleanly across 90° rotation, flip, and crop', () => {
+    const redact = [
+      { kind: 'redact-box' as const, rect: { x: 0.25, y: 0.25, width: 0.5, height: 0.25 } },
+    ];
+    const rotated = remapOperationsForRotate90(redact);
+    expect(rotated[0]).toMatchObject({
+      kind: 'redact-box',
+      rect: { x: 0.5, y: 0.25, width: 0.25, height: 0.5 },
+    });
+
+    const flipped = remapOperationsForFlipH(redact);
+    expect(flipped[0]).toMatchObject({
+      kind: 'redact-box',
+      rect: { x: 0.25, y: 0.25, width: 0.5, height: 0.25 },
+    });
+
+    const cropped = remapOperationsForCrop(redact, { x: 0, y: 0, width: 0.5, height: 0.5 });
+    expect(cropped).toHaveLength(1);
+    expect(cropped[0]).toMatchObject({
+      kind: 'redact-box',
+      rect: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
     });
   });
 });

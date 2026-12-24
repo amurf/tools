@@ -135,6 +135,7 @@ onBeforeUnmount(() => {
       @dragleave="isZoneDragOver = false"
       @drop.stop="onZoneDrop"
     >
+      <label :for="inputId" class="sr-only">{{ buttonLabel }}</label>
       <input
         :id="inputId"
         ref="fileInput"

@@ -5,6 +5,7 @@ import {
   attachPrivacyMonitors,
   readDownloadBuffer,
   requireBaseOrigin,
+  setOfflineMode,
 } from './helpers/privacy.ts';
 
 function makeMinimalPdf(): Buffer {
@@ -57,7 +58,6 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
       }
     });
 
-    // 1. Load /about, activate SW, and click "Download all tools for offline use"
     await page.goto('/about', { waitUntil: 'networkidle' });
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
@@ -79,10 +79,8 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
       page.getByText(/all 4 tools, workers, and wasm modules are cached locally/i),
     ).toBeVisible({ timeout: 30_000 });
 
-    // Confirm navigator.storage.persist() was NEVER called
     expect(await page.evaluate(() => window.suitePersistCalled)).toBe(false);
 
-    // Prepare a synthetic PNG while online on /about before toggling Airplane Mode
     const pngBytes = await page.evaluate(async () => {
       const c = document.createElement('canvas');
       c.width = 96;
@@ -99,30 +97,30 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
     const pngBuf = Buffer.from(pngBytes);
     const pdfBuf = makeMinimalPdf();
 
-    // 2. Switch to full Airplane Mode (never visited /lock, /compress, /edit, or /pdf yet!)
-    await context.setOffline(true);
-    await page.evaluate(() => {
-      if (navigator.onLine) {
-        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
-      }
-      window.dispatchEvent(new Event('offline'));
-    });
+    // Switch to full Airplane Mode (never visited /lock, /compress, /edit, or /pdf yet!)
+    await setOfflineMode(context, page, true);
 
-    // 3. Verify `/` offline
+    // /about manual diagnostics opens cleanly offline (precached in SW)
+    await page.getByRole('button', { name: /diagnostics & bug report/i }).click();
+    await expect(page.getByRole('region', { name: /scrubbed diagnostics/i })).toBeVisible();
+
+    // Verify `/` offline
     await page.goto('/', { waitUntil: 'load' });
     await expect(page.getByRole('heading', { level: 1, name: 'Suite' })).toBeVisible();
 
-    // 4. Verify `/lock` offline (Argon2id WASM worker)
+    // Verify `/lock` offline (Argon2id WASM worker)
     await page.goto('/lock', { waitUntil: 'load' });
     await expect(page.getByLabel('Secret text')).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Secret text').fill('Offline flight secret');
     await page.getByLabel('Passphrase', { exact: true }).fill('airplane-pass');
     await page.getByRole('button', { name: 'Lock secret' }).click();
-    await expect(page.locator('pre code').first()).toContainText('/lock#', { timeout: 15_000 });
+    await expect(page.getByLabel('Encrypted secret output')).toContainText('/lock#', {
+      timeout: 15_000,
+    });
 
-    // 5. Verify `/compress` offline (WebP WASM encoder)
+    // Verify `/compress` offline (WebP WASM encoder)
     await page.goto('/compress', { waitUntil: 'load' });
-    await page.locator('input[type="file"]').first().setInputFiles({
+    await page.getByLabel('Choose images', { exact: true }).setInputFiles({
       name: 'offline-img.png',
       mimeType: 'image/png',
       buffer: pngBuf,
@@ -135,9 +133,9 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
       timeout: 20_000,
     });
 
-    // 6. Verify `/edit` offline (exifr + lossless binary metadata strip)
+    // Verify `/edit` offline (exifr + lossless binary metadata strip)
     await page.goto('/edit', { waitUntil: 'load' });
-    await page.locator('input[type="file"]').first().setInputFiles({
+    await page.getByLabel('Choose image', { exact: true }).setInputFiles({
       name: 'offline-edit.png',
       mimeType: 'image/png',
       buffer: pngBuf,
@@ -150,9 +148,9 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
       { timeout: 10_000 },
     );
 
-    // 7. Verify `/pdf` offline (pdfjs-dist thumbnail worker + @cantoo/pdf-lib export)
+    // Verify `/pdf` offline (pdfjs-dist thumbnail worker + @cantoo/pdf-lib export)
     await page.goto('/pdf', { waitUntil: 'load' });
-    await page.locator('input[type="file"]').first().setInputFiles({
+    await page.getByLabel('Choose PDFs or images', { exact: true }).setInputFiles({
       name: 'offline-doc.pdf',
       mimeType: 'application/pdf',
       buffer: pdfBuf,
@@ -167,7 +165,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
     const exportedPdf = await readDownloadBuffer(pdfDownload);
     expect(exportedPdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
 
-    await context.setOffline(false);
+    await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
 });

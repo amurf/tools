@@ -7,6 +7,7 @@ export type EditToolMode =
   | 'rect'
   | 'ellipse'
   | 'arrow'
+  | 'line'
   | 'text'
   | 'crop';
 
@@ -34,7 +35,7 @@ export type CanvasOperation =
       readonly thickness: number;
     }
   | {
-      readonly kind: 'arrow';
+      readonly kind: 'arrow' | 'line';
       readonly from: NormalizedPoint;
       readonly to: NormalizedPoint;
       readonly color: string;
@@ -106,6 +107,117 @@ export function rotateClockwise(rotation: 0 | 90 | 180 | 270): 0 | 90 | 180 | 27
   if (rotation === 90) return 180;
   if (rotation === 180) return 270;
   return 0;
+}
+
+function rotatePoint90(pt: NormalizedPoint): NormalizedPoint {
+  return { x: 1 - pt.y, y: pt.x };
+}
+
+function rotateRect90(rect: NormalizedRect): NormalizedRect {
+  return {
+    x: Math.max(0, 1 - (rect.y + rect.height)),
+    y: rect.x,
+    width: rect.height,
+    height: rect.width,
+  };
+}
+
+export function remapOperationsForRotate90(
+  operations: readonly CanvasOperation[],
+): CanvasOperation[] {
+  return operations.map((op): CanvasOperation => {
+    if ('from' in op) {
+      return { ...op, from: rotatePoint90(op.from), to: rotatePoint90(op.to) };
+    }
+    if ('at' in op) {
+      return { ...op, at: rotatePoint90(op.at) };
+    }
+    return { ...op, rect: rotateRect90(op.rect) };
+  });
+}
+
+export function remapOperationsForFlipH(operations: readonly CanvasOperation[]): CanvasOperation[] {
+  return operations.map((op): CanvasOperation => {
+    if ('from' in op) {
+      return {
+        ...op,
+        from: { x: 1 - op.from.x, y: op.from.y },
+        to: { x: 1 - op.to.x, y: op.to.y },
+      };
+    }
+    if ('at' in op) {
+      return { ...op, at: { x: 1 - op.at.x, y: op.at.y } };
+    }
+    return { ...op, rect: { ...op.rect, x: Math.max(0, 1 - (op.rect.x + op.rect.width)) } };
+  });
+}
+
+export function remapOperationsForFlipV(operations: readonly CanvasOperation[]): CanvasOperation[] {
+  return operations.map((op): CanvasOperation => {
+    if ('from' in op) {
+      return {
+        ...op,
+        from: { x: op.from.x, y: 1 - op.from.y },
+        to: { x: op.to.x, y: 1 - op.to.y },
+      };
+    }
+    if ('at' in op) {
+      return { ...op, at: { x: op.at.x, y: 1 - op.at.y } };
+    }
+    return { ...op, rect: { ...op.rect, y: Math.max(0, 1 - (op.rect.y + op.rect.height)) } };
+  });
+}
+
+export function remapOperationsForCrop(
+  operations: readonly CanvasOperation[],
+  crop: NormalizedRect,
+): CanvasOperation[] {
+  if (crop.width <= 0 || crop.height <= 0) return [...operations];
+  const mapPoint = (pt: NormalizedPoint): NormalizedPoint => ({
+    x: (pt.x - crop.x) / crop.width,
+    y: (pt.y - crop.y) / crop.height,
+  });
+
+  const remapped: CanvasOperation[] = [];
+  for (const op of operations) {
+    switch (op.kind) {
+      case 'redact-box':
+      case 'redact-blur':
+      case 'redact-pixelate':
+      case 'rect':
+      case 'ellipse': {
+        const x1 = Math.max(crop.x, op.rect.x);
+        const y1 = Math.max(crop.y, op.rect.y);
+        const x2 = Math.min(crop.x + crop.width, op.rect.x + op.rect.width);
+        const y2 = Math.min(crop.y + crop.height, op.rect.y + op.rect.height);
+        if (x2 > x1 && y2 > y1) {
+          remapped.push({
+            ...op,
+            rect: {
+              x: (x1 - crop.x) / crop.width,
+              y: (y1 - crop.y) / crop.height,
+              width: (x2 - x1) / crop.width,
+              height: (y2 - y1) / crop.height,
+            },
+          });
+        }
+        break;
+      }
+      case 'arrow':
+      case 'line': {
+        remapped.push({ ...op, from: mapPoint(op.from), to: mapPoint(op.to) });
+        break;
+      }
+      case 'text': {
+        const mapped = mapPoint(op.at);
+        if (mapped.x >= 0 && mapped.x <= 1 && mapped.y >= 0 && mapped.y <= 1) {
+          remapped.push({ ...op, at: mapped });
+        }
+        break;
+      }
+    }
+  }
+  return remapped;
 }
 
 export function computeWorkingCanvasSize(
@@ -320,6 +432,16 @@ function drawOperation(
       ctx.lineWidth = op.thickness * unitScale;
       ctx.beginPath();
       ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case 'line': {
+      ctx.strokeStyle = op.color;
+      ctx.lineWidth = op.thickness * unitScale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(op.from.x * width, op.from.y * height);
+      ctx.lineTo(op.to.x * width, op.to.y * height);
       ctx.stroke();
       break;
     }

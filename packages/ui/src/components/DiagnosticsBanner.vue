@@ -4,6 +4,7 @@ import { computed, ref, useId } from 'vue';
 import {
   buildDiagnosticsReport,
   buildGitHubIssueUrl,
+  copyTextToClipboard,
   formatDiagnosticsMarkdown,
   type DiagnosticsInput,
 } from '@suite/core';
@@ -36,21 +37,11 @@ const markdown = computed(() => formatDiagnosticsMarkdown(report.value));
 const githubUrl = computed(() => buildGitHubIssueUrl(report.value));
 
 async function copyDebugInfo(): Promise<void> {
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(markdown.value);
-    } else if (typeof document !== 'undefined') {
-      const textarea = document.createElement('textarea');
-      textarea.value = markdown.value;
-      textarea.setAttribute('readonly', '');
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-    }
+  const ok = await copyTextToClipboard(markdown.value);
+  if (ok) {
     copied.value = true;
     toastMessage.value = 'Scrubbed debug info copied.';
-  } catch {
+  } else {
     toastMessage.value = 'Copy blocked by browser—select the block above to copy.';
   }
 }

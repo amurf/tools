@@ -1,6 +1,21 @@
 import type { Buffer } from 'node:buffer';
 import { readFile } from 'node:fs/promises';
-import { expect, type Download, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Download, type Page } from '@playwright/test';
+
+export async function setOfflineMode(
+  context: BrowserContext,
+  page: Page,
+  offline: boolean,
+): Promise<void> {
+  await context.setOffline(offline);
+  await page.evaluate((isOffline) => {
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      get: () => !isOffline,
+    });
+    window.dispatchEvent(new Event(isOffline ? 'offline' : 'online'));
+  }, offline);
+}
 
 export async function readDownloadBuffer(download: Download): Promise<Buffer> {
   const filePath = await download.path();

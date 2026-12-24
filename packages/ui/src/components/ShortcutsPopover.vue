@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useId } from 'vue';
+import { onBeforeUnmount, onMounted, ref, useId } from 'vue';
 
 export interface ShortcutDisplayItem {
   readonly keys: string;
@@ -21,12 +21,33 @@ const emit = defineEmits<{
   close: [];
 }>();
 
+const containerRef = ref<HTMLElement | null>(null);
 const popoverId = useId();
 const headingId = useId();
+
+function onDocumentPointerDown(event: PointerEvent): void {
+  if (!open) return;
+  const target = event.target;
+  if (target instanceof Node && containerRef.value && !containerRef.value.contains(target)) {
+    emit('close');
+  }
+}
+
+onMounted(() => {
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', onDocumentPointerDown);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('pointerdown', onDocumentPointerDown);
+  }
+});
 </script>
 
 <template>
-  <div class="relative hidden md:inline-block">
+  <div ref="containerRef" class="relative hidden md:inline-block">
     <button
       type="button"
       :aria-expanded="open"
