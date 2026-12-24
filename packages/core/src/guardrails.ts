@@ -103,9 +103,10 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
   let exceedsLosslessBypassLimit = false;
 
   switch (input.toolId) {
-    case 'pdf': {
+    case 'pdf':
+    case 'pdf-to-md': {
       const maxBytes = (isMobile ? 25 : 100) * BYTES_PER_MB;
-      const maxPages = isMobile ? 40 : 150;
+      const maxPages = input.toolId === 'pdf-to-md' ? (isMobile ? 60 : 250) : isMobile ? 40 : 150;
       if (totalBytes > maxBytes) {
         warnings.push({
           code: 'PDF_SIZE',
@@ -118,7 +119,7 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
           message: `Document has over ${maxPages} pages; processing runs sequentially to protect memory.`,
         });
       }
-      if (isMobile && pixels > IOS_MAX_CANVAS_PIXELS) {
+      if (input.toolId === 'pdf' && isMobile && pixels > IOS_MAX_CANVAS_PIXELS) {
         exceedsIosCanvasLimit = true;
       }
       break;

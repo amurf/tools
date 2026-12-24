@@ -37,7 +37,7 @@ describe('tools registry and canonical Tool Categories', () => {
       'Images & Photos',
       'Privacy & Security',
     ]);
-    expect(groups[0]?.tools.map((t) => t.id)).toEqual(['pdf']);
+    expect(groups[0]?.tools.map((t) => t.id)).toEqual(['pdf', 'pdf-to-md']);
     expect(groups[1]?.tools.map((t) => t.id)).toEqual(['compress', 'edit']);
     expect(groups[2]?.tools.map((t) => t.id)).toEqual(['lock']);
   });
@@ -62,11 +62,21 @@ describe('tools registry and canonical Tool Categories', () => {
   });
 
   it('derives canonical routes and route titles', () => {
-    expect(SUITE_ROUTES).toEqual(['/', '/about', '/pdf', '/compress', '/edit', '/lock']);
+    expect(SUITE_ROUTES).toEqual([
+      '/',
+      '/about',
+      '/pdf',
+      '/pdf-to-md',
+      '/compress',
+      '/edit',
+      '/lock',
+    ]);
     expect(getRouteTitle('/')).toBe(SUITE_NAME);
     expect(getRouteTitle('/about')).toBe(`About · ${SUITE_NAME}`);
     expect(getRouteTitle('/pdf')).toBe(`PDF Organizer & Redactor · ${SUITE_NAME}`);
+    expect(getRouteTitle('/pdf-to-md')).toBe(`PDF to Markdown · ${SUITE_NAME}`);
     expect(getRouteTitle('/unknown')).toBe(SUITE_NAME);
     expect(getToolById('lock').category).toBe('privacy');
+    expect(getToolById('pdf-to-md').category).toBe('pdf');
   });
 });

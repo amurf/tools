@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
+import { SUITE_TOOLS } from '../packages/core/src/index.ts';
 import { makeFixturePdf } from './helpers/pdf.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
@@ -53,7 +54,12 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
     await warmupBtn.click();
 
     await expect(
-      page.getByText(/all 4 tools, workers, and wasm modules are cached locally/i),
+      page.getByText(
+        new RegExp(
+          `all ${SUITE_TOOLS.length} tools, workers, and wasm modules are cached locally`,
+          'i',
+        ),
+      ),
     ).toBeVisible({ timeout: 30_000 });
 
     expect(await page.evaluate(() => window.suitePersistCalled)).toBe(false);
@@ -138,6 +144,18 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
     ]);
     const exportedPdf = await readDownloadBuffer(pdfDownload);
     expect(exportedPdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Verify `/pdf-to-md` offline (pdfjs-dist text extraction + Markdown export)
+    await page.goto('/pdf-to-md', { waitUntil: 'load' });
+    await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
+      name: 'offline-md.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    await expect(page.getByRole('textbox', { name: 'Converted Markdown' })).toHaveValue(
+      /Offline Warmup PDF/,
+      { timeout: 20_000 },
+    );
 
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);

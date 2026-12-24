@@ -20,6 +20,11 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@suite/tool-pdf'),
   },
   {
+    path: '/pdf-to-md',
+    name: 'tool-pdf-to-md',
+    component: () => import('@suite/tool-pdf-to-md'),
+  },
+  {
     path: '/compress',
     name: 'tool-compress',
     component: () => import('@suite/tool-image-compress'),
