@@ -135,6 +135,7 @@ export function useScanWorkbench(refs?: {
 
   let nextPageSeq = 1;
   let cancelExportFlag = false;
+  let cancelIntakeFlag = false;
   let previewRequestSeq = 0;
   let previewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   let workerRunner = createScanWorkerRunner();
@@ -220,7 +221,10 @@ export function useScanWorkbench(refs?: {
     }
     previewRequestSeq += 1;
     cancelExportFlag = true;
+    cancelIntakeFlag = true;
     workerRunner.cancel();
+    processing.value = false;
+    processingProgress.value = null;
   }
 
   function reportError(code: ScanEngineErrorCode, message: string): void {
@@ -244,19 +248,23 @@ export function useScanWorkbench(refs?: {
       return;
     }
 
+    cancelIntakeFlag = false;
     processing.value = true;
     processingProgress.value = 0;
     statusLabel.value =
       imageFiles.length === 1 ? 'Loading photo locally…' : `Loading ${imageFiles.length} photos…`;
 
     const device = detectDeviceProfile();
+    const isIntakeCancelled = (): boolean => cancelIntakeFlag;
     let addedCount = 0;
 
     try {
       for (let i = 0; i < imageFiles.length; i += 1) {
+        if (isIntakeCancelled()) break;
         const file = imageFiles[i];
         if (!file) continue;
         const decoded = await decodePhotoFile(file, device);
+        if (isIntakeCancelled()) break;
         const displayEncoded = await encodeRgbaToCleanImage(
           decoded.rgba,
           decoded.width,
@@ -264,6 +272,7 @@ export function useScanWorkbench(refs?: {
           'jpeg',
           86,
         );
+        if (isIntakeCancelled()) break;
         const sourceUrl = session.urls.create(displayEncoded.blob);
         const quad = suggestDocumentQuad(decoded.rgba, decoded.width, decoded.height);
         const id = `scan-page-${nextPageSeq}`;
@@ -665,7 +674,8 @@ export function useScanWorkbench(refs?: {
     guardrailWarnings.value = [];
     guardrailAccepted.value = false;
     clearError();
-    session.cleanup();
+    session.urls.revokeAll();
+    session.markClean();
     toastMessage.value = 'Session cleared';
   }
 

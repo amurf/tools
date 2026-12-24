@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import type * as SuiteCore from '@suite/core';
 import PassportWorkbench from './PassportWorkbench.vue';
 
+const { detectDeviceProfileMock } = vi.hoisted(() => ({
+  detectDeviceProfileMock: vi.fn<() => SuiteCore.DeviceProfile>(),
+}));
+
 vi.mock('vue-router', () => ({
   onBeforeRouteLeave: vi.fn(),
 }));
@@ -12,6 +16,10 @@ vi.mock('@suite/core', async (importOriginal) => {
   const actual = await importOriginal<typeof SuiteCore>();
   return {
     ...actual,
+    detectDeviceProfile: () =>
+      detectDeviceProfileMock.getMockImplementation()
+        ? detectDeviceProfileMock()
+        : actual.detectDeviceProfile(),
     loadHtmlImage: vi.fn(async () => {
       const img = document.createElement('img');
       Object.defineProperty(img, 'naturalWidth', { value: 1200 });
@@ -23,13 +31,69 @@ vi.mock('@suite/core', async (importOriginal) => {
   };
 });
 
+const origGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
+const origToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+
 afterEach(() => {
   cleanup();
+  detectDeviceProfileMock.mockReset();
+  if (origGetContext) {
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+  }
+  if (origToBlob) {
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', origToBlob);
+  }
   vi.restoreAllMocks();
 });
 
+function stubCanvas2d() {
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    value() {
+      return {
+        save: vi.fn(),
+        restore: vi.fn(),
+        translate: vi.fn(),
+        rotate: vi.fn(),
+        scale: vi.fn(),
+        drawImage: vi.fn(),
+        clearRect: vi.fn(),
+        fillRect: vi.fn(),
+        beginPath: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        arc: vi.fn(),
+        ellipse: vi.fn(),
+        stroke: vi.fn(),
+        fill: vi.fn(),
+        setLineDash: vi.fn(),
+        fillText: vi.fn(),
+        measureText: () => ({ width: 40 }),
+        closePath: vi.fn(),
+        rect: vi.fn(),
+        clip: vi.fn(),
+        strokeRect: vi.fn(),
+        getImageData: (_x: number, _y: number, w: number, h: number) => ({
+          data: new Uint8ClampedArray(w * h * 4).fill(200),
+        }),
+        putImageData: vi.fn(),
+        createRadialGradient: () => ({ addColorStop: vi.fn() }),
+      };
+    },
+  });
+  Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+    configurable: true,
+    value(cb: (b: Blob | null) => void, mime = 'image/jpeg') {
+      queueMicrotask(() =>
+        cb(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: mime })),
+      );
+    },
+  });
+}
+
 describe('PassportWorkbench', () => {
   it('renders Stage 1 intake, loads portrait into Stage 2, switches country/sheet presets, and wipes cleanly', async () => {
+    stubCanvas2d();
     const user = userEvent.setup();
     const createUrlSpy = vi
       .spyOn(URL, 'createObjectURL')
@@ -81,5 +145,106 @@ describe('PassportWorkbench', () => {
     await waitFor(() => {
       expect(screen.getByText('Drop a portrait photo here')).toBeTruthy();
     });
+  });
+
+  it('exposes direct download link after export, resets comparingOriginal on window blur, and keeps tempUrl alive when falling back to img', async () => {
+    const user = userEvent.setup();
+    let seq = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:passport-fix-${++seq}`);
+    const revokeUrlSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    // 1. When 2D canvas context is unavailable (fallback to <img>), tempUrl must NOT be revoked immediately
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value: () => null,
+    });
+
+    const firstRender = render(PassportWorkbench);
+    const input1 = screen.getByLabelText('Choose photo');
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'portrait.jpg', {
+      type: 'image/jpeg',
+    });
+    await fireEvent.change(input1, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/US 2×2 in · 600×600 px · 300 DPI/)).toBeTruthy();
+    });
+    expect(revokeUrlSpy).not.toHaveBeenCalledWith('blob:passport-fix-1');
+
+    // Wipe revokes the fallback tempUrl cleanly
+    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    expect(revokeUrlSpy).toHaveBeenCalledWith('blob:passport-fix-1');
+    firstRender.unmount();
+
+    // 2. With 2D canvas context available: export exposes direct download link on ActionExportBar,
+    // and window blur resets comparingOriginal
+    stubCanvas2d();
+    render(PassportWorkbench);
+    const input2 = screen.getByLabelText('Choose photo');
+    await fireEvent.change(input2, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/US 2×2 in · 600×600 px · 300 DPI/)).toBeTruthy();
+    });
+
+    // Enable lighting adjustment so Hold to compare button appears, press Space, then blur window
+    await user.click(screen.getByRole('button', { name: /Advanced \(Lighting & wall\)/i }));
+    const brightnessSlider = screen.getByLabelText('Brightness');
+    await fireEvent.input(brightnessSlider, { target: { value: '15' } });
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Showing original' })).toBeTruthy();
+    });
+    window.dispatchEvent(new Event('blur'));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Hold to compare/i })).toBeTruthy();
+    });
+
+    // Export exposes direct download link on ActionExportBar
+    await user.click(screen.getByRole('button', { name: /Export JPEG/i }));
+    await waitFor(() => {
+      const link = screen.getByRole('link', { name: /Download passport-us-passport-300dpi\.jpg/i });
+      expect(link.getAttribute('download')).toBe('passport-us-passport-300dpi.jpg');
+      expect(link.getAttribute('href')).toBeTruthy();
+    });
+  });
+
+  it('updates sourceNaturalWidth/Height to clamped dimensions on mobile so DPI readout is honest', async () => {
+    stubCanvas2d();
+    detectDeviceProfileMock.mockReturnValue({
+      isMobile: true,
+      isIosSafari: true,
+    });
+    const core = await import('@suite/core');
+    vi.mocked(core.loadHtmlImage).mockResolvedValueOnce(
+      (() => {
+        const img = document.createElement('img');
+        Object.defineProperty(img, 'naturalWidth', { value: 6000 });
+        Object.defineProperty(img, 'naturalHeight', { value: 8000 });
+        Object.defineProperty(img, 'width', { value: 6000 });
+        Object.defineProperty(img, 'height', { value: 8000 });
+        return img;
+      })(),
+    );
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:passport-mobile');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    render(PassportWorkbench);
+    const input = screen.getByLabelText('Choose photo');
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'huge.jpg', {
+      type: 'image/jpeg',
+    });
+    await fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByText('Scaled for mobile memory')).toBeTruthy();
+    });
+    // 6000x8000 (48 MP) clamped to iOS ~16 MP (~3464x4618 -> 3464/2 = 1732 DPI, NOT 6000/2 = 3000 DPI)
+    const dpiEl = screen.getByText(/\d+ DPI source/);
+    const dpiMatch = dpiEl.textContent.match(/(\d+) DPI source/);
+    const reportedDpi = Number(dpiMatch?.[1] ?? 0);
+    expect(reportedDpi).toBeGreaterThan(0);
+    expect(reportedDpi).toBeLessThan(2500);
   });
 });

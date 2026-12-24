@@ -88,7 +88,7 @@ const {
     <FileDropzone
       title="Drop, pick, or paste (⌘/Ctrl+V) 2+ images"
       formats="PNG · JPEG · WebP"
-      accept="image/png,image/jpeg,image/webp"
+      accept=".jpg,.jpeg,.png,.webp,image/*"
       multiple
       enable-paste
       button-label="Choose images"

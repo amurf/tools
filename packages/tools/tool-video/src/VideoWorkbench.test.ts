@@ -238,4 +238,100 @@ describe('VideoWorkbench', () => {
       expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
     });
   });
+
+  it('broadens accept, displays real error message visibly in alert, warns if audio was dropped, keeps exported URL alive past 150ms, and guards window drag/drop', async () => {
+    let urlSeq = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:video-audit-${++urlSeq}`);
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    let resolveCaps!: (caps: WebCodecsCapabilities) => void;
+    const capsPromise = new Promise<WebCodecsCapabilities>((resolve) => {
+      resolveCaps = resolve;
+    });
+
+    const inspectSpy = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new VideoEngineError('INVALID_INPUT', 'No video track found in this file.'),
+      )
+      .mockResolvedValueOnce(makeSampleMetadata())
+      .mockResolvedValueOnce(makeSampleMetadata({ width: 1280, height: 720 }));
+
+    const transcodeSpy = vi.fn(
+      async (opts: VideoTranscodeOptions): Promise<VideoTranscodeResult> => ({
+        blob: new Blob([new Uint8Array(200)], { type: 'video/mp4' }),
+        bytes: new Uint8Array(200),
+        mime: 'video/mp4',
+        width: opts.width,
+        height: opts.height,
+        duration: opts.endSec - opts.startSec,
+        audioIncluded: false,
+      }),
+    );
+
+    const mockEngine: VideoEngine = {
+      inspectVideo: inspectSpy,
+      transcodeVideo: transcodeSpy,
+      cancel: vi.fn(),
+      dispose: vi.fn(),
+    };
+
+    await renderWorkbench({
+      detectCapabilities: () => capsPromise,
+      createEngine: () => mockEngine,
+    });
+
+    // Drop during capability check is prevented so tab never navigates to file:///
+    const earlyDragOver = new Event('dragover', { cancelable: true });
+    window.dispatchEvent(earlyDragOver);
+    expect(earlyDragOver.defaultPrevented).toBe(true);
+
+    resolveCaps(makeSupportedCaps());
+
+    const input = await screen.findByLabelText<HTMLInputElement>('Choose video');
+    expect(input.getAttribute('accept')).toBe('video/*,.mp4,.mov,.m4v,.webm,.mkv');
+    await waitFor(() => {
+      expect(input.disabled).toBe(false);
+    });
+
+    // Inspect failure surfaces real errorMessage visibly in an alert
+    const badFile = new File([new Uint8Array(10)], 'audio-only.mp4', { type: 'video/mp4' });
+    Object.defineProperty(input, 'files', { value: [badFile], configurable: true });
+    await fireEvent.change(input);
+
+    await waitFor(() => {
+      expect(screen.getByText('No video track found in this file.')).toBeTruthy();
+    });
+
+    // Load a valid video and export when audio track is dropped despite not being muted
+    const goodFile = new File([new Uint8Array(1000)], 'clip.mkv', { type: 'video/x-matroska' });
+    Object.defineProperty(input, 'files', { value: [goodFile], configurable: true });
+    await fireEvent.change(input);
+
+    const exportBtn = await screen.findByRole('button', { name: /Export MP4/i });
+    await fireEvent.click(exportBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/without audio/i)).toBeTruthy();
+    });
+
+    // Exported URL must NOT be revoked after 150ms!
+    await new Promise((r) => setTimeout(r, 220));
+    expect(revokeObjectURL).not.toHaveBeenCalledWith('blob:video-audit-2');
+
+    // Stage 2 window drop loads replacement video without navigating
+    const replacement = new File([new Uint8Array(500)], 'second.mp4', { type: 'video/mp4' });
+    const dropEvent = new Event('drop', { cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: { files: [replacement] },
+    });
+    window.dispatchEvent(dropEvent);
+    expect(dropEvent.defaultPrevented).toBe(true);
+
+    await waitFor(() => {
+      expect(screen.getByText(/1280×720 · 0:20\.0/)).toBeTruthy();
+    });
+    // Old exported URL was cleanly revoked on replacement
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:video-audit-2');
+  });
 });

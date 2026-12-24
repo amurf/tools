@@ -1,4 +1,13 @@
-import { computed, onMounted, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue';
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+  type ShallowRef,
+} from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -65,6 +74,10 @@ export interface VideoWorkbenchOptions {
   readonly downloadAnchorRef?: ShallowRef<HTMLAnchorElement | null>;
 }
 
+function onWindowDragOver(event: DragEvent): void {
+  event.preventDefault();
+}
+
 export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   const detectCapabilities = options.detectCapabilities ?? detectWebCodecsCapabilities;
   const createEngine = options.createEngine ?? createVideoEngine;
@@ -115,19 +128,10 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   const errorCode = ref<VideoEngineErrorCode | ''>('');
   const showDiagnostics = ref(false);
   const toastMessage = ref('');
+  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
 
   const engine: VideoEngine = createEngine();
-  const pendingRevokeTimers = new Set<ReturnType<typeof setTimeout>>();
   let exportStartTimeMs = 0;
-
-  function scheduleUrlRevoke(url: string): void {
-    if (!url) return;
-    const timer = setTimeout(() => {
-      pendingRevokeTimers.delete(timer);
-      session.urls.revoke(url);
-    }, 150);
-    pendingRevokeTimers.add(timer);
-  }
 
   const trimmedDuration = computed(() => Math.max(0, trimEnd.value - trimStart.value));
 
@@ -228,11 +232,15 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     exportedFile.value = null;
     previewSource.value = 'source';
     if (oldUrl) {
-      scheduleUrlRevoke(oldUrl);
+      session.urls.revoke(oldUrl);
     }
   }
 
-  function showToast(message: string): void {
+  function showToast(
+    message: string,
+    tone: 'default' | 'success' | 'warning' | 'danger' = 'success',
+  ): void {
+    toastTone.value = tone;
     toastMessage.value = '';
     queueMicrotask(() => {
       toastMessage.value = message;
@@ -247,7 +255,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     stageRef.value?.releaseMediaElement();
     clearExportedOutput();
     if (sourceUrl.value) {
-      scheduleUrlRevoke(sourceUrl.value);
+      session.urls.revoke(sourceUrl.value);
       sourceUrl.value = '';
     }
 
@@ -372,7 +380,14 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
       previewSource.value = 'output';
       session.markClean();
       triggerImmediateDownload(url, filename);
-      showToast(`Exported ${formatByteSize(result.bytes.byteLength)} MP4`);
+      if (!effectiveMute.value && !result.audioIncluded) {
+        showToast(
+          `Exported ${formatByteSize(result.bytes.byteLength)} MP4 without audio — this browser could not encode the audio track.`,
+          'warning',
+        );
+      } else {
+        showToast(`Exported ${formatByteSize(result.bytes.byteLength)} MP4`, 'success');
+      }
     } catch (err) {
       if (err instanceof VideoEngineError && err.code === 'CANCELLED') {
         showToast('Export cancelled');
@@ -405,7 +420,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     sourceFile.value = null;
     metadata.value = null;
     if (oldSourceUrl) {
-      scheduleUrlRevoke(oldSourceUrl);
+      session.urls.revoke(oldSourceUrl);
     }
     trimStart.value = 0;
     trimEnd.value = 0;
@@ -432,17 +447,43 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     }
   });
 
-  session.onCleanup(() => {
-    for (const timer of pendingRevokeTimers) {
-      clearTimeout(timer);
+  function onWindowDrop(event: DragEvent): void {
+    const dropzoneActive =
+      !sourceFile.value &&
+      capabilitiesChecked.value &&
+      capabilities.value.supported &&
+      !processing.value;
+    if (dropzoneActive) {
+      return;
     }
-    pendingRevokeTimers.clear();
+    event.preventDefault();
+    if (!sourceFile.value || !capabilities.value.supported || processing.value) {
+      return;
+    }
+    const files = event.dataTransfer?.files;
+    if (files && files.length > 0) {
+      void handleFiles(Array.from(files));
+    }
+  }
+
+  session.onCleanup(() => {
     engine.dispose();
   });
 
   onMounted(async () => {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('dragover', onWindowDragOver);
+      window.addEventListener('drop', onWindowDrop);
+    }
     capabilities.value = await detectCapabilities();
     capabilitiesChecked.value = true;
+  });
+
+  onBeforeUnmount(() => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('dragover', onWindowDragOver);
+      window.removeEventListener('drop', onWindowDrop);
+    }
   });
 
   useKeyboardShortcuts(() => [
@@ -568,6 +609,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     errorCode,
     showDiagnostics,
     toastMessage,
+    toastTone,
     outputDimensions,
     effectiveMute,
     bitratePlan,

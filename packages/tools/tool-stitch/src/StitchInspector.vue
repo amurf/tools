@@ -133,7 +133,7 @@ const MODE_CAPTIONS: Readonly<Record<StitchLayoutMode, string>> = {
 const modeCaption = computed<string>(() => MODE_CAPTIONS[mode]);
 
 const gridColumnsString = computed<string>(() => String(gridColumns));
-const seamSliderMax = computed<number>(() => Math.max(40, Math.min(800, maxSeamOverlapPx)));
+const seamSliderMax = computed<number>(() => Math.max(40, maxSeamOverlapPx, activeSeam.overlapPx));
 const seamEdgeMax = computed<number>(() => Math.max(40, Math.min(400, maxSeamOverlapPx)));
 
 function onModeChange(next: string): void {
@@ -400,7 +400,7 @@ function onPdfPageChange(next: string): void {
     <div class="border-t border-border py-3">
       <FileDropzone
         title="Add more images"
-        accept="image/png,image/jpeg,image/webp"
+        accept=".jpg,.jpeg,.png,.webp,image/*"
         multiple
         compact
         button-label="Add images"

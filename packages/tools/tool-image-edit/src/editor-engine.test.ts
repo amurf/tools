@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   computeWorkingCanvasSize,
   createHistory,
@@ -10,6 +10,7 @@ import {
   remapOperationsForCrop,
   remapOperationsForFlipH,
   remapOperationsForRotate90,
+  renderEditedCanvas,
   rotateClockwise,
   undoHistory,
 } from './editor-engine.ts';
@@ -104,5 +105,59 @@ describe('Image Editor engine state, transforms, and mobile clamping', () => {
       kind: 'redact-box',
       rect: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
     });
+  });
+
+  it('applies scale before rotate in renderEditedCanvas so Flip H/V aligns with rotated screen coordinates', () => {
+    const calls: string[] = [];
+    const origGetContext = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      'getContext',
+    );
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value() {
+        return {
+          save: vi.fn(),
+          restore: vi.fn(),
+          translate: vi.fn(() => calls.push('translate')),
+          scale: vi.fn(() => calls.push('scale')),
+          rotate: vi.fn(() => calls.push('rotate')),
+          drawImage: vi.fn(() => calls.push('drawImage')),
+          clearRect: vi.fn(),
+          fillRect: vi.fn(),
+        };
+      },
+    });
+
+    try {
+      const targetCanvas = document.createElement('canvas');
+      const img = document.createElement('img');
+      Object.defineProperty(img, 'naturalWidth', { value: 400 });
+      Object.defineProperty(img, 'naturalHeight', { value: 200 });
+
+      const result = renderEditedCanvas(
+        targetCanvas,
+        img,
+        {
+          rotation: 90,
+          flipH: true,
+          flipV: false,
+          crop: null,
+          operations: [],
+        },
+        { isMobile: false },
+      );
+
+      expect(result).toEqual({ width: 200, height: 400, scaledForMobile: false });
+      const scaleIdx = calls.indexOf('scale');
+      const rotateIdx = calls.indexOf('rotate');
+      expect(scaleIdx).toBeGreaterThan(-1);
+      expect(rotateIdx).toBeGreaterThan(-1);
+      expect(scaleIdx).toBeLessThan(rotateIdx);
+    } finally {
+      if (origGetContext) {
+        Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+      }
+    }
   });
 });

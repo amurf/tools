@@ -39,6 +39,8 @@ const {
   showCropMarks,
   includeGap,
   exporting,
+  lastExportUrl,
+  lastExportName,
   lastExportFile,
   mobileInspectorOpen,
   showShortcuts,
@@ -240,6 +242,9 @@ const {
       class="sticky bottom-0 -mx-4 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur-sm md:static md:mx-0 md:rounded-lg md:border md:bg-surface md:px-3.5 md:py-2.5"
     >
       <ActionExportBar
+        :download-url="lastExportUrl"
+        :download-name="lastExportName"
+        :download-label="lastExportName ? `Download ${lastExportName}` : 'Download'"
         :share-file="lastExportFile"
         clear-label="Wipe"
         :disabled="exporting"
