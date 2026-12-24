@@ -99,8 +99,8 @@ const {
       <FileDropzone
         title="Drop a video clip here"
         description="Or pick a browser-playable video from your device"
-        formats="MP4 · MOV · WEBM"
-        accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+        formats="MP4 · MOV · WEBM · MKV"
+        accept="video/*,.mp4,.mov,.m4v,.webm,.mkv"
         button-label="Choose video"
         :disabled="busy"
         @files="handleFiles"

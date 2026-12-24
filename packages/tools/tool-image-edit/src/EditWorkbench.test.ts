@@ -1,0 +1,283 @@
+import { toExactArrayBuffer } from '@suite/core';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import EditWorkbench from './EditWorkbench.vue';
+
+vi.mock('vue-router', () => ({
+  onBeforeRouteLeave: vi.fn(),
+}));
+
+const origGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
+const origToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+
+function buildExifOrientation6Jpeg(): Uint8Array {
+  const exif = new Uint8Array([
+    0x45,
+    0x78,
+    0x69,
+    0x66,
+    0x00,
+    0x00, // Exif\0\0
+    0x4d,
+    0x4d,
+    0x00,
+    0x2a,
+    0x00,
+    0x00,
+    0x00,
+    0x08, // MM, 42, IFD0 offset 8
+    0x00,
+    0x01, // 1 entry
+    0x01,
+    0x12,
+    0x00,
+    0x03,
+    0x00,
+    0x00,
+    0x00,
+    0x01,
+    0x00,
+    0x06,
+    0x00,
+    0x00, // Orientation = 6
+    0x00,
+    0x00,
+    0x00,
+    0x00,
+  ]);
+  const app1 = new Uint8Array(4 + exif.length);
+  app1[0] = 0xff;
+  app1[1] = 0xe1;
+  app1[2] = ((exif.length + 2) >> 8) & 0xff;
+  app1[3] = (exif.length + 2) & 0xff;
+  app1.set(exif, 4);
+
+  const jpg = new Uint8Array(2 + app1.length + 2);
+  jpg[0] = 0xff;
+  jpg[1] = 0xd8;
+  jpg.set(app1, 2);
+  jpg[jpg.length - 2] = 0xff;
+  jpg[jpg.length - 1] = 0xd9;
+  return jpg;
+}
+
+afterEach(() => {
+  cleanup();
+  if (origGetContext) {
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+  }
+  if (origToBlob) {
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', origToBlob);
+  }
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('EditWorkbench runtime fixes', () => {
+  it('stays on Stage 1 on undecodable image and broadens accept attribute', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:broken-edit');
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    class FailingImage extends EventTarget {
+      naturalWidth = 0;
+      naturalHeight = 0;
+      set src(_val: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event('error')));
+      }
+    }
+    vi.stubGlobal('Image', FailingImage);
+
+    render(EditWorkbench);
+
+    const input = screen.getByLabelText('Choose image');
+    expect(input.getAttribute('accept')).toBe('.jpg,.jpeg,.png,.webp,image/*');
+
+    const badFile = new File([new Uint8Array([0, 1, 2])], 'corrupt.jpg', { type: 'image/jpeg' });
+    await user.upload(input, badFile);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Could not decode image file.');
+    });
+    // Must stay on Stage 1 (Choose image still present, NOT trapped in Stage 2!)
+    expect(screen.getByLabelText('Choose image')).toBeTruthy();
+    expect(revokeSpy).toHaveBeenCalledWith('blob:broken-edit');
+  });
+
+  it('bakes EXIF Orientation via Canvas re-encode for portrait JPEGs instead of blindly stripping APP1', async () => {
+    const user = userEvent.setup();
+    let seq = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:edit-orient-${++seq}`);
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    class UprightMockImage extends EventTarget {
+      naturalWidth = 600;
+      naturalHeight = 800;
+      set src(_val: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event('load')));
+      }
+    }
+    vi.stubGlobal('Image', UprightMockImage);
+
+    const toBlobSpy = vi.fn((cb: (blob: Blob | null) => void, mime: string = 'image/jpeg') => {
+      queueMicrotask(() =>
+        cb(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: mime })),
+      );
+    });
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value() {
+        return {
+          save: vi.fn(),
+          restore: vi.fn(),
+          translate: vi.fn(),
+          scale: vi.fn(),
+          rotate: vi.fn(),
+          drawImage: vi.fn(),
+          clearRect: vi.fn(),
+          fillRect: vi.fn(),
+        };
+      },
+    });
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+      configurable: true,
+      value: toBlobSpy,
+    });
+
+    render(EditWorkbench);
+
+    const input = screen.getByLabelText('Choose image');
+    const portraitBytes = buildExifOrientation6Jpeg();
+    const portraitFile = new File([toExactArrayBuffer(portraitBytes)], 'iphone-portrait.jpg', {
+      type: 'image/jpeg',
+    });
+    await user.upload(input, portraitFile);
+
+    // Wait for EXIF inspection to finish and recognize orientation bake requirement
+    await waitFor(() => {
+      expect(screen.getByText(/orientation/i)).toBeTruthy();
+    });
+
+    const exportBtn = screen.getByRole('button', { name: /strip metadata|export/i });
+    await user.click(exportBtn);
+
+    await waitFor(() => {
+      expect(toBlobSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(toBlobSpy.mock.calls[0]?.[1]).toBe('image/jpeg');
+  });
+
+  it('passes Promise<Blob> synchronously to ClipboardItem for Safari and guards first-drag nextTick race', async () => {
+    const user = userEvent.setup();
+    let seq = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:edit-race-${++seq}`);
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    class MockImage extends EventTarget {
+      naturalWidth = 400;
+      naturalHeight = 300;
+      set src(_val: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event('load')));
+      }
+    }
+    vi.stubGlobal('Image', MockImage);
+
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value() {
+        return {
+          save: vi.fn(),
+          restore: vi.fn(),
+          translate: vi.fn(),
+          scale: vi.fn(),
+          rotate: vi.fn(),
+          drawImage: vi.fn(),
+          clearRect: vi.fn(),
+          fillRect: vi.fn(),
+        };
+      },
+    });
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+      configurable: true,
+      value(cb: (blob: Blob | null) => void, mime = 'image/png') {
+        queueMicrotask(() =>
+          cb(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: mime })),
+        );
+      },
+    });
+
+    const clipboardPayloads: Record<string, unknown>[] = [];
+    class MockClipboardItem {
+      readonly items: Record<string, unknown>;
+      constructor(items: Record<string, unknown>) {
+        this.items = items;
+        clipboardPayloads.push(items);
+      }
+    }
+    vi.stubGlobal('ClipboardItem', MockClipboardItem);
+    const writeSpy = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { write: writeSpy },
+    });
+
+    render(EditWorkbench);
+
+    const input = screen.getByLabelText('Choose image');
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'shot.png', {
+      type: 'image/png',
+    });
+    await user.upload(input, file);
+
+    // Stage 2 starts with <img> preview before canvas activates
+    const previewImg = await screen.findByAltText('Editable canvas for shot.png');
+    vi.spyOn(previewImg, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 400,
+      height: 300,
+      right: 400,
+      bottom: 300,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Fire pointerdown then immediate pointerup BEFORE nextTick resolves -> must NOT stay stuck dragging!
+    const downEvt = new Event('pointerdown', { bubbles: true });
+    Object.defineProperty(downEvt, 'clientX', { value: 50 });
+    Object.defineProperty(downEvt, 'clientY', { value: 50 });
+    Object.defineProperty(downEvt, 'pointerId', { value: 7 });
+    previewImg.dispatchEvent(downEvt);
+
+    const upEvt = new Event('pointerup', { bubbles: true });
+    Object.defineProperty(upEvt, 'pointerId', { value: 7 });
+    window.dispatchEvent(upEvt);
+
+    const canvas = await screen.findByRole('img', { name: 'Editable canvas for shot.png' });
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 400,
+      height: 300,
+      right: 400,
+      bottom: 300,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Moving pointer afterwards should NOT commit a stray redaction box
+    await fireEvent.pointerMove(canvas, { clientX: 250, clientY: 200 });
+    await fireEvent.pointerUp(canvas, { clientX: 250, clientY: 200 });
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /Undo/i }).disabled).toBe(true);
+
+    // Copy image passes Promise<Blob> synchronously to ClipboardItem
+    await user.click(screen.getByRole('button', { name: /Copy image/i }));
+    await waitFor(() => {
+      expect(writeSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(clipboardPayloads[0]?.['image/png']).toBeInstanceOf(Promise);
+  });
+});

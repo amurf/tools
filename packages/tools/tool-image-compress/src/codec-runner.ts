@@ -6,6 +6,7 @@ import {
   WorkerRunnerError,
   type DeviceProfile,
   type EphemeralWorkerRunner,
+  type WorkerLike,
 } from '@suite/core';
 import {
   computeResizedDimensions,
@@ -210,9 +211,22 @@ export interface ImageCodecRunner {
   readonly dispose: () => void;
 }
 
-export function createImageCodecRunner(): ImageCodecRunner {
+export interface CreateImageCodecRunnerOptions {
+  readonly createWorker?: () => WorkerLike;
+}
+
+function isLikelyWasmLoadError(message: string): boolean {
+  return /wasm|failed to fetch|dynamically imported|module|network|load|404|503|offline|instantiate/i.test(
+    message,
+  );
+}
+
+export function createImageCodecRunner(
+  runnerOptions: CreateImageCodecRunnerOptions = {},
+): ImageCodecRunner {
   const runner: EphemeralWorkerRunner<WorkerPayload, Uint8Array> = createEphemeralWorkerRunner(
-    () => new Worker(new URL('./compress.worker.ts', import.meta.url), { type: 'module' }),
+    runnerOptions.createWorker ??
+      (() => new Worker(new URL('./compress.worker.ts', import.meta.url), { type: 'module' })),
     parseUint8Array,
   );
 
@@ -261,15 +275,28 @@ export function createImageCodecRunner(): ImageCodecRunner {
       if (error instanceof ImageCompressError) {
         throw error;
       }
-      if (
-        error instanceof WorkerRunnerError &&
-        (error.code === 'WORKER_CANCELLED' || error.code === 'WORKER_DISPOSED')
-      ) {
-        throw new ImageCompressError('CANCELLED', 'Image compression cancelled.');
+      if (error instanceof WorkerRunnerError) {
+        if (error.code === 'WORKER_CANCELLED' || error.code === 'WORKER_DISPOSED') {
+          throw new ImageCompressError('CANCELLED', 'Image compression cancelled.');
+        }
+        if (error.code === 'WORKER_BUSY') {
+          throw new ImageCompressError(
+            'ENCODE_FAILED',
+            'Image encoder is busy with another job. Please retry.',
+          );
+        }
       }
 
+      const rawMessage = error instanceof Error ? error.message : '';
+      const wasmLoadFailure =
+        Boolean(options.allowNativeFallback) || isLikelyWasmLoadError(rawMessage);
+
       // If offline and JPEG/PNG fallback is enabled, gracefully encode via native Canvas
-      if (options.allowNativeFallback && (options.format === 'jpeg' || options.format === 'png')) {
+      if (
+        wasmLoadFailure &&
+        options.allowNativeFallback &&
+        (options.format === 'jpeg' || options.format === 'png')
+      ) {
         return encodeWithNativeCanvas(
           options.rgba,
           options.width,
@@ -279,9 +306,16 @@ export function createImageCodecRunner(): ImageCodecRunner {
         );
       }
 
+      if (wasmLoadFailure) {
+        throw new ImageCompressError(
+          'WASM_UNAVAILABLE',
+          `Could not load the ${options.format.toUpperCase()} WASM encoder (it may need a one-time download while online).`,
+        );
+      }
+
       throw new ImageCompressError(
-        'WASM_UNAVAILABLE',
-        `Could not load the ${options.format.toUpperCase()} WASM encoder (it may need a one-time download while online).`,
+        'ENCODE_FAILED',
+        rawMessage || `Failed to encode ${options.format.toUpperCase()} image locally.`,
       );
     }
   }

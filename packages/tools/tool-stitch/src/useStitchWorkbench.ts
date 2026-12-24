@@ -21,6 +21,7 @@ import {
   type GuardrailWarning,
 } from '@suite/core';
 import {
+  isEditableTarget,
   isPrimaryModifier,
   useKeyboardShortcuts,
   useToolSession,
@@ -501,8 +502,16 @@ export function useStitchWorkbench(
 
   async function handleCopyImage(): Promise<void> {
     if (items.value.length === 0 || processing.value || blockedByGuardrail.value) return;
+    if (
+      typeof navigator === 'undefined' ||
+      typeof navigator.clipboard.write !== 'function' ||
+      typeof ClipboardItem === 'undefined'
+    ) {
+      toastMessage.value = 'Image clipboard copy is unavailable in this browser — use Export PNG.';
+      return;
+    }
     try {
-      const exported = await exportStitchedImage(
+      const blobPromise = exportStitchedImage(
         items.value,
         imagesById.value,
         {
@@ -511,22 +520,14 @@ export function useStitchWorkbench(
           exportFormat: 'png',
         },
         'png',
-      );
-      if (
-        typeof navigator !== 'undefined' &&
-        typeof navigator.clipboard.write === 'function' &&
-        typeof ClipboardItem !== 'undefined'
-      ) {
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': exported.blob })]);
-        copiedImage.value = true;
-        toastMessage.value = 'Copied stitched PNG to clipboard.';
-        if (copiedResetTimer !== null) clearTimeout(copiedResetTimer);
-        copiedResetTimer = setTimeout(() => {
-          copiedImage.value = false;
-        }, 1800);
-        return;
-      }
-      toastMessage.value = 'Image clipboard copy is unavailable in this browser — use Export PNG.';
+      ).then((exported) => exported.blob);
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+      copiedImage.value = true;
+      toastMessage.value = 'Copied stitched PNG to clipboard.';
+      if (copiedResetTimer !== null) clearTimeout(copiedResetTimer);
+      copiedResetTimer = setTimeout(() => {
+        copiedImage.value = false;
+      }, 1800);
     } catch {
       toastMessage.value = 'Could not copy image to clipboard — use Export PNG.';
     }
@@ -538,7 +539,7 @@ export function useStitchWorkbench(
       releaseCanvas(previewCanvasRef.value);
     }
     clearLastExport();
-    session.cleanup();
+    session.urls.revokeAll();
     items.value = [];
     imagesById.value = new Map();
     seamTrims.value = [];
@@ -555,7 +556,7 @@ export function useStitchWorkbench(
   }
 
   function onStagePaste(event: ClipboardEvent): void {
-    if (items.value.length === 0) return;
+    if (items.value.length === 0 || processing.value || isEditableTarget(event.target)) return;
     const files = event.clipboardData?.files;
     if (files && files.length > 0) {
       void handleFilesPicked(Array.from(files));

@@ -1,4 +1,13 @@
-import { computed, nextTick, ref, shallowRef, watch, type ShallowRef } from 'vue';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+  type ShallowRef,
+} from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -128,6 +137,7 @@ export function useGifWorkbench(
 
   let activeAbortController: AbortController | null = null;
   let offscreenVideoEl: HTMLVideoElement | null = null;
+  let lastFramesZipUrl = '';
 
   const hasVideo = computed(() => videoFile.value !== null && videoMeta.value !== null);
 
@@ -228,6 +238,10 @@ export function useGifWorkbench(
     for (const item of stillOutputs.value) {
       session.urls.revoke(item.url);
     }
+    if (lastFramesZipUrl) {
+      session.urls.revoke(lastFramesZipUrl);
+      lastFramesZipUrl = '';
+    }
     stillOutputs.value = [];
     stillShareFile.value = null;
     lastSingleStillBlob.value = null;
@@ -236,6 +250,7 @@ export function useGifWorkbench(
   function releaseOffscreenVideo(): void {
     if (offscreenVideoEl) {
       releaseVideoElement(offscreenVideoEl);
+      offscreenVideoEl.remove();
       offscreenVideoEl = null;
     }
   }
@@ -293,6 +308,11 @@ export function useGifWorkbench(
 
     const objectUrl = session.urls.create(file);
     const probeVideo = document.createElement('video');
+    probeVideo.className = 'sr-only';
+    probeVideo.setAttribute('aria-hidden', 'true');
+    if (typeof document !== 'undefined') {
+      document.body.appendChild(probeVideo);
+    }
     const controller = new AbortController();
     activeAbortController = controller;
     busy.value = true;
@@ -306,7 +326,7 @@ export function useGifWorkbench(
       videoMeta.value = meta;
       currentTime.value = 0;
       trimStart.value = 0;
-      trimEnd.value = Number(meta.duration.toFixed(1));
+      trimEnd.value = Math.min(meta.duration, Number(meta.duration.toFixed(1)));
       if (trimEnd.value <= 0) {
         trimEnd.value = meta.duration;
       }
@@ -325,6 +345,7 @@ export function useGifWorkbench(
       };
     } finally {
       releaseVideoElement(probeVideo);
+      probeVideo.remove();
       if (activeAbortController === controller) {
         activeAbortController = null;
       }
@@ -398,7 +419,7 @@ export function useGifWorkbench(
   function updateTrimStart(val: number): void {
     if (!videoMeta.value) return;
     const clamped = Math.max(0, Math.min(videoMeta.value.duration, val));
-    trimStart.value = Number(clamped.toFixed(1));
+    trimStart.value = Math.min(videoMeta.value.duration, Number(clamped.toFixed(1)));
     if (trimStart.value > trimEnd.value) {
       trimEnd.value = trimStart.value;
     }
@@ -408,7 +429,7 @@ export function useGifWorkbench(
   function updateTrimEnd(val: number): void {
     if (!videoMeta.value) return;
     const clamped = Math.max(0, Math.min(videoMeta.value.duration, val));
-    trimEnd.value = Number(clamped.toFixed(1));
+    trimEnd.value = Math.min(videoMeta.value.duration, Number(clamped.toFixed(1)));
     if (trimEnd.value < trimStart.value) {
       trimStart.value = trimEnd.value;
     }
@@ -427,6 +448,11 @@ export function useGifWorkbench(
   async function prepareExtractionVideo(signal: AbortSignal): Promise<HTMLVideoElement> {
     releaseOffscreenVideo();
     const offscreen = document.createElement('video');
+    offscreen.className = 'sr-only';
+    offscreen.setAttribute('aria-hidden', 'true');
+    if (typeof document !== 'undefined') {
+      document.body.appendChild(offscreen);
+    }
     offscreenVideoEl = offscreen;
     await loadMetadata(offscreen, videoUrl.value, signal);
     return offscreen;
@@ -510,6 +536,7 @@ export function useGifWorkbench(
       await nextTick();
       stageRef.value?.showResultPreview();
       triggerBrowserDownload(outUrl, filename);
+      session.markClean();
       showToast(`Exported ${filename} (${formatByteSize(gifBytes.byteLength)})`, 'success');
     } catch (error: unknown) {
       if (
@@ -590,6 +617,7 @@ export function useGifWorkbench(
       await nextTick();
       stageRef.value?.showResultPreview();
       triggerBrowserDownload(outUrl, filename);
+      session.markClean();
       showToast(`Saved ${filename} (${formatByteSize(still.bytes.byteLength)})`, 'success');
     } catch (error: unknown) {
       if (error instanceof VideoFrameError && error.code === 'CANCELLED') {
@@ -663,7 +691,9 @@ export function useGifWorkbench(
       stillShareFile.value = new File([zipBlob], zipName, { type: 'application/zip' });
 
       const zipUrl = session.urls.create(zipBlob);
+      lastFramesZipUrl = zipUrl;
       triggerBrowserDownload(zipUrl, zipName);
+      session.markClean();
       await nextTick();
       stageRef.value?.showResultPreview();
       showToast(`Exported ${extracted.length} frames (${formatByteSize(zipBlob.size)})`, 'success');
@@ -820,6 +850,35 @@ export function useGifWorkbench(
       },
     },
   ]);
+
+  function onWindowDragOver(event: DragEvent): void {
+    if (!hasVideo.value) return;
+    event.preventDefault();
+  }
+
+  function onWindowDrop(event: DragEvent): void {
+    if (!hasVideo.value) return;
+    event.preventDefault();
+    if (busy.value) return;
+    const files = event.dataTransfer?.files;
+    if (files && files.length > 0) {
+      void handleFiles(Array.from(files));
+    }
+  }
+
+  onMounted(() => {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('dragover', onWindowDragOver);
+      window.addEventListener('drop', onWindowDrop);
+    }
+  });
+
+  onBeforeUnmount(() => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('dragover', onWindowDragOver);
+      window.removeEventListener('drop', onWindowDrop);
+    }
+  });
 
   useKeyboardShortcuts(() => shortcuts.value);
 
