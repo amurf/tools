@@ -506,6 +506,44 @@ describe('guardrail policy evaluator', () => {
     expect(desktopWarn.canProceedWithOverride).toBe(true);
   });
 
+  it('enforces Video mobile (>100 MB / >60 s) and desktop (>500 MB / >300 s) soft thresholds', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'video',
+        device: mobileIos,
+        totalBytes: 100 * BYTES_PER_MB,
+        durationSeconds: 60,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'video',
+      device: mobileIos,
+      totalBytes: 101 * BYTES_PER_MB,
+      durationSeconds: 61,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual(['VIDEO_SIZE', 'VIDEO_DURATION']);
+    expect(mobileWarn.canProceedWithOverride).toBe(true);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'video',
+        device: desktop,
+        totalBytes: 500 * BYTES_PER_MB,
+        durationSeconds: 300,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'video',
+      device: desktop,
+      totalBytes: 501 * BYTES_PER_MB,
+      durationSeconds: 301,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['VIDEO_SIZE', 'VIDEO_DURATION']);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
+
   it('enforces Video-to-GIF mobile (>50 MB / >10s / >120 frames) and desktop (>200 MB / >20s / >250 frames) soft thresholds', () => {
     expect(
       evaluateGuardrails({
@@ -600,6 +638,51 @@ describe('guardrail policy evaluator', () => {
       'OCR_MEGAPIXELS',
       'OCR_PDF_PAGES',
     ]);
+    expect(desktopWarn.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
+
+  it('enforces Background Remover mobile (>12 MP / >20 MB, 4096 px clamp) and desktop (>40 MP / >50 MB) guardrails', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'bg',
+        device: mobileIos,
+        totalBytes: 20 * BYTES_PER_MB,
+        imageWidth: 4000,
+        imageHeight: 3000,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'bg',
+      device: mobileIos,
+      totalBytes: 21 * BYTES_PER_MB,
+      imageWidth: 5000,
+      imageHeight: 3000,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual(['BG_MEGAPIXELS', 'BG_SIZE']);
+    expect(mobileWarn.fatalFlags.shouldClampCanvasEdge).toBe(true);
+    expect(mobileWarn.fatalFlags.clampMaxEdgePx).toBe(MOBILE_EDIT_MAX_EDGE_PX);
+    expect(mobileWarn.canProceedWithOverride).toBe(true);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'bg',
+        device: desktop,
+        totalBytes: 50 * BYTES_PER_MB,
+        imageWidth: 8000,
+        imageHeight: 5000,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'bg',
+      device: desktop,
+      totalBytes: 51 * BYTES_PER_MB,
+      imageWidth: 8001,
+      imageHeight: 5000,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['BG_MEGAPIXELS', 'BG_SIZE']);
     expect(desktopWarn.fatalFlags.shouldClampCanvasEdge).toBe(false);
     expect(desktopWarn.canProceedWithOverride).toBe(true);
   });

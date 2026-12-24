@@ -65,9 +65,17 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
     summary: 'Dewarp document photos, clean shadows, and export multi-page PDFs.',
     iconPath: 'M3 5.5V3h2.5M10.5 3H13v2.5M13 10.5V13h-2.5M5.5 13H3v-2.5',
   },
+  bg: {
+    summary: 'Cut out portraits and objects offline to transparent PNG.',
+    iconPath: 'M2.5 2.5h7v7h-7zM6.5 6.5h7v7h-7z',
+  },
   gif: {
     summary: 'Trim videos into palette-optimized GIFs or EXIF-free still frames.',
     iconPath: 'M2.5 3.5h11v9h-11zM5 3.5v9M11 3.5v9M7 6.5l3 1.5-3 1.5z',
+  },
+  video: {
+    summary: 'Trim, resize, mute, and compress MP4 videos locally.',
+    iconPath: 'M2.5 4h11v8h-11zM6.5 6.3l3.5 1.7-3.5 1.7z',
   },
   lock: {
     summary: 'Encrypt text into #fragment links or lock files into .enc archives.',
