@@ -87,6 +87,7 @@ export async function detectPdfSignatures(
   const typeKey = PDFName.of('Type');
   const nameKey = PDFName.of('T');
   const valueKey = PDFName.of('V');
+  const byteRangeKey = PDFName.of('ByteRange');
 
   const fieldNames = new Set<string>();
   let sigFieldCount = 0;
@@ -109,11 +110,14 @@ export async function detectPdfSignatures(
     }
 
     const type = obj.get(typeKey);
-    if (type === sigName) {
+    if (type === sigName || obj.has(byteRangeKey)) {
       standaloneSigDictCount += 1;
     } else if (obj.get(valueKey) instanceof PDFDict) {
       const valueDict = obj.get(valueKey);
-      if (valueDict instanceof PDFDict && valueDict.get(typeKey) === sigName) {
+      if (
+        valueDict instanceof PDFDict &&
+        (valueDict.get(typeKey) === sigName || valueDict.has(byteRangeKey))
+      ) {
         standaloneSigDictCount += 1;
       }
     }

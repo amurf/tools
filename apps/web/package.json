@@ -15,6 +15,7 @@
     "@suite/tool-pdf": "workspace:*",
     "@suite/tool-pdf-to-image": "workspace:*",
     "@suite/tool-secret-locker": "workspace:*",
+    "@suite/tool-sign": "workspace:*",
     "@suite/ui": "workspace:*",
     "vue": "^3.5.48",
     "vue-router": "^4.6.5",
