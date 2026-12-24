@@ -63,6 +63,10 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@suite/tool-scan'),
   },
   {
+    path: '/video',
+    component: () => import('@suite/tool-video'),
+  },
+  {
     path: '/lock',
     component: () => import('@suite/tool-secret-locker'),
   },

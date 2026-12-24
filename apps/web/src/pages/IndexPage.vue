@@ -64,6 +64,10 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
     summary: 'Dewarp document photos, clean scan shadows, and export multi-page PDFs.',
     iconPath: 'M3 5.5V3h2.5M10.5 3H13v2.5M13 10.5V13h-2.5M5.5 13H3v-2.5M4.5 8h7',
   },
+  video: {
+    summary: 'Trim, resize, mute, and compress MP4 videos locally.',
+    iconPath: 'M2.5 4h11v8h-11zM6.5 6.3l3.5 1.7-3.5 1.7z',
+  },
   lock: {
     summary:
       'Encrypt text into zero-server #fragment links or lock any file into an encrypted .enc archive.',

@@ -34,10 +34,9 @@ describe('IndexPage', () => {
       'PDF',
       'Documents & Text',
       'Images & Photos',
+      'Video',
       'Privacy & Security',
     ]);
-
-    expect(screen.queryByRole('heading', { level: 2, name: 'Video' })).toBeNull();
   });
 
   it('groups each Tool inside its category section with its summary and zero search chrome', async () => {
@@ -74,6 +73,11 @@ describe('IndexPage', () => {
     ).toBeTruthy();
     expect(
       within(imagesRegion).getByRole('link', { name: /Document & Receipt Scanner/i }),
+    ).toBeTruthy();
+
+    const videoRegion = screen.getByRole('region', { name: 'Video' });
+    expect(
+      within(videoRegion).getByRole('link', { name: /Video Trimmer & Compressor/i }),
     ).toBeTruthy();
 
     const privacyRegion = screen.getByRole('region', { name: 'Privacy & Security' });
