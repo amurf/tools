@@ -156,7 +156,7 @@ export default defineConfig({
           'unicorn/require-post-message-target-origin': 'off',
         },
       },
-      // Boundary Tier 1: packages/core cannot depend on UI, Tools, or Web entry
+      // Boundary Tier 1: packages/core cannot depend on UI, Engines, Tools, or Web entry
       {
         files: ['packages/core/**/*.{ts,vue}'],
         rules: {
@@ -169,14 +169,17 @@ export default defineConfig({
                     '@suite/ui',
                     '@suite/ui/*',
                     '@suite/web',
+                    '@suite/engine-*',
+                    '@suite/engine-*/*',
                     '@suite/tool-*',
                     '@suite/tool-*/*',
                   ],
                   message:
-                    'packages/core must remain zero-UI and cannot import @suite/ui, @suite/web, or any Tool package.',
+                    'packages/core must remain zero-UI and cannot import @suite/ui, @suite/web, or any Engine/Tool package.',
                 },
                 {
-                  regex: '^(\\.\\./)+(?:packages/)?(?:ui|tools|tool-[^/]+|apps)(?:/|$)',
+                  regex:
+                    '^(\\.\\./)+(?:packages/)?(?:ui|engines|engine-[^/]+|tools|tool-[^/]+|apps)(?:/|$)',
                   message:
                     'packages/core cannot import across workspace boundaries via relative paths.',
                 },
@@ -185,7 +188,7 @@ export default defineConfig({
           ],
         },
       },
-      // Boundary Tier 2: packages/ui cannot depend on Tools or Web entry
+      // Boundary Tier 2: packages/ui cannot depend on Engines, Tools, or Web entry
       {
         files: ['packages/ui/**/*.{ts,vue}'],
         rules: {
@@ -194,22 +197,63 @@ export default defineConfig({
             {
               patterns: [
                 {
-                  group: ['@suite/web', '@suite/tool-*', '@suite/tool-*/*'],
-                  message: 'packages/ui must never import @suite/web or any Tool package.',
+                  group: [
+                    '@suite/web',
+                    '@suite/engine-*',
+                    '@suite/engine-*/*',
+                    '@suite/tool-*',
+                    '@suite/tool-*/*',
+                  ],
+                  message: 'packages/ui must never import @suite/web or any Engine/Tool package.',
                 },
                 {
-                  regex: '^(\\.\\./)+(?:packages/)?(?:tools|tool-[^/]+|apps)(?:/|$)',
-                  message: 'packages/ui cannot import Tools or apps/web via relative paths.',
+                  regex:
+                    '^(\\.\\./)+(?:packages/)?(?:engines|engine-[^/]+|tools|tool-[^/]+|apps)(?:/|$)',
+                  message:
+                    'packages/ui cannot import Engines, Tools, or apps/web via relative paths.',
                 },
               ],
             },
           ],
         },
       },
-      // Boundary Tier 3: packages/tools/* cannot import sibling Tools or Web entry
+      // Boundary Tier 3: packages/engines/* may depend only on @suite/core (ADR-0003)
+      {
+        files: ['packages/engines/*/**/*.{ts,vue}'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                {
+                  group: [
+                    '@suite/ui',
+                    '@suite/ui/*',
+                    '@suite/web',
+                    '@suite/engine-*',
+                    '@suite/engine-*/*',
+                    '@suite/tool-*',
+                    '@suite/tool-*/*',
+                  ],
+                  message:
+                    'Engine packages may depend only on @suite/core (never @suite/ui, @suite/web, Tools, or sibling Engines).',
+                },
+                {
+                  regex:
+                    '^(\\.\\./)+(?:packages/)?(?:ui|engines|engine-[^/]+|tools|tool-[^/]+|apps)(?:/|$)',
+                  message:
+                    'Engine packages cannot import UI, Tools, sibling Engines, or apps/web via relative paths.',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      // Boundary Tier 4: packages/tools/* cannot import sibling Tools, Web entry, or static Engines
       {
         files: ['packages/tools/*/**/*.{ts,vue}'],
         rules: {
+          'suite/no-static-engine-import': 'error',
           'no-restricted-imports': [
             'error',
             {
@@ -217,7 +261,7 @@ export default defineConfig({
                 {
                   group: ['@suite/web', '@suite/tool-*', '@suite/tool-*/*'],
                   message:
-                    'Tool packages may depend only on @suite/ui and @suite/core (never sibling Tools or @suite/web).',
+                    'Tool packages may depend only on @suite/ui, @suite/core, and lazily imported @suite/engine-* (never sibling Tools or @suite/web).',
                 },
                 {
                   regex: '^(\\.\\./)+(?:packages/)?(?:tools/)?(?:tool-[^/]+|apps)(?:/|$)',
@@ -229,7 +273,7 @@ export default defineConfig({
           ],
         },
       },
-      // Boundary Tier 4: apps/web must only import Tools lazily via dynamic import() in routes.ts
+      // Boundary Tier 5: apps/web must only import Tools lazily via dynamic import() in routes.ts and never Engines
       {
         files: ['apps/web/**/*.{ts,vue}'],
         rules: {
@@ -244,8 +288,13 @@ export default defineConfig({
                     'Only apps/web/src/routes.ts may lazily import Tool packages via () => import(...).',
                 },
                 {
-                  regex: '^(\\.\\./)+(?:packages/)?(?:tools|tool-[^/]+)(?:/|$)',
-                  message: 'apps/web cannot import Tool packages via relative paths.',
+                  group: ['@suite/engine-*', '@suite/engine-*/*'],
+                  message: 'apps/web must never import Engine packages directly (ADR-0003).',
+                },
+                {
+                  regex:
+                    '^(\\.\\./)+(?:packages/)?(?:engines|engine-[^/]+|tools|tool-[^/]+)(?:/|$)',
+                  message: 'apps/web cannot import Engine or Tool packages via relative paths.',
                 },
               ],
             },
@@ -255,7 +304,21 @@ export default defineConfig({
       {
         files: ['apps/web/src/routes.ts'],
         rules: {
-          'no-restricted-imports': 'off',
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                {
+                  group: ['@suite/engine-*', '@suite/engine-*/*'],
+                  message: 'apps/web must never import Engine packages directly (ADR-0003).',
+                },
+                {
+                  regex: '^(\\.\\./)+(?:packages/)?(?:engines|engine-[^/]+)(?:/|$)',
+                  message: 'apps/web cannot import Engine packages via relative paths.',
+                },
+              ],
+            },
+          ],
           'suite/no-static-tool-import': 'error',
         },
       },

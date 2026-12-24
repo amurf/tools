@@ -144,6 +144,10 @@ export default defineConfig({
           if (toolMatch?.[1]) {
             return `assets/${toolMatch[1]}-[hash].js`;
           }
+          const engineMatch = facade.match(/\/packages\/engines\/(engine-[^/]+)\//);
+          if (engineMatch?.[1]) {
+            return `assets/${engineMatch[1]}-[hash].js`;
+          }
           return 'assets/[name]-[hash].js';
         },
       },
