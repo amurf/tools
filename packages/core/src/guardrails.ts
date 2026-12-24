@@ -15,6 +15,7 @@ export interface GuardrailWarning {
   readonly code:
     | 'PDF_SIZE'
     | 'PDF_PAGES'
+    | 'RESUME_PAGES'
     | 'COMPRESS_COUNT'
     | 'COMPRESS_TOTAL_SIZE'
     | 'EDIT_MEGAPIXELS'
@@ -132,6 +133,16 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
       }
       if (input.toolId === 'pdf' && isMobile && pixels > IOS_MAX_CANVAS_PIXELS) {
         exceedsIosCanvasLimit = true;
+      }
+      break;
+    }
+
+    case 'resume': {
+      if (pageCount > 3) {
+        warnings.push({
+          code: 'RESUME_PAGES',
+          message: 'Resume exceeds 3 pages; most ATS parsers and recruiters prefer 1–2 pages.',
+        });
       }
       break;
     }

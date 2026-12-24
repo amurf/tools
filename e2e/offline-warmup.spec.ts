@@ -169,6 +169,17 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       { timeout: 20_000 },
     );
 
+    // Verify `/resume` offline (@suite/engine-pdf vector PDF export)
+    await page.goto('/resume', { waitUntil: 'load' });
+    await page.getByRole('button', { name: 'Load sample' }).click();
+    const [resumeDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Download PDF' }).click(),
+    ]);
+    expect((await readDownloadBuffer(resumeDownload)).subarray(0, 5).toString('ascii')).toBe(
+      '%PDF-',
+    );
+
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);
   });

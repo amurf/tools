@@ -70,9 +70,9 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
 
     // Renders static Tool Category headings (omitting empty categories) with zero search chrome
     await expect(page.getByRole('heading', { level: 2, name: 'PDF' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Documents & Text' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Images & Photos' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Privacy & Security' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'Documents & Text' })).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 2, name: 'Video' })).toHaveCount(0);
     await expect(page.getByRole('searchbox')).toHaveCount(0);
 
@@ -80,6 +80,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /PDF to Image/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /PDF to Markdown/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Resume \/ CV Builder/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Image Compress & Convert/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Image Editor & Redactor/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Secret Locker/i })).toBeVisible();

@@ -30,6 +30,10 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
       'Draw, type, or upload ink signatures and date stamps onto PDFs with optional flattening.',
     iconPath: 'M3 13.5h10M3.5 10.5l6.8-6.8a1.4 1.4 0 012 2L5.5 12.5 3 13l.5-2.5z',
   },
+  resume: {
+    summary: 'Build ATS-clean selectable-text PDF resumes with portable .resume.json files.',
+    iconPath: 'M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2.5',
+  },
   compress: {
     summary:
       'Batch optimize, resize, convert between JPEG, PNG, and WebP, and strip EXIF metadata.',
