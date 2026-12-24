@@ -72,20 +72,23 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- Desktop 1px-bordered collapsible side inspector (280–320px) -->
+  <!-- Desktop 268px hairline collapsible side inspector -->
   <aside
     :aria-label="title"
     class="hidden shrink-0 flex-col rounded-lg border border-border bg-surface md:flex"
-    :class="collapsed ? 'w-12 items-center p-2' : 'w-76 p-4'"
+    :class="collapsed ? 'w-11 items-center p-2' : 'w-[268px] p-3.5'"
   >
-    <div class="flex w-full items-center justify-between gap-2 border-b border-border pb-3">
-      <h2 v-if="!collapsed" class="text-xs font-medium tracking-wide text-ink uppercase">
+    <div
+      class="flex w-full items-center justify-between gap-2"
+      :class="collapsed ? '' : 'border-b border-border pb-2.5'"
+    >
+      <h2 v-if="!collapsed" class="text-[11px] font-medium tracking-wider text-ink-muted uppercase">
         {{ title }}
       </h2>
       <button
         v-if="collapsible"
         type="button"
-        class="inline-flex h-7 w-7 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer"
+        class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-xs text-ink-muted hover:border-border hover:bg-surface-subtle hover:text-ink cursor-pointer"
         :aria-label="collapsed ? `Expand ${title}` : `Collapse ${title}`"
         @click="collapsed = !collapsed"
       >
@@ -93,7 +96,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-if="!collapsed" class="mt-4 flex-1 space-y-4 overflow-y-auto">
+    <div v-if="!collapsed" class="mt-2 flex-1 divide-y divide-border overflow-y-auto">
       <slot />
     </div>
   </aside>
@@ -103,12 +106,12 @@ onBeforeUnmount(() => {
     v-if="mobileOpen"
     ref="dialogRef"
     :aria-labelledby="sheetHeadingId"
-    class="fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none max-h-[82dvh] overflow-y-auto rounded-t-xl border-t border-border-strong bg-surface p-0 text-ink backdrop:bg-canvas/70 md:hidden"
+    class="fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none max-h-[82dvh] overflow-y-auto rounded-t-2xl border-t border-border-strong bg-surface p-0 text-ink backdrop:bg-canvas/70 md:hidden"
     @cancel="onDialogCancel"
     @click="onDialogClick"
   >
     <div class="p-5 pb-8" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd">
-      <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-border-strong" aria-hidden="true" />
+      <div class="mx-auto mb-3.5 h-1 w-9 rounded-full bg-border-strong" aria-hidden="true" />
       <div class="flex items-center justify-between gap-2 border-b border-border pb-3">
         <h2 :id="sheetHeadingId" class="text-sm font-medium text-ink">
           {{ title }}
@@ -121,7 +124,7 @@ onBeforeUnmount(() => {
           Done
         </button>
       </div>
-      <div class="mt-4 space-y-4">
+      <div class="mt-2 divide-y divide-border">
         <slot />
       </div>
     </div>

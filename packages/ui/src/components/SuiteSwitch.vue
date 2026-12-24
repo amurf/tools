@@ -27,31 +27,35 @@ function toggle(): void {
 </script>
 
 <template>
-  <div
-    class="suite-touch-target flex items-start gap-3 rounded-md border border-border bg-surface px-3 py-2.5"
-    :class="disabled ? 'opacity-50' : 'hover:bg-surface-subtle'"
-  >
-    <button
-      :id="switchId"
-      type="button"
-      role="switch"
-      :aria-checked="modelValue"
-      :disabled
-      class="mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-border-strong p-0.5 transition-colors cursor-pointer disabled:cursor-not-allowed"
-      :class="modelValue ? 'bg-accent' : 'bg-surface-subtle'"
-      @click="toggle"
-    >
-      <span
-        class="block h-3.5 w-3.5 rounded-full transition-transform"
-        :class="modelValue ? 'translate-x-4 bg-accent-ink' : 'translate-x-0 bg-ink-secondary'"
-        aria-hidden="true"
-      />
-    </button>
-    <label :for="switchId" class="min-w-0 flex-1 cursor-pointer">
-      <span class="block text-xs font-medium text-ink">{{ label }}</span>
-      <span v-if="description" class="mt-0.5 block text-xs text-ink-secondary">
-        {{ description }}
-      </span>
-    </label>
+  <div class="py-2.5" :class="disabled ? 'opacity-50' : ''">
+    <div class="flex items-center justify-between gap-3">
+      <label :for="switchId" class="min-w-0 flex-1 text-xs text-ink-secondary cursor-pointer">
+        {{ label }}
+      </label>
+      <button
+        :id="switchId"
+        type="button"
+        role="switch"
+        :aria-checked="modelValue"
+        :disabled
+        class="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed md:min-h-7"
+        :class="
+          modelValue
+            ? 'border-border-strong bg-surface-subtle text-ink'
+            : 'border-border bg-canvas text-ink-muted hover:text-ink'
+        "
+        @click="toggle"
+      >
+        <span
+          class="h-1.5 w-1.5 rounded-full"
+          :class="modelValue ? 'bg-success' : 'bg-ink-muted/40'"
+          aria-hidden="true"
+        />
+        <span>{{ modelValue ? 'On' : 'Off' }}</span>
+      </button>
+    </div>
+    <p v-if="description" class="mt-1 text-[11px] leading-relaxed text-ink-muted">
+      {{ description }}
+    </p>
   </div>
 </template>

@@ -25,11 +25,11 @@ const tooltipOpen = ref(false);
 const tooltipId = useId();
 
 const buttonVariantClasses: Record<'primary' | 'outline' | 'ghost' | 'destructive', string> = {
-  primary: 'border-border-strong bg-accent text-accent-ink hover:bg-accent-hover',
-  outline: 'border-border-strong bg-surface text-ink hover:bg-surface-subtle',
+  primary: 'border-transparent bg-accent text-accent-ink hover:bg-accent-hover',
+  outline: 'border-border bg-surface text-ink hover:border-border-strong hover:bg-surface-subtle',
   ghost:
     'border-transparent bg-transparent text-ink-secondary hover:bg-surface-subtle hover:text-ink',
-  destructive: 'border-danger bg-surface text-danger hover:bg-surface-subtle',
+  destructive: 'border-danger/40 bg-surface text-danger hover:bg-surface-subtle',
 };
 
 async function openTooltip(): Promise<void> {
@@ -59,9 +59,9 @@ function closeTooltip(): void {
       :type
       :disabled
       :aria-describedby="tooltipOpen && shortcut ? tooltipId : undefined"
-      class="inline-flex items-center justify-center gap-2 rounded-md border text-xs font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+      class="inline-flex items-center justify-center gap-1.5 rounded-md border text-xs font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
       :class="[
-        compact ? 'min-h-9 px-3 py-1.5' : 'suite-touch-target px-3.5 py-2',
+        compact ? 'min-h-9 px-2.5 py-1 md:min-h-7' : 'min-h-11 px-3.5 py-1.5 md:min-h-8',
         buttonVariantClasses[variant],
       ]"
       @mouseenter="openTooltip"

@@ -11,10 +11,12 @@ const {
   modelValue,
   options,
   label = 'Options',
+  compact = false,
 } = defineProps<{
   modelValue: string;
   options: readonly SegmentedOption[];
   label?: string;
+  compact?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -73,7 +75,8 @@ function onKeydown(event: KeyboardEvent, index: number): void {
     ref="groupRef"
     role="radiogroup"
     :aria-label="label"
-    class="inline-flex w-full rounded-md border border-border bg-surface-subtle p-1"
+    class="rounded-md border border-border bg-surface-subtle p-0.5 gap-0.5"
+    :class="compact ? 'inline-flex items-center' : 'grid w-full grid-flow-col auto-cols-fr'"
   >
     <button
       v-for="(option, index) in options"
@@ -83,12 +86,13 @@ function onKeydown(event: KeyboardEvent, index: number): void {
       :tabindex="modelValue === option.value ? 0 : -1"
       :aria-checked="modelValue === option.value"
       :disabled="option.disabled"
-      class="suite-touch-target flex-1 rounded px-3 text-xs font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-      :class="
+      class="inline-flex items-center justify-center truncate rounded px-2 text-xs font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+      :class="[
+        compact ? 'min-h-9 px-2.5 md:min-h-7' : 'min-h-10 md:min-h-7',
         modelValue === option.value
-          ? 'bg-surface text-ink shadow-xs border border-border'
-          : 'border border-transparent text-ink-secondary hover:text-ink'
-      "
+          ? 'border border-border bg-surface text-ink shadow-2xs'
+          : 'border border-transparent text-ink-secondary hover:text-ink',
+      ]"
       @click="select(option)"
       @keydown="onKeydown($event, index)"
     >

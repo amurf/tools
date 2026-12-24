@@ -125,10 +125,14 @@ onBeforeUnmount(() => {
 <template>
   <div class="w-full">
     <div
-      class="w-full rounded-lg border border-dashed bg-surface text-center transition-colors"
+      class="w-full rounded-lg border bg-surface text-center transition-colors"
       :class="[
-        compact ? 'p-4' : 'p-7 sm:p-9',
-        isZoneDragOver ? 'border-accent bg-surface-subtle' : 'border-border-strong',
+        compact ? 'border-dashed p-3' : 'p-7 sm:p-9',
+        isZoneDragOver
+          ? 'border-dashed border-accent bg-surface-subtle'
+          : compact
+            ? 'border-border-strong hover:bg-surface-subtle'
+            : 'border-border hover:border-border-strong',
         disabled ? 'opacity-50' : '',
       ]"
       @dragover.prevent="isZoneDragOver = true"
@@ -147,31 +151,54 @@ onBeforeUnmount(() => {
         @change="onInputChange"
       />
 
+      <div
+        v-if="!compact"
+        class="mx-auto mb-4 flex h-10 w-10 items-center justify-center rounded-md border border-border bg-surface-subtle text-ink-secondary"
+        aria-hidden="true"
+      >
+        <svg
+          class="h-4 w-4"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M8 10V3m0 0L5.2 5.8M8 3l2.8 2.8M3 11.5v1a1 1 0 001 1h8a1 1 0 001-1v-1" />
+        </svg>
+      </div>
+
       <p :class="compact ? 'text-xs font-medium text-ink' : 'text-sm font-medium text-ink'">
         {{ title }}
       </p>
       <p v-if="description" class="mt-1.5 text-xs leading-relaxed text-ink-secondary">
         {{ description }}
       </p>
+      <p v-if="formats" class="mt-1.5 font-mono text-[11px] text-ink-muted">
+        {{ formats }}
+      </p>
 
-      <div :class="compact ? 'mt-3' : 'mt-5'">
+      <div :class="compact ? 'mt-2.5' : 'mt-5'">
         <button
           type="button"
           :disabled
-          class="suite-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-accent px-4 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer disabled:cursor-not-allowed"
+          class="inline-flex items-center justify-center rounded-md border text-xs font-medium cursor-pointer disabled:cursor-not-allowed"
+          :class="
+            compact
+              ? 'min-h-9 w-full border-border bg-canvas px-3 text-ink-secondary hover:border-border-strong hover:text-ink md:min-h-8'
+              : 'min-h-11 border-transparent bg-accent px-4 text-accent-ink hover:bg-accent-hover md:min-h-8'
+          "
           @click="triggerPicker"
         >
           {{ buttonLabel }}
         </button>
       </div>
-
-      <p v-if="formats" class="mt-3 font-mono text-xs text-ink-muted">
-        {{ formats }}
-      </p>
-      <p v-if="!compact" class="mt-5 border-t border-border pt-3 text-xs text-ink-muted">
-        Stays on your device
-      </p>
     </div>
+
+    <p v-if="!compact" class="mt-3 text-center text-[11px] text-ink-muted">
+      Stays on your device · Zero uploads
+    </p>
 
     <!-- Full-window drag-over veil -->
     <div

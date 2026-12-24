@@ -60,6 +60,27 @@ const exportFormatOptions: readonly SegmentedOption[] = [
   { value: 'jpeg', label: 'JPEG' },
 ];
 
+type EditGroup = 'redact' | 'markup' | 'trim';
+
+const editGroupOptions: readonly SegmentedOption[] = [
+  { value: 'redact', label: 'Redact' },
+  { value: 'markup', label: 'Markup' },
+  { value: 'trim', label: 'Trim' },
+];
+
+const thicknessOptions: readonly SegmentedOption[] = CURATED_THICKNESSES.map((t) => ({
+  value: String(t.value),
+  label: t.label,
+}));
+
+const SWATCH_BG_CLASS: Record<string, string> = {
+  '#dc2626': 'bg-red-600',
+  '#09090b': 'bg-zinc-950',
+  '#fafafa': 'bg-zinc-50',
+  '#d97706': 'bg-amber-600',
+  '#15803d': 'bg-green-700',
+};
+
 const shortcutsList: readonly ShortcutDisplayItem[] = [
   { keys: 'B', label: 'Redact box' },
   { keys: 'C', label: 'Crop' },
@@ -89,12 +110,14 @@ const inspecting = ref(false);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const canvasActivated = ref(false);
 const history = ref(createHistory<EditorStateSnapshot>(INITIAL_EDITOR_STATE));
+const activeGroup = ref<EditGroup>('redact');
 const activeTool = ref<EditToolMode>('redact-box');
 const markupColor = ref<string>(CURATED_MARKUP_COLORS[0]?.hex ?? '#dc2626');
 const markupThickness = ref<number>(4);
 const textDraft = ref('');
 const pendingTextPoint = ref<NormalizedPoint | null>(null);
 const exportFormat = ref<'png' | 'jpeg'>('png');
+const showExif = ref(false);
 
 // Pointer drag state
 let dragStart: NormalizedPoint | null = null;
@@ -481,6 +504,44 @@ async function renderCanvasToBlob(format: 'png' | 'jpeg'): Promise<Blob> {
   }
 }
 
+function setEditGroup(next: string): void {
+  if (next === 'redact') {
+    activeGroup.value = 'redact';
+    if (!activeTool.value.startsWith('redact-')) activeTool.value = 'redact-box';
+  } else if (next === 'markup') {
+    activeGroup.value = 'markup';
+    if (activeTool.value.startsWith('redact-') || activeTool.value === 'crop') {
+      activeTool.value = 'arrow';
+    }
+  } else if (next === 'trim') {
+    activeGroup.value = 'trim';
+    activeTool.value = 'crop';
+  }
+}
+
+function selectTool(mode: EditToolMode): void {
+  activeTool.value = mode;
+  if (mode.startsWith('redact-')) activeGroup.value = 'redact';
+  else if (mode === 'crop') activeGroup.value = 'trim';
+  else activeGroup.value = 'markup';
+}
+
+function setThickness(next: string): void {
+  const parsed = Number.parseInt(next, 10);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    markupThickness.value = parsed;
+  }
+}
+
+function triggerBrowserDownload(url: string, filename: string): void {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+}
+
 async function handleExport(): Promise<void> {
   const file = sourceFile.value;
   if (!file || blockedByGuardrail.value) return;
@@ -497,28 +558,32 @@ async function handleExport(): Promise<void> {
       const mime = file.type || 'application/octet-stream';
       const blob = new Blob([toExactArrayBuffer(stripped.bytes)], { type: mime });
       const outName = buildOutputFilename(file.name);
+      const url = session.urls.create(blob);
 
-      exportedUrl.value = session.urls.create(blob);
+      exportedUrl.value = url;
       exportedName.value = outName;
       exportedFile.value = new File([blob], outName, { type: mime });
       exportSummary.value =
         stripped.strippedBytes > 0
           ? `Losslessly removed ${formatByteSize(stripped.strippedBytes)} (${stripped.strippedSegments.join(', ')}) — pixels untouched.`
           : 'No removable EXIF/XMP/text chunks detected — verified clean without re-encoding.';
+      triggerBrowserDownload(url, outName);
       session.markClean();
-      toastMessage.value = 'Metadata stripped losslessly.';
+      toastMessage.value = `Downloaded ${outName} (metadata stripped losslessly).`;
       return;
     }
 
     const blob = await renderCanvasToBlob(exportFormat.value);
     const ext = exportFormat.value === 'jpeg' ? 'jpg' : 'png';
     const outName = buildOutputFilename(file.name, ext);
-    exportedUrl.value = session.urls.create(blob);
+    const url = session.urls.create(blob);
+    exportedUrl.value = url;
     exportedName.value = outName;
     exportedFile.value = new File([blob], outName, { type: blob.type });
     exportSummary.value = `Exported ${exportFormat.value.toUpperCase()} (${canvasWidth.value}×${canvasHeight.value} px, ${formatByteSize(blob.size)}) with all metadata stripped.`;
+    triggerBrowserDownload(url, outName);
     session.markClean();
-    toastMessage.value = `Export ready (${outName}).`;
+    toastMessage.value = `Downloaded ${outName} (${formatByteSize(blob.size)}).`;
   } catch {
     errorMessage.value = 'Could not export edited image locally.';
     showDiagnostics.value = true;
@@ -573,7 +638,9 @@ function handleReset(): void {
   canvasHeight.value = 0;
   scaledForMobile.value = false;
   metadata.value = null;
+  showExif.value = false;
   history.value = createHistory<EditorStateSnapshot>(INITIAL_EDITOR_STATE);
+  activeGroup.value = 'redact';
   activeTool.value = 'redact-box';
   draftOp.value = null;
   draftCropRect.value = null;
@@ -619,7 +686,7 @@ useKeyboardShortcuts(() => [
     label: 'Redact box',
     match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'b',
     handler: () => {
-      if (sourceImage.value) activeTool.value = 'redact-box';
+      if (sourceImage.value) selectTool('redact-box');
     },
   },
   {
@@ -628,7 +695,7 @@ useKeyboardShortcuts(() => [
     label: 'Crop',
     match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'c',
     handler: () => {
-      if (sourceImage.value) activeTool.value = 'crop';
+      if (sourceImage.value) selectTool('crop');
     },
   },
   {
@@ -637,7 +704,7 @@ useKeyboardShortcuts(() => [
     label: 'Arrow',
     match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'a',
     handler: () => {
-      if (sourceImage.value) activeTool.value = 'arrow';
+      if (sourceImage.value) selectTool('arrow');
     },
   },
   {
@@ -646,7 +713,7 @@ useKeyboardShortcuts(() => [
     label: 'Text label',
     match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 't',
     handler: () => {
-      if (sourceImage.value) activeTool.value = 'text';
+      if (sourceImage.value) selectTool('text');
     },
   },
   {
@@ -727,21 +794,20 @@ useKeyboardShortcuts(() => [
   <!-- STAGE 1: Centered focal dropzone + clipboard paste -->
   <section
     v-if="!sourceFile"
-    class="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center py-8"
+    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
   >
     <header class="mb-6 text-center">
       <h1 class="text-xl font-medium tracking-tight text-ink">
         {{ tool.name }}
       </h1>
-      <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
+      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
         {{ tool.summary }}
       </p>
     </header>
 
     <FileDropzone
       title="Drop, pick, or paste (⌘/Ctrl+V) an image"
-      description="Redact screenshots, add quick callouts, crop, or strip EXIF metadata losslessly."
-      formats="PNG, JPEG, WebP"
+      formats="PNG · JPEG · WebP"
       accept="image/png,image/jpeg,image/webp"
       enable-paste
       button-label="Choose image"
@@ -750,13 +816,14 @@ useKeyboardShortcuts(() => [
   </section>
 
   <!-- STAGE 2: Live single-image editor workbench -->
-  <section v-else class="flex w-full flex-1 flex-col gap-4 py-2">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <div class="min-w-0">
-        <h1 class="text-lg font-medium tracking-tight text-ink">
+  <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
+    <header class="flex items-start justify-between gap-3 sm:items-center">
+      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+        <h1 class="shrink-0 text-sm font-medium tracking-tight text-ink">
           {{ tool.name }}
         </h1>
-        <p class="mt-0.5 font-mono text-xs text-ink-secondary">
+        <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
+        <p class="w-full truncate font-mono text-xs text-ink-secondary tabular-nums sm:w-auto">
           {{ sourceFile.name }} · {{ formatByteSize(sourceFile.size) }}
           <span v-if="canvasWidth > 0"> · {{ canvasWidth }}×{{ canvasHeight }} px</span>
           <span v-if="scaledForMobile && hasVisualEdits" class="text-warning">
@@ -765,7 +832,7 @@ useKeyboardShortcuts(() => [
         </p>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex shrink-0 items-center gap-1.5">
         <SuiteButton
           variant="outline"
           compact
@@ -790,7 +857,7 @@ useKeyboardShortcuts(() => [
           class="md:hidden"
           @click="mobileInspectorOpen = true"
         >
-          Tools &amp; EXIF
+          Settings
         </SuiteButton>
         <ShortcutsPopover
           :open="showShortcuts"
@@ -808,90 +875,100 @@ useKeyboardShortcuts(() => [
       @override="guardrailAccepted = true"
     />
 
-    <!-- Minimal contextual toolbar -->
+    <!-- 3-Mode Grouped Toolbar (shows only active mode's sub-tools) -->
     <div
       role="toolbar"
       aria-label="Editor tools"
-      class="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface p-2"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5"
     >
-      <SuiteButton
-        :variant="activeTool === 'redact-box' ? 'primary' : 'ghost'"
+      <SegmentedControl
+        :model-value="activeGroup"
+        :options="editGroupOptions"
+        label="Editor mode"
         compact
-        shortcut="B"
-        @click="activeTool = 'redact-box'"
-      >
-        Box
-      </SuiteButton>
-      <SuiteButton
-        :variant="activeTool === 'redact-blur' ? 'primary' : 'ghost'"
-        compact
-        @click="activeTool = 'redact-blur'"
-      >
-        Blur
-      </SuiteButton>
-      <SuiteButton
-        :variant="activeTool === 'redact-pixelate' ? 'primary' : 'ghost'"
-        compact
-        @click="activeTool = 'redact-pixelate'"
-      >
-        Pixelate
-      </SuiteButton>
+        @update:model-value="setEditGroup"
+      />
 
-      <span class="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+      <div v-if="activeGroup === 'redact'" class="flex flex-wrap items-center gap-1">
+        <SuiteButton
+          :variant="activeTool === 'redact-box' ? 'primary' : 'ghost'"
+          compact
+          shortcut="B"
+          @click="selectTool('redact-box')"
+        >
+          Box
+        </SuiteButton>
+        <SuiteButton
+          :variant="activeTool === 'redact-blur' ? 'primary' : 'ghost'"
+          compact
+          @click="selectTool('redact-blur')"
+        >
+          Blur
+        </SuiteButton>
+        <SuiteButton
+          :variant="activeTool === 'redact-pixelate' ? 'primary' : 'ghost'"
+          compact
+          @click="selectTool('redact-pixelate')"
+        >
+          Pixelate
+        </SuiteButton>
+      </div>
 
-      <SuiteButton
-        :variant="activeTool === 'rect' ? 'primary' : 'ghost'"
-        compact
-        @click="activeTool = 'rect'"
-      >
-        Rect
-      </SuiteButton>
-      <SuiteButton
-        :variant="activeTool === 'ellipse' ? 'primary' : 'ghost'"
-        compact
-        @click="activeTool = 'ellipse'"
-      >
-        Ellipse
-      </SuiteButton>
-      <SuiteButton
-        :variant="activeTool === 'arrow' ? 'primary' : 'ghost'"
-        compact
-        shortcut="A"
-        @click="activeTool = 'arrow'"
-      >
-        Arrow
-      </SuiteButton>
-      <SuiteButton
-        :variant="activeTool === 'line' ? 'primary' : 'ghost'"
-        compact
-        @click="activeTool = 'line'"
-      >
-        Line
-      </SuiteButton>
-      <SuiteButton
-        :variant="activeTool === 'text' ? 'primary' : 'ghost'"
-        compact
-        shortcut="T"
-        @click="activeTool = 'text'"
-      >
-        Text
-      </SuiteButton>
+      <div v-else-if="activeGroup === 'markup'" class="flex flex-wrap items-center gap-1">
+        <SuiteButton
+          :variant="activeTool === 'arrow' ? 'primary' : 'ghost'"
+          compact
+          shortcut="A"
+          @click="selectTool('arrow')"
+        >
+          Arrow
+        </SuiteButton>
+        <SuiteButton
+          :variant="activeTool === 'rect' ? 'primary' : 'ghost'"
+          compact
+          @click="selectTool('rect')"
+        >
+          Rect
+        </SuiteButton>
+        <SuiteButton
+          :variant="activeTool === 'ellipse' ? 'primary' : 'ghost'"
+          compact
+          @click="selectTool('ellipse')"
+        >
+          Ellipse
+        </SuiteButton>
+        <SuiteButton
+          :variant="activeTool === 'line' ? 'primary' : 'ghost'"
+          compact
+          @click="selectTool('line')"
+        >
+          Line
+        </SuiteButton>
+        <SuiteButton
+          :variant="activeTool === 'text' ? 'primary' : 'ghost'"
+          compact
+          shortcut="T"
+          @click="selectTool('text')"
+        >
+          Text
+        </SuiteButton>
+      </div>
 
-      <span class="mx-1 h-5 w-px bg-border" aria-hidden="true" />
-
-      <SuiteButton
-        :variant="activeTool === 'crop' ? 'primary' : 'ghost'"
-        compact
-        shortcut="C"
-        @click="activeTool = 'crop'"
-      >
-        Crop
-      </SuiteButton>
-      <SuiteButton variant="ghost" compact shortcut="R" @click="handleRotate90">
-        Rotate 90°
-      </SuiteButton>
-      <SuiteButton variant="ghost" compact @click="handleFlipH"> Flip H </SuiteButton>
-      <SuiteButton variant="ghost" compact @click="handleFlipV"> Flip V </SuiteButton>
+      <div v-else class="flex flex-wrap items-center gap-1">
+        <SuiteButton
+          :variant="activeTool === 'crop' ? 'primary' : 'ghost'"
+          compact
+          shortcut="C"
+          @click="selectTool('crop')"
+        >
+          Crop
+        </SuiteButton>
+        <SuiteButton variant="ghost" compact shortcut="R" @click="handleRotate90">
+          Rotate 90°
+        </SuiteButton>
+        <SuiteButton variant="ghost" compact @click="handleFlipH"> Flip H </SuiteButton>
+        <SuiteButton variant="ghost" compact @click="handleFlipV"> Flip V </SuiteButton>
+      </div>
     </div>
 
     <!-- Inline crop confirmation bar -->
@@ -980,22 +1057,9 @@ useKeyboardShortcuts(() => [
         </div>
 
         <div
-          v-if="exportSummary"
-          role="status"
-          class="rounded-md border border-success bg-surface px-3.5 py-2.5 text-xs text-ink"
+          class="sticky bottom-0 z-20 -mx-4 border-t border-border-strong bg-surface px-4 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5"
         >
-          <p class="font-medium text-success">{{ exportSummary }}</p>
-        </div>
-
-        <div class="sticky bottom-0 z-20 rounded-lg border border-border bg-surface p-3">
-          <ActionExportBar
-            :download-url="exportedUrl"
-            :download-name="exportedName"
-            :download-label="exportedName ? `Download ${exportedName}` : 'Download'"
-            :share-file="exportedFile"
-            clear-label="Clear"
-            @clear="handleReset"
-          >
+          <ActionExportBar :share-file="exportedFile" clear-label="Reset" @clear="handleReset">
             <SuiteButton
               variant="primary"
               :disabled="blockedByGuardrail"
@@ -1031,92 +1095,109 @@ useKeyboardShortcuts(() => [
         </div>
       </div>
 
-      <!-- Inspector: Markup Style, Export Format & EXIF Privacy -->
-      <InspectorPanel
-        v-model:mobile-open="mobileInspectorOpen"
-        title="Inspector & EXIF"
-        collapsible
-      >
-        <div class="space-y-3">
-          <span class="block text-xs font-medium text-ink">Markup color</span>
-          <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Markup color">
-            <button
-              v-for="swatch in CURATED_MARKUP_COLORS"
-              :key="swatch.hex"
-              type="button"
-              role="radio"
-              :aria-checked="markupColor === swatch.hex"
-              class="rounded border px-2.5 py-1.5 text-xs cursor-pointer"
-              :class="
-                markupColor === swatch.hex
-                  ? 'border-accent bg-accent text-accent-ink font-medium'
-                  : 'border-border bg-surface text-ink-secondary hover:text-ink'
-              "
-              @click="markupColor = swatch.hex"
-            >
-              {{ swatch.label }}
-            </button>
+      <!-- Contextual 268px Inspector -->
+      <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="Inspector" collapsible>
+        <div v-if="activeGroup === 'markup'" class="space-y-3 py-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs text-ink-secondary">Color</span>
+            <div class="flex items-center gap-1.5" role="radiogroup" aria-label="Markup color">
+              <button
+                v-for="swatch in CURATED_MARKUP_COLORS"
+                :key="swatch.hex"
+                type="button"
+                role="radio"
+                :aria-label="swatch.label"
+                :aria-checked="markupColor === swatch.hex"
+                :title="swatch.label"
+                class="h-5 w-5 rounded-full border cursor-pointer transition-transform"
+                :class="[
+                  SWATCH_BG_CLASS[swatch.hex] ?? 'bg-accent',
+                  markupColor === swatch.hex
+                    ? 'scale-110 border-ink ring-2 ring-ink/30'
+                    : 'border-border-strong opacity-85 hover:opacity-100',
+                ]"
+                @click="markupColor = swatch.hex"
+              />
+            </div>
           </div>
 
-          <span class="block text-xs font-medium text-ink">Stroke thickness</span>
-          <div class="flex gap-1.5" role="radiogroup" aria-label="Stroke thickness">
-            <button
-              v-for="item in CURATED_THICKNESSES"
-              :key="item.value"
-              type="button"
-              role="radio"
-              :aria-checked="markupThickness === item.value"
-              class="flex-1 rounded border px-2 py-1.5 text-xs cursor-pointer"
-              :class="
-                markupThickness === item.value
-                  ? 'border-accent bg-surface-subtle font-medium text-ink'
-                  : 'border-border bg-surface text-ink-secondary hover:text-ink'
-              "
-              @click="markupThickness = item.value"
-            >
-              {{ item.label }}
-            </button>
+          <div class="space-y-1.5">
+            <span class="block text-[11px] font-medium text-ink-secondary">Stroke</span>
+            <SegmentedControl
+              :model-value="String(markupThickness)"
+              :options="thicknessOptions"
+              label="Stroke thickness"
+              @update:model-value="setThickness"
+            />
           </div>
         </div>
 
-        <div class="space-y-2 border-t border-border pt-3">
-          <span class="block text-xs font-medium text-ink">Edited export format</span>
-          <SegmentedControl
-            :model-value="exportFormat"
-            :options="exportFormatOptions"
-            label="Edited export format"
-            @update:model-value="setExportFormat"
-          />
-          <p class="text-xs text-ink-muted">
+        <div v-else class="py-2.5">
+          <p class="text-xs leading-relaxed text-ink-secondary">
             {{
-              hasVisualEdits
-                ? 'Visual edits export via Canvas (100% metadata stripped).'
-                : 'Zero visual edits: export strips EXIF/XMP/PNG metadata losslessly.'
+              activeGroup === 'redact'
+                ? 'Drag over sensitive text to overwrite pixels permanently on export.'
+                : 'Drag to select a crop region, or rotate and flip from the bar above.'
             }}
           </p>
         </div>
 
-        <div class="space-y-2.5 border-t border-border pt-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-medium text-ink">Detected EXIF / GPS</span>
-            <span
-              v-if="metadata?.hasGps"
-              class="rounded border border-warning px-1.5 py-0.5 font-mono text-[10px] font-medium text-warning"
-            >
-              GPS FOUND
-            </span>
-          </div>
+        <div class="space-y-1.5 py-2.5">
+          <template v-if="hasVisualEdits">
+            <span class="block text-[11px] font-medium text-ink-secondary">Format</span>
+            <SegmentedControl
+              :model-value="exportFormat"
+              :options="exportFormatOptions"
+              label="Edited export format"
+              @update:model-value="setExportFormat"
+            />
+          </template>
+          <p v-else class="text-xs leading-relaxed text-ink-secondary">
+            Zero visual edits — export removes EXIF/XMP/PNG metadata losslessly without re-encoding.
+          </p>
+        </div>
 
-          <p v-if="inspecting" class="text-xs text-ink-secondary">Inspecting EXIF &amp; XMP…</p>
+        <div class="py-2.5">
+          <button
+            type="button"
+            :aria-expanded="showExif"
+            class="flex w-full items-center justify-between gap-2 py-0.5 text-xs cursor-pointer"
+            @click="showExif = !showExif"
+          >
+            <span class="text-ink-secondary">EXIF &amp; GPS</span>
+            <span class="flex items-center gap-1.5">
+              <span v-if="inspecting" class="font-mono text-[11px] text-ink-muted">Checking…</span>
+              <span
+                v-else-if="metadata?.hasGps"
+                class="font-mono text-[11px] font-medium text-warning"
+              >
+                GPS · {{ metadata.entries.length }} tags
+              </span>
+              <span
+                v-else-if="metadata && metadata.entries.length > 0"
+                class="font-mono text-[11px] text-ink"
+              >
+                {{ metadata.entries.length }} tags
+              </span>
+              <span v-else class="font-mono text-[11px] text-ink-muted">None</span>
+              <span class="font-mono text-[11px] text-ink-muted" aria-hidden="true">
+                {{ showExif ? '▾' : '▸' }}
+              </span>
+            </span>
+          </button>
+
+          <p v-if="!showExif" class="mt-1 text-[11px] text-ink-muted">
+            Stripped automatically on export.
+          </p>
 
           <dl
             v-else-if="metadata && metadata.entries.length > 0"
-            class="divide-y divide-border rounded-md border border-border bg-surface-subtle text-xs"
+            class="mt-2 divide-y divide-border rounded-md border border-border bg-surface-subtle text-xs"
           >
             <div
               v-for="entry in metadata.entries"
               :key="entry.label"
-              class="flex items-baseline justify-between gap-2 px-3 py-2"
+              class="flex items-baseline justify-between gap-2 px-2.5 py-1.5"
             >
               <dt class="shrink-0 text-ink-secondary">{{ entry.label }}</dt>
               <dd
@@ -1130,7 +1211,7 @@ useKeyboardShortcuts(() => [
 
           <p
             v-else
-            class="rounded-md border border-border bg-surface-subtle p-3 text-xs text-ink-secondary"
+            class="mt-2 rounded-md border border-border bg-surface-subtle p-2.5 text-xs text-ink-secondary"
           >
             No EXIF or GPS metadata detected in this image.
           </p>

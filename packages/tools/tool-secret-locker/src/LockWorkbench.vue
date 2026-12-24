@@ -43,15 +43,19 @@ const session = useToolSession();
 const kdfRunner = createArgon2KeyRunner();
 session.onCleanup(() => kdfRunner.dispose());
 
-const modeOptions: readonly SegmentedOption[] = [
-  { value: 'lock', label: 'Lock' },
-  { value: 'unlock', label: 'Unlock' },
-];
-
 const targetOptions: readonly SegmentedOption[] = [
   { value: 'text', label: 'Text' },
   { value: 'file', label: 'File (.enc)' },
 ];
+
+function triggerBrowserDownload(url: string, filename: string): void {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+}
 
 const shortcutsList: readonly ShortcutDisplayItem[] = [
   { keys: '⌘/Ctrl + C', label: 'Copy output or secret' },
@@ -61,6 +65,7 @@ const shortcutsList: readonly ShortcutDisplayItem[] = [
 
 const mode = ref<'lock' | 'unlock'>('lock');
 const targetKind = ref<'text' | 'file'>('text');
+const isFragmentAutoUnlock = ref(false);
 
 // Text state
 const plaintext = ref('');
@@ -113,6 +118,9 @@ const activeCopyableText = computed(() => {
 function setMode(next: string): void {
   if (next === 'lock' || next === 'unlock') {
     mode.value = next;
+    if (next === 'lock') {
+      isFragmentAutoUnlock.value = false;
+    }
     errorMessage.value = '';
     showRetryKdf.value = false;
   }
@@ -276,12 +284,15 @@ async function handleLockFile(): Promise<void> {
     const blob = new Blob([toExactArrayBuffer(result.bytes)], {
       type: 'application/octet-stream',
     });
-    encryptedFileUrl.value = session.urls.create(blob);
+    const url = session.urls.create(blob);
+    encryptedFileUrl.value = url;
     encryptedFileName.value = result.outputFilename;
     encryptedShareFile.value = new File([blob], result.outputFilename, {
       type: 'application/octet-stream',
     });
-    session.markDirty();
+    triggerBrowserDownload(url, result.outputFilename);
+    session.markClean();
+    toastMessage.value = `Downloaded ${result.outputFilename}.`;
   } catch (error: unknown) {
     handleLockerError(error, 'CRYPTO_FILE_LOCK_FAILED');
   } finally {
@@ -316,10 +327,13 @@ async function handleUnlockFile(): Promise<void> {
     const rawBytes = new Uint8Array(await file.arrayBuffer());
     const restored = await decryptFileSecret(rawBytes, unlockPassphrase.value, kdfRunner.deriveKey);
     const blob = new Blob([toExactArrayBuffer(restored.bytes)], { type: restored.mime });
-    decryptedFileUrl.value = session.urls.create(blob);
+    const url = session.urls.create(blob);
+    decryptedFileUrl.value = url;
     decryptedFileName.value = restored.filename;
     decryptedFileSize.value = restored.bytes.byteLength;
     decryptedShareFile.value = new File([blob], restored.filename, { type: restored.mime });
+    triggerBrowserDownload(url, restored.filename);
+    toastMessage.value = `Downloaded ${restored.filename}.`;
   } catch (error: unknown) {
     handleLockerError(error, 'CRYPTO_FILE_UNLOCK_FAILED');
   } finally {
@@ -374,6 +388,7 @@ function handleClearWipe(): void {
   unlockPassphrase.value = '';
   decryptedText.value = '';
   selectedFile.value = null;
+  isFragmentAutoUnlock.value = false;
   fileGuardrailWarnings.value = [];
   fileGuardrailAccepted.value = false;
   resetFileExports();
@@ -445,6 +460,7 @@ function applyHashPayload(): void {
     if (payload) {
       targetKind.value = 'text';
       mode.value = 'unlock';
+      isFragmentAutoUnlock.value = true;
       unlockInput.value = hash;
       unlockPassphrase.value = '';
       decryptedText.value = '';
@@ -510,357 +526,347 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center py-4 sm:py-8">
-    <header class="mb-6 flex items-start justify-between gap-4">
-      <div>
+  <section class="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center py-6 sm:py-10">
+    <header class="mb-5 flex items-start justify-between gap-3">
+      <div class="min-w-0">
         <h1 class="text-xl font-medium tracking-tight text-ink">
           {{ tool.name }}
         </h1>
         <p class="mt-1 text-sm leading-relaxed text-ink-secondary">
-          Encrypt text into zero-server <code class="text-xs text-ink">#fragment</code> links or
-          lock any local file into an encrypted <code class="text-xs text-ink">.enc</code> archive.
+          {{
+            isFragmentAutoUnlock
+              ? 'Enter the passphrase to decrypt this link locally.'
+              : 'Encrypt text links or local files with Argon2id.'
+          }}
         </p>
       </div>
-      <ShortcutsPopover
-        :open="showShortcuts"
-        :shortcuts="shortcutsList"
-        @toggle="showShortcuts = !showShortcuts"
-        @close="showShortcuts = false"
-      />
+      <div class="flex shrink-0 items-center gap-1.5">
+        <SuiteButton
+          variant="outline"
+          compact
+          @click="setMode(mode === 'lock' ? 'unlock' : 'lock')"
+        >
+          {{ mode === 'lock' ? 'Unlock' : 'Lock new' }}
+        </SuiteButton>
+        <ShortcutsPopover
+          :open="showShortcuts"
+          :shortcuts="shortcutsList"
+          @toggle="showShortcuts = !showShortcuts"
+          @close="showShortcuts = false"
+        />
+      </div>
     </header>
 
-    <div class="rounded-lg border border-border bg-surface p-5 sm:p-6">
-      <div class="grid gap-2.5 sm:grid-cols-2">
+    <div class="overflow-hidden rounded-lg border border-border bg-surface">
+      <!-- Quiet card header: mode label on left, compact Text | File toggle on right -->
+      <div class="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+        <span class="text-xs font-medium text-ink">
+          {{
+            mode === 'unlock'
+              ? targetKind === 'file'
+                ? 'Unlock file (.enc)'
+                : 'Unlock secret'
+              : targetKind === 'file'
+                ? 'Lock file (.enc)'
+                : 'Lock secret'
+          }}
+        </span>
         <SegmentedControl
-          :model-value="mode"
-          :options="modeOptions"
-          label="Secret Locker action"
-          @update:model-value="setMode"
-        />
-        <SegmentedControl
+          v-if="!isFragmentAutoUnlock"
           :model-value="targetKind"
           :options="targetOptions"
           label="Secret Locker format"
+          compact
           @update:model-value="setTargetKind"
         />
       </div>
 
-      <!-- TEXT LOCK MODE -->
-      <form
-        v-if="targetKind === 'text' && mode === 'lock'"
-        class="mt-5 space-y-4"
-        @submit.prevent="handleLockText"
-      >
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <label :for="plaintextId" class="text-xs font-medium text-ink"> Secret text </label>
-            <span class="font-mono text-xs text-ink-muted">
-              {{ plaintextByteCount }} B
-              <span v-if="willUseArmoredBlock"> · Armored block</span>
-            </span>
+      <div class="p-4 sm:p-5">
+        <!-- TEXT LOCK MODE -->
+        <form
+          v-if="targetKind === 'text' && mode === 'lock'"
+          class="space-y-4"
+          @submit.prevent="handleLockText"
+        >
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label :for="plaintextId" class="text-xs font-medium text-ink"> Secret text </label>
+              <span class="font-mono text-xs text-ink-muted tabular-nums">
+                {{ plaintextByteCount }} B
+                <span v-if="willUseArmoredBlock"> · Armored block</span>
+              </span>
+            </div>
+            <textarea
+              :id="plaintextId"
+              v-model="plaintext"
+              rows="4"
+              placeholder="Paste an API key, recovery code, or note…"
+              class="w-full rounded-md border border-border bg-canvas p-3 text-sm text-ink placeholder:text-ink-muted focus:border-border-strong"
+            />
+            <p v-if="willUseArmoredBlock" class="text-xs text-ink-secondary">
+              Over 4 KB — outputs a copyable armored block so messaging apps never truncate it.
+            </p>
           </div>
-          <textarea
-            :id="plaintextId"
-            v-model="plaintext"
-            rows="4"
-            placeholder="Paste an API key, recovery code, or note…"
-            class="w-full rounded-md border border-border-strong bg-surface p-3 text-sm text-ink placeholder:text-ink-muted"
-          />
-          <p v-if="willUseArmoredBlock" class="text-xs text-ink-secondary">
-            Over 4 KB — will output a copyable armored text block so messaging apps never truncate
-            it.
+
+          <SuiteInput
+            v-model="passphrase"
+            label="Passphrase"
+            type="password"
+            placeholder="Enter a strong passphrase"
+            monospace
+          >
+            <template #label-action>
+              <button
+                type="button"
+                class="text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink cursor-pointer"
+                @click="handleGeneratePassphrase"
+              >
+                Generate passphrase
+              </button>
+            </template>
+          </SuiteInput>
+
+          <ProcessingGuardrailStrip :active="busy" :status-label @cancel="handleCancelWork" />
+
+          <div class="flex flex-wrap items-center gap-2 pt-0.5">
+            <SuiteButton type="submit" variant="primary" :disabled="busy">
+              {{ busy ? 'Deriving Argon2id key…' : 'Lock secret' }}
+            </SuiteButton>
+            <SuiteButton
+              v-if="plaintext || passphrase || lockedOutput"
+              variant="ghost"
+              :disabled="busy"
+              class="ml-auto"
+              @click="handleClearWipe"
+            >
+              Clear / Wipe
+            </SuiteButton>
+          </div>
+
+          <div
+            v-if="lockedOutput"
+            class="space-y-2.5 rounded-md border border-border bg-surface-subtle p-3.5"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-medium text-ink">
+                {{
+                  lockedOutputKind === 'armored'
+                    ? 'Encrypted armored block'
+                    : 'Shareable #fragment link'
+                }}
+              </span>
+              <span class="font-mono text-[11px] text-ink-muted">AES-256-GCM</span>
+            </div>
+            <output
+              aria-label="Encrypted secret output"
+              class="block max-h-36 overflow-auto rounded border border-border bg-surface p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-ink"
+            >
+              {{ lockedOutput }}
+            </output>
+            <ActionExportBar
+              :copy-text="lockedOutput"
+              :copy-label="lockedOutputKind === 'armored' ? 'Copy armored block' : 'Copy link'"
+              :show-clear="false"
+              @copied="
+                session.markClean();
+                toastMessage = 'Encrypted secret copied.';
+              "
+            />
+          </div>
+        </form>
+
+        <!-- TEXT UNLOCK MODE -->
+        <form
+          v-else-if="targetKind === 'text' && mode === 'unlock'"
+          class="space-y-4"
+          @submit.prevent="handleUnlockText"
+        >
+          <div v-if="!isFragmentAutoUnlock" class="space-y-1.5">
+            <label :for="unlockInputId" class="text-xs font-medium text-ink">
+              Encrypted link or armored block
+            </label>
+            <textarea
+              :id="unlockInputId"
+              :value="unlockInput"
+              rows="3"
+              placeholder="Paste a /lock#... link or -----BEGIN SUITE SECRET v1----- block"
+              class="w-full rounded-md border border-border bg-canvas p-3 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-border-strong"
+              @input="handleUnlockInputChange"
+            />
+          </div>
+          <p
+            v-else
+            class="truncate rounded-md border border-border bg-surface-subtle px-3 py-2 font-mono text-xs text-ink-secondary"
+          >
+            {{ unlockInput }}
           </p>
-        </div>
 
-        <SuiteInput
-          v-model="passphrase"
-          label="Passphrase"
-          type="password"
-          placeholder="Enter a strong passphrase"
-          monospace
-        >
-          <template #label-action>
-            <button
-              type="button"
-              class="text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink cursor-pointer"
-              @click="handleGeneratePassphrase"
+          <SuiteInput
+            ref="unlockPassphraseRef"
+            v-model="unlockPassphrase"
+            label="Passphrase"
+            type="password"
+            placeholder="Enter passphrase to unlock"
+            monospace
+          />
+
+          <ProcessingGuardrailStrip :active="busy" :status-label @cancel="handleCancelWork" />
+
+          <div class="flex flex-wrap items-center gap-2 pt-0.5">
+            <SuiteButton type="submit" variant="primary" :disabled="busy">
+              {{ busy ? 'Unlocking…' : 'Unlock secret' }}
+            </SuiteButton>
+            <SuiteButton
+              v-if="unlockInput || unlockPassphrase || decryptedText"
+              variant="ghost"
+              :disabled="busy"
+              class="ml-auto"
+              @click="handleClearWipe"
             >
-              Generate passphrase
-            </button>
-          </template>
-        </SuiteInput>
-
-        <ProcessingGuardrailStrip :active="busy" :status-label @cancel="handleCancelWork" />
-
-        <div class="flex flex-wrap items-center gap-2 pt-1">
-          <SuiteButton type="submit" variant="primary" :disabled="busy">
-            {{ busy ? 'Deriving Argon2id key…' : 'Lock secret' }}
-          </SuiteButton>
-          <SuiteButton
-            v-if="plaintext || passphrase || lockedOutput"
-            variant="ghost"
-            :disabled="busy"
-            class="ml-auto"
-            @click="handleClearWipe"
-          >
-            Clear / Wipe
-          </SuiteButton>
-        </div>
-
-        <div
-          v-if="lockedOutput"
-          class="space-y-3 rounded-md border border-border bg-surface-subtle p-4"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-medium text-ink">
-              {{
-                lockedOutputKind === 'armored'
-                  ? 'Encrypted armored block'
-                  : 'Shareable #fragment link'
-              }}
-            </span>
-            <span class="font-mono text-xs text-ink-muted">AES-256-GCM · Argon2id</span>
+              Clear / Wipe
+            </SuiteButton>
           </div>
-          <output
-            aria-label="Encrypted secret output"
-            class="block max-h-40 overflow-auto rounded border border-border bg-surface p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-ink"
+
+          <div
+            v-if="decryptedText"
+            class="space-y-2.5 rounded-md border border-border bg-surface-subtle p-3.5"
           >
-            {{ lockedOutput }}
-          </output>
-          <ActionExportBar
-            :copy-text="lockedOutput"
-            :copy-label="lockedOutputKind === 'armored' ? 'Copy armored block' : 'Copy link'"
-            clear-label="Clear / Wipe"
-            @copied="
-              session.markClean();
-              toastMessage = 'Encrypted secret copied.';
-            "
-            @clear="handleClearWipe"
-          />
-        </div>
-      </form>
-
-      <!-- TEXT UNLOCK MODE -->
-      <form
-        v-else-if="targetKind === 'text' && mode === 'unlock'"
-        class="mt-5 space-y-4"
-        @submit.prevent="handleUnlockText"
-      >
-        <div class="space-y-1.5">
-          <label :for="unlockInputId" class="text-xs font-medium text-ink">
-            Encrypted link or armored block
-          </label>
-          <textarea
-            :id="unlockInputId"
-            :value="unlockInput"
-            rows="3"
-            placeholder="Paste a /lock#... link or -----BEGIN SUITE SECRET v1----- block"
-            class="w-full rounded-md border border-border-strong bg-surface p-3 font-mono text-xs text-ink placeholder:text-ink-muted"
-            @input="handleUnlockInputChange"
-          />
-        </div>
-
-        <SuiteInput
-          ref="unlockPassphraseRef"
-          v-model="unlockPassphrase"
-          label="Passphrase"
-          type="password"
-          placeholder="Enter passphrase to unlock"
-          monospace
-        />
-
-        <ProcessingGuardrailStrip :active="busy" :status-label @cancel="handleCancelWork" />
-
-        <div class="flex flex-wrap items-center gap-2 pt-1">
-          <SuiteButton type="submit" variant="primary" :disabled="busy">
-            {{ busy ? 'Unlocking…' : 'Unlock secret' }}
-          </SuiteButton>
-          <SuiteButton
-            v-if="unlockInput || unlockPassphrase || decryptedText"
-            variant="ghost"
-            :disabled="busy"
-            class="ml-auto"
-            @click="handleClearWipe"
-          >
-            Clear / Wipe
-          </SuiteButton>
-        </div>
-
-        <div
-          v-if="decryptedText"
-          class="space-y-3 rounded-md border border-border bg-surface-subtle p-4"
-        >
-          <span class="block text-xs font-medium text-success">Decrypted secret</span>
-          <output
-            aria-label="Decrypted secret output"
-            class="block max-h-48 overflow-auto rounded border border-border bg-surface p-3 font-mono text-xs whitespace-pre-wrap text-ink"
-          >
-            {{ decryptedText }}
-          </output>
-          <ActionExportBar
-            :copy-text="decryptedText"
-            copy-label="Copy secret"
-            clear-label="Clear / Wipe"
-            @copied="toastMessage = 'Decrypted secret copied.'"
-            @clear="handleClearWipe"
-          />
-        </div>
-      </form>
-
-      <!-- FILE (.enc) LOCK OR UNLOCK MODE -->
-      <form
-        v-else
-        class="mt-5 space-y-4"
-        @submit.prevent="mode === 'lock' ? handleLockFile() : handleUnlockFile()"
-      >
-        <FileDropzone
-          :title="
-            selectedFile
-              ? `${selectedFile.name} (${formatByteSize(selectedFile.size)})`
-              : mode === 'unlock'
-                ? 'Drop an encrypted .enc file'
-                : 'Drop any local file to encrypt'
-          "
-          :description="
-            selectedFile
-              ? 'Choose another file to replace the current selection.'
-              : 'Dropping a .enc file switches directly to Unlock mode.'
-          "
-          :button-label="selectedFile ? 'Replace file' : 'Choose file'"
-          :accept="mode === 'unlock' ? '.enc,application/octet-stream' : ''"
-          :compact="Boolean(selectedFile)"
-          :disabled="busy"
-          @files="handleFilePicked"
-        />
-
-        <ProcessingGuardrailStrip
-          :active="busy"
-          :status-label
-          :warnings="fileGuardrailWarnings"
-          :override-accepted="fileGuardrailAccepted"
-          @cancel="handleCancelWork"
-          @override="fileGuardrailAccepted = true"
-        />
-
-        <SuiteInput
-          v-if="mode === 'lock'"
-          v-model="passphrase"
-          label="Passphrase"
-          type="password"
-          placeholder="Enter a strong passphrase"
-          monospace
-        >
-          <template #label-action>
-            <button
-              type="button"
-              class="text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink cursor-pointer"
-              @click="handleGeneratePassphrase"
+            <span class="block text-xs font-medium text-success">Decrypted secret</span>
+            <output
+              aria-label="Decrypted secret output"
+              class="block max-h-48 overflow-auto rounded border border-border bg-surface p-3 font-mono text-xs whitespace-pre-wrap text-ink"
             >
-              Generate passphrase
-            </button>
-          </template>
-        </SuiteInput>
+              {{ decryptedText }}
+            </output>
+            <ActionExportBar
+              :copy-text="decryptedText"
+              copy-label="Copy secret"
+              :show-clear="false"
+              @copied="toastMessage = 'Decrypted secret copied.'"
+            />
+          </div>
+        </form>
 
-        <SuiteInput
+        <!-- FILE (.enc) LOCK OR UNLOCK MODE -->
+        <form
           v-else
-          ref="fileUnlockPassphraseRef"
-          v-model="unlockPassphrase"
-          label="Passphrase"
-          type="password"
-          placeholder="Enter passphrase to unlock file"
-          monospace
-        />
-
-        <div class="flex flex-wrap items-center gap-2 pt-1">
-          <SuiteButton
-            type="submit"
-            variant="primary"
-            :disabled="busy || !selectedFile || fileBlockedByGuardrail"
-          >
-            {{ busy ? 'Working…' : mode === 'lock' ? 'Lock file (.enc)' : 'Unlock file' }}
-          </SuiteButton>
-          <SuiteButton
-            v-if="selectedFile || encryptedFileUrl || decryptedFileUrl"
-            variant="ghost"
+          class="space-y-4"
+          @submit.prevent="mode === 'lock' ? handleLockFile() : handleUnlockFile()"
+        >
+          <FileDropzone
+            :title="
+              selectedFile
+                ? `${selectedFile.name} (${formatByteSize(selectedFile.size)})`
+                : mode === 'unlock'
+                  ? 'Drop an encrypted .enc file'
+                  : 'Drop any local file to encrypt'
+            "
+            :description="
+              selectedFile
+                ? 'Choose another file to replace the current selection.'
+                : 'Dropping a .enc file switches directly to Unlock mode.'
+            "
+            :button-label="selectedFile ? 'Replace file' : 'Choose file'"
+            :accept="mode === 'unlock' ? '.enc,application/octet-stream' : ''"
+            :compact="Boolean(selectedFile)"
             :disabled="busy"
-            class="ml-auto"
-            @click="handleClearWipe"
+            @files="handleFilePicked"
+          />
+
+          <ProcessingGuardrailStrip
+            :active="busy"
+            :status-label
+            :warnings="fileGuardrailWarnings"
+            :override-accepted="fileGuardrailAccepted"
+            @cancel="handleCancelWork"
+            @override="fileGuardrailAccepted = true"
+          />
+
+          <SuiteInput
+            v-if="mode === 'lock'"
+            v-model="passphrase"
+            label="Passphrase"
+            type="password"
+            placeholder="Enter a strong passphrase"
+            monospace
           >
-            Clear / Wipe
-          </SuiteButton>
+            <template #label-action>
+              <button
+                type="button"
+                class="text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink cursor-pointer"
+                @click="handleGeneratePassphrase"
+              >
+                Generate passphrase
+              </button>
+            </template>
+          </SuiteInput>
+
+          <SuiteInput
+            v-else
+            ref="fileUnlockPassphraseRef"
+            v-model="unlockPassphrase"
+            label="Passphrase"
+            type="password"
+            placeholder="Enter passphrase to unlock file"
+            monospace
+          />
+
+          <div class="flex flex-wrap items-center gap-2 pt-0.5">
+            <SuiteButton
+              type="submit"
+              variant="primary"
+              :disabled="busy || !selectedFile || fileBlockedByGuardrail"
+            >
+              {{ busy ? 'Working…' : mode === 'lock' ? 'Lock file (.enc)' : 'Unlock file' }}
+            </SuiteButton>
+            <ActionExportBar
+              v-if="encryptedShareFile || decryptedShareFile"
+              :share-file="mode === 'lock' ? encryptedShareFile : decryptedShareFile"
+              :show-clear="false"
+            />
+            <SuiteButton
+              v-if="selectedFile || encryptedFileUrl || decryptedFileUrl"
+              variant="ghost"
+              :disabled="busy"
+              class="ml-auto"
+              @click="handleClearWipe"
+            >
+              Clear / Wipe
+            </SuiteButton>
+          </div>
+        </form>
+
+        <!-- Error / Offline KDF Retry Banner -->
+        <div
+          v-if="errorMessage"
+          role="alert"
+          class="mt-4 rounded-md border border-danger bg-surface-subtle p-3 text-xs text-ink"
+        >
+          <p class="font-medium text-danger">{{ errorMessage }}</p>
+          <div v-if="showRetryKdf" class="mt-2">
+            <SuiteButton variant="outline" compact @click="handleRetry"> Retry </SuiteButton>
+          </div>
         </div>
 
-        <div
-          v-if="mode === 'lock' && encryptedFileUrl"
-          class="space-y-3 rounded-md border border-border bg-surface-subtle p-4"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-medium text-success">Encrypted archive ready</span>
-            <span class="font-mono text-xs text-ink-muted">{{ encryptedFileName }}</span>
-          </div>
-          <ActionExportBar
-            :download-url="encryptedFileUrl"
-            :download-name="encryptedFileName"
-            :download-label="`Download ${encryptedFileName}`"
-            :share-file="encryptedShareFile"
-            clear-label="Clear / Wipe"
-            @downloaded="session.markClean()"
-            @shared="session.markClean()"
-            @clear="handleClearWipe"
+        <div v-if="showDiagnostics" class="mt-4">
+          <DiagnosticsBanner
+            variant="error"
+            :input="{
+              toolId: 'lock',
+              errorCode: errorCode || 'CRYPTO_FAILED',
+              message: errorMessage || 'Secret Locker operation failed.',
+              fileMime: selectedFile?.type,
+              fileSizeBytes: selectedFile?.size,
+            }"
+            @dismiss="showDiagnostics = false"
           />
         </div>
-
-        <div
-          v-if="mode === 'unlock' && decryptedFileUrl"
-          class="space-y-3 rounded-md border border-border bg-surface-subtle p-4"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-medium text-success">File restored</span>
-            <span class="font-mono text-xs text-ink-muted">
-              {{ decryptedFileName }} · {{ formatByteSize(decryptedFileSize) }}
-            </span>
-          </div>
-          <ActionExportBar
-            :download-url="decryptedFileUrl"
-            :download-name="decryptedFileName"
-            :download-label="`Download ${decryptedFileName}`"
-            :share-file="decryptedShareFile"
-            clear-label="Clear / Wipe"
-            @clear="handleClearWipe"
-          />
-        </div>
-      </form>
-
-      <!-- Error / Offline KDF Retry Banner -->
-      <div
-        v-if="errorMessage"
-        role="alert"
-        class="mt-4 rounded-md border border-danger bg-surface-subtle p-3 text-xs text-ink"
-      >
-        <p class="font-medium text-danger">{{ errorMessage }}</p>
-        <div v-if="showRetryKdf" class="mt-2">
-          <SuiteButton variant="outline" compact @click="handleRetry"> Retry </SuiteButton>
-        </div>
       </div>
-
-      <div v-if="showDiagnostics" class="mt-4">
-        <DiagnosticsBanner
-          variant="error"
-          :input="{
-            toolId: 'lock',
-            errorCode: errorCode || 'CRYPTO_FAILED',
-            message: errorMessage || 'Secret Locker operation failed.',
-            fileMime: selectedFile?.type,
-            fileSizeBytes: selectedFile?.size,
-          }"
-          @dismiss="showDiagnostics = false"
-        />
-      </div>
-
-      <p class="mt-5 border-t border-border pt-3 text-center text-xs text-ink-muted">
-        Stays on your device · Original filenames are encrypted inside .enc files
-      </p>
     </div>
+
+    <p class="mt-3 text-center text-[11px] text-ink-muted">
+      Stays on your device · Original filenames are encrypted inside .enc files
+    </p>
 
     <SuiteToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
   </section>

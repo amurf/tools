@@ -16,12 +16,12 @@ const emit = defineEmits<{
   <div class="suite-safe-shell flex flex-col bg-canvas text-ink">
     <header
       v-if="status !== 'idle'"
-      class="mx-auto flex w-full max-w-3xl items-center justify-end px-5 pt-4 pb-2"
+      class="mx-auto flex w-full max-w-6xl items-center justify-end px-5 pt-4 pb-2"
     >
       <StatusPill :status @reload="emit('reload')" />
     </header>
 
-    <main class="mx-auto flex w-full max-w-3xl flex-1 flex-col px-5 py-6">
+    <main class="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 py-6">
       <slot />
     </main>
 

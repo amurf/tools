@@ -82,7 +82,9 @@ test.describe('Image Compress & Convert (/compress)', () => {
     expect(webpBytes.subarray(0, 4).toString('ascii')).toBe('RIFF');
     expect(webpBytes.subarray(8, 12).toString('ascii')).toBe('WEBP');
 
-    // Convert to JPEG with aspect-locked resize
+    // Convert to JPEG with aspect-locked resize (tucked inside Advanced disclosure by default)
+    await expect(page.getByLabel('Max width')).toHaveCount(0);
+    await page.getByRole('button', { name: /advanced/i }).click();
     await page.getByLabel('Max width').fill('120');
     await page.getByRole('radio', { name: 'JPEG' }).click();
     const jpegDownloadLink = page.getByRole('link', { name: /download sample-card\.jpg/i });
