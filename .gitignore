@@ -5,5 +5,7 @@ dist/
 playwright-report/
 test-results/
 .scratch/
+.cache/
+apps/web/public/assets/
 *.log
 .DS_Store
