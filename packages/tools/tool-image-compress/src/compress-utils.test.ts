@@ -5,6 +5,7 @@ import {
   formatByteSavings,
   formatToMime,
   hasWebpSignature,
+  makeUniqueZipNames,
   resolveOutputFormat,
 } from './compress-utils.ts';
 
@@ -26,7 +27,7 @@ describe('Image Compress utilities', () => {
     expect(computeResizedDimensions(800, 600, 1920, 1080)).toEqual({ width: 800, height: 600 });
   });
 
-  it('validates genuine RIFF...WEBP signatures and rejects PNG signatures', () => {
+  it('validates genuine RIFF...WEBP signatures, byte deltas, and unique ZIP filenames', () => {
     const webpHeader = new Uint8Array([
       0x52, 0x49, 0x46, 0x46, 0x20, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
     ]);
@@ -41,5 +42,11 @@ describe('Image Compress utilities', () => {
       label: '+20%',
       saved: false,
     });
+    expect(makeUniqueZipNames(['photo.jpg', 'photo.jpg', 'Photo.JPG', 'banner.webp'])).toEqual([
+      'photo.jpg',
+      'photo-2.jpg',
+      'Photo-3.JPG',
+      'banner.webp',
+    ]);
   });
 });

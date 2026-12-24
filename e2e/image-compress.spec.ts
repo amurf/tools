@@ -100,4 +100,89 @@ test.describe('Image Compress & Convert (/compress)', () => {
 
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
+
+  test('exports multi-image batch as ZIP, supports offline cached mode and uncached WASM native Canvas fallback', async ({
+    context,
+    page,
+    baseURL,
+  }) => {
+    const baseOrigin = requireBaseOrigin(baseURL);
+    const record = await attachPrivacyMonitors(page, baseOrigin);
+
+    await page.goto('/compress', { waitUntil: 'networkidle' });
+    await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      if (!reg.active) throw new Error('SW not active');
+    });
+
+    const pngA = await makeSyntheticPngBuffer(page, 180, 120);
+    const pngB = await makeSyntheticPngBuffer(page, 140, 100);
+
+    await page
+      .locator('input[type="file"]')
+      .first()
+      .setInputFiles([
+        { name: 'alpha.png', mimeType: 'image/png', buffer: pngA },
+        { name: 'beta.png', mimeType: 'image/png', buffer: pngB },
+      ]);
+
+    const zipButton = page.getByRole('button', { name: /download all \(2\) \(\.zip\)/i });
+    await expect(zipButton).toBeVisible({ timeout: 25_000 });
+
+    const [zipDownload] = await Promise.all([page.waitForEvent('download'), zipButton.click()]);
+    expect(zipDownload.suggestedFilename()).toBe('compressed-images.zip');
+    const zipBytes = await readDownloadBuffer(zipDownload);
+    // Valid PKZIP local file header signature (PK\x03\x04) containing both files
+    expect(zipBytes[0]).toBe(0x50);
+    expect(zipBytes[1]).toBe(0x4b);
+    expect(zipBytes[2]).toBe(0x03);
+    expect(zipBytes[3]).toBe(0x04);
+    const zipText = zipBytes.toString('latin1');
+    expect(zipText).toContain('alpha.png');
+    expect(zipText).toContain('beta.png');
+
+    // Simulate offline with uncached WASM codecs: native Canvas JPEG fallback MUST still succeed,
+    // while uncached WebP WASM clearly shows an offline-unavailable notice.
+    await page.route('**/*.wasm', (route) => route.abort());
+    await context.setOffline(true);
+    await page.evaluate(() => {
+      if (navigator.onLine) {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+      }
+      window.dispatchEvent(new Event('offline'));
+    });
+
+    // Clear caches for wasm so fetch hits the aborted network offline
+    await page.evaluate(async () => {
+      const cacheNames = await caches.keys();
+      for (const name of cacheNames) {
+        const cache = await caches.open(name);
+        const keys = await cache.keys();
+        for (const req of keys) {
+          if (req.url.endsWith('.wasm')) {
+            await cache.delete(req);
+          }
+        }
+      }
+    });
+
+    // Switching to JPEG falls back cleanly to native Canvas offline
+    await page.getByRole('radio', { name: 'JPEG' }).click();
+    await expect(page.getByRole('link', { name: /download alpha\.jpg/i })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByText(/native browser jpeg\/png encoder while offline/i)).toBeVisible();
+
+    // Switching to WebP while uncached offline marks WebP unavailable with Retry
+    await page.getByRole('radio', { name: 'WebP' }).click();
+    await expect(page.getByText(/offline unavailable codecs: webp/i)).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await context.setOffline(false);
+    await page.unroute('**/*.wasm');
+    await assertZeroStorageAndNoInlineScripts(page, record, {
+      allowExpectedOfflineFetchErrors: true,
+    });
+  });
 });

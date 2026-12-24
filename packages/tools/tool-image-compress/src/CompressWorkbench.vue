@@ -31,6 +31,7 @@ import {
   buildCompressedFilename,
   formatByteSavings,
   formatFileSize,
+  makeUniqueZipNames,
   QUALITY_PRESET_VALUES,
   resolveOutputFormat,
   type OutputFormatChoice,
@@ -102,11 +103,25 @@ const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
 const guardrailAccepted = ref(false);
 const fatalGuardrailMessage = ref('');
 const unavailableOfflineFormats = ref<string[]>([]);
+const nativeFallbackNotice = ref(false);
+const zipBuilding = ref(false);
+const zipDownloadUrl = ref('');
 
 let cancelRequested = false;
 let itemSeq = 0;
 
 const activeItem = computed(() => items.value[activeIndex.value] ?? null);
+const completedItems = computed(() =>
+  items.value.filter((it) => it.status === 'done' && it.outputBlob !== null),
+);
+const totalOriginalBytes = computed(() => items.value.reduce((sum, it) => sum + it.file.size, 0));
+const totalOutputBytes = computed(() =>
+  completedItems.value.reduce((sum, it) => sum + it.outputBytes, 0),
+);
+const totalSavings = computed(() => {
+  if (items.value.length <= 1 || totalOutputBytes.value <= 0) return null;
+  return formatByteSavings(totalOriginalBytes.value, totalOutputBytes.value);
+});
 
 const activePreset = computed<QualityPreset>(() => {
   if (quality.value <= 66) return 'small';
@@ -149,7 +164,15 @@ function setPreset(next: string): void {
   }
 }
 
+function revokeZipUrl(): void {
+  if (zipDownloadUrl.value) {
+    session.urls.revoke(zipDownloadUrl.value);
+    zipDownloadUrl.value = '';
+  }
+}
+
 function revokeAllItems(): void {
+  revokeZipUrl();
   for (const item of items.value) {
     session.urls.revoke(item.originalUrl);
     if (item.outputUrl) {
@@ -219,11 +242,13 @@ async function compressAllItems(): Promise<void> {
 
   cancelRequested = false;
   codecRunner.cancel();
+  revokeZipUrl();
   processing.value = true;
   processingProgress.value = 0;
   errorMessage.value = '';
   errorCode.value = '';
   showDiagnostics.value = false;
+  nativeFallbackNotice.value = false;
 
   const maxWidth = parseOptionalPositiveInt(maxWidthStr.value);
   const maxHeight = parseOptionalPositiveInt(maxHeightStr.value);
@@ -284,6 +309,9 @@ async function compressAllItems(): Promise<void> {
       item.outputHeight = encoded.height;
       item.outputMime = encoded.mime;
       item.usedNativeFallback = encoded.usedNativeFallback;
+      if (encoded.usedNativeFallback) {
+        nativeFallbackNotice.value = true;
+      }
       item.status = 'done';
 
       processingProgress.value = Math.round(((i + 1) / total) * 100);
@@ -343,10 +371,44 @@ function handleClearAll(): void {
   guardrailWarnings.value = [];
   guardrailAccepted.value = false;
   fatalGuardrailMessage.value = '';
+  unavailableOfflineFormats.value = [];
+  nativeFallbackNotice.value = false;
   errorMessage.value = '';
   showDiagnostics.value = false;
   session.urls.revokeAll();
   session.markClean();
+}
+
+async function handleDownloadAllZip(): Promise<void> {
+  const ready = completedItems.value;
+  if (ready.length < 2 || zipBuilding.value) return;
+
+  zipBuilding.value = true;
+  try {
+    const { downloadZip } = await import('client-zip');
+    const uniqueNames = makeUniqueZipNames(ready.map((it) => it.outputName));
+    const entries = ready.map((item, idx) => ({
+      name: uniqueNames[idx] ?? item.outputName,
+      input: item.outputBlob ?? new Blob(),
+    }));
+    const response = downloadZip(entries);
+    const zipBlob = await response.blob();
+    revokeZipUrl();
+    const url = session.urls.create(zipBlob);
+    zipDownloadUrl.value = url;
+
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'compressed-images.zip';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    toastMessage.value = `Downloaded ${ready.length} images as ZIP.`;
+  } catch {
+    errorMessage.value = 'Could not assemble ZIP archive. Retry or download images individually.';
+  } finally {
+    zipBuilding.value = false;
+  }
 }
 
 function triggerActiveDownload(): void {
@@ -439,6 +501,10 @@ useKeyboardShortcuts(() => [
               ({{ activeSavings.label }})
             </span>
           </template>
+          <template v-if="totalSavings">
+            · Batch ({{ items.length }}): {{ formatFileSize(totalOriginalBytes) }} →
+            {{ formatFileSize(totalOutputBytes) }} ({{ totalSavings.label }})
+          </template>
         </p>
       </div>
 
@@ -470,6 +536,16 @@ useKeyboardShortcuts(() => [
       @cancel="handleCancel"
       @override="handleAcceptGuardrail"
     />
+
+    <div
+      v-if="nativeFallbackNotice"
+      role="status"
+      class="rounded-md border border-warning bg-surface-subtle px-3.5 py-2.5 text-xs text-ink-secondary"
+    >
+      Using native browser JPEG/PNG encoder while offline (WASM codec not yet cached). For full
+      offline WASM codecs, use <strong class="font-medium text-ink">Download all tools</strong> in
+      About while online.
+    </div>
 
     <div
       v-if="errorMessage"
@@ -553,7 +629,16 @@ useKeyboardShortcuts(() => [
             clear-label="Clear all"
             :disabled="processing"
             @clear="handleClearAll"
-          />
+          >
+            <SuiteButton
+              v-if="completedItems.length > 1"
+              variant="outline"
+              :disabled="processing || zipBuilding"
+              @click="handleDownloadAllZip"
+            >
+              {{ zipBuilding ? 'Building ZIP…' : `Download All (${completedItems.length}) (.zip)` }}
+            </SuiteButton>
+          </ActionExportBar>
           <a
             v-if="activeItem?.outputUrl"
             ref="downloadAnchorRef"

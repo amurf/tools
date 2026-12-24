@@ -11,7 +11,8 @@
     "@jsquash/oxipng": "^2.3.0",
     "@jsquash/webp": "^1.5.0",
     "@suite/core": "workspace:*",
-    "@suite/ui": "workspace:*"
+    "@suite/ui": "workspace:*",
+    "client-zip": "^2.6.0"
   },
   "peerDependencies": {
     "vue": "^3.5.48"

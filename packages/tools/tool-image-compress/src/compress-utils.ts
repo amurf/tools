@@ -47,6 +47,24 @@ export function buildCompressedFilename(originalName: string, format: ResolvedIm
 }
 
 /**
+ * Guarantees unique filenames inside a batch ZIP archive (photo.jpg, photo-2.jpg, ...).
+ */
+export function makeUniqueZipNames(names: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  return names.map((raw) => {
+    const lower = raw.toLowerCase();
+    const count = seen.get(lower) ?? 0;
+    seen.set(lower, count + 1);
+    if (count === 0) return raw;
+    const dot = raw.lastIndexOf('.');
+    if (dot > 0) {
+      return `${raw.slice(0, dot)}-${count + 1}${raw.slice(dot)}`;
+    }
+    return `${raw}-${count + 1}`;
+  });
+}
+
+/**
  * Aspect-locked resize calculation that never upscales beyond natural dimensions.
  */
 export function computeResizedDimensions(

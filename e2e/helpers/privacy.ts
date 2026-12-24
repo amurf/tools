@@ -110,6 +110,7 @@ export async function attachPrivacyMonitors(
 export async function assertZeroStorageAndNoInlineScripts(
   page: Page,
   record: TelemetryRecord,
+  options: { readonly allowExpectedOfflineFetchErrors?: boolean } = {},
 ): Promise<void> {
   const snapshot = await page.evaluate(async () => {
     let idbCount = 0;
@@ -130,8 +131,17 @@ export async function assertZeroStorageAndNoInlineScripts(
     };
   });
 
+  const unexpectedConsoleErrors = options.allowExpectedOfflineFetchErrors
+    ? record.consoleErrors.filter(
+        (msg) =>
+          !/FetchEvent\.respondWith|Failed to load resource|Fetch API cannot load.*\.wasm|net::ERR_/i.test(
+            msg,
+          ),
+      )
+    : record.consoleErrors;
+
   expect(record.externalRequests, 'Zero requests outside self origin').toEqual([]);
-  expect(record.consoleErrors, 'Zero console errors').toEqual([]);
+  expect(unexpectedConsoleErrors, 'Zero console errors').toEqual([]);
   expect(record.pageErrors, 'Zero uncaught page errors').toEqual([]);
   expect(snapshot.cspViolations, 'Zero CSP violations').toEqual([]);
   expect(snapshot.inlineScripts, 'Zero inline <script> tags').toBe(0);
