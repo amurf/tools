@@ -3,6 +3,9 @@ import { defineConfig } from 'vite-plus';
 
 export default defineConfig({
   plugins: [vue()],
+  staged: {
+    '*': 'vp check --fix',
+  },
   fmt: {
     singleQuote: true,
     semi: true,
@@ -14,6 +17,8 @@ export default defineConfig({
       'test-results/**',
       'docs/*.md',
       'GLOSSARY.md',
+      'CODING_STANDARDS.md',
+      'AGENTS.md',
     ],
   },
   lint: {

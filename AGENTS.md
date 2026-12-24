@@ -1,5 +1,13 @@
 ## Agent skills
 
+### Product & architecture spec
+
+V1 scope, Shell boundaries, budgets, and per-Tool requirements live in `docs/SPEC.md` (read when implementing or reviewing v1 features).
+
+### Coding standards & verification
+
+Judgement-call conventions, Testing Library / Vue 3.5+ practices, and dependency-pin invariants live in `CODING_STANDARDS.md` (read when reviewing code, adding tests, or upgrading dependencies). Run `pnpm verify` for the full local gate.
+
 ### Issue tracker
 
 Issues and specs are tracked in GitHub Issues (`amurf/privacy-apps`) via `gh`. See `docs/agents/issue-tracker.md`.
