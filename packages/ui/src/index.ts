@@ -20,7 +20,7 @@ export { default as SuiteInput } from './components/SuiteInput.vue';
 export { default as SuiteSlider } from './components/SuiteSlider.vue';
 export { default as SuiteSwitch } from './components/SuiteSwitch.vue';
 export { default as SuiteToast } from './components/SuiteToast.vue';
-export { default as ToolStubStage } from './components/ToolStubStage.vue';
+export { default as ToolLazyLoader } from './components/ToolLazyLoader.vue';
 export {
   hasNonEmptySelection,
   isEditableTarget,

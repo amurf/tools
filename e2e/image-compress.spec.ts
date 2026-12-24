@@ -5,6 +5,7 @@ import {
   attachPrivacyMonitors,
   readDownloadBuffer,
   requireBaseOrigin,
+  setOfflineMode,
 } from './helpers/privacy.ts';
 
 async function makeSyntheticPngBuffer(
@@ -52,13 +53,12 @@ test.describe('Image Compress & Convert (/compress)', () => {
     await expect(page.getByText('Stays on your device')).toBeVisible();
 
     const pngBuf = await makeSyntheticPngBuffer(page, 240, 160);
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.getByLabel('Choose images', { exact: true }).setInputFiles({
       name: 'sample-card.png',
       mimeType: 'image/png',
       buffer: pngBuf,
     });
 
-    // Wait for Stage 2 and initial optimization
     const initialDownload = page.getByRole('link', { name: /download sample-card\.png/i });
     await expect(initialDownload).toBeVisible({ timeout: 20_000 });
 
@@ -94,7 +94,6 @@ test.describe('Image Compress & Convert (/compress)', () => {
     ]);
     expect(jpegDownload.suggestedFilename()).toBe('sample-card.jpg');
     const jpegBytes = await readDownloadBuffer(jpegDownload);
-    // Genuine JPEG SOI marker FF D8
     expect(jpegBytes[0]).toBe(0xff);
     expect(jpegBytes[1]).toBe(0xd8);
 
@@ -118,13 +117,10 @@ test.describe('Image Compress & Convert (/compress)', () => {
     const pngA = await makeSyntheticPngBuffer(page, 180, 120);
     const pngB = await makeSyntheticPngBuffer(page, 140, 100);
 
-    await page
-      .locator('input[type="file"]')
-      .first()
-      .setInputFiles([
-        { name: 'alpha.png', mimeType: 'image/png', buffer: pngA },
-        { name: 'beta.png', mimeType: 'image/png', buffer: pngB },
-      ]);
+    await page.getByLabel('Choose images', { exact: true }).setInputFiles([
+      { name: 'alpha.png', mimeType: 'image/png', buffer: pngA },
+      { name: 'beta.png', mimeType: 'image/png', buffer: pngB },
+    ]);
 
     const zipButton = page.getByRole('button', { name: /download all \(2\) \(\.zip\)/i });
     await expect(zipButton).toBeVisible({ timeout: 25_000 });
@@ -132,7 +128,6 @@ test.describe('Image Compress & Convert (/compress)', () => {
     const [zipDownload] = await Promise.all([page.waitForEvent('download'), zipButton.click()]);
     expect(zipDownload.suggestedFilename()).toBe('compressed-images.zip');
     const zipBytes = await readDownloadBuffer(zipDownload);
-    // Valid PKZIP local file header signature (PK\x03\x04) containing both files
     expect(zipBytes[0]).toBe(0x50);
     expect(zipBytes[1]).toBe(0x4b);
     expect(zipBytes[2]).toBe(0x03);
@@ -144,15 +139,8 @@ test.describe('Image Compress & Convert (/compress)', () => {
     // Simulate offline with uncached WASM codecs: native Canvas JPEG fallback MUST still succeed,
     // while uncached WebP WASM clearly shows an offline-unavailable notice.
     await page.route('**/*.wasm', (route) => route.abort());
-    await context.setOffline(true);
-    await page.evaluate(() => {
-      if (navigator.onLine) {
-        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
-      }
-      window.dispatchEvent(new Event('offline'));
-    });
+    await setOfflineMode(context, page, true);
 
-    // Clear caches for wasm so fetch hits the aborted network offline
     await page.evaluate(async () => {
       const cacheNames = await caches.keys();
       for (const name of cacheNames) {
@@ -166,20 +154,18 @@ test.describe('Image Compress & Convert (/compress)', () => {
       }
     });
 
-    // Switching to JPEG falls back cleanly to native Canvas offline
     await page.getByRole('radio', { name: 'JPEG' }).click();
     await expect(page.getByRole('link', { name: /download alpha\.jpg/i })).toBeVisible({
       timeout: 20_000,
     });
     await expect(page.getByText(/native browser jpeg\/png encoder while offline/i)).toBeVisible();
 
-    // Switching to WebP while uncached offline marks WebP unavailable with Retry
     await page.getByRole('radio', { name: 'WebP' }).click();
     await expect(page.getByText(/offline unavailable codecs: webp/i)).toBeVisible({
       timeout: 15_000,
     });
 
-    await context.setOffline(false);
+    await setOfflineMode(context, page, false);
     await page.unroute('**/*.wasm');
     await assertZeroStorageAndNoInlineScripts(page, record, {
       allowExpectedOfflineFetchErrors: true,

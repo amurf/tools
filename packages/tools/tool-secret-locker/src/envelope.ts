@@ -1,4 +1,4 @@
-import { LOCK_FRAGMENT_MAX_BYTES } from '@suite/core';
+import { LOCK_FRAGMENT_MAX_BYTES, toExactArrayBuffer } from '@suite/core';
 
 export const ENVELOPE_MAGIC = new Uint8Array([0x53, 0x4c, 0x4b, 0x31]); // "SLK1"
 export const ENVELOPE_VERSION = 1;
@@ -164,7 +164,7 @@ async function compressPayload(
   if (typeof CompressionStream === 'undefined') {
     return { bytes: raw, compression: COMPRESSION_NONE };
   }
-  const stream = new Blob([toArrayBuffer(raw)])
+  const stream = new Blob([toExactArrayBuffer(raw)])
     .stream()
     .pipeThrough(new CompressionStream('deflate-raw'));
   const compressed = await collectStream(stream);
@@ -185,7 +185,7 @@ async function decompressPayload(bytes: Uint8Array, compression: number): Promis
     );
   }
   try {
-    const stream = new Blob([toArrayBuffer(bytes)])
+    const stream = new Blob([toExactArrayBuffer(bytes)])
       .stream()
       .pipeThrough(new DecompressionStream('deflate-raw'));
     return await collectStream(stream);
@@ -195,12 +195,6 @@ async function decompressPayload(bytes: Uint8Array, compression: number): Promis
       'Decompression failed; payload may be damaged.',
     );
   }
-}
-
-function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return copy.buffer;
 }
 
 export function encodeEnvelopeHeader(
@@ -296,7 +290,7 @@ export async function sealBinaryEnvelope(
   const rawKey = await deriveKey(passphrase, salt, argon2);
   const cryptoKey = await crypto.subtle.importKey(
     'raw',
-    toArrayBuffer(rawKey),
+    toExactArrayBuffer(rawKey),
     { name: 'AES-GCM' },
     false,
     ['encrypt'],
@@ -305,11 +299,11 @@ export async function sealBinaryEnvelope(
   const ciphertextBuf = await crypto.subtle.encrypt(
     {
       name: 'AES-GCM',
-      iv: toArrayBuffer(iv),
-      additionalData: toArrayBuffer(header),
+      iv: toExactArrayBuffer(iv),
+      additionalData: toExactArrayBuffer(header),
     },
     cryptoKey,
-    toArrayBuffer(compressed),
+    toExactArrayBuffer(compressed),
   );
   const ciphertext = new Uint8Array(ciphertextBuf);
 
@@ -335,7 +329,7 @@ export async function openBinaryEnvelope(
   const rawKey = await deriveKey(passphrase, header.salt, header.argon2);
   const cryptoKey = await crypto.subtle.importKey(
     'raw',
-    toArrayBuffer(rawKey),
+    toExactArrayBuffer(rawKey),
     { name: 'AES-GCM' },
     false,
     ['decrypt'],
@@ -346,11 +340,11 @@ export async function openBinaryEnvelope(
     decryptedBuf = await crypto.subtle.decrypt(
       {
         name: 'AES-GCM',
-        iv: toArrayBuffer(header.iv),
-        additionalData: toArrayBuffer(headerBytes),
+        iv: toExactArrayBuffer(header.iv),
+        additionalData: toExactArrayBuffer(headerBytes),
       },
       cryptoKey,
-      toArrayBuffer(ciphertext),
+      toExactArrayBuffer(ciphertext),
     );
   } catch {
     throw new SecretLockerError('WRONG_PASSPHRASE', 'Wrong passphrase or tampered secret payload.');

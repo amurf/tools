@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, useId } from 'vue';
+import { ref, shallowRef } from 'vue';
 import { SUITE_NAME, SUITE_REPO_URL, SUITE_SPONSORS_URL } from '@suite/core';
 import { usePwaState } from '../pwa.ts';
 
@@ -8,23 +8,41 @@ type WarmupPanelType = (typeof import('../components/OfflineWarmupPanel.vue'))['
 
 const { canInstall, promptInstall } = usePwaState();
 
-const privacyHeadingId = useId();
-const ossHeadingId = useId();
-const supportHeadingId = useId();
 const showDiagnostics = ref(false);
 const DiagnosticsBannerComp = shallowRef<DiagnosticsBannerType | null>(null);
 const WarmupPanelComp = shallowRef<WarmupPanelType | null>(null);
+const panelLoadError = ref('');
+
+async function loadLazy<T>(
+  loader: () => Promise<{ default: T }>,
+  errorMsg: string,
+): Promise<T | null> {
+  panelLoadError.value = '';
+  try {
+    return (await loader()).default;
+  } catch {
+    panelLoadError.value = errorMsg;
+    return null;
+  }
+}
 
 async function toggleDiagnostics(): Promise<void> {
   if (!showDiagnostics.value && !DiagnosticsBannerComp.value) {
-    DiagnosticsBannerComp.value = (await import('@suite/ui/diagnostics')).default;
+    DiagnosticsBannerComp.value = await loadLazy(
+      () => import('@suite/ui/diagnostics'),
+      'Could not load diagnostics while offline.',
+    );
+    if (!DiagnosticsBannerComp.value) return;
   }
   showDiagnostics.value = !showDiagnostics.value;
 }
 
 async function startWarmup(): Promise<void> {
   if (!WarmupPanelComp.value) {
-    WarmupPanelComp.value = (await import('../components/OfflineWarmupPanel.vue')).default;
+    WarmupPanelComp.value = await loadLazy(
+      () => import('../components/OfflineWarmupPanel.vue'),
+      'Connect online once to download all tools for offline use.',
+    );
   }
 }
 </script>
@@ -40,8 +58,8 @@ async function startWarmup(): Promise<void> {
     </header>
 
     <div class="space-y-8">
-      <section :aria-labelledby="privacyHeadingId" class="border-t border-border pt-6">
-        <h2 :id="privacyHeadingId" class="text-base font-medium text-ink">How it's private</h2>
+      <section aria-labelledby="about-privacy" class="border-t border-border pt-6">
+        <h2 id="about-privacy" class="text-base font-medium text-ink">How it's private</h2>
         <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
           Every tool executes 100% client-side in your browser and writes zero data to
           <code class="text-xs text-ink">localStorage</code>,
@@ -71,14 +89,17 @@ async function startWarmup(): Promise<void> {
           >
             Download all tools for offline use
           </button>
+          <p v-if="panelLoadError" role="alert" class="text-xs text-ink-secondary">
+            {{ panelLoadError }}
+          </p>
           <p class="text-xs leading-relaxed text-ink-muted">
             On Safari, add to Home Screen so cached tools stay available offline beyond 7 days.
           </p>
         </div>
       </section>
 
-      <section :aria-labelledby="ossHeadingId" class="border-t border-border pt-6">
-        <h2 :id="ossHeadingId" class="text-base font-medium text-ink">Open source</h2>
+      <section aria-labelledby="about-oss" class="border-t border-border pt-6">
+        <h2 id="about-oss" class="text-base font-medium text-ink">Open source</h2>
         <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
           The source code is published under the
           <strong class="font-medium text-ink">MIT License</strong> so you can inspect, audit, or
@@ -109,8 +130,8 @@ async function startWarmup(): Promise<void> {
         </div>
       </section>
 
-      <section :aria-labelledby="supportHeadingId" class="border-t border-border pt-6">
-        <h2 :id="supportHeadingId" class="text-base font-medium text-ink">Support</h2>
+      <section aria-labelledby="about-support" class="border-t border-border pt-6">
+        <h2 id="about-support" class="text-base font-medium text-ink">Support</h2>
         <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
           Free and ad-free forever. If these tools save you time, optional sponsorship helps cover
           maintenance and hosting.

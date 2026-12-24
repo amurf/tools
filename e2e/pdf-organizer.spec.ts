@@ -5,18 +5,15 @@ import {
   attachPrivacyMonitors,
   readDownloadBuffer,
   requireBaseOrigin,
+  setOfflineMode,
 } from './helpers/privacy.ts';
 
-/**
- * Generates a minimal spec-valid multi-page PDF 1.4 with Helvetica text and an /Info dictionary.
- */
 function makeFixturePdf(text: string, pageCount = 1): Buffer {
   const objects: string[] = [];
   const pageObjNums: number[] = [];
 
-  // Obj 1: Catalog, Obj 2: Pages, Obj 3: Helvetica font, Obj 4: Info
   objects.push('<< /Type /Catalog /Pages 2 0 R >>');
-  objects.push(''); // placeholder for Pages (obj 2)
+  objects.push('');
   objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
   objects.push('<< /Title (Secret Source Title) /Author (Private Author) >>');
 
@@ -84,28 +81,22 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
     const pdfB = makeFixturePdf('BetaDoc', 1);
     const pngImg = await makeTinyPng(page);
 
-    await page
-      .locator('input[type="file"]')
-      .first()
-      .setInputFiles([
-        { name: 'alpha.pdf', mimeType: 'application/pdf', buffer: pdfA },
-        { name: 'beta.pdf', mimeType: 'application/pdf', buffer: pdfB },
-        { name: 'cover.png', mimeType: 'image/png', buffer: pngImg },
-      ]);
+    await page.getByLabel('Choose PDFs or images', { exact: true }).setInputFiles([
+      { name: 'alpha.pdf', mimeType: 'application/pdf', buffer: pdfA },
+      { name: 'beta.pdf', mimeType: 'application/pdf', buffer: pdfB },
+      { name: 'cover.png', mimeType: 'image/png', buffer: pngImg },
+    ]);
 
-    // 2 + 1 + 1 = 4 pages loaded with thumbnails rendered
     await expect(page.getByText(/4 pages/i)).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('img', { name: /page 1 from alpha\.pdf/i })).toBeVisible({
       timeout: 20_000,
     });
 
-    // Rotate page 1, move page 4 earlier, delete page 2 -> 3 pages remain
     await page.getByRole('button', { name: 'Rotate page 1 90 degrees' }).click();
     await page.getByRole('button', { name: 'Move page 4 earlier' }).click();
     await page.getByRole('button', { name: 'Delete page 2' }).click();
     await expect(page.getByText(/3 pages/i)).toBeVisible();
 
-    // Export merged PDF and verify Info metadata stripped + 3 pages
     await page.getByRole('button', { name: /export pdf \(3\)/i }).click();
     const pdfDownloadLink = page.getByRole('link', { name: /download organized-document\.pdf/i });
     await expect(pdfDownloadLink).toBeVisible({ timeout: 15_000 });
@@ -121,7 +112,6 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
     expect(pdfText).not.toContain('Secret Source Title');
     expect(pdfText).not.toContain('Private Author');
 
-    // Split to ZIP and verify PKZIP contains 3 individual PDFs
     await page.getByRole('button', { name: /split to zip/i }).click();
     const zipLink = page.getByRole('link', { name: /download split-pdfs\.zip/i });
     await expect(zipLink).toBeVisible({ timeout: 15_000 });
@@ -152,7 +142,7 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
     });
 
     const sensitivePdf = makeFixturePdf('TOP-SECRET-SSN-99988', 1);
-    await page.locator('input[type="file"]').first().setInputFiles({
+    await page.getByLabel('Choose PDFs or images', { exact: true }).setInputFiles({
       name: 'secret-doc.pdf',
       mimeType: 'application/pdf',
       buffer: sensitivePdf,
@@ -162,19 +152,11 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
       timeout: 20_000,
     });
 
-    // Enter Redact mode via keyboard shortcut `B`
     await page.keyboard.press('b');
     const redactCanvas = page.getByRole('img', { name: /redaction canvas for page 1/i });
     await expect(redactCanvas).toBeVisible({ timeout: 20_000 });
 
-    // Switch to Airplane Mode offline before drawing & exporting flattened PDF
-    await context.setOffline(true);
-    await page.evaluate(() => {
-      if (navigator.onLine) {
-        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
-      }
-      window.dispatchEvent(new Event('offline'));
-    });
+    await setOfflineMode(context, page, true);
 
     const box = await redactCanvas.boundingBox();
     expect(box).not.toBeNull();
@@ -195,13 +177,12 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
     const flattenedBytes = await readDownloadBuffer(download);
     expect(flattenedBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
 
-    // Underlying text and Info metadata are permanently destroyed
     const raw = flattenedBytes.toString('latin1');
     expect(raw).not.toContain('TOP-SECRET-SSN-99988');
     expect(raw).not.toContain('Secret Source Title');
     expect(raw).not.toContain('Private Author');
 
-    await context.setOffline(false);
+    await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
 });

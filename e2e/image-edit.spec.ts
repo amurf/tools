@@ -5,6 +5,7 @@ import {
   attachPrivacyMonitors,
   readDownloadBuffer,
   requireBaseOrigin,
+  setOfflineMode,
 } from './helpers/privacy.ts';
 
 /**
@@ -96,7 +97,7 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     const jpegWithExif = await makeSyntheticJpegWithExif(page);
     expect(jpegWithExif.toString('latin1')).toContain('PrivacyOne');
 
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.getByLabel('Choose image', { exact: true }).setInputFiles({
       name: 'street-photo.jpg',
       mimeType: 'image/jpeg',
       buffer: jpegWithExif,
@@ -107,13 +108,7 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     await expect(page.getByText('PrivacyOne')).toBeVisible();
 
     // Switch to offline Airplane Mode and run lossless metadata stripping
-    await context.setOffline(true);
-    await page.evaluate(() => {
-      if (navigator.onLine) {
-        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
-      }
-      window.dispatchEvent(new Event('offline'));
-    });
+    await setOfflineMode(context, page, true);
 
     await page.getByRole('button', { name: /strip metadata losslessly/i }).click();
     const downloadLink = page.getByRole('link', { name: /download street-photo-clean\.jpg/i });
@@ -130,7 +125,7 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     expect(cleanBytes.toString('latin1')).not.toContain('TestCam');
     expect(cleanBytes.toString('latin1')).not.toContain('PrivacyOne');
 
-    await context.setOffline(false);
+    await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
 
@@ -144,7 +139,7 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     await page.goto('/edit', { waitUntil: 'networkidle' });
     const jpegWithExif = await makeSyntheticJpegWithExif(page);
 
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.getByLabel('Choose image', { exact: true }).setInputFiles({
       name: 'screenshot.jpg',
       mimeType: 'image/jpeg',
       buffer: jpegWithExif,

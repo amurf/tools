@@ -1,3 +1,5 @@
+import { formatByteSize } from '@suite/core';
+
 export type OutputFormatChoice = 'keep' | 'jpeg' | 'png' | 'webp';
 export type ResolvedImageFormat = 'jpeg' | 'png' | 'webp';
 export type QualityPreset = 'small' | 'balanced' | 'high';
@@ -100,11 +102,7 @@ export function hasWebpSignature(bytes: Uint8Array): boolean {
   );
 }
 
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
+export const formatFileSize = formatByteSize;
 
 export function formatByteSavings(
   originalBytes: number,

@@ -2,10 +2,13 @@
 import '@suite/ui/styles/workbench.css';
 import { computed, nextTick, onMounted, ref, shallowRef, useId } from 'vue';
 import {
+  copyTextToClipboard,
   detectDeviceProfile,
   evaluateGuardrails,
+  formatByteSize,
   getToolById,
   LOCK_FRAGMENT_MAX_BYTES,
+  toExactArrayBuffer,
   type GuardrailWarning,
 } from '@suite/core';
 import {
@@ -107,18 +110,6 @@ const activeCopyableText = computed(() => {
   return mode.value === 'lock' ? lockedOutput.value : decryptedText.value;
 });
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  return copy.buffer;
-}
-
 function setMode(next: string): void {
   if (next === 'lock' || next === 'unlock') {
     mode.value = next;
@@ -207,7 +198,7 @@ async function handleLockText(): Promise<void> {
       lockedOutput.value = result.armoredBlock;
     } else {
       const origin = typeof window !== 'undefined' ? window.location.origin : 'https://suite.tld';
-      lockedOutput.value = `${origin}/lock#${result.base64url}`;
+      lockedOutput.value = `${origin}${tool.route}#${result.base64url}`;
     }
     session.markDirty();
   } catch (error: unknown) {
@@ -401,14 +392,8 @@ function handleClearWipe(): void {
 
 async function copyActiveResult(): Promise<void> {
   if (!activeCopyableText.value) return;
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(activeCopyableText.value);
-      toastMessage.value = 'Copied to clipboard.';
-    }
-  } catch {
-    toastMessage.value = 'Copy blocked by browser.';
-  }
+  const ok = await copyTextToClipboard(activeCopyableText.value);
+  toastMessage.value = ok ? 'Copied to clipboard.' : 'Copy blocked by browser.';
 }
 
 useKeyboardShortcuts(() => [
@@ -468,12 +453,54 @@ function applyHashPayload(): void {
   }
 }
 
+function handleGlobalPaste(event: ClipboardEvent): void {
+  const pastedText = event.clipboardData?.getData('text/plain') ?? '';
+  if (!pastedText) return;
+  const isArmoredOrLink =
+    pastedText.includes('-----BEGIN SUITE SECRET v1-----') || pastedText.includes(`${tool.route}#`);
+  if (!isArmoredOrLink) return;
+  const extracted = extractEncodedPayload(pastedText);
+  if (!extracted) return;
+
+  event.preventDefault();
+  targetKind.value = 'text';
+  mode.value = 'unlock';
+  unlockInput.value = pastedText.trim();
+  unlockPassphrase.value = '';
+  decryptedText.value = '';
+  errorMessage.value = '';
+  void nextTick().then(() => unlockPassphraseRef.value?.focus());
+}
+
+function handleGlobalDragOver(event: DragEvent): void {
+  if (targetKind.value === 'text') {
+    event.preventDefault();
+  }
+}
+
+function handleGlobalDrop(event: DragEvent): void {
+  if (targetKind.value !== 'text') return;
+  const dropped = event.dataTransfer?.files;
+  if (!dropped || dropped.length === 0) return;
+  const first = dropped[0];
+  if (first) {
+    event.preventDefault();
+    handleFilePicked([first]);
+  }
+}
+
 onMounted(() => {
   applyHashPayload();
   if (typeof window !== 'undefined') {
     window.addEventListener('hashchange', applyHashPayload);
+    window.addEventListener('paste', handleGlobalPaste);
+    window.addEventListener('dragover', handleGlobalDragOver);
+    window.addEventListener('drop', handleGlobalDrop);
     session.onCleanup(() => {
       window.removeEventListener('hashchange', applyHashPayload);
+      window.removeEventListener('paste', handleGlobalPaste);
+      window.removeEventListener('dragover', handleGlobalDragOver);
+      window.removeEventListener('drop', handleGlobalDrop);
     });
   }
 });
@@ -560,11 +587,7 @@ onMounted(() => {
           </template>
         </SuiteInput>
 
-        <ProcessingGuardrailStrip
-          :active="busy"
-          :status-label="statusLabel"
-          @cancel="handleCancelWork"
-        />
+        <ProcessingGuardrailStrip :active="busy" :status-label @cancel="handleCancelWork" />
 
         <div class="flex flex-wrap items-center gap-2 pt-1">
           <SuiteButton type="submit" variant="primary" :disabled="busy">
@@ -595,9 +618,12 @@ onMounted(() => {
             </span>
             <span class="font-mono text-xs text-ink-muted">AES-256-GCM · Argon2id</span>
           </div>
-          <pre
-            class="max-h-40 overflow-auto rounded border border-border bg-surface p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-ink"
-          ><code>{{ lockedOutput }}</code></pre>
+          <output
+            aria-label="Encrypted secret output"
+            class="block max-h-40 overflow-auto rounded border border-border bg-surface p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-ink"
+          >
+            {{ lockedOutput }}
+          </output>
           <ActionExportBar
             :copy-text="lockedOutput"
             :copy-label="lockedOutputKind === 'armored' ? 'Copy armored block' : 'Copy link'"
@@ -637,11 +663,7 @@ onMounted(() => {
           monospace
         />
 
-        <ProcessingGuardrailStrip
-          :active="busy"
-          :status-label="statusLabel"
-          @cancel="handleCancelWork"
-        />
+        <ProcessingGuardrailStrip :active="busy" :status-label @cancel="handleCancelWork" />
 
         <div class="flex flex-wrap items-center gap-2 pt-1">
           <SuiteButton type="submit" variant="primary" :disabled="busy">
@@ -663,9 +685,12 @@ onMounted(() => {
           class="space-y-3 rounded-md border border-border bg-surface-subtle p-4"
         >
           <span class="block text-xs font-medium text-success">Decrypted secret</span>
-          <pre
-            class="max-h-48 overflow-auto rounded border border-border bg-surface p-3 font-mono text-xs whitespace-pre-wrap text-ink"
-          ><code>{{ decryptedText }}</code></pre>
+          <output
+            aria-label="Decrypted secret output"
+            class="block max-h-48 overflow-auto rounded border border-border bg-surface p-3 font-mono text-xs whitespace-pre-wrap text-ink"
+          >
+            {{ decryptedText }}
+          </output>
           <ActionExportBar
             :copy-text="decryptedText"
             copy-label="Copy secret"
@@ -685,7 +710,7 @@ onMounted(() => {
         <FileDropzone
           :title="
             selectedFile
-              ? `${selectedFile.name} (${formatBytes(selectedFile.size)})`
+              ? `${selectedFile.name} (${formatByteSize(selectedFile.size)})`
               : mode === 'unlock'
                 ? 'Drop an encrypted .enc file'
                 : 'Drop any local file to encrypt'
@@ -704,7 +729,7 @@ onMounted(() => {
 
         <ProcessingGuardrailStrip
           :active="busy"
-          :status-label="statusLabel"
+          :status-label
           :warnings="fileGuardrailWarnings"
           :override-accepted="fileGuardrailAccepted"
           @cancel="handleCancelWork"
@@ -784,7 +809,7 @@ onMounted(() => {
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-medium text-success">File restored</span>
             <span class="font-mono text-xs text-ink-muted">
-              {{ decryptedFileName }} · {{ formatBytes(decryptedFileSize) }}
+              {{ decryptedFileName }} · {{ formatByteSize(decryptedFileSize) }}
             </span>
           </div>
           <ActionExportBar

@@ -5,6 +5,7 @@ import {
   attachPrivacyMonitors,
   readDownloadBuffer,
   requireBaseOrigin,
+  setOfflineMode,
 } from './helpers/privacy.ts';
 
 test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => {
@@ -19,7 +20,6 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     await page.goto('/lock', { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { level: 1, name: 'Secret Locker' })).toBeVisible();
 
-    // Wait for SW ready so offline verification works later
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW not active');
@@ -33,9 +33,9 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
 
     await page.getByRole('button', { name: 'Lock secret' }).click();
 
-    const codeBlock = page.locator('pre code').first();
-    await expect(codeBlock).toBeVisible({ timeout: 15_000 });
-    const shareUrl = (await codeBlock.textContent()) ?? '';
+    const encryptedOutput = page.getByLabel('Encrypted secret output');
+    await expect(encryptedOutput).toBeVisible({ timeout: 15_000 });
+    const shareUrl = (await encryptedOutput.textContent())?.trim() ?? '';
     expect(shareUrl).toContain('/lock#');
 
     // Open the #fragment URL directly -> lands in Unlock mode with passphrase auto-focused
@@ -73,29 +73,24 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     await page.getByRole('button', { name: 'Lock secret' }).click();
 
     await expect(page.getByText('Encrypted armored block')).toBeVisible({ timeout: 15_000 });
-    const armored = (await page.locator('pre code').first().textContent()) ?? '';
+    const armored = (await page.getByLabel('Encrypted secret output').textContent())?.trim() ?? '';
     expect(armored).toContain('-----BEGIN SUITE SECRET v1-----');
     expect(armored).toContain('-----END SUITE SECRET v1-----');
 
     // Airplane Mode offline Unlock round-trip (worker + chunks already cached!)
-    await context.setOffline(true);
-    await page.evaluate(() => {
-      if (navigator.onLine) {
-        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
-      }
-      window.dispatchEvent(new Event('offline'));
-    });
+    await setOfflineMode(context, page, true);
 
     await page.getByRole('radio', { name: 'Unlock' }).click();
     await page.getByLabel(/encrypted link or armored block/i).fill(armored);
     await page.getByLabel('Passphrase', { exact: true }).fill('offline-roundtrip-pass');
     await page.getByRole('button', { name: 'Unlock secret' }).click();
 
-    await expect(page.locator('pre code').first()).toContainText('Zero-cloud secret paragraph', {
-      timeout: 15_000,
-    });
+    await expect(page.getByLabel('Decrypted secret output')).toContainText(
+      'Zero-cloud secret paragraph',
+      { timeout: 15_000 },
+    );
 
-    await context.setOffline(false);
+    await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
 
@@ -120,7 +115,7 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     const originalContent = Buffer.from(
       'Top-secret local file payload 2026!\nBinary: \x00\x01\x02\xff',
     );
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.getByLabel('Choose file', { exact: true }).setInputFiles({
       name: 'tax-statement.txt',
       mimeType: 'text/plain',
       buffer: originalContent,
@@ -141,15 +136,9 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     expect(encBuffer.toString('latin1')).not.toContain('tax-statement.txt');
 
     // Switch to offline Airplane Mode, pick the .enc file -> auto-enters Unlock with passphrase focused
-    await context.setOffline(true);
-    await page.evaluate(() => {
-      if (navigator.onLine) {
-        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
-      }
-      window.dispatchEvent(new Event('offline'));
-    });
+    await setOfflineMode(context, page, true);
 
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.getByLabel('Replace file', { exact: true }).setInputFiles({
       name: 'tax-statement.txt.enc',
       mimeType: 'application/octet-stream',
       buffer: encBuffer,
@@ -175,7 +164,7 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     await page.getByRole('button', { name: 'Clear / Wipe' }).first().click();
     await expect(restoreLink).toHaveCount(0);
 
-    await context.setOffline(false);
+    await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
 });

@@ -5,5 +5,5 @@
 @source "../../../../packages/ui/src/components/QuietFooter.vue";
 @source "../../../../packages/ui/src/components/ShellLayout.vue";
 @source "../../../../packages/ui/src/components/StatusPill.vue";
-@source "../../../../packages/ui/src/components/ToolStubStage.vue";
+@source "../../../../packages/ui/src/components/ToolLazyLoader.vue";
 @import '@suite/ui/styles/tokens.css';

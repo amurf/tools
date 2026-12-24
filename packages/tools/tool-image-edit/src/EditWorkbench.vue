@@ -4,7 +4,9 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import {
   detectDeviceProfile,
   evaluateGuardrails,
+  formatByteSize,
   getToolById,
+  toExactArrayBuffer,
   type GuardrailWarning,
 } from '@suite/core';
 import {
@@ -33,6 +35,10 @@ import {
   normalizeRectFromPoints,
   pushHistory,
   redoHistory,
+  remapOperationsForCrop,
+  remapOperationsForFlipH,
+  remapOperationsForFlipV,
+  remapOperationsForRotate90,
   renderEditedCanvas,
   rotateClockwise,
   undoHistory,
@@ -79,6 +85,7 @@ const metadata = ref<InspectedMetadata | null>(null);
 const inspecting = ref(false);
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
+const canvasActivated = ref(false);
 const history = ref(createHistory<EditorStateSnapshot>(INITIAL_EDITOR_STATE));
 const activeTool = ref<EditToolMode>('redact-box');
 const markupColor = ref<string>(CURATED_MARKUP_COLORS[0]?.hex ?? '#dc2626');
@@ -120,12 +127,6 @@ const blockedByGuardrail = computed(
     Boolean(fatalGuardrailMessage.value) ||
     (guardrailWarnings.value.length > 0 && !guardrailAccepted.value),
 );
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
 
 function buildOutputFilename(original: string, extOverride?: 'png' | 'jpg'): string {
   const dot = original.lastIndexOf('.');
@@ -188,25 +189,31 @@ function handleRedo(): void {
 
 function handleRotate90(): void {
   if (!sourceImage.value) return;
+  canvasActivated.value = true;
   commitState({
     ...editorState.value,
     rotation: rotateClockwise(editorState.value.rotation),
+    operations: remapOperationsForRotate90(editorState.value.operations),
   });
 }
 
 function handleFlipH(): void {
   if (!sourceImage.value) return;
+  canvasActivated.value = true;
   commitState({
     ...editorState.value,
     flipH: !editorState.value.flipH,
+    operations: remapOperationsForFlipH(editorState.value.operations),
   });
 }
 
 function handleFlipV(): void {
   if (!sourceImage.value) return;
+  canvasActivated.value = true;
   commitState({
     ...editorState.value,
     flipV: !editorState.value.flipV,
+    operations: remapOperationsForFlipV(editorState.value.operations),
   });
 }
 
@@ -229,7 +236,7 @@ function handleApplyCrop(): void {
   commitState({
     ...editorState.value,
     crop: combined,
-    operations: [],
+    operations: remapOperationsForCrop(editorState.value.operations, rect),
   });
   activeTool.value = 'redact-box';
   toastMessage.value = 'Crop applied.';
@@ -273,9 +280,9 @@ function buildDraftFromPoints(
 ): CanvasOperation | null {
   const mode = activeTool.value;
   if (mode === 'crop' || mode === 'text') return null;
-  if (mode === 'arrow') {
+  if (mode === 'arrow' || mode === 'line') {
     return {
-      kind: 'arrow',
+      kind: mode,
       from: start,
       to: current,
       color: markupColor.value,
@@ -292,6 +299,36 @@ function buildDraftFromPoints(
     color: markupColor.value,
     thickness: markupThickness.value,
   };
+}
+
+function onStagePointerDown(event: PointerEvent): void {
+  if (blockedByGuardrail.value || !sourceImage.value) return;
+  if (!canvasActivated.value) {
+    const target = event.currentTarget;
+    const rect = target instanceof HTMLElement ? target.getBoundingClientRect() : null;
+    const initialPt =
+      rect && rect.width > 0 && rect.height > 0
+        ? {
+            x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+            y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+          }
+        : null;
+    canvasActivated.value = true;
+    void nextTick().then(() => {
+      redrawCanvas();
+      if (!initialPt) return;
+      if (activeTool.value === 'text') {
+        pendingTextPoint.value = initialPt;
+        return;
+      }
+      dragStart = initialPt;
+      if (activeTool.value === 'crop') {
+        draftCropRect.value = normalizeRectFromPoints(initialPt, initialPt);
+      }
+    });
+    return;
+  }
+  onCanvasPointerDown(event);
 }
 
 function onCanvasPointerDown(event: PointerEvent): void {
@@ -351,9 +388,9 @@ function onCanvasPointerUp(event: PointerEvent): void {
   }
 
   const isTiny =
-    finalOp.kind === 'arrow'
+    'from' in finalOp
       ? Math.hypot(finalOp.to.x - finalOp.from.x, finalOp.to.y - finalOp.from.y) < 0.01
-      : finalOp.kind === 'text'
+      : 'at' in finalOp
         ? false
         : finalOp.rect.width < 0.01 && finalOp.rect.height < 0.01;
 
@@ -391,6 +428,8 @@ async function handleFilesPicked(files: File[]): Promise<void> {
   sourceImage.value = img;
   naturalWidth.value = img.naturalWidth;
   naturalHeight.value = img.naturalHeight;
+  canvasWidth.value = img.naturalWidth;
+  canvasHeight.value = img.naturalHeight;
 
   const device = detectDeviceProfile();
   const check = evaluateGuardrails({
@@ -407,9 +446,6 @@ async function handleFilesPicked(files: File[]): Promise<void> {
     fatalGuardrailMessage.value = 'Image exceeds the 50 MB limit.';
   }
 
-  await nextTick();
-  redrawCanvas();
-
   inspecting.value = true;
   try {
     metadata.value = await inspectImageMetadata(file);
@@ -421,14 +457,21 @@ async function handleFilesPicked(files: File[]): Promise<void> {
 }
 
 async function renderCanvasToBlob(format: 'png' | 'jpeg'): Promise<Blob> {
+  if (!canvasActivated.value) {
+    canvasActivated.value = true;
+    await nextTick();
+  }
   const canvas = canvasRef.value;
-  if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
+  if (!canvas) {
     throw new Error('Canvas is empty.');
   }
   // Ensure crop overlay is NOT baked into export
   const savedDraftCrop = draftCropRect.value;
   draftCropRect.value = null;
   redrawCanvas();
+  if (canvas.width <= 0 || canvas.height <= 0) {
+    throw new Error('Canvas is empty.');
+  }
   try {
     const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
     return await new Promise<Blob>((resolve, reject) => {
@@ -460,10 +503,8 @@ async function handleExport(): Promise<void> {
       // Zero visual edits: bypass Canvas completely and run lossless binary metadata stripper!
       const raw = new Uint8Array(await file.arrayBuffer());
       const stripped = stripImageMetadataLossless(raw);
-      const exactCopy = new Uint8Array(stripped.bytes.byteLength);
-      exactCopy.set(stripped.bytes);
       const mime = file.type || 'application/octet-stream';
-      const blob = new Blob([exactCopy.buffer], { type: mime });
+      const blob = new Blob([toExactArrayBuffer(stripped.bytes)], { type: mime });
       const outName = buildOutputFilename(file.name);
 
       exportedUrl.value = session.urls.create(blob);
@@ -471,7 +512,7 @@ async function handleExport(): Promise<void> {
       exportedFile.value = new File([blob], outName, { type: mime });
       exportSummary.value =
         stripped.strippedBytes > 0
-          ? `Losslessly removed ${formatSize(stripped.strippedBytes)} (${stripped.strippedSegments.join(', ')}) — pixels untouched.`
+          ? `Losslessly removed ${formatByteSize(stripped.strippedBytes)} (${stripped.strippedSegments.join(', ')}) — pixels untouched.`
           : 'No removable EXIF/XMP/text chunks detected — verified clean without re-encoding.';
       toastMessage.value = 'Metadata stripped losslessly.';
       return;
@@ -483,7 +524,7 @@ async function handleExport(): Promise<void> {
     exportedUrl.value = session.urls.create(blob);
     exportedName.value = outName;
     exportedFile.value = new File([blob], outName, { type: blob.type });
-    exportSummary.value = `Exported ${exportFormat.value.toUpperCase()} (${canvasWidth.value}×${canvasHeight.value} px, ${formatSize(blob.size)}) with all metadata stripped.`;
+    exportSummary.value = `Exported ${exportFormat.value.toUpperCase()} (${canvasWidth.value}×${canvasHeight.value} px, ${formatByteSize(blob.size)}) with all metadata stripped.`;
     session.markClean();
     toastMessage.value = `Export ready (${outName}).`;
   } catch {
@@ -531,6 +572,7 @@ function handleReset(): void {
   }
   sourceFile.value = null;
   sourceImage.value = null;
+  canvasActivated.value = false;
   naturalWidth.value = 0;
   naturalHeight.value = 0;
   canvasWidth.value = 0;
@@ -552,8 +594,10 @@ function handleReset(): void {
   session.markClean();
 }
 
-watch(editorState, () => {
-  redrawCanvas();
+watch([editorState, canvasActivated], () => {
+  if (canvasActivated.value) {
+    void nextTick().then(() => redrawCanvas());
+  }
 });
 
 onBeforeUnmount(() => {
@@ -719,7 +763,7 @@ useKeyboardShortcuts(() => [
           {{ tool.name }}
         </h1>
         <p class="mt-0.5 font-mono text-xs text-ink-secondary">
-          {{ sourceFile.name }} · {{ formatSize(sourceFile.size) }}
+          {{ sourceFile.name }} · {{ formatByteSize(sourceFile.size) }}
           <span v-if="canvasWidth > 0"> · {{ canvasWidth }}×{{ canvasHeight }} px</span>
           <span v-if="scaledForMobile && hasVisualEdits" class="text-warning">
             · Scaled for mobile memory
@@ -824,6 +868,13 @@ useKeyboardShortcuts(() => [
         Arrow
       </SuiteButton>
       <SuiteButton
+        :variant="activeTool === 'line' ? 'primary' : 'ghost'"
+        compact
+        @click="activeTool = 'line'"
+      >
+        Line
+      </SuiteButton>
+      <SuiteButton
         :variant="activeTool === 'text' ? 'primary' : 'ghost'"
         compact
         shortcut="T"
@@ -913,11 +964,22 @@ useKeyboardShortcuts(() => [
           class="suite-checker-backdrop flex min-h-72 flex-1 items-center justify-center overflow-auto rounded-lg border border-border p-4"
         >
           <canvas
+            v-if="canvasActivated"
             ref="canvasRef"
             role="img"
             :aria-label="`Editable canvas for ${sourceFile.name}`"
             class="max-h-[58dvh] max-w-full cursor-crosshair touch-none rounded border border-border/60 bg-transparent"
             @pointerdown="onCanvasPointerDown"
+            @pointermove="onCanvasPointerMove"
+            @pointerup="onCanvasPointerUp"
+          />
+          <img
+            v-else
+            :src="previewUrl"
+            :alt="`Editable canvas for ${sourceFile.name}`"
+            draggable="false"
+            class="max-h-[58dvh] max-w-full cursor-crosshair touch-none rounded border border-border/60 object-contain select-none"
+            @pointerdown="onStagePointerDown"
             @pointermove="onCanvasPointerMove"
             @pointerup="onCanvasPointerUp"
           />

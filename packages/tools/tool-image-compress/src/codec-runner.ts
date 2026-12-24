@@ -1,6 +1,8 @@
 import {
   createEphemeralWorkerRunner,
+  evaluateGuardrails,
   WorkerRunnerError,
+  type DeviceProfile,
   type EphemeralWorkerRunner,
 } from '@suite/core';
 import {
@@ -11,10 +13,20 @@ import {
 } from './compress-utils.ts';
 
 export class ImageCompressError extends Error {
-  readonly code: 'DECODE_FAILED' | 'WASM_UNAVAILABLE' | 'ENCODE_FAILED' | 'CANCELLED';
+  readonly code:
+    | 'DECODE_FAILED'
+    | 'CANVAS_LIMIT_EXCEEDED'
+    | 'WASM_UNAVAILABLE'
+    | 'ENCODE_FAILED'
+    | 'CANCELLED';
 
   constructor(
-    code: 'DECODE_FAILED' | 'WASM_UNAVAILABLE' | 'ENCODE_FAILED' | 'CANCELLED',
+    code:
+      | 'DECODE_FAILED'
+      | 'CANVAS_LIMIT_EXCEEDED'
+      | 'WASM_UNAVAILABLE'
+      | 'ENCODE_FAILED'
+      | 'CANCELLED',
     message: string,
   ) {
     super(message);
@@ -79,6 +91,7 @@ export async function decodeImageToRgba(
   file: File,
   maxWidth?: number | null,
   maxHeight?: number | null,
+  device?: DeviceProfile,
 ): Promise<DecodedImageInfo> {
   const img = await decodeFileToImageElement(file);
   const naturalWidth = img.naturalWidth;
@@ -93,6 +106,22 @@ export async function decodeImageToRgba(
     maxWidth,
     maxHeight,
   );
+
+  // Enforce iOS Safari 16 MP Canvas limit BEFORE allocating the Canvas backing store.
+  if (device) {
+    const pixelCheck = evaluateGuardrails({
+      toolId: 'compress',
+      device,
+      imageWidth: width,
+      imageHeight: height,
+    });
+    if (pixelCheck.fatalFlags.exceedsIosCanvasLimit) {
+      throw new ImageCompressError(
+        'CANVAS_LIMIT_EXCEEDED',
+        'Image exceeds iOS Safari 16 MP Canvas limit. Set a max width or height (e.g., 4096 px) to optimize safely.',
+      );
+    }
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = width;

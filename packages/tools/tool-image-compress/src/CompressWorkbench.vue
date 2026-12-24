@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import '@suite/ui/styles/workbench.css';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -109,6 +109,7 @@ const zipDownloadUrl = ref('');
 
 let cancelRequested = false;
 let itemSeq = 0;
+let qualityDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 const activeItem = computed(() => items.value[activeIndex.value] ?? null);
 const completedItems = computed(() =>
@@ -255,6 +256,7 @@ async function compressAllItems(): Promise<void> {
   const device = detectDeviceProfile();
   const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
   const total = items.value.length;
+  let currentFormatLabel = 'IMAGE';
 
   try {
     for (let i = 0; i < total; i++) {
@@ -267,22 +269,9 @@ async function compressAllItems(): Promise<void> {
       statusLabel.value = `Optimizing ${i + 1} of ${total}…`;
 
       const targetFormat = resolveOutputFormat(formatChoice.value, item.file.type);
-      const decoded = await decodeImageToRgba(item.file, maxWidth, maxHeight);
+      currentFormatLabel = targetFormat.toUpperCase();
+      const decoded = await decodeImageToRgba(item.file, maxWidth, maxHeight, device);
       if (cancelRequested) break;
-
-      const pixelCheck = evaluateGuardrails({
-        toolId: 'compress',
-        device,
-        imageWidth: decoded.targetWidth,
-        imageHeight: decoded.targetHeight,
-      });
-      if (pixelCheck.fatalFlags.exceedsIosCanvasLimit) {
-        fatalGuardrailMessage.value =
-          'Image exceeds iOS Safari 16 MP Canvas limit. Set a max width or height (e.g., 4096 px) to optimize safely.';
-        item.status = 'error';
-        item.errorMessage = fatalGuardrailMessage.value;
-        break;
-      }
 
       const encoded = await codecRunner.encode({
         rgba: decoded.rgba,
@@ -324,15 +313,15 @@ async function compressAllItems(): Promise<void> {
       if (error.code === 'CANCELLED') {
         return;
       }
+      if (error.code === 'CANVAS_LIMIT_EXCEEDED') {
+        fatalGuardrailMessage.value = error.message;
+        return;
+      }
       if (error.code === 'WASM_UNAVAILABLE') {
-        const target = resolveOutputFormat(
-          formatChoice.value,
-          activeItem.value?.file.type ?? 'image/jpeg',
-        );
-        if (!unavailableOfflineFormats.value.includes(target.toUpperCase())) {
+        if (!unavailableOfflineFormats.value.includes(currentFormatLabel)) {
           unavailableOfflineFormats.value = [
             ...unavailableOfflineFormats.value,
-            target.toUpperCase(),
+            currentFormatLabel,
           ];
         }
       }
@@ -416,6 +405,18 @@ function triggerActiveDownload(): void {
   if (!item?.outputUrl || !downloadAnchorRef.value) return;
   downloadAnchorRef.value.click();
 }
+
+watch(quality, () => {
+  if (items.value.length === 0 || blockedByGuardrail.value) return;
+  if (qualityDebounceTimer !== null) clearTimeout(qualityDebounceTimer);
+  qualityDebounceTimer = setTimeout(() => {
+    void compressAllItems();
+  }, 180);
+});
+
+onBeforeUnmount(() => {
+  if (qualityDebounceTimer !== null) clearTimeout(qualityDebounceTimer);
+});
 
 useKeyboardShortcuts(() => [
   {
@@ -528,7 +529,7 @@ useKeyboardShortcuts(() => [
 
     <ProcessingGuardrailStrip
       :active="processing"
-      :status-label="statusLabel"
+      :status-label
       :progress="processingProgress"
       :warnings="guardrailWarnings"
       :override-accepted="guardrailAccepted"

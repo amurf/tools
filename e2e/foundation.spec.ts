@@ -9,6 +9,7 @@ import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
   requireBaseOrigin,
+  setOfflineMode,
 } from './helpers/privacy.ts';
 
 test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
@@ -205,14 +206,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
 
     // Switch to Airplane Mode (offline)
-    await context.setOffline(true);
-    // Ensure offline event is observed even if WebKit does not auto-fire window offline on setOffline
-    await page.evaluate(() => {
-      if (navigator.onLine) {
-        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
-      }
-      window.dispatchEvent(new Event('offline'));
-    });
+    await setOfflineMode(context, page, true);
 
     await expect(offlinePill).toBeVisible();
     await expect(offlinePill).toContainText('Offline · Ready');
@@ -231,11 +225,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Suite' })).toBeVisible();
 
     // Restore online status
-    await context.setOffline(false);
-    await page.evaluate(() => {
-      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
-      window.dispatchEvent(new Event('online'));
-    });
+    await setOfflineMode(context, page, false);
     await expect(offlinePill).toHaveCount(0);
 
     await assertZeroStorageAndNoInlineScripts(page, record);

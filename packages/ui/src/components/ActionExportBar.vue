@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
+import { copyTextToClipboard } from '@suite/core';
 import SuiteButton from './SuiteButton.vue';
 
 const {
@@ -50,25 +51,15 @@ const canShareFile = computed(() => {
 
 async function handleCopy(): Promise<void> {
   if (!copyText) return;
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(copyText);
-    } else if (typeof document !== 'undefined') {
-      const textarea = document.createElement('textarea');
-      textarea.value = copyText;
-      textarea.setAttribute('readonly', '');
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-    }
+  const ok = await copyTextToClipboard(copyText);
+  if (ok) {
     copied.value = true;
     emit('copied');
     if (resetTimer !== null) clearTimeout(resetTimer);
     resetTimer = setTimeout(() => {
       copied.value = false;
     }, 1800);
-  } catch {
+  } else {
     emit('copyError');
   }
 }
