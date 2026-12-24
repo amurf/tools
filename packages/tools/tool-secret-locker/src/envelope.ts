@@ -390,6 +390,94 @@ export async function encryptTextSecret(
   };
 }
 
+export interface EncryptedFileResult {
+  readonly bytes: Uint8Array;
+  readonly outputFilename: string;
+}
+
+export interface DecryptedFileResult {
+  readonly filename: string;
+  readonly mime: string;
+  readonly bytes: Uint8Array;
+}
+
+function packFilePayload(filename: string, mime: string, content: Uint8Array): Uint8Array {
+  const safeName = filename.trim() || 'unlocked-file';
+  const nameBytes = textEncoder.encode(safeName);
+  const mimeBytes = textEncoder.encode(mime.trim() || 'application/octet-stream');
+  if (nameBytes.byteLength > 0xffff || mimeBytes.byteLength > 0xffff) {
+    throw new SecretLockerError('INVALID_ENVELOPE', 'File metadata header is too large.');
+  }
+
+  const packed = new Uint8Array(
+    4 + nameBytes.byteLength + mimeBytes.byteLength + content.byteLength,
+  );
+  const view = new DataView(packed.buffer);
+  view.setUint16(0, nameBytes.byteLength, false);
+  packed.set(nameBytes, 2);
+  const mimeOffset = 2 + nameBytes.byteLength;
+  view.setUint16(mimeOffset, mimeBytes.byteLength, false);
+  packed.set(mimeBytes, mimeOffset + 2);
+  packed.set(content, mimeOffset + 2 + mimeBytes.byteLength);
+  return packed;
+}
+
+function unpackFilePayload(packed: Uint8Array): DecryptedFileResult {
+  if (packed.byteLength < 4) {
+    throw new SecretLockerError('INVALID_ENVELOPE', 'Encrypted file metadata is truncated.');
+  }
+  const view = new DataView(packed.buffer, packed.byteOffset, packed.byteLength);
+  const nameLen = view.getUint16(0, false);
+  const mimeLenOffset = 2 + nameLen;
+  if (mimeLenOffset + 2 > packed.byteLength) {
+    throw new SecretLockerError('INVALID_ENVELOPE', 'Encrypted filename header is corrupted.');
+  }
+  const mimeLen = view.getUint16(mimeLenOffset, false);
+  const dataOffset = mimeLenOffset + 2 + mimeLen;
+  if (dataOffset > packed.byteLength) {
+    throw new SecretLockerError('INVALID_ENVELOPE', 'Encrypted MIME header is corrupted.');
+  }
+
+  try {
+    const filename = textDecoder.decode(packed.subarray(2, 2 + nameLen)) || 'unlocked-file';
+    const mime =
+      textDecoder.decode(packed.subarray(mimeLenOffset + 2, dataOffset)) ||
+      'application/octet-stream';
+    const bytes = packed.slice(dataOffset);
+    return { filename, mime, bytes };
+  } catch {
+    throw new SecretLockerError('INVALID_ENVELOPE', 'Encrypted file metadata is not valid UTF-8.');
+  }
+}
+
+export async function encryptFileSecret(
+  file: { readonly name: string; readonly mime: string; readonly bytes: Uint8Array },
+  passphrase: string,
+  deriveKey: KeyDeriver,
+  argon2: Argon2Params = DEFAULT_ARGON2_PARAMS,
+): Promise<EncryptedFileResult> {
+  const inner = packFilePayload(file.name, file.mime, file.bytes);
+  const bytes = await sealBinaryEnvelope(ENVELOPE_KIND_FILE, inner, passphrase, deriveKey, argon2);
+  const safeBase = file.name.trim() || 'secret';
+  const outputFilename = safeBase.toLowerCase().endsWith('.enc') ? safeBase : `${safeBase}.enc`;
+  return { bytes, outputFilename };
+}
+
+export async function decryptFileSecret(
+  envelopeBytes: Uint8Array,
+  passphrase: string,
+  deriveKey: KeyDeriver,
+): Promise<DecryptedFileResult> {
+  const { header, payload } = await openBinaryEnvelope(envelopeBytes, passphrase, deriveKey);
+  if (header.kind !== ENVELOPE_KIND_FILE) {
+    throw new SecretLockerError(
+      'WRONG_KIND',
+      'This payload is a text secret, not an encrypted .enc file.',
+    );
+  }
+  return unpackFilePayload(payload);
+}
+
 export async function decryptTextSecret(
   encodedOrArmored: string,
   passphrase: string,

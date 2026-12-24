@@ -1,4 +1,14 @@
-import { expect, type Page } from '@playwright/test';
+import type { Buffer } from 'node:buffer';
+import { readFile } from 'node:fs/promises';
+import { expect, type Download, type Page } from '@playwright/test';
+
+export async function readDownloadBuffer(download: Download): Promise<Buffer> {
+  const filePath = await download.path();
+  if (!filePath) {
+    throw new Error(`Download ${download.suggestedFilename()} failed to produce a file path`);
+  }
+  return readFile(filePath);
+}
 
 declare global {
   interface Window {

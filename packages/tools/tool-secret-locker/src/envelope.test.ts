@@ -5,7 +5,9 @@ import {
   ARMOR_END,
   base64UrlToBytes,
   bytesToBase64Url,
+  decryptFileSecret,
   decryptTextSecret,
+  encryptFileSecret,
   encryptTextSecret,
   ENVELOPE_HEADER_BYTES,
   extractEncodedPayload,
@@ -114,5 +116,49 @@ describe('Secret Locker version = 1 text envelope', () => {
     ).rejects.toMatchObject({
       code: 'WRONG_PASSPHRASE',
     });
+  });
+});
+
+describe('Secret Locker version = 1 encrypted .enc file envelope', () => {
+  it('round-trips arbitrary binary bytes and encrypts the original filename inside AES-256-GCM', async () => {
+    const originalBytes = new Uint8Array([0, 1, 2, 3, 255, 128, 64, 42, 99, 100]);
+    const originalName = 'confidential-passport-2026.pdf';
+
+    const locked = await encryptFileSecret(
+      { name: originalName, mime: 'application/pdf', bytes: originalBytes },
+      'file-passphrase-99',
+      realArgon2Deriver,
+      TEST_ARGON2,
+    );
+
+    expect(locked.outputFilename).toBe('confidential-passport-2026.pdf.enc');
+    // Original filename must NOT appear in plaintext inside the encrypted .enc envelope
+    const rawLatin1 = new TextDecoder('latin1').decode(locked.bytes);
+    expect(rawLatin1).not.toContain('confidential-passport');
+
+    const unlocked = await decryptFileSecret(locked.bytes, 'file-passphrase-99', realArgon2Deriver);
+    expect(unlocked.filename).toBe(originalName);
+    expect(unlocked.mime).toBe('application/pdf');
+    expect(Array.from(unlocked.bytes)).toEqual(Array.from(originalBytes));
+  });
+
+  it('rejects wrong passphrases and tampered .enc file payloads', async () => {
+    const locked = await encryptFileSecret(
+      { name: 'notes.txt', mime: 'text/plain', bytes: new TextEncoder().encode('hello world') },
+      'right-file-pass',
+      realArgon2Deriver,
+      TEST_ARGON2,
+    );
+
+    await expect(
+      decryptFileSecret(locked.bytes, 'wrong-file-pass', realArgon2Deriver),
+    ).rejects.toMatchObject({ code: 'WRONG_PASSPHRASE' });
+
+    const tampered = new Uint8Array(locked.bytes);
+    const idx = tampered.byteLength - 3;
+    tampered[idx] = (tampered[idx] ?? 0) ^ 0x55;
+    await expect(
+      decryptFileSecret(tampered, 'right-file-pass', realArgon2Deriver),
+    ).rejects.toMatchObject({ code: 'WRONG_PASSPHRASE' });
   });
 });
