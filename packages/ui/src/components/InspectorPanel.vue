@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue';
+import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 
 const {
   title = 'Controls',
@@ -16,11 +16,23 @@ const emit = defineEmits<{
 }>();
 
 const sheetHeadingId = useId();
+const dialogRef = ref<HTMLDialogElement | null>(null);
 const collapsed = ref(false);
 let touchStartY = 0;
 
 function closeMobileSheet(): void {
   emit('update:mobileOpen', false);
+}
+
+function onDialogCancel(event: Event): void {
+  event.preventDefault();
+  closeMobileSheet();
+}
+
+function onDialogClick(event: MouseEvent): void {
+  if (event.target === dialogRef.value) {
+    closeMobileSheet();
+  }
 }
 
 function onTouchStart(event: TouchEvent): void {
@@ -33,6 +45,30 @@ function onTouchEnd(event: TouchEvent): void {
     closeMobileSheet();
   }
 }
+
+watch(
+  () => mobileOpen,
+  async (open) => {
+    await nextTick();
+    const dialog = dialogRef.value;
+    if (!dialog) return;
+    if (open) {
+      if (!dialog.open && typeof dialog.showModal === 'function') {
+        dialog.showModal();
+      }
+    } else if (dialog.open && typeof dialog.close === 'function') {
+      dialog.close();
+    }
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(() => {
+  const dialog = dialogRef.value;
+  if (dialog?.open && typeof dialog.close === 'function') {
+    dialog.close();
+  }
+});
 </script>
 
 <template>
@@ -62,22 +98,16 @@ function onTouchEnd(event: TouchEvent): void {
     </div>
   </aside>
 
-  <!-- Mobile swipe-dismissible bottom sheet -->
-  <div v-if="mobileOpen" class="fixed inset-0 z-40 flex flex-col justify-end md:hidden">
-    <button
-      type="button"
-      aria-label="Dismiss controls sheet"
-      class="flex-1 bg-canvas/70 cursor-default"
-      @click="closeMobileSheet"
-    />
-    <div
-      role="dialog"
-      aria-modal="true"
-      :aria-labelledby="sheetHeadingId"
-      class="max-h-[82dvh] overflow-y-auto rounded-t-xl border-t border-border-strong bg-surface p-5 pb-8"
-      @touchstart.passive="onTouchStart"
-      @touchend.passive="onTouchEnd"
-    >
+  <!-- Mobile swipe-dismissible bottom sheet via native modal <dialog> (focus trap, inert backdrop, Esc) -->
+  <dialog
+    v-if="mobileOpen"
+    ref="dialogRef"
+    :aria-labelledby="sheetHeadingId"
+    class="fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none max-h-[82dvh] overflow-y-auto rounded-t-xl border-t border-border-strong bg-surface p-0 text-ink backdrop:bg-canvas/70 md:hidden"
+    @cancel="onDialogCancel"
+    @click="onDialogClick"
+  >
+    <div class="p-5 pb-8" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd">
       <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-border-strong" aria-hidden="true" />
       <div class="flex items-center justify-between gap-2 border-b border-border pb-3">
         <h2 :id="sheetHeadingId" class="text-sm font-medium text-ink">
@@ -95,5 +125,5 @@ function onTouchEnd(event: TouchEvent): void {
         <slot />
       </div>
     </div>
-  </div>
+  </dialog>
 </template>

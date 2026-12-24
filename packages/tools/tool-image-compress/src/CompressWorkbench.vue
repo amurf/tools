@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
+  formatByteSize,
   getToolById,
   type GuardrailWarning,
 } from '@suite/core';
@@ -30,7 +31,6 @@ import { createImageCodecRunner, decodeImageToRgba, ImageCompressError } from '.
 import {
   buildCompressedFilename,
   formatByteSavings,
-  formatFileSize,
   makeUniqueZipNames,
   QUALITY_PRESET_VALUES,
   resolveOutputFormat,
@@ -392,6 +392,7 @@ async function handleDownloadAllZip(): Promise<void> {
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
+    session.markClean();
     toastMessage.value = `Downloaded ${ready.length} images as ZIP.`;
   } catch {
     errorMessage.value = 'Could not assemble ZIP archive. Retry or download images individually.';
@@ -404,6 +405,7 @@ function triggerActiveDownload(): void {
   const item = activeItem.value;
   if (!item?.outputUrl || !downloadAnchorRef.value) return;
   downloadAnchorRef.value.click();
+  session.markClean();
 }
 
 watch(quality, () => {
@@ -492,9 +494,9 @@ useKeyboardShortcuts(() => [
           {{ tool.name }}
         </h1>
         <p v-if="activeItem" class="mt-0.5 font-mono text-xs text-ink-secondary">
-          {{ activeItem.file.name }} · {{ formatFileSize(activeItem.file.size) }}
+          {{ activeItem.file.name }} · {{ formatByteSize(activeItem.file.size) }}
           <template v-if="activeItem.outputBytes > 0">
-            → {{ formatFileSize(activeItem.outputBytes) }}
+            → {{ formatByteSize(activeItem.outputBytes) }}
             <span
               v-if="activeSavings"
               :class="activeSavings.saved ? 'text-success font-medium' : 'text-ink-muted'"
@@ -503,8 +505,8 @@ useKeyboardShortcuts(() => [
             </span>
           </template>
           <template v-if="totalSavings">
-            · Batch ({{ items.length }}): {{ formatFileSize(totalOriginalBytes) }} →
-            {{ formatFileSize(totalOutputBytes) }} ({{ totalSavings.label }})
+            · Batch ({{ items.length }}): {{ formatByteSize(totalOriginalBytes) }} →
+            {{ formatByteSize(totalOutputBytes) }} ({{ totalSavings.label }})
           </template>
         </p>
       </div>
@@ -611,8 +613,8 @@ useKeyboardShortcuts(() => [
             <div class="mt-0.5 font-mono text-[11px] text-ink-muted">
               {{
                 item.outputBytes > 0
-                  ? `${formatFileSize(item.file.size)} → ${formatFileSize(item.outputBytes)}`
-                  : formatFileSize(item.file.size)
+                  ? `${formatByteSize(item.file.size)} → ${formatByteSize(item.outputBytes)}`
+                  : formatByteSize(item.file.size)
               }}
             </div>
           </button>
@@ -629,6 +631,8 @@ useKeyboardShortcuts(() => [
             :share-file="activeItem?.outputFile ?? null"
             clear-label="Clear all"
             :disabled="processing"
+            @downloaded="session.markClean()"
+            @shared="session.markClean()"
             @clear="handleClearAll"
           >
             <SuiteButton

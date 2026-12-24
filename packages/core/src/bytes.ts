@@ -29,3 +29,46 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Loads an HTMLImageElement from an object URL or data URL, resolving to null on decode error.
+ */
+export function loadHtmlImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.addEventListener('load', () => resolve(img), { once: true });
+    img.addEventListener('error', () => resolve(null), { once: true });
+    img.src = src;
+  });
+}
+
+export type QuarterTurnDegrees = 0 | 90 | 180 | 270;
+
+export interface NormalizedBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Advances a clockwise quarter-turn rotation by 90 degrees.
+ */
+export function rotateClockwise90(rotation: QuarterTurnDegrees): QuarterTurnDegrees {
+  if (rotation === 0) return 90;
+  if (rotation === 90) return 180;
+  if (rotation === 180) return 270;
+  return 0;
+}
+
+/**
+ * Rotates a normalized (0..1) box 90 degrees clockwise.
+ */
+export function rotateNormalizedBox90(box: NormalizedBox): NormalizedBox {
+  return {
+    x: Math.max(0, 1 - (box.y + box.height)),
+    y: box.x,
+    width: box.height,
+    height: box.width,
+  };
+}

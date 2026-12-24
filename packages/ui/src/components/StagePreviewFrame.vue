@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
+import { loadHtmlImage } from '@suite/core';
 import { isEditableTarget } from '../composables/useKeyboardShortcuts.ts';
 
 const {
@@ -31,12 +32,7 @@ let processedImg: HTMLImageElement | null = null;
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   if (!src || typeof Image === 'undefined') return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.addEventListener('load', () => resolve(img), { once: true });
-    img.addEventListener('error', () => resolve(null), { once: true });
-    img.src = src;
-  });
+  return loadHtmlImage(src);
 }
 
 function drawCompareCanvas(): void {

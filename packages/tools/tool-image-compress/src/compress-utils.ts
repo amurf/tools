@@ -1,5 +1,3 @@
-import { formatByteSize } from '@suite/core';
-
 export type OutputFormatChoice = 'keep' | 'jpeg' | 'png' | 'webp';
 export type ResolvedImageFormat = 'jpeg' | 'png' | 'webp';
 export type QualityPreset = 'small' | 'balanced' | 'high';
@@ -101,8 +99,6 @@ export function hasWebpSignature(bytes: Uint8Array): boolean {
     bytes[11] === 0x50
   );
 }
-
-export const formatFileSize = formatByteSize;
 
 export function formatByteSavings(
   originalBytes: number,

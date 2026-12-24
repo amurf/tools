@@ -1,6 +1,8 @@
 import {
   createEphemeralWorkerRunner,
   evaluateGuardrails,
+  loadHtmlImage,
+  toExactArrayBuffer,
   WorkerRunnerError,
   type DeviceProfile,
   type EphemeralWorkerRunner,
@@ -70,14 +72,11 @@ function parseUint8Array(raw: unknown): Uint8Array {
 async function decodeFileToImageElement(file: File): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(file);
   try {
-    return await new Promise<HTMLImageElement>((resolve, reject) => {
-      const img = new Image();
-      img.addEventListener('load', () => resolve(img), { once: true });
-      img.addEventListener('error', () => reject(new Error('Could not decode image file.')), {
-        once: true,
-      });
-      img.src = url;
-    });
+    const img = await loadHtmlImage(url);
+    if (!img) {
+      throw new Error('Could not decode image file.');
+    }
+    return img;
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -245,9 +244,7 @@ export function createImageCodecRunner(): ImageCodecRunner {
       }
 
       const mime = formatToMime(options.format);
-      const exactBuf = new Uint8Array(bytes.byteLength);
-      exactBuf.set(bytes);
-      const blob = new Blob([exactBuf.buffer], { type: mime });
+      const blob = new Blob([toExactArrayBuffer(bytes)], { type: mime });
       if (blob.type !== mime) {
         throw new ImageCompressError('ENCODE_FAILED', `Unexpected output MIME type: ${blob.type}`);
       }
