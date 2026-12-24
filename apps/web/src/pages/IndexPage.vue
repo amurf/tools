@@ -60,6 +60,10 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
     summary: 'Stitch screenshots, build photo grids, or print ID front/back sheets.',
     iconPath: 'M3 2.5h10v4.5H3zM3 9h10v4.5H3z',
   },
+  scan: {
+    summary: 'Dewarp document photos, clean scan shadows, and export multi-page PDFs.',
+    iconPath: 'M3 5.5V3h2.5M10.5 3H13v2.5M13 10.5V13h-2.5M5.5 13H3v-2.5M4.5 8h7',
+  },
   lock: {
     summary:
       'Encrypt text into zero-server #fragment links or lock any file into an encrypted .enc archive.',
