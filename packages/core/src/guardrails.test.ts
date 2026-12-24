@@ -46,6 +46,16 @@ describe('guardrail policy evaluator', () => {
       pageCount: 151,
     });
     expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['PDF_SIZE', 'PDF_PAGES']);
+
+    // /sign mirrors PDF mobile/desktop size and page ceilings
+    const signMobileWarn = evaluateGuardrails({
+      toolId: 'sign',
+      device: mobileIos,
+      totalBytes: 26 * BYTES_PER_MB,
+      pageCount: 41,
+    });
+    expect(signMobileWarn.softWarnings.map((w) => w.code)).toEqual(['PDF_SIZE', 'PDF_PAGES']);
+    expect(signMobileWarn.canProceedWithOverride).toBe(true);
   });
 
   it('enforces Image Compress mobile (>20 images / >50 MB), desktop (>50 images / >250 MB), and iOS 16 MP canvas guard', () => {
