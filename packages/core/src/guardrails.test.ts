@@ -417,4 +417,54 @@ describe('guardrail policy evaluator', () => {
     ]);
     expect(desktopWarn.canProceedWithOverride).toBe(true);
   });
+
+  it('enforces PDF Size Compressor mobile (>25 MB / >40 pages / >5 files) and desktop (>100 MB / >150 pages / >20 files) soft thresholds', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'pdf-compress',
+        device: mobileIos,
+        totalBytes: 25 * BYTES_PER_MB,
+        pageCount: 40,
+        fileCount: 5,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'pdf-compress',
+      device: mobileIos,
+      totalBytes: 26 * BYTES_PER_MB,
+      pageCount: 41,
+      fileCount: 6,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual([
+      'PDF_SIZE',
+      'PDF_PAGES',
+      'PDF_COMPRESS_COUNT',
+    ]);
+    expect(mobileWarn.canProceedWithOverride).toBe(true);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'pdf-compress',
+        device: desktop,
+        totalBytes: 100 * BYTES_PER_MB,
+        pageCount: 150,
+        fileCount: 20,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'pdf-compress',
+      device: desktop,
+      totalBytes: 101 * BYTES_PER_MB,
+      pageCount: 151,
+      fileCount: 21,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual([
+      'PDF_SIZE',
+      'PDF_PAGES',
+      'PDF_COMPRESS_COUNT',
+    ]);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
 });
