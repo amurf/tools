@@ -199,6 +199,6 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
       useArmoredTextBlock,
       exceedsLosslessBypassLimit,
     },
-    canProceedWithOverride: !exceedsIosCanvasLimit && !exceedsLosslessBypassLimit,
+    canProceedWithOverride: !exceedsIosCanvasLimit,
   };
 }

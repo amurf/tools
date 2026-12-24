@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
+import { makeFixturePdf } from './helpers/pdf.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -7,30 +8,6 @@ import {
   requireBaseOrigin,
   setOfflineMode,
 } from './helpers/privacy.ts';
-
-function makeMinimalPdf(): Buffer {
-  const content = 'BT /F1 16 Tf 24 340 Td (Offline Warmup PDF) Tj ET';
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [5 0 R] /Count 1 >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Length ${Buffer.byteLength(content, 'ascii')} >>\nstream\n${content}\nendstream`,
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R >>',
-  ];
-  let pdf = '%PDF-1.4\n';
-  const offsets: number[] = [0];
-  for (let i = 0; i < objects.length; i++) {
-    offsets.push(Buffer.byteLength(pdf, 'ascii'));
-    pdf += `${i + 1} 0 obj\n${objects[i] ?? ''}\nendobj\n`;
-  }
-  const xrefPos = Buffer.byteLength(pdf, 'ascii');
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (let i = 1; i <= objects.length; i++) {
-    pdf += `${String(offsets[i] ?? 0).padStart(10, '0')} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
-  return Buffer.from(pdf, 'ascii');
-}
 
 declare global {
   interface Window {
@@ -95,7 +72,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
       return Array.from(new Uint8Array(await blob.arrayBuffer()));
     });
     const pngBuf = Buffer.from(pngBytes);
-    const pdfBuf = makeMinimalPdf();
+    const pdfBuf = makeFixturePdf('Offline Warmup PDF');
 
     // Switch to full Airplane Mode (never visited /lock, /compress, /edit, or /pdf yet!)
     await setOfflineMode(context, page, true);

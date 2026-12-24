@@ -1,4 +1,11 @@
 import type { PDFDocument as PdfLibDocument, PDFName as PdfLibName } from '@cantoo/pdf-lib';
+import {
+  loadHtmlImage,
+  rotateClockwise90,
+  rotateNormalizedBox90,
+  toExactArrayBuffer,
+  type QuarterTurnDegrees,
+} from '@suite/core';
 
 export interface PdfSourceAsset {
   readonly id: string;
@@ -54,11 +61,8 @@ export interface ExportPdfOptions {
 
 const MAX_THUMBNAIL_PIXELS = 500_000; // <= 0.5 MP per SPEC §2.1 & §5.1
 
-export function rotatePageDegrees(current: 0 | 90 | 180 | 270): 0 | 90 | 180 | 270 {
-  if (current === 0) return 90;
-  if (current === 90) return 180;
-  if (current === 180) return 270;
-  return 0;
+export function rotatePageDegrees(current: QuarterTurnDegrees): QuarterTurnDegrees {
+  return rotateClockwise90(current);
 }
 
 /**
@@ -67,10 +71,7 @@ export function rotatePageDegrees(current: 0 | 90 | 180 | 270): 0 | 90 | 180 | 2
 export function rotateRedactionBoxClockwise(box: RedactionBox): RedactionBox {
   return {
     id: box.id,
-    x: Math.max(0, 1 - (box.y + box.height)),
-    y: box.x,
-    width: box.height,
-    height: box.width,
+    ...rotateNormalizedBox90(box),
   };
 }
 
@@ -129,6 +130,35 @@ export async function getPdfPageCount(pdfBytes: Uint8Array): Promise<number> {
   return doc.getPageCount();
 }
 
+async function createEphemeralPdfSession(signal?: AbortSignal) {
+  const pdfjs = await loadPdfJs();
+  const worker = new pdfjs.PDFWorker();
+  const onAbort = (): void => {
+    worker.destroy();
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  const tasks: ReturnType<typeof pdfjs.getDocument>[] = [];
+  function openDocument(bytes: Uint8Array) {
+    const dataCopy = new Uint8Array(bytes.byteLength);
+    dataCopy.set(bytes);
+    const task = pdfjs.getDocument({ data: dataCopy, worker, useSystemFonts: true });
+    tasks.push(task);
+    return task;
+  }
+
+  async function destroy(): Promise<void> {
+    signal?.removeEventListener('abort', onAbort);
+    for (const task of tasks) {
+      await task.destroy().catch(() => undefined);
+    }
+    tasks.length = 0;
+    worker.destroy();
+  }
+
+  return { openDocument, destroy };
+}
+
 /**
  * Renders thumbnails lazily and sequentially (concurrency = 1, <= 0.5 MP each)
  * using an ephemeral pdfjs-dist PDFWorker that terminates immediately on completion or cancel.
@@ -139,24 +169,9 @@ export async function renderPdfThumbnailsSequential(
   onThumbnail: (pageIndex: number, blob: Blob) => void,
   options: { readonly shouldCancel?: () => boolean; readonly signal?: AbortSignal } = {},
 ): Promise<void> {
-  const pdfjs = await loadPdfJs();
-  const worker = new pdfjs.PDFWorker();
-  const onAbort = (): void => {
-    worker.destroy();
-  };
-  options.signal?.addEventListener('abort', onAbort, { once: true });
-
-  const dataCopy = new Uint8Array(pdfBytes.byteLength);
-  dataCopy.set(pdfBytes);
-
-  const loadingTask = pdfjs.getDocument({
-    data: dataCopy,
-    worker,
-    useSystemFonts: true,
-  });
-
+  const pdfSession = await createEphemeralPdfSession(options.signal);
   try {
-    const pdf = await loadingTask.promise;
+    const pdf = await pdfSession.openDocument(pdfBytes).promise;
     for (const pageIndex of pageIndices) {
       if (options.shouldCancel?.() || options.signal?.aborted) break;
       const page = await pdf.getPage(pageIndex + 1);
@@ -185,9 +200,7 @@ export async function renderPdfThumbnailsSequential(
       }
     }
   } finally {
-    options.signal?.removeEventListener('abort', onAbort);
-    await loadingTask.destroy().catch(() => undefined);
-    worker.destroy();
+    await pdfSession.destroy();
   }
 }
 
@@ -201,30 +214,14 @@ export async function renderPdfPagePreview(
   signal?: AbortSignal,
 ): Promise<Blob | null> {
   if (asset.kind !== 'pdf') {
-    const copy = new Uint8Array(asset.bytes.byteLength);
-    copy.set(asset.bytes);
-    return new Blob([copy.buffer], {
+    return new Blob([toExactArrayBuffer(asset.bytes)], {
       type: asset.kind === 'png' ? 'image/png' : 'image/jpeg',
     });
   }
 
-  const pdfjs = await loadPdfJs();
-  const worker = new pdfjs.PDFWorker();
-  const onAbort = (): void => {
-    worker.destroy();
-  };
-  signal?.addEventListener('abort', onAbort, { once: true });
-
-  const dataCopy = new Uint8Array(asset.bytes.byteLength);
-  dataCopy.set(asset.bytes);
-  const loadingTask = pdfjs.getDocument({
-    data: dataCopy,
-    worker,
-    useSystemFonts: true,
-  });
-
+  const pdfSession = await createEphemeralPdfSession(signal);
   try {
-    const pdf = await loadingTask.promise;
+    const pdf = await pdfSession.openDocument(asset.bytes).promise;
     const page = await pdf.getPage(pageItem.sourcePageIndex + 1);
     const totalRotation = (page.rotate + pageItem.rotation) % 360;
     const baseVp = page.getViewport({ scale: 1, rotation: totalRotation });
@@ -247,21 +244,14 @@ export async function renderPdfPagePreview(
       page.cleanup();
     }
   } finally {
-    signal?.removeEventListener('abort', onAbort);
-    await loadingTask.destroy().catch(() => undefined);
-    worker.destroy();
+    await pdfSession.destroy();
   }
 }
 
 export async function renderImageThumbnail(file: Blob): Promise<Blob | null> {
   const url = URL.createObjectURL(file);
   try {
-    const img = await new Promise<HTMLImageElement | null>((resolve) => {
-      const el = new Image();
-      el.addEventListener('load', () => resolve(el), { once: true });
-      el.addEventListener('error', () => resolve(null), { once: true });
-      el.src = url;
-    });
+    const img = await loadHtmlImage(url);
     if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
     const scale = computeThumbnailScale(img.naturalWidth, img.naturalHeight);
     const canvas = document.createElement('canvas');
@@ -305,21 +295,15 @@ async function rasterizeImageAsset(
   pageItem: PdfPageItem,
   isMobile: boolean,
 ): Promise<RasterizedPageImage> {
-  const copy = new Uint8Array(asset.bytes.byteLength);
-  copy.set(asset.bytes);
-  const blob = new Blob([copy.buffer], {
+  const blob = new Blob([toExactArrayBuffer(asset.bytes)], {
     type: asset.kind === 'png' ? 'image/png' : 'image/jpeg',
   });
   const url = URL.createObjectURL(blob);
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.addEventListener('load', () => resolve(el), { once: true });
-      el.addEventListener('error', () => reject(new Error('Failed to decode image page.')), {
-        once: true,
-      });
-      el.src = url;
-    });
+    const img = await loadHtmlImage(url);
+    if (!img) {
+      throw new Error('Failed to decode image page.');
+    }
 
     const rotated90 = pageItem.rotation === 90 || pageItem.rotation === 270;
     const rawW = rotated90 ? img.naturalHeight : img.naturalWidth;
@@ -369,36 +353,22 @@ async function createBrowserPdfRasterizer(signal?: AbortSignal): Promise<{
   readonly rasterize: PageRasterizer;
   readonly cleanup: () => Promise<void>;
 }> {
-  const pdfjs = await loadPdfJs();
-  const worker = new pdfjs.PDFWorker();
-  const onAbort = (): void => {
-    worker.destroy();
-  };
-  signal?.addEventListener('abort', onAbort, { once: true });
-  const openedTasks = new Map<
-    string,
-    {
-      readonly task: ReturnType<typeof pdfjs.getDocument>;
-      readonly doc: Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>;
-    }
-  >();
+  const pdfSession = await createEphemeralPdfSession(signal);
+  type OpenedPdf = Awaited<ReturnType<typeof pdfSession.openDocument>['promise']>;
+  const openedDocs = new Map<string, OpenedPdf>();
 
   const rasterize: PageRasterizer = async (asset, pageItem, opts) => {
     if (asset.kind !== 'pdf') {
       return rasterizeImageAsset(asset, pageItem, opts.isMobile);
     }
 
-    let opened = openedTasks.get(asset.id);
-    if (!opened) {
-      const copy = new Uint8Array(asset.bytes.byteLength);
-      copy.set(asset.bytes);
-      const task = pdfjs.getDocument({ data: copy, worker, useSystemFonts: true });
-      const doc = await task.promise;
-      opened = { task, doc };
-      openedTasks.set(asset.id, opened);
+    let doc = openedDocs.get(asset.id);
+    if (!doc) {
+      doc = await pdfSession.openDocument(asset.bytes).promise;
+      openedDocs.set(asset.id, doc);
     }
 
-    const page = await opened.doc.getPage(pageItem.sourcePageIndex + 1);
+    const page = await doc.getPage(pageItem.sourcePageIndex + 1);
     const totalRotation = (page.rotate + pageItem.rotation) % 360;
     const baseVp = page.getViewport({ scale: 1, rotation: totalRotation });
     const scale = computeRasterScale(baseVp.width, baseVp.height, opts.isMobile, opts.dpi);
@@ -433,12 +403,8 @@ async function createBrowserPdfRasterizer(signal?: AbortSignal): Promise<{
   };
 
   async function cleanup(): Promise<void> {
-    signal?.removeEventListener('abort', onAbort);
-    for (const entry of openedTasks.values()) {
-      await entry.task.destroy().catch(() => undefined);
-    }
-    openedTasks.clear();
-    worker.destroy();
+    openedDocs.clear();
+    await pdfSession.destroy();
   }
 
   return { rasterize, cleanup };

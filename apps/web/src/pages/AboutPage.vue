@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef } from 'vue';
+import { ref, shallowRef, useId } from 'vue';
 import { SUITE_NAME, SUITE_REPO_URL, SUITE_SPONSORS_URL } from '@suite/core';
 import { usePwaState } from '../pwa.ts';
 
@@ -8,30 +8,27 @@ type WarmupPanelType = (typeof import('../components/OfflineWarmupPanel.vue'))['
 
 const { canInstall, promptInstall } = usePwaState();
 
+const privacyHeadingId = useId();
+const ossHeadingId = useId();
+const supportHeadingId = useId();
 const showDiagnostics = ref(false);
 const DiagnosticsBannerComp = shallowRef<DiagnosticsBannerType | null>(null);
 const WarmupPanelComp = shallowRef<WarmupPanelType | null>(null);
 const panelLoadError = ref('');
 
-async function loadLazy<T>(
-  loader: () => Promise<{ default: T }>,
-  errorMsg: string,
-): Promise<T | null> {
+async function loadLazy<T>(loader: () => Promise<{ default: T }>): Promise<T | null> {
   panelLoadError.value = '';
   try {
     return (await loader()).default;
   } catch {
-    panelLoadError.value = errorMsg;
+    panelLoadError.value = 'Connect online once to load this panel offline.';
     return null;
   }
 }
 
 async function toggleDiagnostics(): Promise<void> {
   if (!showDiagnostics.value && !DiagnosticsBannerComp.value) {
-    DiagnosticsBannerComp.value = await loadLazy(
-      () => import('@suite/ui/diagnostics'),
-      'Could not load diagnostics while offline.',
-    );
+    DiagnosticsBannerComp.value = await loadLazy(() => import('@suite/ui/diagnostics'));
     if (!DiagnosticsBannerComp.value) return;
   }
   showDiagnostics.value = !showDiagnostics.value;
@@ -39,10 +36,7 @@ async function toggleDiagnostics(): Promise<void> {
 
 async function startWarmup(): Promise<void> {
   if (!WarmupPanelComp.value) {
-    WarmupPanelComp.value = await loadLazy(
-      () => import('../components/OfflineWarmupPanel.vue'),
-      'Connect online once to download all tools for offline use.',
-    );
+    WarmupPanelComp.value = await loadLazy(() => import('../components/OfflineWarmupPanel.vue'));
   }
 }
 </script>
@@ -58,8 +52,8 @@ async function startWarmup(): Promise<void> {
     </header>
 
     <div class="space-y-8">
-      <section aria-labelledby="about-privacy" class="border-t border-border pt-6">
-        <h2 id="about-privacy" class="text-base font-medium text-ink">How it's private</h2>
+      <section :aria-labelledby="privacyHeadingId" class="border-t border-border pt-6">
+        <h2 :id="privacyHeadingId" class="text-base font-medium text-ink">How it's private</h2>
         <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
           Every tool executes 100% client-side in your browser and writes zero data to
           <code class="text-xs text-ink">localStorage</code>,
@@ -81,12 +75,7 @@ async function startWarmup(): Promise<void> {
 
         <div class="mt-5 space-y-2">
           <component :is="WarmupPanelComp" v-if="WarmupPanelComp" />
-          <button
-            v-else
-            type="button"
-            class="suite-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-accent px-4 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer"
-            @click="startWarmup"
-          >
+          <button v-else type="button" class="suite-btn-primary" @click="startWarmup">
             Download all tools for offline use
           </button>
           <p v-if="panelLoadError" role="alert" class="text-xs text-ink-secondary">
@@ -98,8 +87,8 @@ async function startWarmup(): Promise<void> {
         </div>
       </section>
 
-      <section aria-labelledby="about-oss" class="border-t border-border pt-6">
-        <h2 id="about-oss" class="text-base font-medium text-ink">Open source</h2>
+      <section :aria-labelledby="ossHeadingId" class="border-t border-border pt-6">
+        <h2 :id="ossHeadingId" class="text-base font-medium text-ink">Open source</h2>
         <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
           The source code is published under the
           <strong class="font-medium text-ink">MIT License</strong> so you can inspect, audit, or
@@ -130,8 +119,8 @@ async function startWarmup(): Promise<void> {
         </div>
       </section>
 
-      <section aria-labelledby="about-support" class="border-t border-border pt-6">
-        <h2 id="about-support" class="text-base font-medium text-ink">Support</h2>
+      <section :aria-labelledby="supportHeadingId" class="border-t border-border pt-6">
+        <h2 :id="supportHeadingId" class="text-base font-medium text-ink">Support</h2>
         <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
           Free and ad-free forever. If these tools save you time, optional sponsorship helps cover
           maintenance and hosting.
@@ -149,11 +138,7 @@ async function startWarmup(): Promise<void> {
       </section>
 
       <div v-if="canInstall" class="border-t border-border pt-6">
-        <button
-          type="button"
-          class="suite-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-accent px-4 text-sm font-medium text-accent-ink hover:bg-accent-hover cursor-pointer"
-          @click="promptInstall"
-        >
+        <button type="button" class="suite-btn-primary text-sm" @click="promptInstall">
           Install {{ SUITE_NAME }}
         </button>
       </div>

@@ -1,4 +1,10 @@
-import { MOBILE_EDIT_MAX_EDGE_PX } from '@suite/core';
+import {
+  MOBILE_EDIT_MAX_EDGE_PX,
+  rotateClockwise90,
+  rotateNormalizedBox90,
+  type NormalizedBox,
+  type QuarterTurnDegrees,
+} from '@suite/core';
 
 export type EditToolMode =
   | 'redact-box'
@@ -16,12 +22,7 @@ export interface NormalizedPoint {
   readonly y: number;
 }
 
-export interface NormalizedRect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
+export type NormalizedRect = NormalizedBox;
 
 export type CanvasOperation =
   | {
@@ -102,11 +103,8 @@ export function normalizeRectFromPoints(a: NormalizedPoint, b: NormalizedPoint):
   };
 }
 
-export function rotateClockwise(rotation: 0 | 90 | 180 | 270): 0 | 90 | 180 | 270 {
-  if (rotation === 0) return 90;
-  if (rotation === 90) return 180;
-  if (rotation === 180) return 270;
-  return 0;
+export function rotateClockwise(rotation: QuarterTurnDegrees): QuarterTurnDegrees {
+  return rotateClockwise90(rotation);
 }
 
 function rotatePoint90(pt: NormalizedPoint): NormalizedPoint {
@@ -114,12 +112,7 @@ function rotatePoint90(pt: NormalizedPoint): NormalizedPoint {
 }
 
 function rotateRect90(rect: NormalizedRect): NormalizedRect {
-  return {
-    x: Math.max(0, 1 - (rect.y + rect.height)),
-    y: rect.x,
-    width: rect.height,
-    height: rect.width,
-  };
+  return rotateNormalizedBox90(rect);
 }
 
 export function remapOperationsForRotate90(

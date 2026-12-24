@@ -252,6 +252,21 @@ function checkToolChunkBudgets(assetsDir, entryChunkNames, errors) {
       errors.push(`Tool chunk graph ${chunk} exceeds 200 KB gz budget: ${formatKB(totalGz)}`);
     }
   }
+
+  // Transparently report on-demand heavy library chunks loaded dynamically after file intake
+  const onDemandPatterns = [
+    { label: '@cantoo/pdf-lib (on-demand PDF engine)', regex: /^es-.*\.js$/ },
+    { label: 'pdfjs-dist main (on-demand PDF renderer)', regex: /^pdf-.*\.js$/ },
+    { label: 'exifr (on-demand EXIF inspector)', regex: /^full\.esm-.*\.js$/ },
+    { label: 'client-zip (on-demand ZIP builder)', regex: /^client-zip-.*\.js$/ },
+  ];
+  for (const { label, regex } of onDemandPatterns) {
+    for (const file of findMatchingAssets(assetsDir, regex)) {
+      console.log(
+        `  On-demand lib ${label} (${path.basename(file)}): ${formatKB(gzipSize(file))} gz`,
+      );
+    }
+  }
 }
 
 function checkServiceWorkerPrecache(errors) {

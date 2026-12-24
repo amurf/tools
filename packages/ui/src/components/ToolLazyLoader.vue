@@ -41,13 +41,7 @@ onMounted(() => {
           This tool needs a one-time download while online, or use 'Download all tools for offline
           use' in About.
         </p>
-        <button
-          type="button"
-          class="suite-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-accent px-4 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer"
-          @click="loadWorkbench"
-        >
-          Retry
-        </button>
+        <button type="button" class="suite-btn-primary" @click="loadWorkbench">Retry</button>
       </div>
       <p v-else class="mt-6 border-t border-border pt-4 text-xs text-ink-muted">
         Stays on your device

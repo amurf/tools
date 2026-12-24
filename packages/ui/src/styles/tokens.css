@@ -180,6 +180,26 @@
   text-decoration-color: var(--suite-ink);
 }
 
+.suite-btn-primary {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--suite-border-strong);
+  background-color: var(--suite-accent);
+  color: var(--suite-accent-ink);
+  padding: 0 16px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.suite-btn-primary:hover {
+  background-color: var(--suite-accent-hover);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

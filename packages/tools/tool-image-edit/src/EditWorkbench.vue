@@ -6,6 +6,7 @@ import {
   evaluateGuardrails,
   formatByteSize,
   getToolById,
+  loadHtmlImage,
   toExactArrayBuffer,
   type GuardrailWarning,
 } from '@suite/core';
@@ -75,6 +76,7 @@ const shortcutsList: readonly ShortcutDisplayItem[] = [
 
 const sourceFile = shallowRef<File | null>(null);
 const sourceImage = shallowRef<HTMLImageElement | null>(null);
+const losslessBypassAllowed = ref(true);
 const previewUrl = ref('');
 const naturalWidth = ref(0);
 const naturalHeight = ref(0);
@@ -403,15 +405,6 @@ function onCanvasPointerUp(event: PointerEvent): void {
   redrawCanvas();
 }
 
-function loadImageElement(url: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.addEventListener('load', () => resolve(img), { once: true });
-    img.addEventListener('error', () => resolve(null), { once: true });
-    img.src = url;
-  });
-}
-
 async function handleFilesPicked(files: File[]): Promise<void> {
   const file = files[0];
   if (!file) return;
@@ -420,7 +413,7 @@ async function handleFilesPicked(files: File[]): Promise<void> {
   sourceFile.value = file;
   previewUrl.value = session.urls.create(file);
 
-  const img = await loadImageElement(previewUrl.value);
+  const img = await loadHtmlImage(previewUrl.value);
   if (!img || img.naturalWidth === 0) {
     errorMessage.value = 'Could not decode image file.';
     return;
@@ -442,9 +435,7 @@ async function handleFilesPicked(files: File[]): Promise<void> {
   });
   guardrailWarnings.value = check.softWarnings;
   guardrailAccepted.value = !check.hasSoftWarning;
-  if (check.fatalFlags.exceedsLosslessBypassLimit) {
-    fatalGuardrailMessage.value = 'Image exceeds the 50 MB limit.';
-  }
+  losslessBypassAllowed.value = !check.fatalFlags.exceedsLosslessBypassLimit;
 
   inspecting.value = true;
   try {
@@ -499,8 +490,8 @@ async function handleExport(): Promise<void> {
   clearExport();
 
   try {
-    if (!hasVisualEdits.value) {
-      // Zero visual edits: bypass Canvas completely and run lossless binary metadata stripper!
+    if (!hasVisualEdits.value && losslessBypassAllowed.value) {
+      // Zero visual edits (<= 50 MB): bypass Canvas completely and run lossless binary metadata stripper!
       const raw = new Uint8Array(await file.arrayBuffer());
       const stripped = stripImageMetadataLossless(raw);
       const mime = file.type || 'application/octet-stream';
@@ -514,6 +505,7 @@ async function handleExport(): Promise<void> {
         stripped.strippedBytes > 0
           ? `Losslessly removed ${formatByteSize(stripped.strippedBytes)} (${stripped.strippedSegments.join(', ')}) — pixels untouched.`
           : 'No removable EXIF/XMP/text chunks detected — verified clean without re-encoding.';
+      session.markClean();
       toastMessage.value = 'Metadata stripped losslessly.';
       return;
     }
@@ -544,6 +536,7 @@ async function handleCopyImage(): Promise<void> {
       typeof ClipboardItem !== 'undefined'
     ) {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+      session.markClean();
       toastMessage.value = 'Image copied to clipboard.';
     } else {
       toastMessage.value = 'Image clipboard copy is not supported in this browser; use Download.';
@@ -572,6 +565,7 @@ function handleReset(): void {
   }
   sourceFile.value = null;
   sourceImage.value = null;
+  losslessBypassAllowed.value = true;
   canvasActivated.value = false;
   naturalWidth.value = 0;
   naturalHeight.value = 0;

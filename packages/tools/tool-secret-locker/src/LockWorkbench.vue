@@ -393,6 +393,9 @@ function handleClearWipe(): void {
 async function copyActiveResult(): Promise<void> {
   if (!activeCopyableText.value) return;
   const ok = await copyTextToClipboard(activeCopyableText.value);
+  if (ok) {
+    session.markClean();
+  }
   toastMessage.value = ok ? 'Copied to clipboard.' : 'Copy blocked by browser.';
 }
 
@@ -628,7 +631,10 @@ onMounted(() => {
             :copy-text="lockedOutput"
             :copy-label="lockedOutputKind === 'armored' ? 'Copy armored block' : 'Copy link'"
             clear-label="Clear / Wipe"
-            @copied="toastMessage = 'Encrypted secret copied.'"
+            @copied="
+              session.markClean();
+              toastMessage = 'Encrypted secret copied.';
+            "
             @clear="handleClearWipe"
           />
         </div>
@@ -798,6 +804,8 @@ onMounted(() => {
             :download-label="`Download ${encryptedFileName}`"
             :share-file="encryptedShareFile"
             clear-label="Clear / Wipe"
+            @downloaded="session.markClean()"
+            @shared="session.markClean()"
             @clear="handleClearWipe"
           />
         </div>

@@ -34,7 +34,7 @@ export function createPwaState(): PwaState {
   const needRefresh = ref(false);
   const deferredInstallPrompt = ref<BeforeInstallPromptEvent | null>(null);
 
-  let registration: ServiceWorkerRegistration | null = null;
+  let updateServiceWorkerFn: ((reloadPage?: boolean) => Promise<void>) | null = null;
   let started = false;
 
   const status = computed<ShellStatus>(() => {
@@ -50,20 +50,11 @@ export function createPwaState(): PwaState {
   const canInstall = computed(() => deferredInstallPrompt.value !== null);
 
   async function reloadForUpdate(): Promise<void> {
-    if (typeof window === 'undefined') return;
-    const waiting = registration?.waiting;
-    if (waiting && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.addEventListener(
-        'controllerchange',
-        () => {
-          window.location.reload();
-        },
-        { once: true },
-      );
-      waiting.postMessage({ type: 'SKIP_WAITING' }, []);
-      return;
+    if (updateServiceWorkerFn) {
+      await updateServiceWorkerFn(true);
+    } else if (typeof window !== 'undefined') {
+      window.location.reload();
     }
-    window.location.reload();
   }
 
   async function promptInstall(): Promise<void> {
@@ -108,31 +99,17 @@ export function createPwaState(): PwaState {
         isSwReady.value = true;
       });
 
-      if (import.meta.env.PROD) {
-        void navigator.serviceWorker
-          .register('/sw.js')
-          .then((reg) => {
-            registration = reg;
-            if (reg.waiting) {
-              needRefresh.value = true;
-            }
-            reg.addEventListener('updatefound', () => {
-              const installing = reg.installing;
-              if (!installing) return;
-              installing.addEventListener('statechange', () => {
-                if (installing.state !== 'installed') return;
-                if (navigator.serviceWorker.controller) {
-                  needRefresh.value = true;
-                } else {
-                  isSwReady.value = true;
-                }
-              });
-            });
-          })
-          .catch(() => {
-            // Registration can be blocked in private/sandboxed contexts; degrade quietly.
-          });
-      }
+      void import('virtual:pwa-register').then(({ registerSW }) => {
+        updateServiceWorkerFn = registerSW({
+          immediate: true,
+          onNeedRefresh() {
+            needRefresh.value = true;
+          },
+          onOfflineReady() {
+            isSwReady.value = true;
+          },
+        });
+      });
     }
   }
 

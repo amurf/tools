@@ -6,6 +6,7 @@ import {
   evaluateGuardrails,
   formatByteSize,
   getToolById,
+  loadHtmlImage,
   toExactArrayBuffer,
   type GuardrailWarning,
 } from '@suite/core';
@@ -208,12 +209,7 @@ async function loadRedactPreview(): Promise<void> {
     if (!blob || !redactMode.value) return;
     const url = session.urls.create(blob);
     redactPreviewUrl.value = url;
-    const img = await new Promise<HTMLImageElement | null>((resolve) => {
-      const el = new Image();
-      el.addEventListener('load', () => resolve(el), { once: true });
-      el.addEventListener('error', () => resolve(null), { once: true });
-      el.src = url;
-    });
+    const img = await loadHtmlImage(url);
     if (!img || !redactMode.value) return;
     redactPreviewImage.value = img;
     await nextTick();
@@ -329,6 +325,8 @@ async function handleFilesPicked(files: File[]): Promise<void> {
   clearExport();
   cancelFlag = false;
 
+  const hadPagesBefore = pages.value.length > 0;
+  let addedImage = false;
   const newPdfTasks: {
     readonly sourceId: string;
     readonly bytes: Uint8Array;
@@ -377,6 +375,7 @@ async function handleFilesPicked(files: File[]): Promise<void> {
         }
         newPdfTasks.push({ sourceId, bytes, pageIds });
       } else {
+        addedImage = true;
         const thumbBlob = await renderImageThumbnail(file);
         const thumbUrl = thumbBlob ? session.urls.create(thumbBlob) : '';
         pages.value.push({
@@ -394,7 +393,9 @@ async function handleFilesPicked(files: File[]): Promise<void> {
     }
 
     evaluateCurrentGuardrails();
-    session.markDirty();
+    if (hadPagesBefore || files.length > 1 || addedImage) {
+      session.markDirty();
+    }
 
     let renderedCount = 0;
     const totalPdfPages = newPdfTasks.reduce((sum, t) => sum + t.pageIds.size, 0);

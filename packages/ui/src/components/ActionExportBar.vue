@@ -28,6 +28,7 @@ const {
 const emit = defineEmits<{
   copied: [];
   copyError: [];
+  downloaded: [];
   shared: [];
   clear: [];
 }>();
@@ -92,6 +93,7 @@ onBeforeUnmount(() => {
       :href="downloadUrl"
       :download="downloadName"
       class="suite-touch-target inline-flex items-center justify-center gap-2 rounded-md border border-border-strong bg-accent px-3.5 py-2 text-xs font-medium text-accent-ink hover:bg-accent-hover"
+      @click="emit('downloaded')"
     >
       {{ downloadLabel }}
     </a>

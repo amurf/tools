@@ -1,4 +1,13 @@
-export { copyTextToClipboard, formatByteSize, toExactArrayBuffer } from './bytes.ts';
+export {
+  copyTextToClipboard,
+  formatByteSize,
+  loadHtmlImage,
+  rotateClockwise90,
+  rotateNormalizedBox90,
+  toExactArrayBuffer,
+  type NormalizedBox,
+  type QuarterTurnDegrees,
+} from './bytes.ts';
 
 export {
   SUITE_NAME,

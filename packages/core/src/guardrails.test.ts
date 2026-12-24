@@ -122,9 +122,12 @@ describe('guardrail policy evaluator', () => {
       totalBytes: 51 * BYTES_PER_MB,
       imageWidth: 8000,
       imageHeight: 6000,
+      isLosslessMetadataOnly: true,
     });
     expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['EDIT_MEGAPIXELS', 'EDIT_SIZE']);
     expect(desktopWarn.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(desktopWarn.fatalFlags.exceedsLosslessBypassLimit).toBe(true);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
   });
 
   it('enforces Secret Locker file size thresholds (>50 MB mobile / >200 MB desktop) and >4 KB armored text switch', () => {
