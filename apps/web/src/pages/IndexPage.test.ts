@@ -71,6 +71,9 @@ describe('IndexPage', () => {
     expect(
       within(imagesRegion).getByRole('link', { name: /Image Editor & Redactor/i }),
     ).toBeTruthy();
+    expect(
+      within(imagesRegion).getByRole('link', { name: /Document & Receipt Scanner/i }),
+    ).toBeTruthy();
 
     const videoRegion = screen.getByRole('region', { name: 'Video' });
     expect(within(videoRegion).getByRole('link', { name: /Video to GIF & Frames/i })).toBeTruthy();

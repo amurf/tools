@@ -192,6 +192,21 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       '%PDF-',
     );
 
+    // Verify `/scan` offline (perspective dewarp worker + metadata-free PDF export)
+    await page.goto('/scan', { waitUntil: 'load' });
+    await page.getByLabel('Choose photos', { exact: true }).setInputFiles({
+      name: 'offline-scan.png',
+      mimeType: 'image/png',
+      buffer: pngBuf,
+    });
+    const scanExportBtn = page.getByRole('button', { name: /export pdf \(1\)/i });
+    await expect(scanExportBtn).toBeVisible({ timeout: 15_000 });
+    const [scanDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      scanExportBtn.click(),
+    ]);
+    expect((await readDownloadBuffer(scanDownload)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
