@@ -55,6 +55,7 @@ describe('IndexPage', () => {
     expect(
       within(pdfRegion).getByRole('link', { name: /PDF Signer & Date Stamper/i }),
     ).toBeTruthy();
+    expect(within(pdfRegion).getByRole('link', { name: /PDF Form Filler/i })).toBeTruthy();
 
     const documentsRegion = screen.getByRole('region', { name: 'Documents & Text' });
     expect(

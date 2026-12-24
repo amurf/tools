@@ -43,7 +43,13 @@ describe('tools registry and canonical Tool Categories', () => {
       'Images & Photos',
       'Privacy & Security',
     ]);
-    expect(groups[0]?.tools.map((t) => t.id)).toEqual(['pdf', 'pdf-to-image', 'pdf-to-md', 'sign']);
+    expect(groups[0]?.tools.map((t) => t.id)).toEqual([
+      'pdf',
+      'pdf-to-image',
+      'pdf-to-md',
+      'sign',
+      'fill',
+    ]);
     expect(groups[1]?.tools.map((t) => t.id)).toEqual(['invoice']);
     expect(groups[2]?.tools.map((t) => t.id)).toEqual(['compress', 'edit']);
     expect(groups[3]?.tools.map((t) => t.id)).toEqual(['lock']);
@@ -76,6 +82,7 @@ describe('tools registry and canonical Tool Categories', () => {
       '/pdf-to-image',
       '/pdf-to-md',
       '/sign',
+      '/fill',
       '/invoice',
       '/compress',
       '/edit',
@@ -87,9 +94,11 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getRouteTitle('/pdf-to-image')).toBe(`PDF to Image · ${SUITE_NAME}`);
     expect(getRouteTitle('/pdf-to-md')).toBe(`PDF to Markdown · ${SUITE_NAME}`);
     expect(getRouteTitle('/sign')).toBe(`PDF Signer & Date Stamper · ${SUITE_NAME}`);
+    expect(getRouteTitle('/fill')).toBe(`PDF Form Filler · ${SUITE_NAME}`);
     expect(getRouteTitle('/invoice')).toBe(`Invoice & Receipt Generator · ${SUITE_NAME}`);
     expect(getRouteTitle('/unknown')).toBe(SUITE_NAME);
     expect(getToolById('sign').category).toBe('pdf');
+    expect(getToolById('fill').category).toBe('pdf');
     expect(getToolById('invoice').category).toBe('documents');
     expect(getToolById('lock').category).toBe('privacy');
     expect(getToolById('pdf-to-image').category).toBe('pdf');
