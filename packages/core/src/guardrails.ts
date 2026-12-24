@@ -22,6 +22,8 @@ export interface GuardrailWarning {
     | 'COMPRESS_TOTAL_SIZE'
     | 'EDIT_MEGAPIXELS'
     | 'EDIT_SIZE'
+    | 'PASSPORT_MEGAPIXELS'
+    | 'PASSPORT_SIZE'
     | 'STITCH_COUNT'
     | 'STITCH_TOTAL_SIZE'
     | 'LOCK_FILE_SIZE';
@@ -218,6 +220,28 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
       }
       if (!input.isLosslessMetadataOnly && isIosSafari && pixels > IOS_MAX_CANVAS_PIXELS) {
         exceedsIosCanvasLimit = true;
+      }
+      break;
+    }
+
+    case 'passport': {
+      const maxPixels = (isMobile ? 12 : 40) * 1_000_000;
+      const maxBytes = (isMobile ? 20 : 50) * BYTES_PER_MB;
+      if (pixels > maxPixels) {
+        warnings.push({
+          code: 'PASSPORT_MEGAPIXELS',
+          message: `High-resolution photo (> ${isMobile ? '12 MP' : '40 MP'}) may require scaling on this device.`,
+        });
+      }
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'PASSPORT_SIZE',
+          message: `Large image file (> ${isMobile ? '20 MB' : '50 MB'}) may pressure browser memory.`,
+        });
+      }
+      if (isMobile && (maxEdge > MOBILE_EDIT_MAX_EDGE_PX || pixels > IOS_MAX_CANVAS_PIXELS)) {
+        shouldClampCanvasEdge = true;
+        clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
       }
       break;
     }
