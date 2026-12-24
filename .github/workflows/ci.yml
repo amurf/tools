@@ -27,11 +27,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Format check (Oxfmt)
-        run: pnpm fmt:check
-
-      - name: Lint & boundary checks (Oxlint)
-        run: pnpm lint
+      - name: Format & lint checks (Oxfmt + type-aware Oxlint)
+        run: pnpm check
 
       - name: Typecheck (vue-tsc)
         run: pnpm typecheck
@@ -41,6 +38,9 @@ jobs:
 
       - name: Workspace manifest boundary gate
         run: pnpm check:boundaries
+
+      - name: Vue template CSP/XSS gate
+        run: pnpm check:templates
 
       - name: License gate
         run: pnpm check:licenses

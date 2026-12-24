@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare": "vp config --no-agent",
     "dev": "pnpm --filter @suite/web dev",
     "build": "pnpm --filter @suite/web build",
     "preview": "node scripts/serve-static.mjs",
@@ -15,9 +16,10 @@
     "test:unit": "vp test run",
     "test:e2e": "playwright test",
     "check:boundaries": "node scripts/check-boundaries.mjs",
+    "check:templates": "node scripts/check-vue-templates.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
-    "verify": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test:unit && pnpm check:boundaries && pnpm check:licenses && pnpm build && pnpm check:bundle && pnpm test:e2e"
+    "verify": "pnpm check && pnpm typecheck && pnpm test:unit && pnpm check:boundaries && pnpm check:templates && pnpm check:licenses && pnpm build && pnpm check:bundle && pnpm test:e2e"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
