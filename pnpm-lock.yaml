@@ -53,6 +53,9 @@ importers:
       '@suite/tool-pdf':
         specifier: workspace:*
         version: link:../../packages/tools/tool-pdf
+      '@suite/tool-pdf-to-image':
+        specifier: workspace:*
+        version: link:../../packages/tools/tool-pdf-to-image
       '@suite/tool-secret-locker':
         specifier: workspace:*
         version: link:../../packages/tools/tool-secret-locker
@@ -173,6 +176,27 @@ importers:
       pdfjs-dist:
         specifier: ^6.5.438
         version: 6.5.438
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@6.0.3)
+
+  packages/tools/tool-pdf-to-image:
+    dependencies:
+      '@suite/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@suite/engine-image':
+        specifier: workspace:*
+        version: link:../../engines/engine-image
+      '@suite/engine-pdf':
+        specifier: workspace:*
+        version: link:../../engines/engine-pdf
+      '@suite/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      client-zip:
+        specifier: ^2.6.0
+        version: 2.6.0
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
