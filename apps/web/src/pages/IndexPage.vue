@@ -10,71 +10,71 @@ interface ToolIndexCopy {
 
 const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
   pdf: {
-    summary:
-      'Merge, reorder, rotate, split, strip metadata, and permanently rasterize-redact PDFs.',
+    summary: 'Merge, reorder, split, strip metadata, and permanently rasterize-redact PDFs.',
     iconPath: 'M4.5 2.5h5l3 3v8a1 1 0 01-1 1h-7a1 1 0 01-1-1v-10a1 1 0 011-1zM9.5 2.5v3h3',
   },
+  'pdf-compress': {
+    summary: 'Shrink PDFs losslessly or downsample images for portal limits.',
+    iconPath: 'M4 2.5h5.5l2.5 2.5v8.5H4zM6.5 7.5L8 9l1.5-1.5M8 5.5V9M6.5 11.5h3',
+  },
   'pdf-to-image': {
-    summary:
-      'Render PDF pages to high-DPI PNG, JPEG, or WebP images locally with batch ZIP export.',
-    iconPath:
-      'M2.5 3.5h11a1 1 0 011 1v7a1 1 0 01-1 1h-11a1 1 0 01-1-1v-7a1 1 0 011-1zM4.5 10.5l2.5-2.5 2 2 2.5-3 2 3.5',
+    summary: 'Render PDF pages to PNG, JPEG, or WebP with batch ZIP export.',
+    iconPath: 'M2.5 3.5h11v9h-11zM4.5 10.5l2.5-2.5 2 2 2.5-3 2 3.5',
   },
   'pdf-to-md': {
-    summary:
-      'Convert PDFs into clean, structured Markdown locally with headings, lists, and GFM tables.',
-    iconPath: 'M2.5 4h11v8h-11zM4.5 10V6l2 2 2-2v4M11 6v4m-1.5-1.5L11 10l1.5-1.5',
+    summary: 'Convert PDFs into structured Markdown with headings, lists, and tables.',
+    iconPath: 'M2.5 4h11v8h-11zM4.5 10V6l2 2 2-2v4M11 6v4',
   },
   sign: {
-    summary:
-      'Draw, type, or upload ink signatures and date stamps onto PDFs with optional flattening.',
-    iconPath: 'M3 13.5h10M3.5 10.5l6.8-6.8a1.4 1.4 0 012 2L5.5 12.5 3 13l.5-2.5z',
+    summary: 'Draw, type, or stamp ink signatures and dates onto PDFs.',
+    iconPath: 'M3 13.5h10M3.5 10.5l7-7 2 2-7 7L3 13z',
   },
   fill: {
-    summary: 'Fill PDF form fields, type text, place marks, and sign offline.',
+    summary: 'Fill PDF forms, type text, place marks, and sign offline.',
     iconPath: 'M3.5 2.5h9v11h-9zM5.5 5.5h5M5.5 8h5M5.5 10.5h3',
   },
   invoice: {
-    summary: 'Build vector PDF invoices, receipts, and estimates with portable JSON templates.',
+    summary: 'Build vector PDF invoices and receipts with JSON templates.',
     iconPath: 'M4 2h8v12l-2-1.5L8 14l-2-1.5L4 14V2zM6.5 5.5h3M6.5 8.5h3',
   },
   resume: {
-    summary: 'Build ATS-clean selectable-text PDF resumes with portable .resume.json files.',
+    summary: 'Build ATS-clean PDF resumes with portable .resume.json files.',
     iconPath: 'M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2.5',
   },
   compress: {
-    summary:
-      'Batch optimize, resize, convert between JPEG, PNG, and WebP, and strip EXIF metadata.',
+    summary: 'Batch compress, resize, convert JPEG/PNG/WebP, and strip EXIF.',
     iconPath: 'M3 5.5h3.5V2M13 10.5H9.5V14M6.5 5.5L2.5 1.5M9.5 10.5l4 4',
   },
   edit: {
-    summary: 'Redact, annotate, crop, inspect EXIF metadata, and losslessly strip photo metadata.',
+    summary: 'Redact, annotate, crop, inspect, and losslessly strip photo metadata.',
     iconPath: 'M4.5 2v9.5H14M2 4.5h9.5V14',
   },
   passport: {
-    summary: 'Frame biometric passport photos, hit KB limits, and tile 4×6 print sheets.',
-    iconPath:
-      'M3 2.5h10v11H3zM8 7.5a1.8 1.8 0 100-3.6 1.8 1.8 0 000 3.6zM5.2 11.5a2.8 2.8 0 015.6 0',
+    summary: 'Frame passport photos, hit KB limits, and tile 4×6 print sheets.',
+    iconPath: 'M3 2.5h10v11H3zM8 7a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM5.5 11.5a2.5 2.5 0 015 0',
   },
   stitch: {
-    summary: 'Stitch screenshots, build photo grids, or print ID front/back sheets.',
+    summary: 'Stitch screenshots, photo grids, or ID front/back sheets.',
     iconPath: 'M3 2.5h10v4.5H3zM3 9h10v4.5H3z',
   },
   scan: {
-    summary: 'Dewarp document photos, clean scan shadows, and export multi-page PDFs.',
-    iconPath: 'M3 5.5V3h2.5M10.5 3H13v2.5M13 10.5V13h-2.5M5.5 13H3v-2.5M4.5 8h7',
+    summary: 'Dewarp document photos, clean shadows, and export multi-page PDFs.',
+    iconPath: 'M3 5.5V3h2.5M10.5 3H13v2.5M13 10.5V13h-2.5M5.5 13H3v-2.5',
   },
   bg: {
     summary: 'Cut out portraits and objects offline to transparent PNG.',
     iconPath: 'M2.5 2.5h7v7h-7zM6.5 6.5h7v7h-7z',
   },
   gif: {
-    summary: 'Trim local videos into palette-optimized GIFs or grab EXIF-free still frames.',
+    summary: 'Trim videos into palette-optimized GIFs or EXIF-free still frames.',
     iconPath: 'M2.5 3.5h11v9h-11zM5 3.5v9M11 3.5v9M7 6.5l3 1.5-3 1.5z',
   },
+  video: {
+    summary: 'Trim, resize, mute, and compress MP4 videos locally.',
+    iconPath: 'M2.5 4h11v8h-11zM6.5 6.3l3.5 1.7-3.5 1.7z',
+  },
   lock: {
-    summary:
-      'Encrypt text into zero-server #fragment links or lock any file into an encrypted .enc archive.',
+    summary: 'Encrypt text into #fragment links or lock files into .enc archives.',
     iconPath: 'M3.5 7h9v6.5h-9zM5.5 7V5a2.5 2.5 0 015 0v2',
   },
 };

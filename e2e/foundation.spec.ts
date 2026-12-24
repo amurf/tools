@@ -78,6 +78,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
 
     // Lists registered Tools
     await expect(page.getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /PDF Size Compressor/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /PDF to Image/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /PDF to Markdown/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Invoice & Receipt Generator/i })).toBeVisible();
@@ -91,6 +92,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('link', { name: /Document & Receipt Scanner/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Background Remover/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Video to GIF & Frames/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Video Trimmer & Compressor/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Secret Locker/i })).toBeVisible();
 
     // Navigate to /about via quiet footer cue

@@ -15,6 +15,7 @@ export interface GuardrailWarning {
   readonly code:
     | 'PDF_SIZE'
     | 'PDF_PAGES'
+    | 'PDF_COMPRESS_COUNT'
     | 'INVOICE_LINE_ITEMS'
     | 'INVOICE_LOGO_SIZE'
     | 'RESUME_PAGES'
@@ -33,6 +34,8 @@ export interface GuardrailWarning {
     | 'GIF_VIDEO_SIZE'
     | 'GIF_CLIP_DURATION'
     | 'GIF_FRAME_COUNT'
+    | 'VIDEO_SIZE'
+    | 'VIDEO_DURATION'
     | 'LOCK_FILE_SIZE';
   readonly message: string;
 }
@@ -61,6 +64,7 @@ export interface GuardrailInput {
   readonly pageCount?: number;
   readonly imageWidth?: number;
   readonly imageHeight?: number;
+  readonly durationSeconds?: number;
   readonly clipDurationSeconds?: number;
   readonly frameCount?: number;
   readonly plaintextBytes?: number;
@@ -110,6 +114,7 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
   const fileCount = input.fileCount ?? 0;
   const itemCount = input.itemCount ?? 0;
   const pageCount = input.pageCount ?? 0;
+  const durationSeconds = input.durationSeconds ?? 0;
   const pixels = computePixels(input.imageWidth, input.imageHeight);
   const maxEdge = Math.max(input.imageWidth ?? 0, input.imageHeight ?? 0);
   const { isMobile, isIosSafari } = input.device;
@@ -122,6 +127,7 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
 
   switch (input.toolId) {
     case 'pdf':
+    case 'pdf-compress':
     case 'pdf-to-image':
     case 'pdf-to-md':
     case 'sign':
@@ -148,6 +154,15 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
           code: 'PDF_PAGES',
           message: `Document has over ${maxPages} pages; processing runs sequentially to protect memory.`,
         });
+      }
+      if (input.toolId === 'pdf-compress') {
+        const maxFiles = isMobile ? 5 : 20;
+        if (fileCount > maxFiles) {
+          warnings.push({
+            code: 'PDF_COMPRESS_COUNT',
+            message: `Large batch (> ${maxFiles} PDFs) will compress sequentially to protect memory.`,
+          });
+        }
       }
       if (input.toolId === 'pdf' && isMobile && pixels > IOS_MAX_CANVAS_PIXELS) {
         exceedsIosCanvasLimit = true;
@@ -335,6 +350,24 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
         warnings.push({
           code: 'GIF_FRAME_COUNT',
           message: `Clip exceeds ${maxFrames} frames; lower FPS or trim shorter to keep GIF size and RAM safe.`,
+        });
+      }
+      break;
+    }
+
+    case 'video': {
+      const maxBytes = (isMobile ? 100 : 500) * BYTES_PER_MB;
+      const maxDurationSec = isMobile ? 60 : 300;
+      if (totalBytes > maxBytes) {
+        warnings.push({
+          code: 'VIDEO_SIZE',
+          message: `Large video file (> ${isMobile ? '100 MB' : '500 MB'}) may be slow or pressure memory on this device.`,
+        });
+      }
+      if (durationSeconds > maxDurationSec) {
+        warnings.push({
+          code: 'VIDEO_DURATION',
+          message: `Trimmed clip exceeds ${isMobile ? '60 seconds' : '5 minutes'}; local encoding may take a moment.`,
         });
       }
       break;
