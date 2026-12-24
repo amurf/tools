@@ -374,6 +374,88 @@ describe('guardrail policy evaluator', () => {
     expect(desktopWarn.canProceedWithOverride).toBe(true);
   });
 
+  it('enforces Stitch mobile (>8 images / >30 MB) and desktop (>20 images / >100 MB) soft thresholds', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'stitch',
+        device: mobileIos,
+        fileCount: 8,
+        totalBytes: 30 * BYTES_PER_MB,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'stitch',
+      device: mobileIos,
+      fileCount: 9,
+      totalBytes: 31 * BYTES_PER_MB,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual([
+      'STITCH_COUNT',
+      'STITCH_TOTAL_SIZE',
+    ]);
+    expect(mobileWarn.canProceedWithOverride).toBe(true);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'stitch',
+        device: desktop,
+        fileCount: 20,
+        totalBytes: 100 * BYTES_PER_MB,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'stitch',
+      device: desktop,
+      fileCount: 21,
+      totalBytes: 101 * BYTES_PER_MB,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual([
+      'STITCH_COUNT',
+      'STITCH_TOTAL_SIZE',
+    ]);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
+
+  it('enforces Document Scanner mobile (>12 pages / >30 MB) and desktop (>30 pages / >100 MB) soft thresholds', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'scan',
+        device: mobileIos,
+        pageCount: 12,
+        totalBytes: 30 * BYTES_PER_MB,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'scan',
+      device: mobileIos,
+      pageCount: 13,
+      totalBytes: 31 * BYTES_PER_MB,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual(['SCAN_PAGES', 'SCAN_TOTAL_SIZE']);
+    expect(mobileWarn.canProceedWithOverride).toBe(true);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'scan',
+        device: desktop,
+        pageCount: 30,
+        totalBytes: 100 * BYTES_PER_MB,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'scan',
+      device: desktop,
+      pageCount: 31,
+      totalBytes: 101 * BYTES_PER_MB,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['SCAN_PAGES', 'SCAN_TOTAL_SIZE']);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
+
   it('enforces Video-to-GIF mobile (>50 MB / >10s / >120 frames) and desktop (>200 MB / >20s / >250 frames) soft thresholds', () => {
     expect(
       evaluateGuardrails({

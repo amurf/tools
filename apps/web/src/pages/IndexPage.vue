@@ -56,6 +56,14 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
     iconPath:
       'M3 2.5h10v11H3zM8 7.5a1.8 1.8 0 100-3.6 1.8 1.8 0 000 3.6zM5.2 11.5a2.8 2.8 0 015.6 0',
   },
+  stitch: {
+    summary: 'Stitch screenshots, build photo grids, or print ID front/back sheets.',
+    iconPath: 'M3 2.5h10v4.5H3zM3 9h10v4.5H3z',
+  },
+  scan: {
+    summary: 'Dewarp document photos, clean scan shadows, and export multi-page PDFs.',
+    iconPath: 'M3 5.5V3h2.5M10.5 3H13v2.5M13 10.5V13h-2.5M5.5 13H3v-2.5M4.5 8h7',
+  },
   gif: {
     summary: 'Trim local videos into palette-optimized GIFs or grab EXIF-free still frames.',
     iconPath: 'M2.5 3.5h11v9h-11zM5 3.5v9M11 3.5v9M7 6.5l3 1.5-3 1.5z',
