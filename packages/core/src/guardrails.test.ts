@@ -506,6 +506,44 @@ describe('guardrail policy evaluator', () => {
     expect(desktopWarn.canProceedWithOverride).toBe(true);
   });
 
+  it('enforces Video mobile (>100 MB / >60 s) and desktop (>500 MB / >300 s) soft thresholds', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'video',
+        device: mobileIos,
+        totalBytes: 100 * BYTES_PER_MB,
+        durationSeconds: 60,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'video',
+      device: mobileIos,
+      totalBytes: 101 * BYTES_PER_MB,
+      durationSeconds: 61,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual(['VIDEO_SIZE', 'VIDEO_DURATION']);
+    expect(mobileWarn.canProceedWithOverride).toBe(true);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'video',
+        device: desktop,
+        totalBytes: 500 * BYTES_PER_MB,
+        durationSeconds: 300,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'video',
+      device: desktop,
+      totalBytes: 501 * BYTES_PER_MB,
+      durationSeconds: 301,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['VIDEO_SIZE', 'VIDEO_DURATION']);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
+
   it('enforces Video-to-GIF mobile (>50 MB / >10s / >120 frames) and desktop (>200 MB / >20s / >250 frames) soft thresholds', () => {
     expect(
       evaluateGuardrails({

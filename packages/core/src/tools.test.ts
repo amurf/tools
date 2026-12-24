@@ -61,7 +61,7 @@ describe('tools registry and canonical Tool Categories', () => {
       'stitch',
       'scan',
     ]);
-    expect(groups[3]?.tools.map((t) => t.id)).toEqual(['gif']);
+    expect(groups[3]?.tools.map((t) => t.id)).toEqual(['gif', 'video']);
     expect(groups[4]?.tools.map((t) => t.id)).toEqual(['lock']);
   });
 
@@ -102,6 +102,7 @@ describe('tools registry and canonical Tool Categories', () => {
       '/stitch',
       '/scan',
       '/gif',
+      '/video',
       '/lock',
     ]);
     expect(getRouteTitle('/')).toBe(SUITE_NAME);
@@ -118,8 +119,10 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getRouteTitle('/stitch')).toBe(`Screenshot Stitcher & ID Sheet · ${SUITE_NAME}`);
     expect(getRouteTitle('/scan')).toBe(`Document & Receipt Scanner · ${SUITE_NAME}`);
     expect(getRouteTitle('/gif')).toBe(`Video to GIF & Frames · ${SUITE_NAME}`);
+    expect(getRouteTitle('/video')).toBe(`Video Trimmer & Compressor · ${SUITE_NAME}`);
     expect(getRouteTitle('/unknown')).toBe(SUITE_NAME);
     expect(getToolById('scan').category).toBe('images');
+    expect(getToolById('video').category).toBe('video');
     expect(getToolById('sign').category).toBe('pdf');
     expect(getToolById('fill').category).toBe('pdf');
     expect(getToolById('invoice').category).toBe('documents');

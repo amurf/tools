@@ -91,6 +91,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('link', { name: /Screenshot Stitcher & ID Sheet/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Document & Receipt Scanner/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Video to GIF & Frames/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Video Trimmer & Compressor/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Secret Locker/i })).toBeVisible();
 
     // Navigate to /about via quiet footer cue

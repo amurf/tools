@@ -65,6 +65,10 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
     summary: 'Trim videos into palette-optimized GIFs or EXIF-free still frames.',
     iconPath: 'M2.5 3.5h11v9h-11zM5 3.5v9M11 3.5v9M7 6.5l3 1.5-3 1.5z',
   },
+  video: {
+    summary: 'Trim, resize, mute, and compress MP4 videos locally.',
+    iconPath: 'M2.5 4h11v8h-11zM6.5 6.3l3.5 1.7-3.5 1.7z',
+  },
   lock: {
     summary: 'Encrypt text into #fragment links or lock files into .enc archives.',
     iconPath: 'M3.5 7h9v6.5h-9zM5.5 7V5a2.5 2.5 0 015 0v2',
