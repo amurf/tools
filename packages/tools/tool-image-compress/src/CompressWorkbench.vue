@@ -471,7 +471,7 @@ useKeyboardShortcuts(() => [
         {{ tool.name }}
       </h1>
       <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        {{ tool.summary }}
+        Batch optimize, resize, convert between JPEG, PNG, and WebP, and strip EXIF metadata.
       </p>
     </header>
 

@@ -1,0 +1,67 @@
+import { cleanup, render, screen, within } from '@testing-library/vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
+import IndexPage from './IndexPage.vue';
+
+afterEach(() => {
+  cleanup();
+});
+
+async function renderIndexPage() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: IndexPage },
+      { path: '/pdf', component: { template: '<div />' } },
+      { path: '/compress', component: { template: '<div />' } },
+      { path: '/edit', component: { template: '<div />' } },
+      { path: '/lock', component: { template: '<div />' } },
+    ],
+  });
+  await router.push('/');
+  await router.isReady();
+  return render(IndexPage, {
+    global: {
+      plugins: [router],
+    },
+  });
+}
+
+describe('IndexPage', () => {
+  it('renders static Tool Category headings and omits empty categories', async () => {
+    await renderIndexPage();
+
+    const categoryHeadings = screen.getAllByRole('heading', { level: 2 });
+    expect(categoryHeadings.map((el) => el.textContent.trim())).toEqual([
+      'PDF',
+      'Images & Photos',
+      'Privacy & Security',
+    ]);
+
+    expect(screen.queryByRole('heading', { level: 2, name: 'Documents & Text' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Video' })).toBeNull();
+  });
+
+  it('groups each Tool inside its category section with its summary and zero search chrome', async () => {
+    await renderIndexPage();
+
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+
+    const pdfRegion = screen.getByRole('region', { name: 'PDF' });
+    expect(within(pdfRegion).getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeTruthy();
+    expect(within(pdfRegion).getByText(/rasterize-redact PDFs/i)).toBeTruthy();
+
+    const imagesRegion = screen.getByRole('region', { name: 'Images & Photos' });
+    expect(
+      within(imagesRegion).getByRole('link', { name: /Image Compress & Convert/i }),
+    ).toBeTruthy();
+    expect(
+      within(imagesRegion).getByRole('link', { name: /Image Editor & Redactor/i }),
+    ).toBeTruthy();
+
+    const privacyRegion = screen.getByRole('region', { name: 'Privacy & Security' });
+    expect(within(privacyRegion).getByRole('link', { name: /Secret Locker/i })).toBeTruthy();
+  });
+});

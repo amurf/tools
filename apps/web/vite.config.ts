@@ -92,7 +92,13 @@ export default defineConfig({
           'favicon.svg',
           'assets/{app,IndexPage,AboutPage,DiagnosticsBanner,OfflineWarmupPanel,geist,virtual_pwa,workbox}*.{js,css,woff2}',
         ],
-        globIgnores: ['**/tool-*.js', '**/tool-*.css', '**/*.wasm', 'offline-assets.json'],
+        globIgnores: [
+          '**/tool-*.js',
+          '**/tool-*.css',
+          '**/engine-*.js',
+          '**/*.wasm',
+          'offline-assets.json',
+        ],
         navigateFallback: null,
         cleanupOutdatedCaches: true,
         runtimeCaching: [
@@ -127,6 +133,10 @@ export default defineConfig({
           const toolMatch = facade.match(/\/packages\/tools\/(tool-[^/]+)\//);
           if (toolMatch?.[1]) {
             return `assets/${toolMatch[1]}-[hash].js`;
+          }
+          const engineMatch = facade.match(/\/packages\/engines\/(engine-[^/]+)\//);
+          if (engineMatch?.[1]) {
+            return `assets/${engineMatch[1]}-[hash].js`;
           }
           return 'assets/[name]-[hash].js';
         },

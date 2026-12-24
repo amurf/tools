@@ -5,5 +5,9 @@ const loadWorkbench = () => import('./PdfWorkbench.vue');
 </script>
 
 <template>
-  <ToolLazyLoader tool-id="pdf" :load="loadWorkbench" />
+  <ToolLazyLoader
+    tool-id="pdf"
+    summary="Merge, reorder, rotate, split, strip metadata, and permanently rasterize-redact PDFs."
+    :load="loadWorkbench"
+  />
 </template>

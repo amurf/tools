@@ -2,9 +2,14 @@
 import { onMounted, ref, shallowRef, type Component } from 'vue';
 import { getToolById, type ToolId } from '@suite/core';
 
-const { toolId, load } = defineProps<{
+const {
+  toolId,
+  load,
+  summary = '',
+} = defineProps<{
   toolId: ToolId;
   load: () => Promise<{ readonly default: Component }>;
+  summary?: string;
 }>();
 
 const tool = getToolById(toolId);
@@ -33,8 +38,8 @@ onMounted(() => {
       <h1 class="text-xl font-medium tracking-tight text-ink">
         {{ tool.name }}
       </h1>
-      <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
-        {{ tool.summary }}
+      <p v-if="summary" class="mt-2 text-sm leading-relaxed text-ink-secondary">
+        {{ summary }}
       </p>
       <div v-if="loadFailed" role="alert" class="mt-4 space-y-3">
         <p class="text-xs text-ink-secondary">
