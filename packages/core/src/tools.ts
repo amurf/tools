@@ -25,87 +25,25 @@ export const SUITE_TAGLINE = 'Private, local-only browser tools. Zero uploads, z
 export const SUITE_REPO_URL = 'https://github.com/amurf/privacy-apps';
 export const SUITE_SPONSORS_URL = 'https://github.com/sponsors/amurf';
 
-export const SUITE_TOOL_CATEGORIES: readonly ToolCategoryMeta[] = [
-  { id: 'pdf', label: 'PDF' },
-  { id: 'documents', label: 'Documents & Text' },
-  { id: 'images', label: 'Images & Photos' },
-  { id: 'video', label: 'Video' },
-  { id: 'privacy', label: 'Privacy & Security' },
-] as const;
+function defineTool(id: ToolId, name: string, category: ToolCategoryId): ToolMeta {
+  return { id, route: `/${id}`, name, category };
+}
 
 export const SUITE_TOOLS: readonly ToolMeta[] = [
-  {
-    id: 'pdf',
-    route: '/pdf',
-    name: 'PDF Organizer & Redactor',
-    category: 'pdf',
-  },
-  {
-    id: 'pdf-to-image',
-    route: '/pdf-to-image',
-    name: 'PDF to Image',
-    category: 'pdf',
-  },
-  {
-    id: 'pdf-to-md',
-    route: '/pdf-to-md',
-    name: 'PDF to Markdown',
-    category: 'pdf',
-  },
-  {
-    id: 'sign',
-    route: '/sign',
-    name: 'PDF Signer & Date Stamper',
-    category: 'pdf',
-  },
-  {
-    id: 'compress',
-    route: '/compress',
-    name: 'Image Compress & Convert',
-    category: 'images',
-  },
-  {
-    id: 'edit',
-    route: '/edit',
-    name: 'Image Editor & Redactor',
-    category: 'images',
-  },
-  {
-    id: 'lock',
-    route: '/lock',
-    name: 'Secret Locker',
-    category: 'privacy',
-  },
-] as const;
+  defineTool('pdf', 'PDF Organizer & Redactor', 'pdf'),
+  defineTool('pdf-to-image', 'PDF to Image', 'pdf'),
+  defineTool('pdf-to-md', 'PDF to Markdown', 'pdf'),
+  defineTool('sign', 'PDF Signer & Date Stamper', 'pdf'),
+  defineTool('compress', 'Image Compress & Convert', 'images'),
+  defineTool('edit', 'Image Editor & Redactor', 'images'),
+  defineTool('lock', 'Secret Locker', 'privacy'),
+];
 
-export const SUITE_ROUTES: readonly string[] = [
+export const SUITE_ROUTES: readonly string[] = /* @__PURE__ */ (() => [
   '/',
   '/about',
   ...SUITE_TOOLS.map((tool) => tool.route),
-];
-
-export function groupToolsByCategory(
-  tools: readonly ToolMeta[] = SUITE_TOOLS,
-): readonly ToolCategoryGroup[] {
-  const byCategory = new Map<ToolCategoryId, ToolMeta[]>();
-  for (const tool of tools) {
-    const existing = byCategory.get(tool.category);
-    if (existing) {
-      existing.push(tool);
-    } else {
-      byCategory.set(tool.category, [tool]);
-    }
-  }
-
-  const groups: ToolCategoryGroup[] = [];
-  for (const category of SUITE_TOOL_CATEGORIES) {
-    const entries = byCategory.get(category.id);
-    if (entries && entries.length > 0) {
-      groups.push({ category, tools: entries });
-    }
-  }
-  return groups;
-}
+])();
 
 export function getToolById(id: ToolId): ToolMeta {
   const found = SUITE_TOOLS.find((tool) => tool.id === id);
