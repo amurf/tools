@@ -32,11 +32,11 @@ describe('IndexPage', () => {
     const categoryHeadings = screen.getAllByRole('heading', { level: 2 });
     expect(categoryHeadings.map((el) => el.textContent.trim())).toEqual([
       'PDF',
+      'Documents & Text',
       'Images & Photos',
       'Privacy & Security',
     ]);
 
-    expect(screen.queryByRole('heading', { level: 2, name: 'Documents & Text' })).toBeNull();
     expect(screen.queryByRole('heading', { level: 2, name: 'Video' })).toBeNull();
   });
 
@@ -54,6 +54,11 @@ describe('IndexPage', () => {
     expect(within(pdfRegion).getByRole('link', { name: /PDF to Markdown/i })).toBeTruthy();
     expect(
       within(pdfRegion).getByRole('link', { name: /PDF Signer & Date Stamper/i }),
+    ).toBeTruthy();
+
+    const documentsRegion = screen.getByRole('region', { name: 'Documents & Text' });
+    expect(
+      within(documentsRegion).getByRole('link', { name: /Resume \/ CV Builder/i }),
     ).toBeTruthy();
 
     const imagesRegion = screen.getByRole('region', { name: 'Images & Photos' });
