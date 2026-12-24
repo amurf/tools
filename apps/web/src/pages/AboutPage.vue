@@ -1,13 +1,25 @@
 <script setup lang="ts">
-import { useId } from 'vue';
+import { ref, shallowRef, useId } from 'vue';
 import { SUITE_NAME, SUITE_REPO_URL, SUITE_SPONSORS_URL } from '@suite/core';
 import { usePwaState } from '../pwa.ts';
+
+type DiagnosticsBannerType = (typeof import('@suite/ui/diagnostics'))['default'];
 
 const { canInstall, promptInstall } = usePwaState();
 
 const privacyHeadingId = useId();
 const ossHeadingId = useId();
 const supportHeadingId = useId();
+const showDiagnostics = ref(false);
+const DiagnosticsBannerComp = shallowRef<DiagnosticsBannerType | null>(null);
+
+async function toggleDiagnostics(): Promise<void> {
+  if (!showDiagnostics.value && !DiagnosticsBannerComp.value) {
+    const mod = await import('@suite/ui/diagnostics');
+    DiagnosticsBannerComp.value = mod.default;
+  }
+  showDiagnostics.value = !showDiagnostics.value;
+}
 </script>
 
 <template>
@@ -50,7 +62,7 @@ const supportHeadingId = useId();
           <strong class="font-medium text-ink">MIT License</strong> so you can inspect, audit, or
           self-host the entire Suite.
         </p>
-        <div class="mt-3">
+        <div class="mt-3 flex flex-wrap items-center gap-4">
           <a
             :href="SUITE_REPO_URL"
             target="_blank"
@@ -59,6 +71,24 @@ const supportHeadingId = useId();
           >
             View repository on GitHub ↗
           </a>
+          <button
+            type="button"
+            class="suite-touch-target inline-flex items-center text-sm font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink hover:decoration-ink cursor-pointer"
+            @click="toggleDiagnostics"
+          >
+            {{ showDiagnostics ? 'Hide diagnostics' : 'Diagnostics & bug report' }}
+          </button>
+        </div>
+        <div v-if="showDiagnostics && DiagnosticsBannerComp" class="mt-4">
+          <component
+            :is="DiagnosticsBannerComp"
+            :input="{
+              toolId: 'about',
+              errorCode: 'MANUAL_REPORT',
+              message: 'Manual diagnostics report from About.',
+            }"
+            @dismiss="showDiagnostics = false"
+          />
         </div>
       </section>
 
