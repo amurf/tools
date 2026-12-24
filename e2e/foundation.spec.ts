@@ -68,12 +68,12 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('status')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
 
-    // Renders static Tool Category headings (omitting empty categories) with zero search chrome
+    // Renders all 5 static Tool Category headings with zero search chrome
     await expect(page.getByRole('heading', { level: 2, name: 'PDF' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Documents & Text' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Images & Photos' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Video' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Privacy & Security' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'Video' })).toHaveCount(0);
     await expect(page.getByRole('searchbox')).toHaveCount(0);
 
     // Lists registered Tools
@@ -87,6 +87,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(
       page.getByRole('link', { name: /Passport & ID Photo Sheet Maker/i }),
     ).toBeVisible();
+    await expect(page.getByRole('link', { name: /Video to GIF & Frames/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Secret Locker/i })).toBeVisible();
 
     // Navigate to /about via quiet footer cue
