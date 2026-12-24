@@ -13,6 +13,7 @@ export default defineConfig({
     ignorePatterns: [
       'pnpm-lock.yaml',
       '**/dist/**',
+      '.cache/**',
       'playwright-report/**',
       'test-results/**',
       'docs/**/*.md',
@@ -28,6 +29,7 @@ export default defineConfig({
       'playwright-report/**',
       'test-results/**',
       '.scratch/**',
+      '.cache/**',
     ],
     options: {
       typeAware: true,
