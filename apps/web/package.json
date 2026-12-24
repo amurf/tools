@@ -14,6 +14,7 @@
     "@suite/tool-image-edit": "workspace:*",
     "@suite/tool-pdf": "workspace:*",
     "@suite/tool-pdf-to-image": "workspace:*",
+    "@suite/tool-pdf-to-md": "workspace:*",
     "@suite/tool-secret-locker": "workspace:*",
     "@suite/tool-sign": "workspace:*",
     "@suite/ui": "workspace:*",

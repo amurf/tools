@@ -79,6 +79,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     // Lists registered Tools
     await expect(page.getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /PDF to Image/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /PDF to Markdown/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Image Compress & Convert/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Image Editor & Redactor/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Secret Locker/i })).toBeVisible();
