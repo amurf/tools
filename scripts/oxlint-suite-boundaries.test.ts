@@ -39,3 +39,34 @@ ruleTester.run('no-static-tool-import', rule, {
     },
   ],
 });
+
+ruleTester.run('no-banned-test-imports', plugin.rules['no-banned-test-imports'], {
+  valid: [
+    "import { describe, expect, it } from 'vite-plus/test';",
+    "import { render } from '@testing-library/vue';",
+  ],
+  invalid: [
+    {
+      code: "import { describe } from 'vitest';",
+      errors: [{ messageId: 'bannedTestImport' }],
+    },
+    {
+      code: "import { mount } from '@vue/test-utils';",
+      errors: [{ messageId: 'bannedTestImport' }],
+    },
+  ],
+});
+
+ruleTester.run('no-raw-playwright-locator', plugin.rules['no-raw-playwright-locator'], {
+  valid: [
+    "page.getByRole('button', { name: 'Export' });",
+    "page.getByLabel('Passphrase');",
+    "page.getByText('Ready');",
+  ],
+  invalid: [
+    {
+      code: 'page.locator(\'input[type="file"]\');',
+      errors: [{ messageId: 'rawLocator' }],
+    },
+  ],
+});
