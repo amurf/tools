@@ -304,4 +304,22 @@ describe('guardrail policy evaluator', () => {
     ]);
     expect(warn.canProceedWithOverride).toBe(true);
   });
+
+  it('enforces Resume ATS soft warning when rendered pages exceed 3', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'resume',
+        device: desktop,
+        pageCount: 3,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const warn = evaluateGuardrails({
+      toolId: 'resume',
+      device: mobileIos,
+      pageCount: 4,
+    });
+    expect(warn.softWarnings.map((w) => w.code)).toEqual(['RESUME_PAGES']);
+    expect(warn.canProceedWithOverride).toBe(true);
+  });
 });

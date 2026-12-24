@@ -5,6 +5,7 @@ export type ToolId =
   | 'sign'
   | 'fill'
   | 'invoice'
+  | 'resume'
   | 'compress'
   | 'edit'
   | 'lock';
@@ -45,6 +46,7 @@ export const SUITE_TOOLS: readonly ToolMeta[] = [
   defineTool('sign', 'PDF Signer & Date Stamper', 'pdf'),
   defineTool('fill', 'PDF Form Filler', 'pdf'),
   defineTool('invoice', 'Invoice & Receipt Generator', 'documents'),
+  defineTool('resume', 'Resume / CV Builder', 'documents'),
   defineTool('compress', 'Image Compress & Convert', 'images'),
   defineTool('edit', 'Image Editor & Redactor', 'images'),
   defineTool('lock', 'Secret Locker', 'privacy'),

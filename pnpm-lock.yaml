@@ -65,6 +65,9 @@ importers:
       '@suite/tool-pdf-to-md':
         specifier: workspace:*
         version: link:../../packages/tools/tool-pdf-to-md
+      '@suite/tool-resume':
+        specifier: workspace:*
+        version: link:../../packages/tools/tool-resume
       '@suite/tool-secret-locker':
         specifier: workspace:*
         version: link:../../packages/tools/tool-secret-locker
@@ -255,6 +258,25 @@ importers:
         version: 3.5.48(typescript@6.0.3)
 
   packages/tools/tool-pdf-to-md:
+    dependencies:
+      '@suite/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@suite/engine-pdf':
+        specifier: workspace:*
+        version: link:../../engines/engine-pdf
+      '@suite/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@6.0.3)
+    devDependencies:
+      pdfjs-dist:
+        specifier: ^6.5.438
+        version: 6.5.438
+
+  packages/tools/tool-resume:
     dependencies:
       '@suite/core':
         specifier: workspace:*

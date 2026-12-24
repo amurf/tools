@@ -61,6 +61,9 @@ describe('IndexPage', () => {
     expect(
       within(documentsRegion).getByRole('link', { name: /Invoice & Receipt Generator/i }),
     ).toBeTruthy();
+    expect(
+      within(documentsRegion).getByRole('link', { name: /Resume \/ CV Builder/i }),
+    ).toBeTruthy();
 
     const imagesRegion = screen.getByRole('region', { name: 'Images & Photos' });
     expect(
