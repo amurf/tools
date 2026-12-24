@@ -1,5 +1,8 @@
-@import 'tailwindcss';
-@source "../";
-@source "../../../../packages/ui/src";
-@source "../../../../packages/tools";
+@import 'tailwindcss' source(none);
+@source "../App.vue";
+@source "../pages";
+@source "../../../../packages/ui/src/components/QuietFooter.vue";
+@source "../../../../packages/ui/src/components/ShellLayout.vue";
+@source "../../../../packages/ui/src/components/StatusPill.vue";
+@source "../../../../packages/ui/src/components/ToolStubStage.vue";
 @import '@suite/ui/styles/tokens.css';
