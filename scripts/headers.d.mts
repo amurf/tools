@@ -1,6 +1,6 @@
 export interface HeaderRule {
   readonly pattern: string;
-  readonly headers: ReadonlyArray<readonly [name: string, value: string]>;
+  readonly headers: ReadonlyArray<readonly [name: string, value: string | null]>;
 }
 
 export declare const REQUIRED_CSP_DIRECTIVES: readonly string[];

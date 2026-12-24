@@ -52,10 +52,29 @@ function createMemoryCacheStorage(): {
   return { cacheStorage, store };
 }
 
-const BG_ASSETS: readonly HeavyAssetDescriptor[] = [
-  { url: '/assets/ort-wasm-simd.wasm', bytes: 4000, label: 'ONNX Runtime WASM' },
-  { url: '/assets/u2netp-int8.onnx', bytes: 6000, label: 'u2netp int8 model' },
-];
+const WASM_MAGIC = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+
+function makeValidPayload(url: string, size: number): Uint8Array<ArrayBuffer> {
+  const buf = new Uint8Array(Math.max(size, WASM_MAGIC.length));
+  if (url.endsWith('.wasm')) {
+    buf.set(WASM_MAGIC, 0);
+  } else {
+    buf.fill(0x42);
+  }
+  return buf;
+}
+
+const WASM_ASSET: HeavyAssetDescriptor = {
+  url: '/assets/ort-wasm-simd.wasm',
+  bytes: 4000,
+  label: 'ONNX Runtime WASM',
+};
+const MODEL_ASSET: HeavyAssetDescriptor = {
+  url: '/assets/u2netp-int8.onnx',
+  bytes: 6000,
+  label: 'u2netp int8 model',
+};
+const BG_ASSETS: readonly HeavyAssetDescriptor[] = [WASM_ASSET, MODEL_ASSET];
 
 describe('heavy-assets core helper', () => {
   it('computes total byte size and detects cached vs uncached sets in Cache Storage', async () => {
@@ -64,10 +83,16 @@ describe('heavy-assets core helper', () => {
     const { cacheStorage, store } = createMemoryCacheStorage();
     expect(await isHeavyAssetSetCached(BG_ASSETS, { cacheStorage })).toBe(false);
 
-    store.set('/assets/ort-wasm-simd.wasm', new Response(new Uint8Array(4000)));
+    store.set(
+      '/assets/ort-wasm-simd.wasm',
+      new Response(makeValidPayload('/assets/ort-wasm-simd.wasm', 4000)),
+    );
     expect(await isHeavyAssetSetCached(BG_ASSETS, { cacheStorage })).toBe(false);
 
-    store.set('/assets/u2netp-int8.onnx', new Response(new Uint8Array(6000)));
+    store.set(
+      '/assets/u2netp-int8.onnx',
+      new Response(makeValidPayload('/assets/u2netp-int8.onnx', 6000)),
+    );
     expect(await isHeavyAssetSetCached(BG_ASSETS, { cacheStorage })).toBe(true);
   });
 
@@ -76,7 +101,7 @@ describe('heavy-assets core helper', () => {
     const fetchImpl = vi.fn<typeof fetch>(async (input) => {
       const url = requestKey(input);
       const size = url.includes('wasm') ? 4000 : 6000;
-      return new Response(new Uint8Array(size), {
+      return new Response(makeValidPayload(url, size), {
         status: 200,
         headers: { 'Content-Type': 'application/octet-stream' },
       });
@@ -117,6 +142,210 @@ describe('heavy-assets core helper', () => {
       fetchedCount: 0,
     });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('strips Content-Encoding and Content-Length headers before writing to Cache Storage', async () => {
+    const { cacheStorage, store } = createMemoryCacheStorage();
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      const payload = makeValidPayload(url, 4000);
+      return new Response(payload, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/wasm',
+          'Content-Encoding': 'br',
+          'Content-Length': '1234',
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      });
+    });
+
+    await ensureHeavyAssetsCached([WASM_ASSET], {
+      cacheStorage,
+      fetchImpl,
+      isOffline: () => false,
+    });
+
+    const cached = store.get('/assets/ort-wasm-simd.wasm');
+    expect(cached).toBeDefined();
+    expect(cached?.headers.has('content-encoding')).toBe(false);
+    expect(cached?.headers.has('content-length')).toBe(false);
+    expect(cached?.headers.get('content-type')).toBe('application/wasm');
+    expect(cached?.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+  });
+
+  it('rejects text/html SPA fallback responses and never poisons Cache Storage', async () => {
+    const { cacheStorage, store } = createMemoryCacheStorage();
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response('<!doctype html><html><body>SPA</body></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    );
+
+    await expect(
+      ensureHeavyAssetsCached([MODEL_ASSET], {
+        cacheStorage,
+        fetchImpl,
+        isOffline: () => false,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof HeavyAssetLoadError && err.code === 'NETWORK_ERROR',
+    );
+    expect(store.has('/assets/u2netp-int8.onnx')).toBe(false);
+  });
+
+  it('rejects .wasm payloads without \\0asm magic bytes and empty payloads before caching', async () => {
+    const { cacheStorage, store } = createMemoryCacheStorage();
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () =>
+        new Response(new Uint8Array([0x3c, 0x21, 0x44, 0x4f]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/octet-stream' },
+        }),
+    );
+
+    await expect(
+      ensureHeavyAssetsCached([WASM_ASSET], {
+        cacheStorage,
+        fetchImpl,
+        isOffline: () => false,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof HeavyAssetLoadError && err.code === 'NETWORK_ERROR',
+    );
+    expect(store.has('/assets/ort-wasm-simd.wasm')).toBe(false);
+
+    // Also reject 0-byte non-wasm payloads
+    const emptyFetch = vi.fn<typeof fetch>(
+      async () =>
+        new Response(new Uint8Array(0), {
+          status: 200,
+          headers: { 'Content-Type': 'application/octet-stream' },
+        }),
+    );
+    await expect(
+      ensureHeavyAssetsCached([MODEL_ASSET], {
+        cacheStorage,
+        fetchImpl: emptyFetch,
+        isOffline: () => false,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof HeavyAssetLoadError && err.code === 'NETWORK_ERROR',
+    );
+    expect(store.has('/assets/u2netp-int8.onnx')).toBe(false);
+  });
+
+  it('evicts existing corrupt cache entries and re-fetches when forceRefresh is true', async () => {
+    const { cacheStorage, store } = createMemoryCacheStorage();
+    store.set(
+      '/assets/ort-wasm-simd.wasm',
+      new Response(new Uint8Array([0xff, 0xff, 0xff, 0xff]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/wasm' },
+      }),
+    );
+
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      return new Response(makeValidPayload(url, 4000), {
+        status: 200,
+        headers: { 'Content-Type': 'application/wasm' },
+      });
+    });
+
+    const result = await ensureHeavyAssetsCached([WASM_ASSET], {
+      cacheStorage,
+      fetchImpl,
+      isOffline: () => false,
+      forceRefresh: true,
+    });
+
+    expect(result.fetchedCount).toBe(1);
+    expect(result.fromCacheCount).toBe(0);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const updated = store.get('/assets/ort-wasm-simd.wasm');
+    expect(updated).toBeDefined();
+    if (!updated) return;
+    const updatedBytes = new Uint8Array(await updated.arrayBuffer());
+    expect(Array.from(updatedBytes.slice(0, 4))).toEqual([0x00, 0x61, 0x73, 0x6d]);
+  });
+
+  it('falls back gracefully when Cache Storage throws SecurityError (Firefox Private Browsing)', async () => {
+    const securityErrorStorage: CacheStorage = {
+      open: async () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+      has: async () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+      delete: async () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+      keys: async () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+      match: async () => {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+    };
+
+    expect(await isHeavyAssetSetCached(BG_ASSETS, { cacheStorage: securityErrorStorage })).toBe(
+      false,
+    );
+
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      return new Response(makeValidPayload(url, url.includes('wasm') ? 4000 : 6000), {
+        status: 200,
+        headers: { 'Content-Type': 'application/octet-stream' },
+      });
+    });
+
+    const result = await ensureHeavyAssetsCached(BG_ASSETS, {
+      cacheStorage: securityErrorStorage,
+      fetchImpl,
+      isOffline: () => false,
+    });
+
+    expect(result).toEqual({
+      downloadedBytes: 10_000,
+      fromCacheCount: 0,
+      fetchedCount: 2,
+    });
+  });
+
+  it('streams response body chunks to emit intermediate byte-level progress', async () => {
+    const { cacheStorage } = createMemoryCacheStorage();
+    const chunk1 = new Uint8Array(2000);
+    chunk1.set(WASM_MAGIC, 0);
+    const chunk2 = new Uint8Array(2000).fill(1);
+
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(chunk1);
+          controller.enqueue(chunk2);
+          controller.close();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'application/wasm' },
+      });
+    });
+
+    const progressUpdates: HeavyAssetProgress[] = [];
+    await ensureHeavyAssetsCached([WASM_ASSET], {
+      cacheStorage,
+      fetchImpl,
+      isOffline: () => false,
+      onProgress: (p) => progressUpdates.push(p),
+    });
+
+    expect(progressUpdates.some((p) => p.loadedBytes === 2000 && p.ratio === 0.5)).toBe(true);
+    expect(progressUpdates.at(-1)?.ratio).toBe(1);
   });
 
   it('throws HeavyAssetLoadError(OFFLINE_UNCACHED) when offline and assets are not cached', async () => {

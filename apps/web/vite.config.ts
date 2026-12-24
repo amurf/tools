@@ -14,7 +14,7 @@ const distDir = path.resolve(import.meta.dirname, 'dist');
 const TOOL_ROUTES = SUITE_TOOLS.map((tool) => tool.route);
 // Non-zero match index in full URL ensures Workbox RegExpRoute restricts matching to sameOrigin.
 const TOOL_ROUTES_REGEX = new RegExp(
-  `://[^/]+(?:${TOOL_ROUTES.map((route) => route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?:[?#]|$)`,
+  `://[^/]+(?:${TOOL_ROUTES.map((route) => route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})/?(?:[?#]|$)`,
 );
 
 function normalizeId(id: string): string {
@@ -53,6 +53,9 @@ export default defineConfig({
     __VUE_OPTIONS_API__: false,
     __VUE_PROD_DEVTOOLS__: false,
     __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false,
+  },
+  optimizeDeps: {
+    include: ['tesseract.js-core/tesseract-core-lstm.js'],
   },
   resolve: {
     alias: {

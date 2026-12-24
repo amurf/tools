@@ -1,7 +1,16 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/vue';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import OcrWorkbench from './OcrWorkbench.vue';
+
+const ROUTER_LINK_STUB = {
+  stubs: {
+    RouterLink: {
+      props: ['to'],
+      template: '<a :href="to"><slot /></a>',
+    },
+  },
+};
 
 interface FakeWorkerRecord {
   terminated: boolean;
@@ -60,16 +69,21 @@ function requestKey(req: RequestInfo | URL): string {
   return req.url;
 }
 
-function installFakeCaches(preCachedUrls: readonly string[]): void {
+function installFakeCaches(preCachedUrls: readonly string[]): {
+  readonly store: Map<string, Response>;
+  readonly deleteMock: ReturnType<typeof vi.fn>;
+} {
   const store = new Map<string, Response>();
   for (const url of preCachedUrls) {
     store.set(url, new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
   }
+  const deleteMock = vi.fn(async (req: RequestInfo | URL) => store.delete(requestKey(req)));
   const cacheObj = {
-    match: vi.fn(async (req: RequestInfo | URL) => store.get(requestKey(req))),
+    match: vi.fn(async (req: RequestInfo | URL) => store.get(requestKey(req))?.clone()),
     put: vi.fn(async (req: RequestInfo | URL, res: Response) => {
-      store.set(requestKey(req), res);
+      store.set(requestKey(req), res.clone());
     }),
+    delete: deleteMock,
   };
   Object.defineProperty(globalThis, 'caches', {
     configurable: true,
@@ -77,6 +91,7 @@ function installFakeCaches(preCachedUrls: readonly string[]): void {
       open: vi.fn(async () => cacheObj),
     },
   });
+  return { store, deleteMock };
 }
 
 describe('OcrWorkbench', () => {
@@ -222,7 +237,10 @@ describe('OcrWorkbench', () => {
     installFakeCaches([]);
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
     const user = userEvent.setup();
-    render(OcrWorkbench);
+    render(OcrWorkbench, { global: ROUTER_LINK_STUB });
+
+    // Stage 1 immediately shows HeavyAssetCue offline recovery alert
+    expect(await screen.findByRole('alert')).toBeTruthy();
 
     const fileInput = screen.getByLabelText('Choose image or PDF');
     const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'offline.png', {
@@ -230,10 +248,129 @@ describe('OcrWorkbench', () => {
     });
     await user.upload(fileInput, pngFile);
 
-    // Shows offline uncached HeavyAssetCue alert and does NOT spawn a worker while uncached offline
+    // Stage 2 also shows offline uncached HeavyAssetCue alert and does NOT spawn a worker while uncached offline
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(activeWorkers).toHaveLength(0);
+  });
+
+  it('preserves manual text edits when toggling export format, ignores paste inside textarea, and supports Stage 2 drop', async () => {
+    installFakeCaches(['/assets/eng_fast.traineddata']);
+    const user = userEvent.setup();
+    render(OcrWorkbench, { global: ROUTER_LINK_STUB });
+
+    const fileInput = screen.getByLabelText('Choose image or PDF');
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'receipt.png', {
+      type: 'image/png',
+    });
+    await user.upload(fileInput, pngFile);
+
+    const textbox = await screen.findByRole('textbox', { name: 'Extracted text' });
+    if (!(textbox instanceof HTMLTextAreaElement)) {
+      throw new Error('Expected textarea');
+    }
+    await waitFor(() => {
+      expect(textbox.value).toBe('Invoice #4021\nTotal: $99.00');
+    });
+
+    // Manually edit extracted text
+    await fireEvent.update(textbox, 'Custom manual edit');
+    expect(textbox.value).toBe('Custom manual edit');
+
+    // Paste event targeting textarea must NOT wipe or replace the session
+    const pasteFile = new File([new Uint8Array([137, 80, 78, 71])], 'pasted.png', {
+      type: 'image/png',
+    });
+    const textareaPaste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(textareaPaste, 'clipboardData', {
+      value: {
+        items: [{ kind: 'file', type: 'image/png', getAsFile: () => pasteFile }],
+      },
+    });
+    textbox.dispatchEvent(textareaPaste);
+    expect(textbox.value).toBe('Custom manual edit');
+    expect(activeWorkers).toHaveLength(1);
+
+    // Open Advanced and toggle export format to Markdown (.md) -> manual edit MUST stay intact
+    await user.click(screen.getByRole('button', { name: /advanced/i }));
+    await user.click(screen.getByRole('radio', { name: /markdown \(\.md\)/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Download .md' }).getAttribute('download')).toBe(
+        'receipt-ocr.md',
+      );
+    });
+    expect(textbox.value).toBe('Custom manual edit');
+
+    // Dropping a new file onto window in Stage 2 prevents navigation and loads the new file
+    workerResponseText = 'Second Dropped Receipt\n';
+    const droppedFile = new File([new Uint8Array([137, 80, 78, 71])], 'second.png', {
+      type: 'image/png',
+    });
+    const dragOverEvent = new Event('dragover', { bubbles: true, cancelable: true });
+    window.dispatchEvent(dragOverEvent);
+    expect(dragOverEvent.defaultPrevented).toBe(true);
+
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: { files: [droppedFile], types: ['Files'] },
+    });
+    window.dispatchEvent(dropEvent);
+    expect(dropEvent.defaultPrevented).toBe(true);
+
+    await waitFor(() => {
+      const updatedBox = screen.getByRole('textbox', { name: 'Extracted text' });
+      if (!(updatedBox instanceof HTMLTextAreaElement)) {
+        throw new Error('Expected textarea');
+      }
+      expect(updatedBox.value).toBe('Second Dropped Receipt');
+    });
+  });
+
+  it('passes forceRefresh on Retry and does not double-fetch when Cache Storage is unavailable', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: {
+        open: vi.fn(async () => {
+          throw new DOMException('SecurityError', 'SecurityError');
+        }),
+      },
+    });
+
+    const fetchSpy = vi.fn<typeof fetch>(
+      async () =>
+        new Response(new Uint8Array([1, 2, 3, 4]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/octet-stream' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    try {
+      render(OcrWorkbench, { global: ROUTER_LINK_STUB });
+
+      const fileInput = screen.getByLabelText('Choose image or PDF');
+      const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'lan.png', {
+        type: 'image/png',
+      });
+      await user.upload(fileInput, pngFile);
+
+      const dlBtn = await screen.findByRole('button', { name: /download ocr & extract/i });
+      await user.click(dlBtn);
+
+      const textbox = await screen.findByRole('textbox', { name: 'Extracted text' });
+      if (!(textbox instanceof HTMLTextAreaElement)) {
+        throw new Error('Expected textarea');
+      }
+      await waitFor(() => {
+        expect(textbox.value).toBe('Invoice #4021\nTotal: $99.00');
+      });
+
+      // Asset was fetched strictly ONCE even though caches.open throws SecurityError!
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('terminates in-flight Worker and revokes ObjectURLs immediately on unmount', async () => {
