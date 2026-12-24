@@ -56,6 +56,9 @@ importers:
       '@suite/tool-invoice':
         specifier: workspace:*
         version: link:../../packages/tools/tool-invoice
+      '@suite/tool-passport':
+        specifier: workspace:*
+        version: link:../../packages/tools/tool-passport
       '@suite/tool-pdf':
         specifier: workspace:*
         version: link:../../packages/tools/tool-pdf
@@ -77,6 +80,9 @@ importers:
       '@suite/tool-sign':
         specifier: workspace:*
         version: link:../../packages/tools/tool-sign
+      '@suite/tool-stitch':
+        specifier: workspace:*
+        version: link:../../packages/tools/tool-stitch
       '@suite/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -218,6 +224,24 @@ importers:
         specifier: ^6.5.438
         version: 6.5.438
 
+  packages/tools/tool-passport:
+    dependencies:
+      '@suite/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@suite/engine-image':
+        specifier: workspace:*
+        version: link:../../engines/engine-image
+      '@suite/engine-pdf':
+        specifier: workspace:*
+        version: link:../../engines/engine-pdf
+      '@suite/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@6.0.3)
+
   packages/tools/tool-pdf:
     dependencies:
       '@cantoo/pdf-lib':
@@ -339,6 +363,24 @@ importers:
       '@suite/core':
         specifier: workspace:*
         version: link:../../core
+      '@suite/engine-pdf':
+        specifier: workspace:*
+        version: link:../../engines/engine-pdf
+      '@suite/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@6.0.3)
+
+  packages/tools/tool-stitch:
+    dependencies:
+      '@suite/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@suite/engine-image':
+        specifier: workspace:*
+        version: link:../../engines/engine-image
       '@suite/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
