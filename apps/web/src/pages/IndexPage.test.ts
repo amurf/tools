@@ -51,6 +51,7 @@ describe('IndexPage', () => {
     expect(within(pdfRegion).getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeTruthy();
     expect(within(pdfRegion).getByRole('link', { name: /PDF to Image/i })).toBeTruthy();
     expect(within(pdfRegion).getByText(/rasterize-redact PDFs/i)).toBeTruthy();
+    expect(within(pdfRegion).getByRole('link', { name: /PDF to Markdown/i })).toBeTruthy();
     expect(
       within(pdfRegion).getByRole('link', { name: /PDF Signer & Date Stamper/i }),
     ).toBeTruthy();

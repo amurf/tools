@@ -157,6 +157,18 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     const exportedPng = await readDownloadBuffer(imgDownload);
     expect(exportedPng.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
+    // Verify `/pdf-to-md` offline (pdfjs-dist text extraction + Markdown export)
+    await page.goto('/pdf-to-md', { waitUntil: 'load' });
+    await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
+      name: 'offline-md.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    await expect(page.getByRole('textbox', { name: 'Converted Markdown' })).toHaveValue(
+      /Offline Warmup PDF/,
+      { timeout: 20_000 },
+    );
+
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);
   });

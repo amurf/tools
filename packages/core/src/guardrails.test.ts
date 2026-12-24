@@ -217,4 +217,42 @@ describe('guardrail policy evaluator', () => {
     expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['PDF_SIZE', 'PDF_PAGES']);
     expect(desktopWarn.canProceedWithOverride).toBe(true);
   });
+
+  it('enforces PDF to Markdown mobile (>25 MB / >60 pages) and desktop (>100 MB / >250 pages) soft thresholds', () => {
+    expect(
+      evaluateGuardrails({
+        toolId: 'pdf-to-md',
+        device: mobileIos,
+        totalBytes: 25 * BYTES_PER_MB,
+        pageCount: 60,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileWarn = evaluateGuardrails({
+      toolId: 'pdf-to-md',
+      device: mobileIos,
+      totalBytes: 26 * BYTES_PER_MB,
+      pageCount: 61,
+    });
+    expect(mobileWarn.softWarnings.map((w) => w.code)).toEqual(['PDF_SIZE', 'PDF_PAGES']);
+    expect(mobileWarn.canProceedWithOverride).toBe(true);
+
+    expect(
+      evaluateGuardrails({
+        toolId: 'pdf-to-md',
+        device: desktop,
+        totalBytes: 100 * BYTES_PER_MB,
+        pageCount: 250,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const desktopWarn = evaluateGuardrails({
+      toolId: 'pdf-to-md',
+      device: desktop,
+      totalBytes: 101 * BYTES_PER_MB,
+      pageCount: 251,
+    });
+    expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['PDF_SIZE', 'PDF_PAGES']);
+    expect(desktopWarn.canProceedWithOverride).toBe(true);
+  });
 });
