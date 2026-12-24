@@ -8,6 +8,7 @@ export type ToolId =
   | 'resume'
   | 'compress'
   | 'edit'
+  | 'passport'
   | 'stitch'
   | 'lock';
 
@@ -50,6 +51,7 @@ export const SUITE_TOOLS: readonly ToolMeta[] = [
   defineTool('resume', 'Resume / CV Builder', 'documents'),
   defineTool('compress', 'Image Compress & Convert', 'images'),
   defineTool('edit', 'Image Editor & Redactor', 'images'),
+  defineTool('passport', 'Passport & ID Photo Sheet Maker', 'images'),
   defineTool('stitch', 'Screenshot Stitcher & ID Sheet', 'images'),
   defineTool('lock', 'Secret Locker', 'privacy'),
 ];
