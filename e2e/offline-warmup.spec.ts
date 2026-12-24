@@ -8,6 +8,7 @@ import {
   requireBaseOrigin,
   setOfflineMode,
 } from './helpers/privacy.ts';
+import { makeSyntheticMp4Fixture, probeBrowserWebCodecs } from './helpers/video.ts';
 
 declare global {
   interface Window {
@@ -73,6 +74,8 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     });
     const pngBuf = Buffer.from(pngBytes);
     const pdfBuf = makeFixturePdf('Offline Warmup PDF');
+    const videoProbe = await probeBrowserWebCodecs(page);
+    const mp4Buf = videoProbe.supported ? await makeSyntheticMp4Fixture(page, videoProbe) : null;
 
     // Switch to full Airplane Mode (never visited /lock, /compress, /edit, or /pdf yet!)
     await setOfflineMode(context, page, true);
@@ -206,6 +209,27 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       scanExportBtn.click(),
     ]);
     expect((await readDownloadBuffer(scanDownload)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Verify `/video` offline (WebCodecs + lazy mediabunny Worker MP4 export)
+    await page.goto('/video', { waitUntil: 'load' });
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Video Trimmer & Compressor' }),
+    ).toBeVisible({ timeout: 10_000 });
+    if (mp4Buf) {
+      await page.getByLabel('Choose video', { exact: true }).setInputFiles({
+        name: 'offline-video.mp4',
+        mimeType: 'video/mp4',
+        buffer: mp4Buf,
+      });
+      const videoExportBtn = page.getByRole('button', { name: /export mp4/i });
+      await expect(videoExportBtn).toBeVisible({ timeout: 15_000 });
+      const [videoDownload] = await Promise.all([
+        page.waitForEvent('download'),
+        videoExportBtn.click(),
+      ]);
+      const exportedVideo = await readDownloadBuffer(videoDownload);
+      expect(exportedVideo.subarray(4, 8).toString('ascii')).toBe('ftyp');
+    }
 
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);

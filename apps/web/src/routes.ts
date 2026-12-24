@@ -19,6 +19,10 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@suite/tool-pdf'),
   },
   {
+    path: '/pdf-compress',
+    component: () => import('@suite/tool-pdf-compress'),
+  },
+  {
     path: '/pdf-to-image',
     component: () => import('@suite/tool-pdf-to-image'),
   },
@@ -69,6 +73,10 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/gif',
     component: () => import('@suite/tool-gif'),
+  },
+  {
+    path: '/video',
+    component: () => import('@suite/tool-video'),
   },
   {
     path: '/lock',

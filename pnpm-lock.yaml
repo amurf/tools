@@ -68,6 +68,9 @@ importers:
       '@suite/tool-pdf':
         specifier: workspace:*
         version: link:../../packages/tools/tool-pdf
+      '@suite/tool-pdf-compress':
+        specifier: workspace:*
+        version: link:../../packages/tools/tool-pdf-compress
       '@suite/tool-pdf-to-image':
         specifier: workspace:*
         version: link:../../packages/tools/tool-pdf-to-image
@@ -89,6 +92,9 @@ importers:
       '@suite/tool-stitch':
         specifier: workspace:*
         version: link:../../packages/tools/tool-stitch
+      '@suite/tool-video':
+        specifier: workspace:*
+        version: link:../../packages/tools/tool-video
       '@suite/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -305,6 +311,30 @@ importers:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
+  packages/tools/tool-pdf-compress:
+    dependencies:
+      '@neslinesli93/qpdf-wasm':
+        specifier: 0.3.1
+        version: 0.3.1
+      '@suite/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@suite/engine-image':
+        specifier: workspace:*
+        version: link:../../engines/engine-image
+      '@suite/engine-pdf':
+        specifier: workspace:*
+        version: link:../../engines/engine-pdf
+      '@suite/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      client-zip:
+        specifier: ^2.6.0
+        version: 2.6.0
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@6.0.3)
+
   packages/tools/tool-pdf-to-image:
     dependencies:
       '@suite/core':
@@ -429,6 +459,21 @@ importers:
       '@suite/ui':
         specifier: workspace:*
         version: link:../../ui
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@6.0.3)
+
+  packages/tools/tool-video:
+    dependencies:
+      '@suite/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@suite/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      mediabunny:
+        specifier: 1.66.8
+        version: 1.66.8
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
@@ -1090,6 +1135,9 @@ packages:
   '@napi-rs/canvas@1.2.1':
     resolution: {integrity: sha512-dTFJYKi4eE9Yr9FlLi7hN/Q+15VVmpnA1HrKkTzGQuWiVw5MWBL2reLXAaXUMENmzKxtlqYCtCp1NIeQqx+uEA==}
     engines: {node: '>= 10'}
+
+  '@neslinesli93/qpdf-wasm@0.3.1':
+    resolution: {integrity: sha512-pN6wK7JSq66dtmFpncxPAvuOrILm+sdrm1SI8ZKMCl3TSKKHQeCXoes4p8gXNez8dpEhZ0st+qeN4tLbeCm3kw==}
 
   '@one-ini/wasm@0.2.1':
     resolution: {integrity: sha512-TUqERXGNTifZ9y2g3wPxQrw3HpHv/02DsW3D90T9x0hhonrL1ZqpSmNrU2XkoIq0fP1N6gZfVQzy2Fw1ZvGBNg==}
@@ -1818,6 +1866,12 @@ packages:
 
   '@types/deep-eql@4.0.2':
     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
+
+  '@types/dom-mediacapture-transform@0.1.12':
+    resolution: {integrity: sha512-d7/QsLRwF864A5mgIM/YrfiglHoYn7zgCcAoJgW404r+2DwnNr7EBbLnCWpmOMgH8y0te73L1AV6H1bmauaWFw==}
+
+  '@types/dom-webcodecs@0.1.13':
+    resolution: {integrity: sha512-O5hkiFIcjjszPIYyUSyvScyvrBoV3NOEEZx/pMlsu44TKzWNkLVBBxnxJz42in5n3QIolYOcBYFCPZZ0h8SkwQ==}
 
   '@types/estree@1.0.11':
     resolution: {integrity: sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==}
@@ -2941,6 +2995,9 @@ packages:
   math-intrinsics@1.1.0:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
     engines: {node: '>= 0.4'}
+
+  mediabunny@1.66.8:
+    resolution: {integrity: sha512-/1FZuI/nWLOxvDSNTyTh5dYaVenQvAzfBm3c+jkVCiaPeuR1rSoEKS5plM8l8cJxp2TLD3BhNNtYVp4lHkh4Og==}
 
   minimatch@10.2.6:
     resolution: {integrity: sha512-vpLQEs+VLCr1nU0BXS07maYoFwlDAH0gngQuuttxIwutDFEMHq2blX+8vpgxDdK3J1PwjCJiep77OitTZ4Ll1A==}
@@ -4602,6 +4659,8 @@ snapshots:
       '@napi-rs/canvas-win32-x64-msvc': 1.2.1
     optional: true
 
+  '@neslinesli93/qpdf-wasm@0.3.1': {}
+
   '@one-ini/wasm@0.2.1': {}
 
   '@oxc-project/runtime@0.163.0': {}
@@ -5068,6 +5127,12 @@ snapshots:
       assertion-error: 2.0.1
 
   '@types/deep-eql@4.0.2': {}
+
+  '@types/dom-mediacapture-transform@0.1.12':
+    dependencies:
+      '@types/dom-webcodecs': 0.1.13
+
+  '@types/dom-webcodecs@0.1.13': {}
 
   '@types/estree@1.0.11': {}
 
@@ -6252,6 +6317,11 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.6.0
 
   math-intrinsics@1.1.0: {}
+
+  mediabunny@1.66.8:
+    dependencies:
+      '@types/dom-mediacapture-transform': 0.1.12
+      '@types/dom-webcodecs': 0.1.13
 
   minimatch@10.2.6:
     dependencies:

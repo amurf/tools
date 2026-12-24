@@ -47,6 +47,7 @@ describe('tools registry and canonical Tool Categories', () => {
     ]);
     expect(groups[0]?.tools.map((t) => t.id)).toEqual([
       'pdf',
+      'pdf-compress',
       'pdf-to-image',
       'pdf-to-md',
       'sign',
@@ -61,7 +62,7 @@ describe('tools registry and canonical Tool Categories', () => {
       'scan',
       'bg',
     ]);
-    expect(groups[3]?.tools.map((t) => t.id)).toEqual(['gif']);
+    expect(groups[3]?.tools.map((t) => t.id)).toEqual(['gif', 'video']);
     expect(groups[4]?.tools.map((t) => t.id)).toEqual(['lock']);
   });
 
@@ -89,6 +90,7 @@ describe('tools registry and canonical Tool Categories', () => {
       '/',
       '/about',
       '/pdf',
+      '/pdf-compress',
       '/pdf-to-image',
       '/pdf-to-md',
       '/sign',
@@ -102,11 +104,13 @@ describe('tools registry and canonical Tool Categories', () => {
       '/scan',
       '/bg',
       '/gif',
+      '/video',
       '/lock',
     ]);
     expect(getRouteTitle('/')).toBe(SUITE_NAME);
     expect(getRouteTitle('/about')).toBe(`About · ${SUITE_NAME}`);
     expect(getRouteTitle('/pdf')).toBe(`PDF Organizer & Redactor · ${SUITE_NAME}`);
+    expect(getRouteTitle('/pdf-compress')).toBe(`PDF Size Compressor · ${SUITE_NAME}`);
     expect(getRouteTitle('/pdf-to-image')).toBe(`PDF to Image · ${SUITE_NAME}`);
     expect(getRouteTitle('/pdf-to-md')).toBe(`PDF to Markdown · ${SUITE_NAME}`);
     expect(getRouteTitle('/sign')).toBe(`PDF Signer & Date Stamper · ${SUITE_NAME}`);
@@ -118,14 +122,17 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getRouteTitle('/scan')).toBe(`Document & Receipt Scanner · ${SUITE_NAME}`);
     expect(getRouteTitle('/bg')).toBe(`Background Remover · ${SUITE_NAME}`);
     expect(getRouteTitle('/gif')).toBe(`Video to GIF & Frames · ${SUITE_NAME}`);
+    expect(getRouteTitle('/video')).toBe(`Video Trimmer & Compressor · ${SUITE_NAME}`);
     expect(getRouteTitle('/unknown')).toBe(SUITE_NAME);
     expect(getToolById('scan').category).toBe('images');
     expect(getToolById('bg').category).toBe('images');
+    expect(getToolById('video').category).toBe('video');
     expect(getToolById('sign').category).toBe('pdf');
     expect(getToolById('fill').category).toBe('pdf');
     expect(getToolById('invoice').category).toBe('documents');
     expect(getToolById('resume').category).toBe('documents');
     expect(getToolById('lock').category).toBe('privacy');
+    expect(getToolById('pdf-compress').category).toBe('pdf');
     expect(getToolById('pdf-to-image').category).toBe('pdf');
     expect(getToolById('pdf-to-md').category).toBe('pdf');
     expect(getToolById('passport').category).toBe('images');
