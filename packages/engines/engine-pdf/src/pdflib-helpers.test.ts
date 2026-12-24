@@ -97,6 +97,19 @@ describe('engine-pdf metadata stripping, /Sig detection, stamping, and scale hel
     expect(detectedFromBytes.hasSignatures).toBe(true);
     expect(detectedFromBytes.signatureCount).toBe(1);
     expect(detectedFromBytes.fieldNames).toEqual(['Signer_1']);
+
+    // Also detects dictionaries carrying /ByteRange even without /Type /Sig
+    const byteRangeDoc = await PDFDocument.create();
+    byteRangeDoc.addPage([300, 400]);
+    const brDict = byteRangeDoc.context.obj({
+      ByteRange: [0, 120, 240, 360],
+      Contents: PDFString.of('deadbeef'),
+    });
+    byteRangeDoc.catalog.set(PDFName.of('DSS'), byteRangeDoc.context.register(brDict));
+    const byteRangeBytes = await byteRangeDoc.save();
+    const detectedByteRange = await detectPdfSignatures(byteRangeBytes);
+    expect(detectedByteRange.hasSignatures).toBe(true);
+    expect(detectedByteRange.signatureCount).toBe(1);
   });
 
   it('stamps WinAnsi-normalized text and PNG images onto rotated CropBox pages cleanly', async () => {
