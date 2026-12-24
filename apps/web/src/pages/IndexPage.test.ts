@@ -77,6 +77,9 @@ describe('IndexPage', () => {
 
     const videoRegion = screen.getByRole('region', { name: 'Video' });
     expect(within(videoRegion).getByRole('link', { name: /Video to GIF & Frames/i })).toBeTruthy();
+    expect(
+      within(videoRegion).getByRole('link', { name: /Video Trimmer & Compressor/i }),
+    ).toBeTruthy();
 
     const privacyRegion = screen.getByRole('region', { name: 'Privacy & Security' });
     expect(within(privacyRegion).getByRole('link', { name: /Secret Locker/i })).toBeTruthy();

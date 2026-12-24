@@ -13,7 +13,9 @@ export type ToolId =
   | 'passport'
   | 'stitch'
   | 'scan'
+  | 'bg'
   | 'gif'
+  | 'video'
   | 'lock';
 
 export type ToolCategoryId = 'pdf' | 'documents' | 'images' | 'video' | 'privacy';
@@ -60,7 +62,9 @@ export const SUITE_TOOLS: readonly ToolMeta[] = [
   defineTool('passport', 'Passport & ID Photo Sheet Maker', 'images'),
   defineTool('stitch', 'Screenshot Stitcher & ID Sheet', 'images'),
   defineTool('scan', 'Document & Receipt Scanner', 'images'),
+  defineTool('bg', 'Background Remover', 'images'),
   defineTool('gif', 'Video to GIF & Frames', 'video'),
+  defineTool('video', 'Video Trimmer & Compressor', 'video'),
   defineTool('lock', 'Secret Locker', 'privacy'),
 ];
 
