@@ -113,11 +113,11 @@ export const INVOICE_CURRENCY_PRESETS: readonly {
   { code: 'JPY', symbol: '¥', label: 'JPY (¥)' },
 ];
 
-let lineIdSeq = 0;
-
 export function createInvoiceLineId(): string {
-  lineIdSeq += 1;
-  return `item-${lineIdSeq}`;
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `item-${crypto.randomUUID()}`;
+  }
+  return `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export function createEmptyLineItem(): InvoiceLineItem {

@@ -1,9 +1,5 @@
-import type { NormalizedBox, QuarterTurnDegrees } from '@suite/core';
-import {
-  releaseCanvasElement,
-  renderSourceToOcrRgba,
-  type PreparedOcrBitmap,
-} from './image-preprocess.ts';
+import { releaseCanvas, type NormalizedBox, type QuarterTurnDegrees } from '@suite/core';
+import { renderSourceToOcrRgba, type PreparedOcrBitmap } from './image-preprocess.ts';
 import { OcrEngineError } from './ocr-runner.ts';
 
 export const PDF_OCR_TARGET_DPI = 200;
@@ -121,7 +117,7 @@ export async function renderPdfPagePreviewBlob(
   } catch (error: unknown) {
     throw classifyPdfError(error);
   } finally {
-    releaseCanvasElement(canvas);
+    releaseCanvas(canvas);
     await session.destroy();
   }
 }
@@ -194,7 +190,7 @@ export async function rasterizePdfPagesSequentially(
           isMobile: options.isMobile,
         });
       } finally {
-        releaseCanvasElement(renderCanvas);
+        releaseCanvas(renderCanvas);
         page.cleanup();
       }
 

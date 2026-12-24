@@ -8,6 +8,7 @@ import {
   getToolById,
   loadHtmlImage,
   toExactArrayBuffer,
+  triggerBrowserDownload,
   type GuardrailWarning,
 } from '@suite/core';
 import {
@@ -94,15 +95,6 @@ const pdfModeOptions: readonly SegmentedOption[] = [
 
 function setPdfMode(next: string): void {
   redactMode.value = next === 'redact';
-}
-
-function triggerBrowserDownload(url: string, filename: string): void {
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
 }
 
 const processing = ref(false);

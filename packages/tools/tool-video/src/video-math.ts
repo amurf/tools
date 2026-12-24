@@ -3,7 +3,7 @@ import { BYTES_PER_MB } from '@suite/core';
 export type VideoResolutionPreset = 'original' | '1080p' | '720p' | '480p';
 export type VideoSizePreset = 'balanced' | 'discord' | 'email' | 'custom';
 
-export const DISCORD_TARGET_MB = 10;
+export const DISCORD_TARGET_MB = 8;
 export const EMAIL_TARGET_MB = 25;
 export const DEFAULT_CUSTOM_TARGET_MB = 8;
 export const MIN_TRIM_DURATION_SEC = 0.1;

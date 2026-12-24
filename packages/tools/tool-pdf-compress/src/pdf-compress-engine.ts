@@ -649,6 +649,7 @@ export async function compressPdfDocument(
     throw classifyPdfLoadError(error);
   }
 
+  const hasInitialMetadata = hasPdfMetadataPresent(pdfLib, initialDoc);
   options.onProgress?.(10);
 
   if (settings.mode === 'lossless') {
@@ -663,13 +664,23 @@ export async function compressPdfDocument(
     const compacted = await options.compactPdf(preCompactBytes, { signal: options.signal });
     options.onProgress?.(100);
 
-    const telemetry = computeCompressionTelemetry(inputBytes.byteLength, compacted.byteLength, {
-      targetBytes,
-      keepLargerOutput: settings.keepLargerOutput,
-    });
+    const mustUseStripped = settings.stripMetadata && hasInitialMetadata;
+    const bestCleanCandidate =
+      mustUseStripped && preCompactBytes.byteLength < compacted.byteLength
+        ? preCompactBytes
+        : compacted;
+
+    const telemetry = computeCompressionTelemetry(
+      inputBytes.byteLength,
+      bestCleanCandidate.byteLength,
+      {
+        targetBytes,
+        mustUseCandidate: mustUseStripped,
+      },
+    );
 
     return {
-      outputBytes: telemetry.keptOriginal ? inputBytes : compacted,
+      outputBytes: telemetry.keptOriginal ? inputBytes : bestCleanCandidate,
       telemetry,
       imagesOptimized: 0,
       imagesInspected: 0,
@@ -748,12 +759,25 @@ export async function compressPdfDocument(
     reencoderBox.current?.dispose();
   }
 
-  const candidate = bestBytes ?? inputBytes;
+  const mustUseStripped = settings.stripMetadata && hasInitialMetadata;
+  let candidate = bestBytes ?? inputBytes;
+
+  if (mustUseStripped && candidate.byteLength >= inputBytes.byteLength) {
+    // Never fall back to raw inputBytes when stripMetadata is enabled and input carried Info/XMP.
+    const cleanDoc = await pdfLib.PDFDocument.load(inputBytes, { updateMetadata: false });
+    stripPdfMetadata(cleanDoc, pdfLib.PDFName);
+    const strippedOnly = await cleanDoc.save({ useObjectStreams: true });
+    if (strippedOnly.byteLength < candidate.byteLength) {
+      candidate = strippedOnly;
+      bestOptimized = 0;
+    }
+  }
+
   options.onProgress?.(100);
 
   const telemetry = computeCompressionTelemetry(inputBytes.byteLength, candidate.byteLength, {
     targetBytes,
-    keepLargerOutput: settings.keepLargerOutput,
+    mustUseCandidate: mustUseStripped,
   });
 
   return {

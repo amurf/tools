@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
-import { loadHtmlImage, type NormalizedBox, type QuarterTurnDegrees } from '@suite/core';
+import {
+  loadHtmlImage,
+  releaseCanvas,
+  type NormalizedBox,
+  type QuarterTurnDegrees,
+} from '@suite/core';
 import { SuiteButton } from '@suite/ui';
-import { normalizeCropBox, releaseCanvasElement } from './image-preprocess.ts';
+import { normalizeCropBox } from './image-preprocess.ts';
 
 const {
   imageUrl,
@@ -35,7 +40,7 @@ function drawCanvas(): void {
   const img = loadedImage.value;
   if (!canvas) return;
   if (!img || !imageUrl) {
-    releaseCanvasElement(canvas);
+    releaseCanvas(canvas);
     return;
   }
 
@@ -168,7 +173,7 @@ watch([() => rotation, () => cropRect, canvasRef], () => {
 
 onBeforeUnmount(() => {
   if (canvasRef.value) {
-    releaseCanvasElement(canvasRef.value);
+    releaseCanvas(canvasRef.value);
   }
   loadedImage.value = null;
 });

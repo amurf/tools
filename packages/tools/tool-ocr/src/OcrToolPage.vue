@@ -5,5 +5,9 @@ const loadWorkbench = () => import('./OcrWorkbench.vue');
 </script>
 
 <template>
-  <ToolLazyLoader tool-id="ocr" :load="loadWorkbench" />
+  <ToolLazyLoader
+    tool-id="ocr"
+    summary="Extract English text from images and scanned PDFs locally in your browser."
+    :load="loadWorkbench"
+  />
 </template>
