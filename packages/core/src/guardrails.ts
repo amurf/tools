@@ -103,7 +103,8 @@ export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
   let exceedsLosslessBypassLimit = false;
 
   switch (input.toolId) {
-    case 'pdf': {
+    case 'pdf':
+    case 'sign': {
       const maxBytes = (isMobile ? 25 : 100) * BYTES_PER_MB;
       const maxPages = isMobile ? 40 : 150;
       if (totalBytes > maxBytes) {

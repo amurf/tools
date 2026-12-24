@@ -53,7 +53,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
     await warmupBtn.click();
 
     await expect(
-      page.getByText(/all 4 tools, workers, and wasm modules are cached locally/i),
+      page.getByText(/all \d+ (?:standard )?tools, workers, and wasm modules are cached locally/i),
     ).toBeVisible({ timeout: 30_000 });
 
     expect(await page.evaluate(() => window.suitePersistCalled)).toBe(false);
