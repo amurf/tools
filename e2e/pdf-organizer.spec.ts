@@ -136,4 +136,72 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
 
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
+
+  test('draws redaction boxes in Redact mode (B), exports flattened PDF offline with zero leaked text', async ({
+    context,
+    page,
+    baseURL,
+  }) => {
+    const baseOrigin = requireBaseOrigin(baseURL);
+    const record = await attachPrivacyMonitors(page, baseOrigin);
+
+    await page.goto('/pdf', { waitUntil: 'networkidle' });
+    await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      if (!reg.active) throw new Error('SW not active');
+    });
+
+    const sensitivePdf = makeFixturePdf('TOP-SECRET-SSN-99988', 1);
+    await page.locator('input[type="file"]').first().setInputFiles({
+      name: 'secret-doc.pdf',
+      mimeType: 'application/pdf',
+      buffer: sensitivePdf,
+    });
+
+    await expect(page.getByRole('img', { name: /page 1 from secret-doc\.pdf/i })).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // Enter Redact mode via keyboard shortcut `B`
+    await page.keyboard.press('b');
+    const redactCanvas = page.getByRole('img', { name: /redaction canvas for page 1/i });
+    await expect(redactCanvas).toBeVisible({ timeout: 20_000 });
+
+    // Switch to Airplane Mode offline before drawing & exporting flattened PDF
+    await context.setOffline(true);
+    await page.evaluate(() => {
+      if (navigator.onLine) {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+      }
+      window.dispatchEvent(new Event('offline'));
+    });
+
+    const box = await redactCanvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) throw new Error('Expected redaction canvas box');
+    await page.mouse.move(box.x + box.width * 0.05, box.y + box.height * 0.05);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.35);
+    await page.mouse.up();
+
+    await expect(page.getByText(/1 redaction box/i)).toBeVisible();
+
+    await page.getByRole('button', { name: /export flattened pdf \(1\)/i }).click();
+    const downloadLink = page.getByRole('link', { name: /download redacted-document\.pdf/i });
+    await expect(downloadLink).toBeVisible({ timeout: 20_000 });
+
+    const [download] = await Promise.all([page.waitForEvent('download'), downloadLink.click()]);
+    expect(download.suggestedFilename()).toBe('redacted-document.pdf');
+    const flattenedBytes = await readDownloadBuffer(download);
+    expect(flattenedBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Underlying text and Info metadata are permanently destroyed
+    const raw = flattenedBytes.toString('latin1');
+    expect(raw).not.toContain('TOP-SECRET-SSN-99988');
+    expect(raw).not.toContain('Secret Source Title');
+    expect(raw).not.toContain('Private Author');
+
+    await context.setOffline(false);
+    await assertZeroStorageAndNoInlineScripts(page, record);
+  });
 });

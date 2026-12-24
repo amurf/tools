@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import '@suite/ui/styles/workbench.css';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -28,10 +28,12 @@ import {
   getPdfPageCount,
   movePageItem,
   renderImageThumbnail,
+  renderPdfPagePreview,
   renderPdfThumbnailsSequential,
   rotatePageDegrees,
   type PdfPageItem,
   type PdfSourceAsset,
+  type RedactionBox,
 } from './pdf-engine.ts';
 
 interface PageDisplayItem {
@@ -42,7 +44,7 @@ interface PageDisplayItem {
   readonly sourcePageIndex: number;
   rotation: 0 | 90 | 180 | 270;
   selected: boolean;
-  redactions: PdfPageItem['redactions'];
+  redactions: RedactionBox[];
   thumbnailUrl: string;
 }
 
@@ -50,10 +52,11 @@ const tool = getToolById('pdf');
 const session = useToolSession();
 
 const shortcutsList: readonly ShortcutDisplayItem[] = [
+  { keys: 'B', label: 'Toggle Redact mode' },
   { keys: '← / →', label: 'Select previous / next page' },
   { keys: 'R', label: 'Rotate active page 90°' },
   { keys: '⌘/Ctrl + S', label: 'Export PDF' },
-  { keys: 'Esc', label: 'Cancel / close sheet' },
+  { keys: 'Esc', label: 'Exit Redact / cancel' },
   { keys: '?', label: 'Toggle shortcuts' },
 ];
 
@@ -62,6 +65,16 @@ const totalInputBytes = ref(0);
 const pages = ref<PageDisplayItem[]>([]);
 const activeIndex = ref(0);
 const dragSourceIndex = ref<number | null>(null);
+
+// Redaction & flattening state
+const redactMode = ref(false);
+const flattenAllPages = ref(false);
+const redactCanvasRef = ref<HTMLCanvasElement | null>(null);
+const redactPreviewImage = shallowRef<HTMLImageElement | null>(null);
+const redactPreviewUrl = ref('');
+const redactLoading = ref(false);
+const draftBox = ref<RedactionBox | null>(null);
+let redactDragStart: { readonly x: number; readonly y: number } | null = null;
 
 const stripMetadata = ref(true);
 const mobileInspectorOpen = ref(false);
@@ -87,7 +100,11 @@ const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 let cancelFlag = false;
 let idSeq = 0;
 
+const activePage = computed(() => pages.value[activeIndex.value] ?? null);
 const selectedPages = computed(() => pages.value.filter((p) => p.selected));
+const totalRedactionCount = computed(() =>
+  pages.value.reduce((sum, p) => sum + p.redactions.length, 0),
+);
 const blockedByGuardrail = computed(
   () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
 );
@@ -112,6 +129,183 @@ function clearExport(): void {
   exportedName.value = '';
   exportedFile.value = null;
   exportSummary.value = '';
+}
+
+function releaseRedactCanvas(): void {
+  if (redactPreviewUrl.value) {
+    session.urls.revoke(redactPreviewUrl.value);
+    redactPreviewUrl.value = '';
+  }
+  redactPreviewImage.value = null;
+  const canvas = redactCanvasRef.value;
+  if (canvas) {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+function drawRedactCanvas(): void {
+  const canvas = redactCanvasRef.value;
+  const img = redactPreviewImage.value;
+  const page = activePage.value;
+  if (!canvas || !img || !page) return;
+  if (img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
+
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+  // Draw committed solid black redaction boxes
+  ctx.fillStyle = '#000000';
+  for (const box of page.redactions) {
+    ctx.fillRect(
+      box.x * canvas.width,
+      box.y * canvas.height,
+      box.width * canvas.width,
+      box.height * canvas.height,
+    );
+  }
+
+  // Draw live drag box preview
+  const live = draftBox.value;
+  if (live) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+    ctx.fillRect(
+      live.x * canvas.width,
+      live.y * canvas.height,
+      live.width * canvas.width,
+      live.height * canvas.height,
+    );
+    ctx.strokeStyle = '#fafafa';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(
+      live.x * canvas.width,
+      live.y * canvas.height,
+      live.width * canvas.width,
+      live.height * canvas.height,
+    );
+  }
+}
+
+async function loadRedactPreview(): Promise<void> {
+  if (!redactMode.value) {
+    releaseRedactCanvas();
+    return;
+  }
+  const page = activePage.value;
+  if (!page) return;
+  const asset = sources.get(page.sourceId);
+  if (!asset) return;
+
+  releaseRedactCanvas();
+  redactLoading.value = true;
+  try {
+    const blob = await renderPdfPagePreview(asset, page);
+    if (!blob || !redactMode.value) return;
+    const url = session.urls.create(blob);
+    redactPreviewUrl.value = url;
+    const img = await new Promise<HTMLImageElement | null>((resolve) => {
+      const el = new Image();
+      el.addEventListener('load', () => resolve(el), { once: true });
+      el.addEventListener('error', () => resolve(null), { once: true });
+      el.src = url;
+    });
+    if (!img || !redactMode.value) return;
+    redactPreviewImage.value = img;
+    await nextTick();
+    drawRedactCanvas();
+  } catch {
+    errorMessage.value = 'Could not render page preview for redaction.';
+  } finally {
+    redactLoading.value = false;
+  }
+}
+
+function getNormalizedCanvasPoint(event: PointerEvent): { x: number; y: number } | null {
+  const canvas = redactCanvasRef.value;
+  if (!canvas) return null;
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return {
+    x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+    y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+  };
+}
+
+function onRedactPointerDown(event: PointerEvent): void {
+  const pt = getNormalizedCanvasPoint(event);
+  if (!pt) return;
+  redactDragStart = pt;
+  draftBox.value = { id: 'draft', x: pt.x, y: pt.y, width: 0, height: 0 };
+  redactCanvasRef.value?.setPointerCapture(event.pointerId);
+}
+
+function onRedactPointerMove(event: PointerEvent): void {
+  if (!redactDragStart) return;
+  const pt = getNormalizedCanvasPoint(event);
+  if (!pt) return;
+  draftBox.value = {
+    id: 'draft',
+    x: Math.min(redactDragStart.x, pt.x),
+    y: Math.min(redactDragStart.y, pt.y),
+    width: Math.abs(pt.x - redactDragStart.x),
+    height: Math.abs(pt.y - redactDragStart.y),
+  };
+  drawRedactCanvas();
+}
+
+function onRedactPointerUp(event: PointerEvent): void {
+  if (!redactDragStart) return;
+  const pt = getNormalizedCanvasPoint(event);
+  const start = redactDragStart;
+  redactDragStart = null;
+  draftBox.value = null;
+
+  const page = activePage.value;
+  if (pt && page) {
+    const width = Math.abs(pt.x - start.x);
+    const height = Math.abs(pt.y - start.y);
+    if (width >= 0.01 && height >= 0.01) {
+      page.redactions = [
+        ...page.redactions,
+        {
+          id: `rd-${++idSeq}`,
+          x: Math.min(start.x, pt.x),
+          y: Math.min(start.y, pt.y),
+          width,
+          height,
+        },
+      ];
+      clearExport();
+      session.markDirty();
+    }
+  }
+  drawRedactCanvas();
+}
+
+function handleUndoRedaction(): void {
+  const page = activePage.value;
+  if (!page || page.redactions.length === 0) return;
+  page.redactions = page.redactions.slice(0, -1);
+  clearExport();
+  drawRedactCanvas();
+}
+
+function handleClearPageRedactions(): void {
+  const page = activePage.value;
+  if (!page || page.redactions.length === 0) return;
+  page.redactions = [];
+  clearExport();
+  drawRedactCanvas();
+}
+
+function openRedactForPage(index: number): void {
+  activeIndex.value = index;
+  redactMode.value = true;
 }
 
 function evaluateCurrentGuardrails(): void {
@@ -200,7 +394,6 @@ async function handleFilesPicked(files: File[]): Promise<void> {
     evaluateCurrentGuardrails();
     session.markDirty();
 
-    // Render PDF thumbnails sequentially (concurrency = 1, <= 0.5 MP, ephemeral worker)
     let renderedCount = 0;
     const totalPdfPages = newPdfTasks.reduce((sum, t) => sum + t.pageIds.size, 0);
     for (const task of newPdfTasks) {
@@ -238,6 +431,9 @@ function handleRotatePage(index: number): void {
   page.rotation = rotatePageDegrees(page.rotation);
   clearExport();
   session.markDirty();
+  if (redactMode.value && index === activeIndex.value) {
+    void loadRedactPreview();
+  }
 }
 
 function handleDeletePage(index: number): void {
@@ -297,7 +493,7 @@ function rotationClass(rotation: 0 | 90 | 180 | 270): string {
 }
 
 async function handleExportMergedPdf(subset?: readonly PageDisplayItem[]): Promise<void> {
-  const targetPages = subset && subset.length > 0 ? subset : pages.value;
+  const targetPages: readonly PdfPageItem[] = subset && subset.length > 0 ? subset : pages.value;
   if (targetPages.length === 0 || blockedByGuardrail.value || processing.value) return;
 
   clearExport();
@@ -306,11 +502,16 @@ async function handleExportMergedPdf(subset?: readonly PageDisplayItem[]): Promi
   cancelFlag = false;
   processing.value = true;
   processingProgress.value = 0;
-  statusLabel.value = 'Building PDF locally…';
+  const hasFlattening = flattenAllPages.value || targetPages.some((p) => p.redactions.length > 0);
+  statusLabel.value = hasFlattening
+    ? 'Rasterizing & flattening redacted pages…'
+    : 'Building PDF locally…';
 
   try {
     const outBytes = await buildOrganizedPdf(sources, targetPages, {
       stripMetadata: stripMetadata.value,
+      flattenAllPages: flattenAllPages.value,
+      isMobile: detectDeviceProfile().isMobile,
       onProgress: (pct) => {
         processingProgress.value = pct;
       },
@@ -319,11 +520,15 @@ async function handleExportMergedPdf(subset?: readonly PageDisplayItem[]): Promi
     if (cancelFlag) return;
 
     const blob = new Blob([toExactArrayBuffer(outBytes)], { type: 'application/pdf' });
-    const filename = subset && subset.length > 0 ? 'extracted-pages.pdf' : 'organized-document.pdf';
+    const filename = hasFlattening
+      ? 'redacted-document.pdf'
+      : subset && subset.length > 0
+        ? 'extracted-pages.pdf'
+        : 'organized-document.pdf';
     exportedUrl.value = session.urls.create(blob);
     exportedName.value = filename;
     exportedFile.value = new File([blob], filename, { type: 'application/pdf' });
-    exportSummary.value = `Ready: ${filename} (${targetPages.length} ${targetPages.length === 1 ? 'page' : 'pages'}, ${formatSize(blob.size)})${stripMetadata.value ? ' · Info & XMP stripped' : ''}.`;
+    exportSummary.value = `Ready: ${filename} (${targetPages.length} ${targetPages.length === 1 ? 'page' : 'pages'}, ${formatSize(blob.size)})${hasFlattening ? ' · Flattened & text destroyed' : ''}${stripMetadata.value ? ' · Info & XMP stripped' : ''}.`;
     session.markClean();
     toastMessage.value = `PDF ready (${filename}).`;
   } catch {
@@ -338,7 +543,8 @@ async function handleExportMergedPdf(subset?: readonly PageDisplayItem[]): Promi
 }
 
 async function handleExportSplitZip(): Promise<void> {
-  const targetPages = selectedPages.value.length > 0 ? selectedPages.value : pages.value;
+  const targetPages: readonly PdfPageItem[] =
+    selectedPages.value.length > 0 ? selectedPages.value : pages.value;
   if (targetPages.length === 0 || blockedByGuardrail.value || processing.value) return;
 
   clearExport();
@@ -352,6 +558,8 @@ async function handleExportSplitZip(): Promise<void> {
   try {
     const { blob, filenames } = await buildSplitPdfZip(sources, targetPages, {
       stripMetadata: stripMetadata.value,
+      flattenAllPages: flattenAllPages.value,
+      isMobile: detectDeviceProfile().isMobile,
       onProgress: (pct) => {
         processingProgress.value = pct;
       },
@@ -388,6 +596,9 @@ function handleClearAll(): void {
   cancelFlag = true;
   processing.value = false;
   processingProgress.value = null;
+  redactMode.value = false;
+  flattenAllPages.value = false;
+  releaseRedactCanvas();
   clearExport();
   for (const p of pages.value) {
     if (p.thumbnailUrl) session.urls.revoke(p.thumbnailUrl);
@@ -404,6 +615,14 @@ function handleClearAll(): void {
   session.markClean();
 }
 
+watch([redactMode, activeIndex], () => {
+  void loadRedactPreview();
+});
+
+onBeforeUnmount(() => {
+  releaseRedactCanvas();
+});
+
 useKeyboardShortcuts(() => [
   {
     id: 'toggle-shortcuts',
@@ -412,6 +631,17 @@ useKeyboardShortcuts(() => [
     match: (e) => e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey,
     handler: () => {
       showShortcuts.value = !showShortcuts.value;
+    },
+  },
+  {
+    id: 'toggle-redact',
+    keys: 'B',
+    label: 'Toggle Redact mode',
+    match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'b',
+    handler: () => {
+      if (pages.value.length > 0) {
+        redactMode.value = !redactMode.value;
+      }
     },
   },
   {
@@ -462,11 +692,12 @@ useKeyboardShortcuts(() => [
   {
     id: 'escape',
     keys: 'Esc',
-    label: 'Cancel / close sheet',
+    label: 'Exit Redact / cancel',
     allowInInput: true,
     match: (e) => e.key === 'Escape',
     handler: () => {
       if (processing.value) handleCancel();
+      else if (redactMode.value) redactMode.value = false;
       else if (showShortcuts.value) showShortcuts.value = false;
       else if (mobileInspectorOpen.value) mobileInspectorOpen.value = false;
     },
@@ -490,8 +721,8 @@ useKeyboardShortcuts(() => [
     </header>
 
     <FileDropzone
-      title="Drop PDFs or images to organize"
-      description="Merge multiple PDFs, append JPEG/PNG images as pages, reorder, rotate, split, and strip metadata."
+      title="Drop PDFs or images to organize or redact"
+      description="Merge PDFs, append JPEG/PNG pages, reorder, split, strip metadata, and permanently rasterize-redact sensitive text."
       formats="PDF, JPEG, PNG"
       accept="application/pdf,image/jpeg,image/png"
       multiple
@@ -500,7 +731,7 @@ useKeyboardShortcuts(() => [
     />
   </section>
 
-  <!-- STAGE 2: Visual Thumbnail Grid + Inspector -->
+  <!-- STAGE 2: Visual Thumbnail Grid / Interactive Redact Stage + Inspector -->
   <section v-else class="flex w-full flex-1 flex-col gap-4 py-2">
     <header class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0">
@@ -510,18 +741,29 @@ useKeyboardShortcuts(() => [
         <p class="mt-0.5 font-mono text-xs text-ink-secondary">
           {{ pages.length }} {{ pages.length === 1 ? 'page' : 'pages' }} ·
           {{ formatSize(totalInputBytes) }}
+          <span v-if="totalRedactionCount > 0">
+            · {{ totalRedactionCount }} redaction {{ totalRedactionCount === 1 ? 'box' : 'boxes' }}
+          </span>
           <span v-if="selectedPages.length > 0"> · {{ selectedPages.length }} selected</span>
         </p>
       </div>
 
       <div class="flex items-center gap-2">
         <SuiteButton
+          :variant="redactMode ? 'primary' : 'outline'"
+          compact
+          shortcut="B"
+          @click="redactMode = !redactMode"
+        >
+          {{ redactMode ? 'Done redacting' : 'Redact mode' }}
+        </SuiteButton>
+        <SuiteButton
           variant="outline"
           compact
           class="md:hidden"
           @click="mobileInspectorOpen = true"
         >
-          Export &amp; Options
+          Options
         </SuiteButton>
         <ShortcutsPopover
           :open="showShortcuts"
@@ -565,9 +807,87 @@ useKeyboardShortcuts(() => [
     </div>
 
     <div class="flex flex-1 flex-col gap-4 md:flex-row">
-      <!-- Page thumbnail grid -->
+      <!-- Main stage: Redact canvas OR Thumbnail grid -->
       <div class="flex min-w-0 flex-1 flex-col gap-3">
-        <ul aria-label="PDF pages" class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <!-- REDACT MODE STAGE -->
+        <div
+          v-if="redactMode && activePage"
+          class="flex flex-1 flex-col rounded-lg border border-border-strong bg-surface"
+        >
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs"
+          >
+            <div class="flex items-center gap-2">
+              <span class="font-medium text-ink">
+                Redacting Page {{ activeIndex + 1 }} of {{ pages.length }}
+              </span>
+              <span class="font-mono text-ink-muted">
+                ({{ activePage.redactions.length }}
+                {{ activePage.redactions.length === 1 ? 'box' : 'boxes' }})
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <SuiteButton
+                variant="outline"
+                compact
+                :disabled="activeIndex === 0"
+                @click="activeIndex = Math.max(0, activeIndex - 1)"
+              >
+                Prev
+              </SuiteButton>
+              <SuiteButton
+                variant="outline"
+                compact
+                :disabled="activeIndex >= pages.length - 1"
+                @click="activeIndex = Math.min(pages.length - 1, activeIndex + 1)"
+              >
+                Next
+              </SuiteButton>
+              <SuiteButton
+                variant="outline"
+                compact
+                :disabled="activePage.redactions.length === 0"
+                @click="handleUndoRedaction"
+              >
+                Undo box
+              </SuiteButton>
+              <SuiteButton
+                variant="ghost"
+                compact
+                :disabled="activePage.redactions.length === 0"
+                @click="handleClearPageRedactions"
+              >
+                Clear boxes
+              </SuiteButton>
+            </div>
+          </div>
+
+          <div
+            class="suite-checker-backdrop flex min-h-80 flex-1 items-center justify-center overflow-auto p-4"
+          >
+            <p v-if="redactLoading" class="font-mono text-xs text-ink-secondary">
+              Rendering page for redaction…
+            </p>
+            <canvas
+              v-else
+              ref="redactCanvasRef"
+              role="img"
+              :aria-label="`Redaction canvas for page ${activeIndex + 1}`"
+              class="max-h-[60dvh] max-w-full cursor-crosshair touch-none rounded border border-border bg-white"
+              @pointerdown="onRedactPointerDown"
+              @pointermove="onRedactPointerMove"
+              @pointerup="onRedactPointerUp"
+            />
+          </div>
+
+          <p class="border-t border-border px-3 py-2 text-xs text-ink-secondary">
+            Drag to draw solid black redaction boxes. On export, redacted pages are rasterized and
+            flattened so underlying text is permanently destroyed.
+          </p>
+        </div>
+
+        <!-- PAGE THUMBNAIL GRID -->
+        <ul v-else aria-label="PDF pages" class="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <li
             v-for="(page, idx) in pages"
             :key="page.id"
@@ -593,7 +913,11 @@ useKeyboardShortcuts(() => [
                 <span>Page {{ idx + 1 }}</span>
               </label>
               <span class="truncate font-mono text-[11px] text-ink-muted">
-                {{ page.rotation > 0 ? `${page.rotation}°` : page.sourceKind.toUpperCase() }}
+                <template v-if="page.redactions.length > 0">
+                  {{ page.redactions.length }} redacted
+                </template>
+                <template v-else-if="page.rotation > 0">{{ page.rotation }}°</template>
+                <template v-else>{{ page.sourceKind.toUpperCase() }}</template>
               </span>
             </div>
 
@@ -632,6 +956,14 @@ useKeyboardShortcuts(() => [
                 </button>
               </div>
               <div class="flex items-center gap-1">
+                <button
+                  type="button"
+                  :aria-label="`Redact page ${idx + 1}`"
+                  class="inline-flex h-8 items-center justify-center rounded border border-border px-2 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                  @click.stop="openRedactForPage(idx)"
+                >
+                  Redact
+                </button>
                 <button
                   type="button"
                   :aria-label="`Rotate page ${idx + 1} 90 degrees`"
@@ -677,7 +1009,11 @@ useKeyboardShortcuts(() => [
               shortcut="⌘S"
               @click="handleExportMergedPdf()"
             >
-              Export PDF ({{ pages.length }})
+              {{
+                flattenAllPages || totalRedactionCount > 0
+                  ? `Export Flattened PDF (${pages.length})`
+                  : `Export PDF (${pages.length})`
+              }}
             </SuiteButton>
             <SuiteButton
               v-if="selectedPages.length > 0"
@@ -716,6 +1052,12 @@ useKeyboardShortcuts(() => [
           v-model="stripMetadata"
           label="Strip PDF Info & XMP metadata"
           description="Removes author, title, creator, producer, and XMP streams on export."
+        />
+
+        <SuiteSwitch
+          v-model="flattenAllPages"
+          label="Flatten all pages"
+          description="Rasterizes every page into an image-only PDF so zero selectable text or hidden vectors remain."
         />
 
         <div class="space-y-2 border-t border-border pt-3">
