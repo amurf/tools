@@ -1,3 +1,19 @@
+@import 'tailwindcss/theme' reference;
 @import 'tailwindcss/utilities' source("..");
 @source "../../tools";
-@import './tokens.css';
+@theme reference {
+  --color-canvas: var(--suite-canvas);
+  --color-surface: var(--suite-surface);
+  --color-surface-subtle: var(--suite-surface-subtle);
+  --color-border: var(--suite-border);
+  --color-border-strong: var(--suite-border-strong);
+  --color-ink: var(--suite-ink);
+  --color-ink-secondary: var(--suite-ink-secondary);
+  --color-ink-muted: var(--suite-ink-muted);
+  --color-accent: var(--suite-accent);
+  --color-accent-ink: var(--suite-accent-ink);
+  --color-accent-hover: var(--suite-accent-hover);
+  --color-success: var(--suite-success);
+  --color-warning: var(--suite-warning);
+  --color-danger: var(--suite-danger);
+}
