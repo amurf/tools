@@ -1,4 +1,15 @@
 {
   "version": 1,
-  "assets": []
+  "assets": [
+    {
+      "id": "bg-u2netp-onnx",
+      "toolId": "bg",
+      "label": "U2-Net-P background segmentation model",
+      "fileName": "u2netp.onnx",
+      "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx",
+      "sha256": "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8",
+      "bytes": 4574861,
+      "license": "Apache-2.0"
+    }
+  ]
 }

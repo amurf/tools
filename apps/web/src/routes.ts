@@ -63,6 +63,10 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@suite/tool-scan'),
   },
   {
+    path: '/bg',
+    component: () => import('@suite/tool-bg'),
+  },
+  {
     path: '/gif',
     component: () => import('@suite/tool-gif'),
   },
