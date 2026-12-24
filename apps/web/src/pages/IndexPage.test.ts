@@ -76,6 +76,7 @@ describe('IndexPage', () => {
     ).toBeTruthy();
 
     const videoRegion = screen.getByRole('region', { name: 'Video' });
+    expect(within(videoRegion).getByRole('link', { name: /Video to GIF & Frames/i })).toBeTruthy();
     expect(
       within(videoRegion).getByRole('link', { name: /Video Trimmer & Compressor/i }),
     ).toBeTruthy();

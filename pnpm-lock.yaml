@@ -47,6 +47,9 @@ importers:
       '@suite/tool-fill':
         specifier: workspace:*
         version: link:../../packages/tools/tool-fill
+      '@suite/tool-gif':
+        specifier: workspace:*
+        version: link:../../packages/tools/tool-gif
       '@suite/tool-image-compress':
         specifier: workspace:*
         version: link:../../packages/tools/tool-image-compress
@@ -62,6 +65,9 @@ importers:
       '@suite/tool-pdf':
         specifier: workspace:*
         version: link:../../packages/tools/tool-pdf
+      '@suite/tool-pdf-compress':
+        specifier: workspace:*
+        version: link:../../packages/tools/tool-pdf-compress
       '@suite/tool-pdf-to-image':
         specifier: workspace:*
         version: link:../../packages/tools/tool-pdf-to-image
@@ -169,6 +175,24 @@ importers:
         specifier: ^6.5.438
         version: 6.5.438
 
+  packages/tools/tool-gif:
+    dependencies:
+      '@suite/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@suite/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      client-zip:
+        specifier: ^2.6.0
+        version: 2.6.0
+      gifenc:
+        specifier: 1.0.3
+        version: 1.0.3
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@6.0.3)
+
   packages/tools/tool-image-compress:
     dependencies:
       '@jsquash/jpeg':
@@ -262,6 +286,30 @@ importers:
       pdfjs-dist:
         specifier: ^6.5.438
         version: 6.5.438
+      vue:
+        specifier: ^3.5.48
+        version: 3.5.48(typescript@6.0.3)
+
+  packages/tools/tool-pdf-compress:
+    dependencies:
+      '@neslinesli93/qpdf-wasm':
+        specifier: 0.3.1
+        version: 0.3.1
+      '@suite/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@suite/engine-image':
+        specifier: workspace:*
+        version: link:../../engines/engine-image
+      '@suite/engine-pdf':
+        specifier: workspace:*
+        version: link:../../engines/engine-pdf
+      '@suite/ui':
+        specifier: workspace:*
+        version: link:../../ui
+      client-zip:
+        specifier: ^2.6.0
+        version: 2.6.0
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
@@ -1066,6 +1114,9 @@ packages:
   '@napi-rs/canvas@1.2.1':
     resolution: {integrity: sha512-dTFJYKi4eE9Yr9FlLi7hN/Q+15VVmpnA1HrKkTzGQuWiVw5MWBL2reLXAaXUMENmzKxtlqYCtCp1NIeQqx+uEA==}
     engines: {node: '>= 10'}
+
+  '@neslinesli93/qpdf-wasm@0.3.1':
+    resolution: {integrity: sha512-pN6wK7JSq66dtmFpncxPAvuOrILm+sdrm1SI8ZKMCl3TSKKHQeCXoes4p8gXNez8dpEhZ0st+qeN4tLbeCm3kw==}
 
   '@one-ini/wasm@0.2.1':
     resolution: {integrity: sha512-TUqERXGNTifZ9y2g3wPxQrw3HpHv/02DsW3D90T9x0hhonrL1ZqpSmNrU2XkoIq0fP1N6gZfVQzy2Fw1ZvGBNg==}
@@ -2517,6 +2568,9 @@ packages:
   get-symbol-description@1.1.0:
     resolution: {integrity: sha512-w9UMqWwJxHNOvoNzSJ2oPF5wvYcvP7jUvYzhp67yEhTi17ZDBBC1z9pTdGuzjD+EFIqLSYRweZjqfiPzQ06Ebg==}
     engines: {node: '>= 0.4'}
+
+  gifenc@1.0.3:
+    resolution: {integrity: sha512-xdr6AdrfGBcfzncONUOlXMBuc5wJDtOueE3c5rdG0oNgtINLD+f2iFZltrBRZYzACRbKr+mSVU/x98zv2u3jmw==}
 
   glob@11.1.0:
     resolution: {integrity: sha512-vuNwKSaKiqm7g0THUBu2x7ckSs3XJLXE+2ssL7/MfTGPLLcrJQ/4Uq1CjPTtO5cCIiRxqvN6Twy1qOwhL0Xjcw==}
@@ -4535,6 +4589,8 @@ snapshots:
       '@napi-rs/canvas-win32-x64-msvc': 1.2.1
     optional: true
 
+  '@neslinesli93/qpdf-wasm@0.3.1': {}
+
   '@one-ini/wasm@0.2.1': {}
 
   '@oxc-project/runtime@0.163.0': {}
@@ -5799,6 +5855,8 @@ snapshots:
       call-bound: 1.0.4
       es-errors: 1.3.0
       get-intrinsic: 1.3.0
+
+  gifenc@1.0.3: {}
 
   glob@11.1.0:
     dependencies:
