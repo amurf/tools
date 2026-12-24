@@ -1,3 +1,6 @@
 vp staged
 pnpm check:boundaries
 pnpm check:templates
+if git diff --cached --name-only | grep -qE '(^|/)package\.json$|^pnpm-lock\.yaml$'; then
+  pnpm check:licenses
+fi

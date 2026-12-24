@@ -1,0 +1,35 @@
+# New Tool Checklist & Issue Template
+
+Reference for proposing, reviewing, or scaffolding a new **Tool** in the **Suite**. Use canonical terms from [GLOSSARY.md](../../GLOSSARY.md) (**Suite**, **Shell**, **Tool**, **Stateless Tool**).
+
+## Inclusion & Privacy Bar
+
+Every new **Tool** must satisfy [docs/SPEC.md](../SPEC.md) §1.2 and these standing invariants:
+
+- **Stateless & zero-egress**: Zero writes to `localStorage`, `sessionStorage`, or `IndexedDB`; zero external network requests (`connect-src 'self'`).
+- **CSP & Vue template gate** ([scripts/headers.mjs](../../scripts/headers.mjs), [scripts/check-vue-templates.mjs](../../scripts/check-vue-templates.mjs)): Strict `style-src 'self'` and `script-src 'self' 'wasm-unsafe-eval'` (no `'unsafe-eval'`). Templates must omit `v-html`, `v-show`, `style`/`:style`, and `data-testid`; use Vue 3.5 same-name `:prop` shorthand.
+- **Permissive runtime licenses** ([scripts/check-licenses.mjs](../../scripts/check-licenses.mjs)): Allowlist is `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `0BSD`, `ISC`, `MPL-2.0` (`OFL-1.1` only for `@fontsource*` packages). Before recommending or adding a dependency, verify exact SPDX metadata with `npm view <pkg> version license dependencies`.
+- **Bundle & Worker budgets** ([docs/adr/0001-shell-budget-and-ui-primitives.md](../adr/0001-shell-budget-and-ui-primitives.md), [docs/adr/0002-pdf-on-demand-engine-chunking.md](../adr/0002-pdf-on-demand-engine-chunking.md)): Initial **Shell** `<= 80 KB gz` (`<= 45 KB gz` JS+CSS); per-**Tool** lazy JS chunk `<= 200 KB gz`. Keep heavy engines/WASM behind dynamic `import()` on intake/export inside ephemeral single-threaded Web Workers (zero `SharedArrayBuffer`) terminated on finish, cancel, wipe, or unmount.
+- **Mobile & diagnostics safety**: Soft-warn size/count guardrails, `>= 44×44px` touch targets, `100dvh` safe-area layout, immediate `canvas.width = 0; height = 0` and `ObjectURL` cleanup, and zero user content/filenames/secrets in `DiagnosticsBanner`.
+
+## Suite Registration Touchpoints
+
+When scaffolding a **Tool**, wire all of these without breaking unidirectional boundaries (`packages/tools/*` imports only `@suite/ui` and `@suite/core`, never sibling tools):
+
+1. `packages/tools/tool-<id>` (lazy-imported workbench + unit tests).
+2. `@suite/core` (`SUITE_ROUTES`, `SUITE_TOOLS`).
+3. `apps/web` (lazy route entry + `offline-assets.json` if shipping on-demand engines/WASM).
+4. `scripts/check-bundle-budget.mjs` (`expectedToolPrefixByPage`).
+
+## GitHub Issue Template (Tool Proposals)
+
+1. Deduplicate first via `gh issue list --state all --limit 200 --json number,title,state,labels`.
+2. Label with `enhancement` and `needs-triage`.
+3. Title format: `<Tool Name> (/<route>): <Concise Core Job & Hook>`
+4. Include six sections:
+   - `## Why this Tool` — concrete privacy/usability sting vs. existing web results.
+   - `## What to build` — package path, reused `@suite/ui` / `@suite/core` primitives, Stage 1 intake, Stage 2 workbench, export & 1-click Wipe.
+   - `## Technical & Privacy Architecture` — exact stack/licenses (`0 KB` or verified SPDX), Worker/WASM/CSP/memory handling, and **Suite** registration touchpoints.
+   - `## Guardrails & Mobile Ergonomics` — mobile/desktop soft warnings, hard caps, touch layout, and desktop keyboard shortcuts (`?` popover).
+   - `## Explicit Non-Goals` — crisp scope exclusions to keep the **Tool** single-purpose and solo-maintainable.
+   - `## Acceptance criteria` — checkboxes covering registration/budgets, core behavior, unit test vectors, `pnpm check:templates`, and Playwright E2E (offline Airplane Mode, zero egress, zero storage, zero CSP errors, `pnpm verify`).

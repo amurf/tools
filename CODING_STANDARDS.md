@@ -20,7 +20,7 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 
 ## Dependency-Pin & Architecture Invariants
 
-Before upgrading or adding packages, query current npm versions, verify permissive licenses (`pnpm check:licenses`), and check [docs/adr/](docs/adr/). Preserve these standing constraints unless verified end-to-end against `pnpm verify`:
+Before upgrading, adding, or specifying packages, query exact npm metadata (`npm view <pkg> version license dependencies`), verify permissive SPDX licenses against `scripts/check-licenses.mjs` (`pnpm check:licenses`), and check [docs/adr/](docs/adr/). Preserve these standing constraints unless verified end-to-end against `pnpm verify`:
 
 - **`vue-router@^4.6.5`**: Pinned to `4.x`. `vue-router@5.x` unconditionally writes `sessionStorage['vue-router:scroll']` on `push`/`replace` with no opt-out, violating v1's zero-storage guarantee.
 - **`typescript@^6.0.3`**: Pinned to `<7` until `@volar/typescript` (`vue-tsc`) supports TypeScript 7.
