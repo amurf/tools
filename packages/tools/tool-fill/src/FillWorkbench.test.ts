@@ -16,6 +16,8 @@ vi.mock('@suite/engine-pdf', async () => {
 });
 
 import FillWorkbench from './FillWorkbench.vue';
+import { useFillWorkbench } from './useFillWorkbench.ts';
+import { defineComponent } from 'vue';
 
 afterEach(() => {
   cleanup();
@@ -165,5 +167,40 @@ describe('FillWorkbench component integration', () => {
       expect(screen.getByLabelText('applicant_name')).toBeTruthy();
     });
     expect(screen.getByLabelText<HTMLInputElement>('applicant_name').value).toBe('');
+  });
+
+  it('restores original pre-drag rect on Undo after dragging or resizing an annotation', async () => {
+    const holder: { wb: ReturnType<typeof useFillWorkbench> | null } = { wb: null };
+    const Host = defineComponent({
+      setup() {
+        holder.wb = useFillWorkbench();
+        return () => null;
+      },
+    });
+    render(Host);
+    const activeWb = holder.wb;
+    if (!activeWb) {
+      throw new Error('Expected workbench composable instance');
+    }
+
+    activeWb.handleQuickAddText();
+    const ann = activeWb.annotations.value[0];
+    if (!ann) {
+      throw new Error('Expected added text annotation');
+    }
+    const originalRect = { ...ann.rect };
+
+    // Simulate live drag preview frames followed by commit
+    const midRect = { ...originalRect, x: originalRect.x + 0.05, y: originalRect.y + 0.03 };
+    const finalRect = { ...originalRect, x: originalRect.x + 0.12, y: originalRect.y + 0.08 };
+    activeWb.handlePreviewRect({ annotationId: ann.id, rect: midRect });
+    activeWb.handlePreviewRect({ annotationId: ann.id, rect: finalRect });
+    activeWb.handleCommitRect({ annotationId: ann.id, rect: finalRect });
+
+    expect(activeWb.annotations.value[0]?.rect).toEqual(finalRect);
+
+    // Undo must restore the pre-drag originalRect, NOT finalRect
+    activeWb.undo();
+    expect(activeWb.annotations.value[0]?.rect).toEqual(originalRect);
   });
 });

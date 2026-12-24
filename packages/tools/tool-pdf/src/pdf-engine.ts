@@ -116,8 +116,8 @@ export function computeRasterScale(
 
 async function loadPdfJs() {
   const [pdfjs, workerMod] = await Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    import('pdfjs-dist/legacy/build/pdf.mjs'),
+    import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
     import('@suite/engine-pdf').catch(() => null),
   ]);
   pdfjs.GlobalWorkerOptions.workerSrc = workerMod.default;
@@ -126,7 +126,24 @@ async function loadPdfJs() {
 
 export async function getPdfPageCount(pdfBytes: Uint8Array): Promise<number> {
   const { PDFDocument } = await import('@cantoo/pdf-lib');
-  const doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+  let doc: Awaited<ReturnType<typeof PDFDocument.load>>;
+  try {
+    doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: false, updateMetadata: false });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (/encrypt|password/i.test(msg)) {
+      throw new Error(
+        'This PDF is password-protected or encrypted. Remove encryption before opening it locally.',
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+  if (doc.isEncrypted || doc.context.trailerInfo.Encrypt !== undefined) {
+    throw new Error(
+      'This PDF is password-protected or encrypted. Remove encryption before opening it locally.',
+    );
+  }
   return doc.getPageCount();
 }
 
@@ -214,9 +231,49 @@ export async function renderPdfPagePreview(
   signal?: AbortSignal,
 ): Promise<Blob | null> {
   if (asset.kind !== 'pdf') {
-    return new Blob([toExactArrayBuffer(asset.bytes)], {
+    const rawBlob = new Blob([toExactArrayBuffer(asset.bytes)], {
       type: asset.kind === 'png' ? 'image/png' : 'image/jpeg',
     });
+    if (pageItem.rotation === 0) {
+      return rawBlob;
+    }
+
+    const url = URL.createObjectURL(rawBlob);
+    try {
+      const img = await loadHtmlImage(url);
+      if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
+
+      const rotated90 = pageItem.rotation === 90 || pageItem.rotation === 270;
+      const rawW = rotated90 ? img.naturalHeight : img.naturalWidth;
+      const rawH = rotated90 ? img.naturalWidth : img.naturalHeight;
+      const scale = Math.min(1, Math.sqrt(16_000_000 / Math.max(1, rawW * rawH)));
+      const w = Math.max(1, Math.round(rawW * scale));
+      const h = Math.max(1, Math.round(rawH * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      try {
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.save();
+        ctx.translate(w / 2, h / 2);
+        ctx.rotate((pageItem.rotation * Math.PI) / 180);
+        const drawW = Math.round(img.naturalWidth * scale);
+        const drawH = Math.round(img.naturalHeight * scale);
+        ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+        ctx.restore();
+
+        return await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((b) => resolve(b), 'image/png'),
+        );
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
 
   const pdfSession = await createEphemeralPdfSession(signal);
@@ -225,7 +282,9 @@ export async function renderPdfPagePreview(
     const page = await pdf.getPage(pageItem.sourcePageIndex + 1);
     const totalRotation = (page.rotate + pageItem.rotation) % 360;
     const baseVp = page.getViewport({ scale: 1, rotation: totalRotation });
-    const scale = Math.min(2.0, Math.max(1.0, 960 / Math.max(1, baseVp.width)));
+    const desiredScale = Math.min(2.0, Math.max(1.0, 960 / Math.max(1, baseVp.width)));
+    const maxAreaScale = Math.sqrt(16_000_000 / Math.max(1, baseVp.width * baseVp.height));
+    const scale = Math.max(0.1, Math.min(desiredScale, maxAreaScale));
     const viewport = page.getViewport({ scale, rotation: totalRotation });
 
     const canvas = document.createElement('canvas');

@@ -289,19 +289,27 @@ function addDateOrTextStamp(): void {
   });
 }
 
-watch([mode, inkColor], () => {
-  if (mode.value === 'draw') {
-    paintDrawPad();
-  } else if (mode.value === 'type') {
-    paintTypedPreview();
-  }
-});
+watch(
+  [mode, inkColor],
+  () => {
+    if (mode.value === 'draw') {
+      paintDrawPad();
+    } else if (mode.value === 'type') {
+      paintTypedPreview();
+    }
+  },
+  { flush: 'post' },
+);
 
-watch(typedName, () => {
-  if (mode.value === 'type') {
-    paintTypedPreview();
-  }
-});
+watch(
+  typedName,
+  () => {
+    if (mode.value === 'type') {
+      paintTypedPreview();
+    }
+  },
+  { flush: 'post' },
+);
 
 onMounted(() => {
   void ensureEngine().then(() => {
@@ -415,7 +423,7 @@ defineExpose({
       <input
         :id="uploadInputId"
         type="file"
-        accept="image/png,image/jpeg,image/webp"
+        accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
         class="sr-only"
         :disabled
         @change="onSignatureImageSelected"

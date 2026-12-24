@@ -1,7 +1,12 @@
 import type { PDFDocument as PdfLibDocument } from '@cantoo/pdf-lib';
 import { loadHtmlImage, type NormalizedBox } from '@suite/core';
 import { getPageGeometryFromPdfLibPage, type PdfPageGeometry } from './geometry.ts';
-import { computePdfRasterScale, createEphemeralPdfSession } from './pdfjs-runner.ts';
+import {
+  PDF_MOBILE_MAX_RASTER_PIXELS,
+  computePdfPreviewScale,
+  computePdfRasterScale,
+  createEphemeralPdfSession,
+} from './pdfjs-runner.ts';
 import {
   detectPdfSignatures,
   loadPdfLib,
@@ -506,7 +511,12 @@ export async function renderSinglePdfPagePreview(
     const pdf = await session.openDocument(pdfBytes).promise;
     const page = await pdf.getPage(pageIndex + 1);
     const baseVp = page.getViewport({ scale: 1 });
-    const scale = Math.min(2.2, Math.max(1.0, maxWidthPx / Math.max(1, baseVp.width)));
+    const scale = computePdfPreviewScale(
+      baseVp.width,
+      baseVp.height,
+      maxWidthPx,
+      PDF_MOBILE_MAX_RASTER_PIXELS,
+    );
     const viewport = page.getViewport({ scale });
 
     const canvas = document.createElement('canvas');

@@ -11,6 +11,7 @@ interface QpdfRuntimeInstance {
 
 type QpdfModuleFactory = (options: {
   readonly locateFile: () => string;
+  readonly wasmBinary?: Uint8Array;
   readonly noInitialRun?: boolean;
 }) => Promise<QpdfRuntimeInstance>;
 
@@ -61,15 +62,17 @@ async function compactPdfInWorker(inputBytes: Uint8Array): Promise<Uint8Array> {
     const factory = resolveQpdfFactory(qpdfMod);
     const wasmUrl = wasmUrlMod.default;
 
-    // Pre-verify WASM availability cleanly before Emscripten runs so offline uncached
-    // failures throw WASM_UNAVAILABLE without triggering Emscripten's sync XHR / console.error noise.
+    // Pre-verify and load WASM bytes once so offline uncached failures throw WASM_UNAVAILABLE
+    // cleanly and Emscripten reuses `wasmBinary` without double-fetching `qpdf.wasm`.
     const probe = await fetch(wasmUrl, { credentials: 'same-origin' });
     if (!probe.ok) {
       throw new Error(`HTTP ${probe.status} loading qpdf.wasm`);
     }
+    const wasmBinary = new Uint8Array(await probe.arrayBuffer());
 
     qpdf = await factory({
       locateFile: () => wasmUrl,
+      wasmBinary,
       noInitialRun: true,
     });
   } catch (error: unknown) {

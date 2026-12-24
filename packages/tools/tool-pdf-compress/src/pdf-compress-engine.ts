@@ -361,6 +361,26 @@ function resolveImageFilter(
   return 'unsupported';
 }
 
+function hasNonIdentityDecodeArray(
+  pdfLib: PdfLibModule,
+  context: PdfContextLike,
+  rawDecode: PdfLookupInput,
+  channels: 1 | 3,
+): boolean {
+  if (!rawDecode) return false;
+  const { PDFArray, PDFNumber } = pdfLib;
+  const resolved = context.lookup(rawDecode);
+  if (!(resolved instanceof PDFArray)) return true;
+  if (resolved.size() !== channels * 2) return true;
+  for (let c = 0; c < channels; c += 1) {
+    const dMin = context.lookup(resolved.get(c * 2));
+    const dMax = context.lookup(resolved.get(c * 2 + 1));
+    if (!(dMin instanceof PDFNumber) || !(dMax instanceof PDFNumber)) return true;
+    if (dMin.asNumber() !== 0 || dMax.asNumber() !== 1) return true;
+  }
+  return false;
+}
+
 function hasUnsupportedPredictor(
   pdfLib: PdfLibModule,
   context: PdfContextLike,
@@ -477,6 +497,7 @@ async function optimizeEmbeddedImagesInPdf(
   const imageMaskKey = PDFName.of('ImageMask');
   const maskKey = PDFName.of('Mask');
   const smaskKey = PDFName.of('SMask');
+  const decodeKey = PDFName.of('Decode');
   const decodeParmsKey = PDFName.of('DecodeParms');
 
   // Map indirect image refs to the largest page size where they appear
@@ -547,6 +568,10 @@ async function optimizeEmbeddedImagesInPdf(
       pass.dpi,
     );
 
+    const channels = resolveColorSpaceChannels(pdfLib, pdfDoc.context, dict.get(colorSpaceKey));
+    if (!channels) continue;
+    if (hasNonIdentityDecodeArray(pdfLib, pdfDoc.context, dict.get(decodeKey), channels)) continue;
+
     let reencoded: ReencodedEmbeddedImage | null = null;
     try {
       if (filter === 'dct') {
@@ -566,9 +591,6 @@ async function optimizeEmbeddedImagesInPdf(
         const bpc = bpcObj instanceof PDFNumber ? bpcObj.asNumber() : 8;
         if (bpc !== 8) continue;
         if (hasUnsupportedPredictor(pdfLib, pdfDoc.context, dict.get(decodeParmsKey))) continue;
-
-        const channels = resolveColorSpaceChannels(pdfLib, pdfDoc.context, dict.get(colorSpaceKey));
-        if (!channels) continue;
 
         const rawPixels =
           filter === 'flate' ? await inflateFlateStream(stream.contents) : stream.contents;

@@ -206,4 +206,60 @@ describe('PdfToImageWorkbench', () => {
     await user.click(screen.getByRole('button', { name: 'Switch to PNG' }));
     expect(screen.getByRole('button', { name: /Export PNG/i })).toBeTruthy();
   });
+
+  it('surfaces an inline error for unsupported files and does not respawn preview workers when quality slider moves', async () => {
+    const user = userEvent.setup();
+
+    inspectMock.mockImplementationOnce(
+      async (
+        _bytes: Uint8Array,
+        callbacks: {
+          onMeta: (
+            pages: readonly {
+              pageNumber: number;
+              widthPt: number;
+              heightPt: number;
+              rotation: 0;
+            }[],
+          ) => void;
+          onThumbnail: (pageNumber: number, blob: Blob) => void;
+        },
+      ) => {
+        const metas = [{ pageNumber: 1, widthPt: 612, heightPt: 792, rotation: 0 as const }];
+        callbacks.onMeta(metas);
+        callbacks.onThumbnail(1, new Blob(['thumb'], { type: 'image/jpeg' }));
+        return metas;
+      },
+    );
+
+    render(PdfToImageWorkbench);
+
+    // Unsupported file surfaces inline alert
+    const txtFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+    await fireEvent.change(screen.getByLabelText('Choose PDF'), { target: { files: [txtFile] } });
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toMatch(/unsupported|pdf/i);
+    });
+
+    // Load valid PDF, switch to JPEG + Preview mode
+    const pdfFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'one.pdf', {
+      type: 'application/pdf',
+    });
+    await fireEvent.change(screen.getByLabelText('Choose PDF'), { target: { files: [pdfFile] } });
+    await waitFor(() => {
+      expect(screen.getByText(/1 page/i)).toBeTruthy();
+    });
+
+    await user.click(screen.getByRole('radio', { name: 'JPEG' }));
+    await user.click(screen.getByRole('radio', { name: 'Preview' }));
+    await waitFor(() => {
+      expect(previewMock).toHaveBeenCalledTimes(1);
+    });
+
+    // Adjusting Quality slider must NOT re-render PNG-only preview
+    const qualitySlider = screen.getByLabelText<HTMLInputElement>(/Quality/i);
+    await fireEvent.update(qualitySlider, '75');
+    await fireEvent.update(qualitySlider, '60');
+    expect(previewMock).toHaveBeenCalledTimes(1);
+  });
 });

@@ -2,8 +2,10 @@ import { degrees, PDFDocument, PDFName, PDFString, StandardFonts } from '@cantoo
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
+  PDF_MOBILE_MAX_RASTER_PIXELS,
   applyStampsAndExportPdf,
   computeInkStrokesBounds,
+  computePdfPreviewScale,
   formatStampDate,
   inspectPdfDocument,
   PdfEncryptedError,
@@ -314,5 +316,27 @@ describe('engine-pdf signature stamping, selective flattening, and encrypted PDF
     const texts = await extractPageTexts(exported);
     expect(texts[0]).not.toContain('PAGE_ONE_TEXT');
     expect(texts[1]).not.toContain('PAGE_TWO_TEXT');
+  });
+
+  it('clamps preview canvas scale within the 16 MP iOS Safari pixel ceiling for oversized architectural pages', () => {
+    // Standard US Letter fits comfortably at full maxWidthPx=1120 scale (~1.83x -> ~1.63 MP)
+    const letterScale = computePdfPreviewScale(612, 792, 1120);
+    expect(letterScale).toBeCloseTo(1120 / 612, 4);
+    expect(612 * letterScale * (792 * letterScale)).toBeLessThanOrEqual(
+      PDF_MOBILE_MAX_RASTER_PIXELS,
+    );
+
+    // Oversized architectural sheet (4000 x 5000 pt = 20 MP even at scale 1.0) must clamp below 16 MP
+    const archScale = computePdfPreviewScale(4000, 5000, 1120);
+    expect(archScale).toBeLessThan(1.0);
+    expect(Math.round(4000 * archScale) * Math.round(5000 * archScale)).toBeLessThanOrEqual(
+      PDF_MOBILE_MAX_RASTER_PIXELS + 10_000,
+    );
+
+    // Very tall narrow banner (612 x 15000 pt) would exceed 16 MP at scale ~1.83 without clamping
+    const bannerScale = computePdfPreviewScale(612, 15_000, 1120);
+    expect(Math.round(612 * bannerScale) * Math.round(15_000 * bannerScale)).toBeLessThanOrEqual(
+      PDF_MOBILE_MAX_RASTER_PIXELS + 10_000,
+    );
   });
 });

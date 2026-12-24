@@ -127,7 +127,8 @@ export function hitTestFillPage(params: {
 
   const pageAnnotations = annotations.filter((ann) => ann.pageIndex === pageIndex);
 
-  // 1. Check handles on the currently selected annotation first (>= 44x44px touch radius)
+  // 1. Check handles on the currently selected annotation first (>= 44x44px touch radius).
+  // When both handle hit areas overlap on short annotations, pick whichever center is strictly closer.
   if (selectedAnnotationId) {
     const selected = pageAnnotations.find((ann) => ann.id === selectedAnnotationId);
     if (selected) {
@@ -136,12 +137,20 @@ export function hitTestFillPage(params: {
       const bottomPx = (selected.rect.y + selected.rect.height) * viewport.height;
 
       const distDelete = Math.hypot(px - rightPx, py - topPx);
-      if (distDelete <= MIN_TOUCH_HANDLE_RADIUS_PX) {
+      const distResize = Math.hypot(px - rightPx, py - bottomPx);
+      const hitDelete = distDelete <= MIN_TOUCH_HANDLE_RADIUS_PX;
+      const hitResize = distResize <= MIN_TOUCH_HANDLE_RADIUS_PX;
+
+      if (hitDelete && hitResize) {
+        return {
+          kind: distResize < distDelete ? 'annotation-resize' : 'annotation-delete',
+          annotationId: selected.id,
+        };
+      }
+      if (hitDelete) {
         return { kind: 'annotation-delete', annotationId: selected.id };
       }
-
-      const distResize = Math.hypot(px - rightPx, py - bottomPx);
-      if (distResize <= MIN_TOUCH_HANDLE_RADIUS_PX) {
+      if (hitResize) {
         return { kind: 'annotation-resize', annotationId: selected.id };
       }
     }

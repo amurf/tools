@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue';
+import { ref, useId, watch } from 'vue';
 import { SuiteButton, SuiteInput } from '@suite/ui';
 import ResumeCredentialsSection from './ResumeCredentialsSection.vue';
 import ResumeExperienceSection from './ResumeExperienceSection.vue';
@@ -28,9 +28,27 @@ const emit = defineEmits<{
 const idPrefix = useId();
 const fullNameInputRef = ref<InstanceType<typeof SuiteInput> | null>(null);
 const optionalOpen = ref<Record<'projects' | 'certifications', boolean>>({
-  projects: false,
-  certifications: false,
+  projects: doc.projects.length > 0,
+  certifications: doc.certifications.length > 0,
 });
+
+watch(
+  () => doc.projects.length,
+  (nextLen, prevLen) => {
+    if (prevLen === 0 && nextLen > 0) {
+      optionalOpen.value = { ...optionalOpen.value, projects: true };
+    }
+  },
+);
+
+watch(
+  () => doc.certifications.length,
+  (nextLen, prevLen) => {
+    if (prevLen === 0 && nextLen > 0) {
+      optionalOpen.value = { ...optionalOpen.value, certifications: true };
+    }
+  },
+);
 
 function focusFullName(): void {
   fullNameInputRef.value?.focus();
@@ -84,10 +102,10 @@ function toggleSectionVisibility(key: ResumeSectionKey): void {
 
 function isSectionExpanded(key: ResumeSectionKey): boolean {
   if (key === 'projects') {
-    return optionalOpen.value.projects || doc.projects.length > 0;
+    return optionalOpen.value.projects;
   }
   if (key === 'certifications') {
-    return optionalOpen.value.certifications || doc.certifications.length > 0;
+    return optionalOpen.value.certifications;
   }
   return true;
 }

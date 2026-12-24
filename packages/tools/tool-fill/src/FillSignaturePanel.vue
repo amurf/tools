@@ -209,10 +209,14 @@ async function placeTypedSignature(): Promise<void> {
   }
 }
 
-watch([inkColor, sigMode, typedName], () => {
-  paintDrawPad();
-  paintTypedPreview();
-});
+watch(
+  [inkColor, sigMode, typedName],
+  () => {
+    paintDrawPad();
+    paintTypedPreview();
+  },
+  { flush: 'post' },
+);
 
 onMounted(() => {
   void ensureEngine().then(() => {
