@@ -4,6 +4,7 @@ import type {
   PDFFont as PdfLibFont,
   PDFName as PdfLibName,
   PDFPage as PdfLibPage,
+  PDFRef as PdfLibRef,
 } from '@cantoo/pdf-lib';
 import type { NormalizedBox } from '@suite/core';
 import {
@@ -52,8 +53,19 @@ export async function loadPdfLib(): Promise<PdfLibModule> {
   return import('@cantoo/pdf-lib');
 }
 
+function isPdfRef(value: unknown): value is PdfLibRef {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'objectNumber' in value &&
+    'generationNumber' in value &&
+    typeof value.objectNumber === 'number'
+  );
+}
+
 /**
- * Strips PDF Info dictionary metadata, trailer Info reference, and catalog XMP Metadata stream.
+ * Strips PDF Info dictionary metadata, trailer Info reference, and catalog XMP Metadata stream,
+ * removing the underlying indirect objects from the PDF context so no orphaned bytes survive save.
  */
 export function stripPdfMetadata(pdfDoc: PdfLibDocument, PDFName: typeof PdfLibName): void {
   pdfDoc.setTitle('');
@@ -62,10 +74,18 @@ export function stripPdfMetadata(pdfDoc: PdfLibDocument, PDFName: typeof PdfLibN
   pdfDoc.setKeywords([]);
   pdfDoc.setProducer('');
   pdfDoc.setCreator('');
-  pdfDoc.catalog.delete(PDFName.of('Metadata'));
+  const metadataKey = PDFName.of('Metadata');
+  const metadataRef = pdfDoc.catalog.get(metadataKey);
+  pdfDoc.catalog.delete(metadataKey);
+  if (isPdfRef(metadataRef)) {
+    pdfDoc.context.delete(metadataRef);
+  }
   const infoRef = pdfDoc.context.trailerInfo.Info;
   if (infoRef) {
     pdfDoc.context.trailerInfo.Info = undefined;
+    if (isPdfRef(infoRef)) {
+      pdfDoc.context.delete(infoRef);
+    }
   }
 }
 

@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue';
 import { SuiteButton, SuiteInput } from '@suite/ui';
+import ResumeCredentialsSection from './ResumeCredentialsSection.vue';
+import ResumeExperienceSection from './ResumeExperienceSection.vue';
+import ResumeOptionalSections from './ResumeOptionalSections.vue';
 import {
   RESUME_SECTION_LABELS,
   nextResumeItemId,
@@ -57,23 +60,16 @@ function removeProfileLink(id: string): void {
   updateBasics({ links: doc.basics.links.filter((item) => item.id !== id) });
 }
 
-function moveItem<T>(items: readonly T[], index: number, delta: -1 | 1): T[] {
+function moveSection(index: number, delta: -1 | 1): void {
   const target = index + delta;
-  if (target < 0 || target >= items.length) return [...items];
-  const copy = [...items];
+  if (target < 0 || target >= doc.sectionOrder.length) return;
+  const copy = [...doc.sectionOrder];
   const current = copy[index];
   const swapped = copy[target];
-  if (current === undefined || swapped === undefined) return copy;
+  if (current === undefined || swapped === undefined) return;
   copy[index] = swapped;
   copy[target] = current;
-  return copy;
-}
-
-function moveSection(index: number, delta: -1 | 1): void {
-  emit('update', {
-    ...doc,
-    sectionOrder: moveItem(doc.sectionOrder, index, delta),
-  });
+  emit('update', { ...doc, sectionOrder: copy });
 }
 
 function toggleSectionVisibility(key: ResumeSectionKey): void {
@@ -103,195 +99,36 @@ function toggleOptionalSection(key: 'projects' | 'certifications'): void {
   };
 }
 
-// Experience CRUD
-function addExperience(): void {
-  const next: ResumeExperienceItem = {
-    id: nextResumeItemId('exp'),
-    role: '',
-    company: '',
-    location: '',
-    dateRange: '',
-    bullets: [''],
-  };
-  emit('update', { ...doc, experience: [...doc.experience, next] });
-}
-
-function updateExperience(id: string, patch: Partial<ResumeExperienceItem>): void {
-  emit('update', {
-    ...doc,
-    experience: doc.experience.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-  });
-}
-
-function removeExperience(id: string): void {
-  emit('update', { ...doc, experience: doc.experience.filter((item) => item.id !== id) });
-}
-
-function moveExperience(index: number, delta: -1 | 1): void {
-  emit('update', { ...doc, experience: moveItem(doc.experience, index, delta) });
-}
-
-function updateExpBullet(exp: ResumeExperienceItem, bulletIdx: number, value: string): void {
-  const bullets = exp.bullets.map((b, i) => (i === bulletIdx ? value : b));
-  updateExperience(exp.id, { bullets });
-}
-
-function addExpBullet(exp: ResumeExperienceItem): void {
-  updateExperience(exp.id, { bullets: [...exp.bullets, ''] });
-}
-
-function moveExpBullet(exp: ResumeExperienceItem, bulletIdx: number, delta: -1 | 1): void {
-  updateExperience(exp.id, { bullets: moveItem(exp.bullets, bulletIdx, delta) });
-}
-
-function removeExpBullet(exp: ResumeExperienceItem, bulletIdx: number): void {
-  updateExperience(exp.id, { bullets: exp.bullets.filter((_, i) => i !== bulletIdx) });
-}
-
-// Education CRUD
-function addEducation(): void {
-  const next: ResumeEducationItem = {
-    id: nextResumeItemId('edu'),
-    institution: '',
-    degree: '',
-    dates: '',
-    honors: '',
-  };
-  emit('update', { ...doc, education: [...doc.education, next] });
-}
-
-function updateEducation(id: string, patch: Partial<ResumeEducationItem>): void {
-  emit('update', {
-    ...doc,
-    education: doc.education.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-  });
-}
-
-function removeEducation(id: string): void {
-  emit('update', { ...doc, education: doc.education.filter((item) => item.id !== id) });
-}
-
-function moveEducation(index: number, delta: -1 | 1): void {
-  emit('update', { ...doc, education: moveItem(doc.education, index, delta) });
-}
-
-// Skills CRUD
-function addSkillGroup(): void {
-  const next: ResumeSkillGroup = {
-    id: nextResumeItemId('skill'),
-    category: '',
-    items: [],
-  };
-  emit('update', { ...doc, skills: [...doc.skills, next] });
-}
-
-function updateSkillCategory(id: string, category: string): void {
-  emit('update', {
-    ...doc,
-    skills: doc.skills.map((group) => (group.id === id ? { ...group, category } : group)),
-  });
-}
-
-function updateSkillItems(id: string, rawCommaList: string): void {
-  const items = rawCommaList
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part, idx, arr) => part.length > 0 || idx < arr.length - 1);
-  emit('update', {
-    ...doc,
-    skills: doc.skills.map((group) => (group.id === id ? { ...group, items } : group)),
-  });
-}
-
-function removeSkillGroup(id: string): void {
-  emit('update', { ...doc, skills: doc.skills.filter((group) => group.id !== id) });
-}
-
-function moveSkillGroup(index: number, delta: -1 | 1): void {
-  emit('update', { ...doc, skills: moveItem(doc.skills, index, delta) });
-}
-
-// Projects CRUD
-function addProject(): void {
-  optionalOpen.value = { ...optionalOpen.value, projects: true };
-  const next: ResumeProjectItem = {
-    id: nextResumeItemId('proj'),
-    name: '',
-    roleOrTech: '',
-    dates: '',
-    url: '',
-    bullets: [''],
-  };
-  emit('update', { ...doc, projects: [...doc.projects, next] });
-}
-
-function updateProject(id: string, patch: Partial<ResumeProjectItem>): void {
-  emit('update', {
-    ...doc,
-    projects: doc.projects.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-  });
-}
-
-function removeProject(id: string): void {
-  emit('update', { ...doc, projects: doc.projects.filter((item) => item.id !== id) });
-}
-
-function moveProject(index: number, delta: -1 | 1): void {
-  emit('update', { ...doc, projects: moveItem(doc.projects, index, delta) });
-}
-
-function updateProjectBullet(proj: ResumeProjectItem, bulletIdx: number, value: string): void {
-  updateProject(proj.id, {
-    bullets: proj.bullets.map((b, i) => (i === bulletIdx ? value : b)),
-  });
-}
-
-function addProjectBullet(proj: ResumeProjectItem): void {
-  updateProject(proj.id, { bullets: [...proj.bullets, ''] });
-}
-
-function removeProjectBullet(proj: ResumeProjectItem, bulletIdx: number): void {
-  updateProject(proj.id, { bullets: proj.bullets.filter((_, i) => i !== bulletIdx) });
-}
-
-// Certifications CRUD
-function addCertification(): void {
-  optionalOpen.value = { ...optionalOpen.value, certifications: true };
-  const next: ResumeCertificationItem = {
-    id: nextResumeItemId('cert'),
-    name: '',
-    issuer: '',
-    date: '',
-    url: '',
-  };
-  emit('update', { ...doc, certifications: [...doc.certifications, next] });
-}
-
-function updateCertification(id: string, patch: Partial<ResumeCertificationItem>): void {
-  emit('update', {
-    ...doc,
-    certifications: doc.certifications.map((item) =>
-      item.id === id ? { ...item, ...patch } : item,
-    ),
-  });
-}
-
-function removeCertification(id: string): void {
-  emit('update', { ...doc, certifications: doc.certifications.filter((item) => item.id !== id) });
-}
-
-function moveCertification(index: number, delta: -1 | 1): void {
-  emit('update', { ...doc, certifications: moveItem(doc.certifications, index, delta) });
-}
-
 function onSummaryInput(event: Event): void {
   if (event.target instanceof HTMLTextAreaElement) {
     emit('update', { ...doc, summary: event.target.value });
   }
 }
 
-function onInputTargetValue(event: Event): string {
-  return event.target instanceof HTMLInputElement ? event.target.value : '';
+function updateExperience(next: ResumeExperienceItem[]): void {
+  emit('update', { ...doc, experience: next });
+}
+
+function updateEducation(next: ResumeEducationItem[]): void {
+  emit('update', { ...doc, education: next });
+}
+
+function updateSkills(next: ResumeSkillGroup[]): void {
+  emit('update', { ...doc, skills: next });
+}
+
+function updateProjects(next: ResumeProjectItem[]): void {
+  if (next.length > doc.projects.length) {
+    optionalOpen.value = { ...optionalOpen.value, projects: true };
+  }
+  emit('update', { ...doc, projects: next });
+}
+
+function updateCertifications(next: ResumeCertificationItem[]): void {
+  if (next.length > doc.certifications.length) {
+    optionalOpen.value = { ...optionalOpen.value, certifications: true };
+  }
+  emit('update', { ...doc, certifications: next });
 }
 </script>
 
@@ -453,445 +290,39 @@ function onInputTargetValue(event: Event): string {
         />
       </div>
 
-      <!-- EXPERIENCE -->
-      <div
+      <ResumeExperienceSection
         v-else-if="sectionKey === 'experience' && doc.sectionVisibility.experience"
-        class="mt-3 space-y-3"
-      >
-        <div
-          v-for="(item, idx) in doc.experience"
-          :key="item.id"
-          class="space-y-2.5 rounded-md border border-border bg-surface-subtle/50 p-3"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-mono text-[11px] text-ink-muted">Role {{ idx + 1 }}</span>
-            <div class="flex items-center gap-1">
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="idx === 0"
-                :aria-label="`Move experience ${idx + 1} up`"
-                @click="moveExperience(idx, -1)"
-              >
-                ↑
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="idx === doc.experience.length - 1"
-                :aria-label="`Move experience ${idx + 1} down`"
-                @click="moveExperience(idx, 1)"
-              >
-                ↓
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :aria-label="`Remove experience ${idx + 1}`"
-                @click="removeExperience(item.id)"
-              >
-                Remove
-              </SuiteButton>
-            </div>
-          </div>
+        :items="doc.experience"
+        @update="updateExperience"
+      />
 
-          <div class="grid gap-2 sm:grid-cols-2">
-            <SuiteInput
-              :model-value="item.role"
-              :label="`Experience ${idx + 1} role`"
-              placeholder="Senior Frontend Engineer"
-              @update:model-value="updateExperience(item.id, { role: $event })"
-            />
-            <SuiteInput
-              :model-value="item.company"
-              :label="`Experience ${idx + 1} company`"
-              placeholder="Cascadia Cloud Systems"
-              @update:model-value="updateExperience(item.id, { company: $event })"
-            />
-            <SuiteInput
-              :model-value="item.location"
-              :label="`Experience ${idx + 1} location`"
-              placeholder="Portland, OR"
-              @update:model-value="updateExperience(item.id, { location: $event })"
-            />
-            <SuiteInput
-              :model-value="item.dateRange"
-              :label="`Experience ${idx + 1} dates`"
-              placeholder="2022 – Present"
-              @update:model-value="updateExperience(item.id, { dateRange: $event })"
-            />
-          </div>
-
-          <div class="space-y-1.5 pt-1">
-            <span class="block text-[11px] font-medium text-ink-secondary">Highlights</span>
-            <div
-              v-for="(bullet, bIdx) in item.bullets"
-              :key="`${item.id}-b-${bIdx}`"
-              class="flex items-center gap-1.5"
-            >
-              <input
-                type="text"
-                :value="bullet"
-                :aria-label="`Experience ${idx + 1} bullet ${bIdx + 1}`"
-                placeholder="Quantified achievement or impact…"
-                class="suite-touch-target min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 text-xs text-ink outline-none focus:border-border-strong md:min-h-8"
-                @input="updateExpBullet(item, bIdx, onInputTargetValue($event))"
-              />
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="bIdx === 0"
-                :aria-label="`Move experience ${idx + 1} bullet ${bIdx + 1} up`"
-                @click="moveExpBullet(item, bIdx, -1)"
-              >
-                ↑
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="bIdx === item.bullets.length - 1"
-                :aria-label="`Move experience ${idx + 1} bullet ${bIdx + 1} down`"
-                @click="moveExpBullet(item, bIdx, 1)"
-              >
-                ↓
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :aria-label="`Remove experience ${idx + 1} bullet ${bIdx + 1}`"
-                @click="removeExpBullet(item, bIdx)"
-              >
-                ×
-              </SuiteButton>
-            </div>
-            <SuiteButton variant="outline" compact @click="addExpBullet(item)">
-              + Add bullet
-            </SuiteButton>
-          </div>
-        </div>
-
-        <SuiteButton variant="outline" compact @click="addExperience">+ Add experience</SuiteButton>
-      </div>
-
-      <!-- EDUCATION -->
-      <div
-        v-else-if="sectionKey === 'education' && doc.sectionVisibility.education"
-        class="mt-3 space-y-3"
-      >
-        <div
-          v-for="(item, idx) in doc.education"
-          :key="item.id"
-          class="space-y-2 rounded-md border border-border bg-surface-subtle/50 p-3"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-mono text-[11px] text-ink-muted">Education {{ idx + 1 }}</span>
-            <div class="flex items-center gap-1">
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="idx === 0"
-                :aria-label="`Move education ${idx + 1} up`"
-                @click="moveEducation(idx, -1)"
-              >
-                ↑
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="idx === doc.education.length - 1"
-                :aria-label="`Move education ${idx + 1} down`"
-                @click="moveEducation(idx, 1)"
-              >
-                ↓
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :aria-label="`Remove education ${idx + 1}`"
-                @click="removeEducation(item.id)"
-              >
-                Remove
-              </SuiteButton>
-            </div>
-          </div>
-
-          <div class="grid gap-2 sm:grid-cols-2">
-            <SuiteInput
-              :model-value="item.institution"
-              :label="`Education ${idx + 1} institution`"
-              placeholder="Oregon State University"
-              @update:model-value="updateEducation(item.id, { institution: $event })"
-            />
-            <SuiteInput
-              :model-value="item.degree"
-              :label="`Education ${idx + 1} degree`"
-              placeholder="B.S. in Computer Science"
-              @update:model-value="updateEducation(item.id, { degree: $event })"
-            />
-            <SuiteInput
-              :model-value="item.dates"
-              :label="`Education ${idx + 1} dates`"
-              placeholder="2015 – 2019"
-              @update:model-value="updateEducation(item.id, { dates: $event })"
-            />
-            <SuiteInput
-              :model-value="item.honors"
-              :label="`Education ${idx + 1} honors or GPA`"
-              placeholder="GPA 3.85 · Magna Cum Laude"
-              @update:model-value="updateEducation(item.id, { honors: $event })"
-            />
-          </div>
-        </div>
-
-        <SuiteButton variant="outline" compact @click="addEducation">+ Add education</SuiteButton>
-      </div>
-
-      <!-- SKILLS -->
-      <div
-        v-else-if="sectionKey === 'skills' && doc.sectionVisibility.skills"
-        class="mt-3 space-y-2.5"
-      >
-        <div
-          v-for="(group, idx) in doc.skills"
-          :key="group.id"
-          class="space-y-2 rounded-md border border-border bg-surface-subtle/50 p-3"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-mono text-[11px] text-ink-muted">Group {{ idx + 1 }}</span>
-            <div class="flex items-center gap-1">
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="idx === 0"
-                :aria-label="`Move skill group ${idx + 1} up`"
-                @click="moveSkillGroup(idx, -1)"
-              >
-                ↑
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="idx === doc.skills.length - 1"
-                :aria-label="`Move skill group ${idx + 1} down`"
-                @click="moveSkillGroup(idx, 1)"
-              >
-                ↓
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :aria-label="`Remove skill group ${idx + 1}`"
-                @click="removeSkillGroup(group.id)"
-              >
-                Remove
-              </SuiteButton>
-            </div>
-          </div>
-
-          <div class="grid gap-2 sm:grid-cols-[1fr_2fr]">
-            <SuiteInput
-              :model-value="group.category"
-              :label="`Skill group ${idx + 1} category`"
-              placeholder="Languages"
-              @update:model-value="updateSkillCategory(group.id, $event)"
-            />
-            <SuiteInput
-              :model-value="group.items.join(', ')"
-              :label="`Skill group ${idx + 1} items`"
-              placeholder="TypeScript, Python, SQL"
-              @update:model-value="updateSkillItems(group.id, $event)"
-            />
-          </div>
-        </div>
-
-        <SuiteButton variant="outline" compact @click="addSkillGroup"
-          >+ Add skill group</SuiteButton
-        >
-      </div>
-
-      <!-- PROJECTS (optional collapsible) -->
-      <div
+      <ResumeCredentialsSection
         v-else-if="
-          sectionKey === 'projects' &&
-          doc.sectionVisibility.projects &&
-          isSectionExpanded('projects')
+          (sectionKey === 'education' && doc.sectionVisibility.education) ||
+          (sectionKey === 'skills' && doc.sectionVisibility.skills)
         "
-        class="mt-3 space-y-3"
-      >
-        <div
-          v-for="(item, idx) in doc.projects"
-          :key="item.id"
-          class="space-y-2 rounded-md border border-border bg-surface-subtle/50 p-3"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-mono text-[11px] text-ink-muted">Project {{ idx + 1 }}</span>
-            <div class="flex items-center gap-1">
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="idx === 0"
-                :aria-label="`Move project ${idx + 1} up`"
-                @click="moveProject(idx, -1)"
-              >
-                ↑
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="idx === doc.projects.length - 1"
-                :aria-label="`Move project ${idx + 1} down`"
-                @click="moveProject(idx, 1)"
-              >
-                ↓
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :aria-label="`Remove project ${idx + 1}`"
-                @click="removeProject(item.id)"
-              >
-                Remove
-              </SuiteButton>
-            </div>
-          </div>
+        :mode="sectionKey"
+        :education="doc.education"
+        :skills="doc.skills"
+        @update:education="updateEducation"
+        @update:skills="updateSkills"
+      />
 
-          <div class="grid gap-2 sm:grid-cols-2">
-            <SuiteInput
-              :model-value="item.name"
-              :label="`Project ${idx + 1} name`"
-              placeholder="Offline Budget Ledger"
-              @update:model-value="updateProject(item.id, { name: $event })"
-            />
-            <SuiteInput
-              :model-value="item.roleOrTech"
-              :label="`Project ${idx + 1} stack or role`"
-              placeholder="TypeScript · PWA"
-              @update:model-value="updateProject(item.id, { roleOrTech: $event })"
-            />
-            <SuiteInput
-              :model-value="item.dates"
-              :label="`Project ${idx + 1} dates`"
-              placeholder="2024"
-              @update:model-value="updateProject(item.id, { dates: $event })"
-            />
-            <SuiteInput
-              :model-value="item.url"
-              :label="`Project ${idx + 1} URL`"
-              placeholder="https://github.com/..."
-              @update:model-value="updateProject(item.id, { url: $event })"
-            />
-          </div>
-
-          <div class="space-y-1.5 pt-1">
-            <div
-              v-for="(bullet, bIdx) in item.bullets"
-              :key="`${item.id}-pb-${bIdx}`"
-              class="flex items-center gap-1.5"
-            >
-              <input
-                type="text"
-                :value="bullet"
-                :aria-label="`Project ${idx + 1} bullet ${bIdx + 1}`"
-                placeholder="Project highlight…"
-                class="suite-touch-target min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 text-xs text-ink outline-none focus:border-border-strong md:min-h-8"
-                @input="updateProjectBullet(item, bIdx, onInputTargetValue($event))"
-              />
-              <SuiteButton
-                variant="ghost"
-                compact
-                :aria-label="`Remove project ${idx + 1} bullet ${bIdx + 1}`"
-                @click="removeProjectBullet(item, bIdx)"
-              >
-                ×
-              </SuiteButton>
-            </div>
-            <SuiteButton variant="outline" compact @click="addProjectBullet(item)">
-              + Add bullet
-            </SuiteButton>
-          </div>
-        </div>
-
-        <SuiteButton variant="outline" compact @click="addProject">+ Add project</SuiteButton>
-      </div>
-
-      <!-- CERTIFICATIONS (optional collapsible) -->
-      <div
+      <ResumeOptionalSections
         v-else-if="
-          sectionKey === 'certifications' &&
-          doc.sectionVisibility.certifications &&
-          isSectionExpanded('certifications')
+          (sectionKey === 'projects' &&
+            doc.sectionVisibility.projects &&
+            isSectionExpanded('projects')) ||
+          (sectionKey === 'certifications' &&
+            doc.sectionVisibility.certifications &&
+            isSectionExpanded('certifications'))
         "
-        class="mt-3 space-y-2.5"
-      >
-        <div
-          v-for="(item, idx) in doc.certifications"
-          :key="item.id"
-          class="space-y-2 rounded-md border border-border bg-surface-subtle/50 p-3"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-mono text-[11px] text-ink-muted">Certification {{ idx + 1 }}</span>
-            <div class="flex items-center gap-1">
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="idx === 0"
-                :aria-label="`Move certification ${idx + 1} up`"
-                @click="moveCertification(idx, -1)"
-              >
-                ↑
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :disabled="idx === doc.certifications.length - 1"
-                :aria-label="`Move certification ${idx + 1} down`"
-                @click="moveCertification(idx, 1)"
-              >
-                ↓
-              </SuiteButton>
-              <SuiteButton
-                variant="ghost"
-                compact
-                :aria-label="`Remove certification ${idx + 1}`"
-                @click="removeCertification(item.id)"
-              >
-                Remove
-              </SuiteButton>
-            </div>
-          </div>
-
-          <div class="grid gap-2 sm:grid-cols-2">
-            <SuiteInput
-              :model-value="item.name"
-              :label="`Certification ${idx + 1} name`"
-              placeholder="AWS Solutions Architect"
-              @update:model-value="updateCertification(item.id, { name: $event })"
-            />
-            <SuiteInput
-              :model-value="item.issuer"
-              :label="`Certification ${idx + 1} issuer`"
-              placeholder="Amazon Web Services"
-              @update:model-value="updateCertification(item.id, { issuer: $event })"
-            />
-            <SuiteInput
-              :model-value="item.date"
-              :label="`Certification ${idx + 1} date`"
-              placeholder="2024"
-              @update:model-value="updateCertification(item.id, { date: $event })"
-            />
-            <SuiteInput
-              :model-value="item.url"
-              :label="`Certification ${idx + 1} URL`"
-              placeholder="https://..."
-              @update:model-value="updateCertification(item.id, { url: $event })"
-            />
-          </div>
-        </div>
-
-        <SuiteButton variant="outline" compact @click="addCertification">
-          + Add certification
-        </SuiteButton>
-      </div>
+        :mode="sectionKey"
+        :projects="doc.projects"
+        :certifications="doc.certifications"
+        @update:projects="updateProjects"
+        @update:certifications="updateCertifications"
+      />
     </section>
   </div>
 </template>

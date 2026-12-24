@@ -7,125 +7,6 @@ import {
 } from '@suite/core';
 import type { BgOutputFormat, CompositedCutout } from './matte-math.ts';
 
-const PNG_METADATA_CHUNKS = new Set(['eXIf', 'tEXt', 'iTXt', 'zTXt', 'tIME']);
-
-/**
- * Strips ancillary metadata chunks (`eXIf`, `tEXt`, `iTXt`, `zTXt`, `tIME`) from PNG bytes.
- * Required because WebKit/Safari ImageIO injects an `eXIf` chunk into `canvas.toBlob('image/png')`.
- */
-export function stripPngMetadataChunks(bytes: Uint8Array): Uint8Array {
-  if (
-    bytes.length < 16 ||
-    bytes[0] !== 0x89 ||
-    bytes[1] !== 0x50 ||
-    bytes[2] !== 0x4e ||
-    bytes[3] !== 0x47
-  ) {
-    return bytes;
-  }
-
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const kept: Uint8Array[] = [bytes.subarray(0, 8)];
-  let offset = 8;
-  let strippedAny = false;
-
-  while (offset + 12 <= bytes.length) {
-    const length = view.getUint32(offset, false);
-    const totalChunkBytes = 12 + length;
-    if (offset + totalChunkBytes > bytes.length) {
-      return bytes;
-    }
-    const type = String.fromCharCode(
-      bytes[offset + 4] ?? 0,
-      bytes[offset + 5] ?? 0,
-      bytes[offset + 6] ?? 0,
-      bytes[offset + 7] ?? 0,
-    );
-    if (PNG_METADATA_CHUNKS.has(type)) {
-      strippedAny = true;
-    } else {
-      kept.push(bytes.subarray(offset, offset + totalChunkBytes));
-    }
-    offset += totalChunkBytes;
-    if (type === 'IEND') break;
-  }
-
-  if (!strippedAny) return bytes;
-
-  let totalLength = 0;
-  for (const part of kept) totalLength += part.byteLength;
-  const out = new Uint8Array(totalLength);
-  let cursor = 0;
-  for (const part of kept) {
-    out.set(part, cursor);
-    cursor += part.byteLength;
-  }
-  return out;
-}
-
-/**
- * Strips EXIF/XMP/IPTC/comment segments (`APP1`, `APP3`–`APP13`, `APP15`, `COM`) from JPEG bytes.
- * Required because WebKit/Safari ImageIO injects an `APP1 Exif` segment into `canvas.toBlob('image/jpeg')`.
- */
-export function stripJpegMetadataSegments(bytes: Uint8Array): Uint8Array {
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
-    return bytes;
-  }
-
-  const kept: Uint8Array[] = [bytes.subarray(0, 2)];
-  let offset = 2;
-  let strippedAny = false;
-
-  while (offset + 1 < bytes.length) {
-    if (bytes[offset] !== 0xff) {
-      kept.push(bytes.subarray(offset));
-      break;
-    }
-    while (offset + 1 < bytes.length && bytes[offset + 1] === 0xff) {
-      offset++;
-    }
-    const marker = bytes[offset + 1] ?? 0;
-    if (marker === 0xda || marker === 0xd9) {
-      // SOS (start of entropy-coded image data) or EOI: preserve the remainder verbatim
-      kept.push(bytes.subarray(offset));
-      break;
-    }
-    if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
-      kept.push(bytes.subarray(offset, offset + 2));
-      offset += 2;
-      continue;
-    }
-    if (offset + 4 > bytes.length) {
-      return bytes;
-    }
-    const segLen = ((bytes[offset + 2] ?? 0) << 8) | (bytes[offset + 3] ?? 0);
-    const totalLen = 2 + segLen;
-    if (segLen < 2 || offset + totalLen > bytes.length) {
-      return bytes;
-    }
-    const isStrippedMeta =
-      marker === 0xe1 || (marker >= 0xe3 && marker <= 0xed) || marker === 0xef || marker === 0xfe;
-    if (isStrippedMeta) {
-      strippedAny = true;
-    } else {
-      kept.push(bytes.subarray(offset, offset + totalLen));
-    }
-    offset += totalLen;
-  }
-
-  if (!strippedAny) return bytes;
-
-  let totalLength = 0;
-  for (const part of kept) totalLength += part.byteLength;
-  const out = new Uint8Array(totalLength);
-  let cursor = 0;
-  for (const part of kept) {
-    out.set(part, cursor);
-    cursor += part.byteLength;
-  }
-  return out;
-}
-
 export interface WorkingDimensions {
   readonly width: number;
   readonly height: number;
@@ -314,11 +195,10 @@ export async function renderCutoutToBlob(
       );
     });
 
+    const { stripJpegMetadata, stripPngMetadata } = await import('@suite/engine-image');
     const rawBytes = new Uint8Array(await blob.arrayBuffer());
     const cleanBytes =
-      options.format === 'png'
-        ? stripPngMetadataChunks(rawBytes)
-        : stripJpegMetadataSegments(rawBytes);
+      options.format === 'png' ? stripPngMetadata(rawBytes) : stripJpegMetadata(rawBytes);
     const resolvedMime = blob.type || mime;
     const cleanBlob =
       cleanBytes === rawBytes

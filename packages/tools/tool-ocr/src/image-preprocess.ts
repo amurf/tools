@@ -1,6 +1,7 @@
 import {
   IOS_MAX_CANVAS_PIXELS,
   MOBILE_EDIT_MAX_EDGE_PX,
+  releaseCanvas,
   type NormalizedBox,
   type QuarterTurnDegrees,
 } from '@suite/core';
@@ -189,11 +190,6 @@ export function preprocessRgbaForOcr(
   return out;
 }
 
-export function releaseCanvasElement(canvas: HTMLCanvasElement): void {
-  canvas.width = 0;
-  canvas.height = 0;
-}
-
 /**
  * Draws an image/canvas with rotation + optional normalized region crop onto a clamped
  * temporary canvas, extracts RGBA, applies preprocessing, and immediately zeroes the canvas.
@@ -266,7 +262,7 @@ export function renderSourceToOcrRgba(
       height: outH,
     };
   } finally {
-    releaseCanvasElement(rotatedCanvas);
-    releaseCanvasElement(cropCanvas);
+    releaseCanvas(rotatedCanvas);
+    releaseCanvas(cropCanvas);
   }
 }

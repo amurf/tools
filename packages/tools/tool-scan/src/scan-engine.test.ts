@@ -7,7 +7,6 @@ import {
   exportScannedPdf,
   rotateRgbaClockwise90,
   ScanEngineError,
-  stripJpegAppMetadata,
   type ExportableScanPage,
 } from './scan-engine.ts';
 
@@ -253,7 +252,8 @@ describe('scan-engine PDF/image export and ephemeral worker lifecycle', () => {
     expect(Array.from(cur.rgba)).toEqual(Array.from(original));
   });
 
-  it('strips WebKit CoreGraphics APP1 EXIF and APP13 Photoshop segments from JPEG streams', () => {
+  it('strips WebKit CoreGraphics APP1 EXIF and APP13 Photoshop segments via @suite/engine-image', async () => {
+    const { stripJpegMetadata } = await import('@suite/engine-image');
     const soi = [0xff, 0xd8];
     const app0 = [0xff, 0xe0, 0x00, 0x06, 0x4a, 0x46, 0x49, 0x46]; // JFIF kept
     const app1 = [0xff, 0xe1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00]; // Exif stripped
@@ -261,7 +261,7 @@ describe('scan-engine PDF/image export and ephemeral worker lifecycle', () => {
     const sosAndEoi = [0xff, 0xda, 0x00, 0x04, 0x01, 0x02, 0xff, 0xd9];
 
     const dirty = new Uint8Array([...soi, ...app0, ...app1, ...app13, ...sosAndEoi]);
-    const clean = stripJpegAppMetadata(dirty);
+    const clean = stripJpegMetadata(dirty);
     expect(Array.from(clean)).toEqual([...soi, ...app0, ...sosAndEoi]);
   });
 });

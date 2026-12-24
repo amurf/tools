@@ -60,7 +60,7 @@ const advancedPanelId = useId();
 
 const sizeOptions: readonly SegmentedOption[] = [
   { value: 'balanced', label: 'Balanced' },
-  { value: 'discord', label: '10 MB' },
+  { value: 'discord', label: '8 MB' },
   { value: 'email', label: '25 MB' },
   { value: 'custom', label: 'Custom' },
 ];
@@ -82,7 +82,7 @@ const formattedVideoMbps = computed(() => {
 const presetHint = computed(() => {
   const est = formatByteSize(bitratePlan.estimatedBytes);
   if (sizePreset === 'discord') {
-    return `Discord / chat cap · ~${est} (${formattedVideoMbps.value})`;
+    return `Target 8 MB (Chat/Discord) · ~${est} (${formattedVideoMbps.value})`;
   }
   if (sizePreset === 'email') {
     return `Email / GitHub cap · ~${est} (${formattedVideoMbps.value})`;

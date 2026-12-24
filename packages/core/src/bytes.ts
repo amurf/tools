@@ -42,6 +42,27 @@ export function loadHtmlImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
+/**
+ * Triggers a local browser file download for an ObjectURL or data URL via an ephemeral anchor.
+ */
+export function triggerBrowserDownload(url: string, filename: string): void {
+  if (typeof document === 'undefined' || !url) return;
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+}
+
+/**
+ * Releases Canvas backing store memory immediately (important for iOS Safari's aggregate canvas cap).
+ */
+export function releaseCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 export type QuarterTurnDegrees = 0 | 90 | 180 | 270;
 
 export interface NormalizedBox {

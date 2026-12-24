@@ -169,9 +169,9 @@ describe('VideoWorkbench', () => {
       expect(screen.getByRole('button', { name: /Export MP4/i })).toBeTruthy();
     });
 
-    // Select 720p resolution and 10 MB Discord preset
+    // Select 720p resolution and 8 MB Discord/Chat preset
     await fireEvent.click(screen.getByRole('radio', { name: '720p' }));
-    await fireEvent.click(screen.getByRole('radio', { name: '10 MB' }));
+    await fireEvent.click(screen.getByRole('radio', { name: '8 MB' }));
 
     // Export MP4
     await fireEvent.click(screen.getByRole('button', { name: /Export MP4/i }));

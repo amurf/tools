@@ -1,4 +1,4 @@
-import type { QuarterTurnDegrees } from '@suite/core';
+import { toExactArrayBuffer, type QuarterTurnDegrees } from '@suite/core';
 import type { OverlapStripInput } from './overlap-detector.ts';
 import {
   PAPER_DIMENSIONS_PT,
@@ -325,7 +325,8 @@ export async function exportStitchedImage(
   format: 'png' | 'jpeg',
   qualityPercent = 92,
 ): Promise<ExportedStitchImage> {
-  const { releaseCanvas } = await import('@suite/engine-image');
+  const { releaseCanvas, stripJpegMetadata, stripPngMetadata } =
+    await import('@suite/engine-image');
   const canvas = document.createElement('canvas');
   try {
     const plan = renderStitchedCanvas(canvas, items, imagesById, {
@@ -349,9 +350,12 @@ export async function exportStitchedImage(
         format === 'jpeg' ? clampedQuality : undefined,
       );
     });
-    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const rawBytes = new Uint8Array(await blob.arrayBuffer());
+    const bytes = format === 'jpeg' ? stripJpegMetadata(rawBytes) : stripPngMetadata(rawBytes);
+    const cleanBlob =
+      bytes === rawBytes ? blob : new Blob([toExactArrayBuffer(bytes)], { type: mime });
     return {
-      blob,
+      blob: cleanBlob,
       bytes,
       width: plan.width,
       height: plan.height,

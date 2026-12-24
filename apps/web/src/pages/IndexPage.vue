@@ -1,87 +1,76 @@
+<script lang="ts">
+import type { ToolId } from '@suite/core';
+
+type ToolIndexCopy = readonly [summary: string, iconPath: string];
+
+const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
+  pdf: [
+    'Merge, reorder, split, strip metadata, and permanently rasterize-redact PDFs.',
+    'M4.5 2.5h5l3 3v8a1 1 0 01-1 1h-7a1 1 0 01-1-1v-10a1 1 0 011-1zM9.5 2.5v3h3',
+  ],
+  'pdf-compress': [
+    'Shrink PDFs losslessly or downsample images for portal caps.',
+    'M4 3h5l3 3v8H4zM6 8l2 2 2-2M8 6v4',
+  ],
+  'pdf-to-image': [
+    'Render PDF pages to PNG, JPEG, or WebP with ZIP export.',
+    'M3 4h10v8H3zM5 10l2-2 2 2 2-3 2 3',
+  ],
+  'pdf-to-md': [
+    'Convert PDFs into structured Markdown with headings and tables.',
+    'M3 4h10v8H3zM5 10V6l2 2 2-2v4M11 6v4',
+  ],
+  sign: [
+    'Draw, type, or stamp ink signatures and dates onto PDFs.',
+    'M3 13h10M4 10l6-6 2 2-6 6H4z',
+  ],
+  fill: ['Fill PDF forms, type text, place marks, and sign.', 'M4 3h8v10H4zM6 6h4M6 8h4M6 10h2'],
+  invoice: [
+    'Build vector PDF invoices and receipts with JSON templates.',
+    'M4 2h8v12l-2-1-2 1-2-1-2 1zM6 6h4M6 9h4',
+  ],
+  resume: [
+    'Build ATS-clean PDF resumes with portable JSON files.',
+    'M4 3h8v10H4zM6 6h4M6 8h4M6 10h3',
+  ],
+  ocr: [
+    'Extract English text from images and scanned PDFs.',
+    'M3 5V3h2M11 3h2v2M13 11v2h-2M5 13H3v-2M6 7h4M6 9h3',
+  ],
+  compress: [
+    'Batch compress, resize, convert images, and strip EXIF.',
+    'M3 6h3V3M13 10h-3v3M6 6L2 2M10 10l4 4',
+  ],
+  edit: [
+    'Redact, annotate, crop, inspect, and losslessly strip photo metadata.',
+    'M5 2v9h9M2 5h9v9',
+  ],
+  passport: [
+    'Frame passport photos, hit KB limits, and tile 4×6 sheets.',
+    'M3 3h10v10H3zM8 7a1 1 0 100-2 1 1 0 000 2zM6 11a2 2 0 014 0',
+  ],
+  stitch: ['Stitch screenshots, photo grids, or ID sheets.', 'M3 3h10v4H3zM3 9h10v4H3z'],
+  scan: [
+    'Dewarp document photos, clean shadows, and export PDFs.',
+    'M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3',
+  ],
+  bg: ['Cut out portraits and objects to transparent PNG.', 'M3 3h6v6H3zM7 7h6v6H7z'],
+  gif: [
+    'Trim videos into GIFs or EXIF-free still frames.',
+    'M3 4h10v8H3zM5 4v8M11 4v8M7 7l3 1-3 1z',
+  ],
+  video: ['Trim, resize, mute, and compress MP4 videos.', 'M3 4h10v8H3zM7 6l3 2-3 2z'],
+  lock: [
+    'Encrypt text into #fragment links or lock .enc files.',
+    'M4 7h8v6H4zM6 7V5a2 2 0 014 0v2',
+  ],
+};
+</script>
+
 <script setup lang="ts">
 import { useId } from 'vue';
 import { RouterLink } from 'vue-router';
-import { SUITE_NAME, SUITE_TAGLINE, groupToolsByCategory, type ToolId } from '@suite/core';
-
-interface ToolIndexCopy {
-  readonly summary: string;
-  readonly iconPath: string;
-}
-
-const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
-  pdf: {
-    summary: 'Merge, reorder, split, strip metadata, and permanently rasterize-redact PDFs.',
-    iconPath: 'M4.5 2.5h5l3 3v8a1 1 0 01-1 1h-7a1 1 0 01-1-1v-10a1 1 0 011-1zM9.5 2.5v3h3',
-  },
-  'pdf-compress': {
-    summary: 'Shrink PDFs losslessly or downsample images for portal limits.',
-    iconPath: 'M4 2.5h5.5l2.5 2.5v8.5H4zM6.5 7.5L8 9l1.5-1.5M8 5.5V9M6.5 11.5h3',
-  },
-  'pdf-to-image': {
-    summary: 'Render PDF pages to PNG, JPEG, or WebP with batch ZIP export.',
-    iconPath: 'M2.5 3.5h11v9h-11zM4.5 10.5l2.5-2.5 2 2 2.5-3 2 3.5',
-  },
-  'pdf-to-md': {
-    summary: 'Convert PDFs into structured Markdown with headings, lists, and tables.',
-    iconPath: 'M2.5 4h11v8h-11zM4.5 10V6l2 2 2-2v4M11 6v4',
-  },
-  sign: {
-    summary: 'Draw, type, or stamp ink signatures and dates onto PDFs.',
-    iconPath: 'M3 13.5h10M3.5 10.5l7-7 2 2-7 7L3 13z',
-  },
-  fill: {
-    summary: 'Fill PDF forms, type text, place marks, and sign offline.',
-    iconPath: 'M3.5 2.5h9v11h-9zM5.5 5.5h5M5.5 8h5M5.5 10.5h3',
-  },
-  invoice: {
-    summary: 'Build vector PDF invoices and receipts with JSON templates.',
-    iconPath: 'M4 2h8v12l-2-1.5L8 14l-2-1.5L4 14V2zM6.5 5.5h3M6.5 8.5h3',
-  },
-  resume: {
-    summary: 'Build ATS-clean PDF resumes with portable .resume.json files.',
-    iconPath: 'M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2.5',
-  },
-  ocr: {
-    summary: 'Extract English text from images and scanned PDFs.',
-    iconPath: 'M3 5V3h2M11 3h2v2M13 11v2h-2M5 13H3v-2M5.5 6.5h5M5.5 9.5h3.5',
-  },
-  compress: {
-    summary: 'Batch compress, resize, convert JPEG/PNG/WebP, and strip EXIF.',
-    iconPath: 'M3 5.5h3.5V2M13 10.5H9.5V14M6.5 5.5L2.5 1.5M9.5 10.5l4 4',
-  },
-  edit: {
-    summary: 'Redact, annotate, crop, inspect, and losslessly strip photo metadata.',
-    iconPath: 'M4.5 2v9.5H14M2 4.5h9.5V14',
-  },
-  passport: {
-    summary: 'Frame passport photos, hit KB limits, and tile 4×6 print sheets.',
-    iconPath: 'M3 2.5h10v11H3zM8 7a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM5.5 11.5a2.5 2.5 0 015 0',
-  },
-  stitch: {
-    summary: 'Stitch screenshots, photo grids, or ID front/back sheets.',
-    iconPath: 'M3 2.5h10v4.5H3zM3 9h10v4.5H3z',
-  },
-  scan: {
-    summary: 'Dewarp document photos, clean shadows, and export multi-page PDFs.',
-    iconPath: 'M3 5.5V3h2.5M10.5 3H13v2.5M13 10.5V13h-2.5M5.5 13H3v-2.5',
-  },
-  bg: {
-    summary: 'Cut out portraits and objects offline to transparent PNG.',
-    iconPath: 'M2.5 2.5h7v7h-7zM6.5 6.5h7v7h-7z',
-  },
-  gif: {
-    summary: 'Trim videos into palette-optimized GIFs or EXIF-free still frames.',
-    iconPath: 'M2.5 3.5h11v9h-11zM5 3.5v9M11 3.5v9M7 6.5l3 1.5-3 1.5z',
-  },
-  video: {
-    summary: 'Trim, resize, mute, and compress MP4 videos locally.',
-    iconPath: 'M2.5 4h11v8h-11zM6.5 6.3l3.5 1.7-3.5 1.7z',
-  },
-  lock: {
-    summary: 'Encrypt text into #fragment links or lock files into .enc archives.',
-    iconPath: 'M3.5 7h9v6.5h-9zM5.5 7V5a2.5 2.5 0 015 0v2',
-  },
-};
+import { SUITE_NAME, SUITE_TAGLINE, groupToolsByCategory } from '@suite/core';
 
 const categoryGroups = groupToolsByCategory();
 const headingIdPrefix = useId();
@@ -131,7 +120,7 @@ const headingIdPrefix = useId();
                     stroke-linecap="round"
                     stroke-linejoin="round"
                   >
-                    <path :d="TOOL_INDEX_COPY[tool.id].iconPath" />
+                    <path :d="TOOL_INDEX_COPY[tool.id][1]" />
                   </svg>
                 </span>
                 <span class="font-mono text-xs text-ink-muted group-hover:text-ink">
@@ -144,7 +133,7 @@ const headingIdPrefix = useId();
                   {{ tool.name }}
                 </div>
                 <p class="mt-1 text-xs leading-relaxed text-ink-secondary">
-                  {{ TOOL_INDEX_COPY[tool.id].summary }}
+                  {{ TOOL_INDEX_COPY[tool.id][0] }}
                 </p>
               </div>
             </RouterLink>

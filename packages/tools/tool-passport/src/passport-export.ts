@@ -1,4 +1,4 @@
-import { toExactArrayBuffer } from '@suite/core';
+import { releaseCanvas, toExactArrayBuffer } from '@suite/core';
 import type {
   PrintSheetSpec,
   ResolvedPhotoDimensions,
@@ -57,81 +57,6 @@ export function hasJpegExifOrGps(bytes: Uint8Array): boolean {
     offset += length;
   }
   return false;
-}
-
-/**
- * Losslessly removes APP1 (EXIF/GPS/XMP), APP3–APP13, APP15, and COM segments from a JPEG stream.
- */
-export function stripJpegExifMetadata(bytes: Uint8Array): Uint8Array {
-  if (bytes.byteLength < 4 || bytes[0] !== JPEG_SOI_0 || bytes[1] !== JPEG_SOI_1) {
-    return bytes;
-  }
-
-  const parts: Uint8Array[] = [bytes.subarray(0, 2)];
-  let offset = 2;
-  let stripped = false;
-
-  while (offset + 1 < bytes.byteLength) {
-    const segStart = offset;
-    if (bytes[offset] !== 0xff) {
-      parts.push(bytes.subarray(offset));
-      break;
-    }
-    while (offset < bytes.byteLength && bytes[offset] === 0xff) {
-      offset += 1;
-    }
-    if (offset >= bytes.byteLength) {
-      parts.push(bytes.subarray(segStart));
-      break;
-    }
-    const marker = bytes[offset] ?? 0;
-    offset += 1;
-
-    if (marker === JPEG_SOS || marker === JPEG_EOI) {
-      parts.push(bytes.subarray(segStart));
-      break;
-    }
-
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-      parts.push(bytes.subarray(segStart, offset));
-      continue;
-    }
-
-    if (offset + 1 >= bytes.byteLength) {
-      parts.push(bytes.subarray(segStart));
-      break;
-    }
-
-    const length = ((bytes[offset] ?? 0) << 8) | (bytes[offset + 1] ?? 0);
-    if (length < 2 || offset + length > bytes.byteLength) {
-      parts.push(bytes.subarray(segStart));
-      break;
-    }
-
-    const segEnd = offset + length;
-    if (isStrippableJpegMarker(marker)) {
-      stripped = true;
-    } else {
-      parts.push(bytes.subarray(segStart, segEnd));
-    }
-    offset = segEnd;
-  }
-
-  if (!stripped) {
-    return bytes;
-  }
-
-  let total = 0;
-  for (const part of parts) {
-    total += part.byteLength;
-  }
-  const output = new Uint8Array(total);
-  let cursor = 0;
-  for (const part of parts) {
-    output.set(part, cursor);
-    cursor += part.byteLength;
-  }
-  return output;
 }
 
 export interface TargetJpegSearchOptions {
@@ -277,12 +202,8 @@ async function encodeCanvasToJpegBytes(
     );
   });
   const raw = new Uint8Array(await blob.arrayBuffer());
-  return stripJpegExifMetadata(raw);
-}
-
-function releaseLocalCanvas(canvas: HTMLCanvasElement): void {
-  canvas.width = 0;
-  canvas.height = 0;
+  const { stripJpegMetadata } = await import('@suite/engine-image');
+  return stripJpegMetadata(raw);
 }
 
 export interface PassportExportArtifact {
@@ -334,7 +255,7 @@ export async function exportSinglePassportJpeg(
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Canvas 2D context unavailable.');
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const { createImageCodecRunner } = await import('@suite/engine-image');
+        const { createImageCodecRunner, stripJpegMetadata } = await import('@suite/engine-image');
         const runner = createImageCodecRunner();
         try {
           const encoded = await runner.encode({
@@ -345,7 +266,7 @@ export async function exportSinglePassportJpeg(
             quality,
             allowNativeFallback: false,
           });
-          return stripJpegExifMetadata(encoded.bytes);
+          return stripJpegMetadata(encoded.bytes);
         } finally {
           runner.dispose();
         }
@@ -370,7 +291,7 @@ export async function exportSinglePassportJpeg(
       usedMozJpeg: search.usedFallbackEncoder,
     };
   } finally {
-    releaseLocalCanvas(canvas);
+    releaseCanvas(canvas);
   }
 }
 
@@ -458,7 +379,7 @@ export async function exportPrintSheetArtifact(
       usedMozJpeg: false,
     };
   } finally {
-    releaseLocalCanvas(photoCanvas);
-    releaseLocalCanvas(sheetCanvas);
+    releaseCanvas(photoCanvas);
+    releaseCanvas(sheetCanvas);
   }
 }
