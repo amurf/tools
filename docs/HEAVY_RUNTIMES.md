@@ -1,0 +1,34 @@
+# Heavy Runtime Register & Clean-Room Rewrite Tracker
+
+Living register of heavy third-party runtime libraries (`> 200 KB` raw on-demand chunks, WASM binaries, or model weights) used across the **Suite**. Paired with the automated Heavy Runtime Ledger in [scripts/check-bundle-budget.mjs](../scripts/check-bundle-budget.mjs) and the lazy **Engine** adapter seam in [ADR-0003](adr/0003-lazy-shared-engine-packages.md).
+
+**Goal**: Keep every **Tool** fast, lean, and solo-maintainable by measuring exact payloads on every build and tracking where narrow, permissive clean-room implementations or custom slim builds can replace bloated upstream dependencies over time.
+
+## Budget & Classification Rules
+
+- **Initial Shell**: `<= 80 KB gz` total (`<= 45 KB gz` JS+CSS + `<= 35 KB` variable WOFF2 font).
+- **Per-Tool lazy route chunk**: `<= 200 KB gz` (heavy engines/WASM loaded via dynamic `import()` inside ephemeral Workers per [ADR-0002](adr/0002-pdf-on-demand-engine-chunking.md)).
+- **Heavy Asset threshold**: `> 2 MB` raw combined on-demand binary/model assets per **Tool** (excluded from default `/about` offline warm-up; explicit opt-in + MB readout per [ADR-0004](adr/0004-heavy-assets-warmup-and-sourcing.md)).
+- **Single-asset hard ceiling**: `<= 15 MB` raw (Cloudflare Pages safety margin + bans `22–27 MB` JSEP/Asyncify builds).
+
+---
+
+## Shipped & Planned Heavy Runtimes
+
+| Library | Status | License | Approx. Payload (Raw / Gz) | Owning Engine / Tools | What Subset We Actually Use | Rewrite / Slim-Down Feasibility |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `@cantoo/pdf-lib` | Shipped | `MIT` | `~239 KB` gz (on-demand JS) | `@suite/engine-pdf` (`/pdf`, `/scan`, `/passport`, `/fill`, `/sign`, `/invoice`, `/resume`, `/stitch`) | PDF object parsing, page copy/merge/rotate, Info/XMP strip, AcroForm read/write, simple vector text & image embedding | **Medium-High**: Clean-room writer for image-only PDFs (`/scan`, `/passport`, `/stitch`) is `< 300` LOC; full AcroForm + arbitrary PDF parser is harder—keep behind `@suite/engine-pdf` and evaluate tree-shaking/splitting writer-only paths first. |
+| `pdfjs-dist` (main + worker) | Shipped | `Apache-2.0` | `~129 KB` gz main + worker (`~300+ KB` gz) | `@suite/engine-pdf` (`/pdf`, `/pdf-to-image`, `/pdf-to-md`, `/fill`, `/sign`, `/pdf-compress`, `/ocr`) | Page rendering to `<canvas>`, viewport/CropBox geometry, `getTextContent()` positional runs | **Low**: Full PDF rendering spec (fonts, CFF/TrueType, shading, ICC, JPEG2000/JBIG2) is massive; stay on upstream `pdfjs-dist` behind `@suite/engine-pdf`. |
+| `@jsquash/{mozjpeg,oxipng,webp}` | Shipped | `Apache-2.0` / `MIT` | `~150–340 KB` raw per codec WASM | `@suite/engine-image` (`/compress`, `/pdf-to-image`, `/passport`) | Single-image encode/optimize in ephemeral Worker (WebP especially needed for Safari) | **Low-Medium**: Already lean per codec; only worth revisiting when Safari ships native `canvas.toBlob('image/webp')` encoding. |
+| `@neslinesli93/qpdf-wasm` | Planned (`#41`) | `ISC` | `~1.38 MB` raw (`~550 KB` gz) | `/pdf-compress` | Object-stream compaction, unreferenced object GC, Flate stream recompression | **High**: Pure-TS PDF xref/object-stream + `CompressionStream('deflate')` structural compactor could cover 80%+ of lossless compaction in `< 20 KB` gz; ship `qpdf-wasm` behind an adapter first, then benchmark a pure-TS replacement. |
+| `tesseract.js-core` (single LSTM WASM) + `eng_fast.traineddata` | Planned (`#49`) | `Apache-2.0` | `~2–3 MB` WASM + `~1.5 MB` gz model (**Heavy Asset**) | `/ocr` | Single-threaded LSTM English line recognition only (no legacy engine, no `tesseract.js` wrapper, no `IndexedDB`) | **Medium**: Custom Emscripten build stripping unused lept/tess modules can trim WASM size; long-term alternative is a tiny quantized CRNN/SVTR ONNX text-recognition model if already shipping an inference kernel. |
+| `onnxruntime-web` (single-threaded SIMD WASM) + `u2netp` int8 | Planned (`#48`) | `MIT` / `Apache-2.0` | `~10 MB` raw WASM + `~4–5 MB` raw model (**Heavy Asset**) | `/bg` | Running a single static CNN graph (`u2netp` `320×320` FP32/INT8) — zero transformers, zero training, zero dynamic shapes | **Very High (top rewrite candidate)**: `onnxruntime-web` ships hundreds of unused ONNX operators (`~10 MB` WASM) just to run ~10 standard CNN ops (`Conv`, `BatchNorm` fused, `Relu`, `MaxPool`, `Upsample`, `Concat`, `Sigmoid`). A custom minimal ORT operator-pruned WASM build (with `ort-minimal`) or a tiny purpose-built WebGPU/WASM CNN runner (`< 50 KB`!) could cut `/bg`'s runtime payload by **95%+**. |
+| `mediabunny` | Planned (`#51`) | `MPL-2.0` | `~12 MB` npm unpacked; tree-shaken JS chunk TBD (must stay `<= 200 KB` gz) | `/video` | MP4/MOV/WebM demuxing + MP4 muxing feeding native WebCodecs (`VideoEncoder`/`AudioEncoder`) | **Medium**: Verify actual tree-shaken bundle size first via the Heavy Runtime Ledger; if unexpectedly large, a narrow pure-TS ISOBMFF (MP4/MOV) demuxer/muxer is very feasible. |
+
+---
+
+## Update Cadence
+
+Whenever a PR adds, upgrades, slims down, or replaces a dependency listed above (or triggers a new `> 200 KB` raw entry in `scripts/check-bundle-budget.mjs`'s Heavy Runtime Ledger):
+1. Record the measured raw and gzipped sizes from `pnpm check:bundle`.
+2. Update the status and rewrite notes in this table.

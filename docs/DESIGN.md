@@ -15,7 +15,7 @@ Every **Tool** should feel like one calm, focused Linear-grade instrument: minim
 ## 2. Layout & Width Rhythm
 
 - **Container width**: `ShellLayout` spans `max-w-6xl` so active workbenches breathe; focused non-workbench pages self-constrain cleanly:
-  - Home (`/`): `max-w-2xl` — **2×2 calm hairline cards** (`grid gap-3 sm:grid-cols-2`), each with a minimal icon box, right-aligned route slug, title, and 1-line summary (no divider-list rows).
+  - Home (`/`): `max-w-2xl` — **2-column calm hairline cards** (`grid gap-3 sm:grid-cols-2`), each with a minimal icon box, right-aligned route slug, title, and 1-line summary (no divider-list rows). At v1 (4 **Tools**) these sit in one 2×2 grid; post-v1 they group under calm hairline-headed static **Tool Categories** (*PDF*, *Documents & Text*, *Images & Photos*, *Video*, *Privacy & Security*) with zero search bar or navigation chrome, keeping index-only descriptions and SVG icon paths scoped to `IndexPage` rather than `app.js`.
   - About (`/about`): `max-w-xl` — **hairline cards without inner divider lines**, preserving all 3 semantic `<section :aria-labelledby>` regions (`How it's private`, `Open source`, `Support`).
   - Stage 1 Idle / Secret Locker (`/lock`): `max-w-md`–`max-w-lg` centered vertically.
 - **Shell CSS budget discipline**: `apps/web/src/styles/app.css` contributes directly to the `<= 45 KB gz` Shell cap. Reuse existing Shell Tailwind utility classes on `/`, `/about`, and `ShellLayout`; place workbench-only styling in `packages/ui/src/styles/workbench.css`.
@@ -46,4 +46,4 @@ Every file-based **Tool** (`/compress`, `/edit`, `/pdf`) follows the same two-st
 
 - **1-click export**: Every export/strip/encrypt-file action uses a **single primary button** that builds the artifact and immediately triggers the browser download (or direct `<a download>` when pre-computed as in `/compress`), paired with a quiet `SuiteToast` confirmation (bottom-right on desktop). Never display two primary export/download buttons side by side.
 - **Single reset action**: Expose one ghost `Reset` (or `Clear / Wipe` in Secret Locker) action per active view, never duplicated between form and output panels.
-- **Calm status feedback**: Use `ProcessingGuardrailStrip` for active Worker progress + immediate **Cancel** and amber soft-warning overrides (*"Continue anyway"*), and reserve `SuiteToast` for crisp post-action confirmations.
+- **Calm status feedback**: Use `ProcessingGuardrailStrip` for active Worker progress + immediate **Cancel** and amber soft-warning overrides (*"Continue anyway"*), and reserve `SuiteToast` for crisp post-action confirmations. For **Tools** carrying **Heavy Assets** (`> 2 MB` raw models/WASM per [ADR-0004](adr/0004-heavy-assets-warmup-and-sourcing.md)), display the one-time download size transparently before fetching and keep `/about` opt-in warm-up separate from Standard **Tools**.
