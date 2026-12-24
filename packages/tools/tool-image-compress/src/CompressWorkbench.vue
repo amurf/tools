@@ -6,6 +6,7 @@ import {
   evaluateGuardrails,
   formatByteSize,
   getToolById,
+  triggerBrowserDownload,
   type GuardrailWarning,
 } from '@suite/core';
 import {
@@ -387,12 +388,7 @@ async function handleDownloadAllZip(): Promise<void> {
     const url = session.urls.create(zipBlob);
     zipDownloadUrl.value = url;
 
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'compressed-images.zip';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
+    triggerBrowserDownload(url, 'compressed-images.zip');
     session.markClean();
     toastMessage.value = `Downloaded ${ready.length} images as ZIP.`;
   } catch {

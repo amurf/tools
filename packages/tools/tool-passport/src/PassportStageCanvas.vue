@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
+import { releaseCanvas } from '@suite/core';
 import type {
   BiometricGuides,
   ResolvedPhotoDimensions,
@@ -58,10 +59,9 @@ let lastSinglePos: { x: number; y: number } | null = null;
 let lastPinchDist = 0;
 
 function releaseCanvasEl(): void {
-  const canvas = canvasRef.value;
-  if (!canvas) return;
-  canvas.width = 0;
-  canvas.height = 0;
+  if (canvasRef.value) {
+    releaseCanvas(canvasRef.value);
+  }
 }
 
 function redraw(): void {

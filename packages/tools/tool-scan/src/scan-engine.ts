@@ -204,79 +204,6 @@ export async function decodePhotoFile(
 }
 
 /**
- * Strips APP1 (EXIF/XMP), APP13 (IPTC/Photoshop), and COM markers from a JPEG byte stream.
- * Guards against macOS/iOS WebKit CoreGraphics injecting synthetic EXIF/Photoshop APP segments
- * during `canvas.toBlob('image/jpeg')`.
- */
-export function stripJpegAppMetadata(jpegBytes: Uint8Array): Uint8Array {
-  if (jpegBytes.length < 4 || jpegBytes[0] !== 0xff || jpegBytes[1] !== 0xd8) {
-    return jpegBytes;
-  }
-
-  const parts: Uint8Array[] = [jpegBytes.subarray(0, 2)];
-  let offset = 2;
-
-  while (offset + 1 < jpegBytes.length) {
-    if (jpegBytes[offset] !== 0xff) {
-      parts.push(jpegBytes.subarray(offset));
-      break;
-    }
-
-    // Skip fill 0xFF padding bytes
-    while (offset < jpegBytes.length && jpegBytes[offset] === 0xff) {
-      offset += 1;
-    }
-    if (offset >= jpegBytes.length) break;
-
-    const marker = jpegBytes[offset] ?? 0;
-    const segmentStart = offset - 1;
-    offset += 1;
-
-    // Start of Scan (DA) or End of Image (D9): copy remainder verbatim
-    if (marker === 0xda || marker === 0xd9) {
-      parts.push(jpegBytes.subarray(segmentStart));
-      break;
-    }
-
-    // Standalone markers without length (RST0..RST7, TEM, SOI)
-    if ((marker >= 0xd0 && marker <= 0xd8) || marker === 0x01) {
-      parts.push(jpegBytes.subarray(segmentStart, offset));
-      continue;
-    }
-
-    if (offset + 1 >= jpegBytes.length) {
-      parts.push(jpegBytes.subarray(segmentStart));
-      break;
-    }
-
-    const segLen = ((jpegBytes[offset] ?? 0) << 8) | (jpegBytes[offset + 1] ?? 0);
-    if (segLen < 2 || offset + segLen > jpegBytes.length) {
-      parts.push(jpegBytes.subarray(segmentStart));
-      break;
-    }
-
-    const segmentEnd = offset + segLen;
-    // Drop APP1 (EXIF/XMP), APP3..APP13 (IPTC/Photoshop), APP15, and COM (0xFE)
-    const shouldStrip =
-      marker === 0xe1 || (marker >= 0xe3 && marker <= 0xed) || marker === 0xef || marker === 0xfe;
-
-    if (!shouldStrip) {
-      parts.push(jpegBytes.subarray(segmentStart, segmentEnd));
-    }
-    offset = segmentEnd;
-  }
-
-  const totalLength = parts.reduce((sum, part) => sum + part.length, 0);
-  const out = new Uint8Array(totalLength);
-  let cursor = 0;
-  for (const part of parts) {
-    out.set(part, cursor);
-    cursor += part.length;
-  }
-  return out;
-}
-
-/**
  * Encodes processed RGBA pixels into a zero-EXIF JPEG or PNG via lazy `@suite/engine-image`.
  */
 export async function encodeRgbaToCleanImage(
@@ -287,17 +214,17 @@ export async function encodeRgbaToCleanImage(
   quality: number,
 ): Promise<EncodedImageResult> {
   try {
-    const { encodeRgbaWithNativeCanvas } = await import('@suite/engine-image');
+    const { encodeRgbaWithNativeCanvas, stripJpegMetadata, stripPngMetadata } =
+      await import('@suite/engine-image');
     const encoded = await encodeRgbaWithNativeCanvas(rgba, width, height, format, quality);
-    if (format === 'jpeg') {
-      const cleanBytes = stripJpegAppMetadata(encoded.bytes);
-      if (cleanBytes.length !== encoded.bytes.length) {
-        return {
-          ...encoded,
-          bytes: cleanBytes,
-          blob: new Blob([toExactArrayBuffer(cleanBytes)], { type: encoded.mime }),
-        };
-      }
+    const cleanBytes =
+      format === 'jpeg' ? stripJpegMetadata(encoded.bytes) : stripPngMetadata(encoded.bytes);
+    if (cleanBytes.length !== encoded.bytes.length) {
+      return {
+        ...encoded,
+        bytes: cleanBytes,
+        blob: new Blob([toExactArrayBuffer(cleanBytes)], { type: encoded.mime }),
+      };
     }
     return encoded;
   } catch (error: unknown) {

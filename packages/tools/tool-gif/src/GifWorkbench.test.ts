@@ -87,7 +87,7 @@ describe('GifWorkbench', () => {
     render(GifWorkbench, {
       props: {
         loadMetadata: async () => {
-          throw new Error('This video format or codec cannot be decoded by your browser.');
+          throw new Error('RAW_INTERNAL_CODEC_ERROR_secret.mov');
         },
       },
     });
@@ -96,7 +96,10 @@ describe('GifWorkbench', () => {
     const mockFile = new File([new Uint8Array([1, 2, 3])], 'hevc.mov', { type: 'video/quicktime' });
     await user.upload(fileInput, mockFile);
 
-    expect(await screen.findByText(/cannot be decoded by your browser/i)).toBeTruthy();
+    expect(
+      await screen.findByText(/Could not read this video file\. Your browser may not support/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/RAW_INTERNAL_CODEC_ERROR/i)).toBeNull();
     expect(screen.getByText(/Drop a video clip here/i)).toBeTruthy();
   });
 });

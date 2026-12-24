@@ -14,7 +14,6 @@ describe('pdf-compress-utils', () => {
     const lossless = getDefaultModeSettings('lossless');
     expect(lossless.mode).toBe('lossless');
     expect(lossless.stripMetadata).toBe(true);
-    expect(lossless.keepLargerOutput).toBe(false);
 
     const balanced = getDefaultModeSettings('balanced');
     expect(balanced.mode).toBe('balanced');
@@ -34,7 +33,6 @@ describe('pdf-compress-utils', () => {
     expect(getTargetSizeBytes('1mb')).toBe(1 * 1024 * 1024);
     expect(getTargetSizeBytes('2mb')).toBe(2 * 1024 * 1024);
     expect(getTargetSizeBytes('5mb')).toBe(5 * 1024 * 1024);
-    expect(getTargetSizeBytes('10mb')).toBe(10 * 1024 * 1024);
   });
 
   it('builds a bounded descending DPI/quality ladder when targeting a portal size cap', () => {
@@ -45,7 +43,6 @@ describe('pdf-compress-utils', () => {
       grayscale: false,
       stripMetadata: true,
       targetPreset: 'none',
-      keepLargerOutput: false,
     });
     expect(noTarget).toEqual([{ dpi: 150, jpegQuality: 78, grayscale: false }]);
 
@@ -56,7 +53,6 @@ describe('pdf-compress-utils', () => {
       grayscale: false,
       stripMetadata: true,
       targetPreset: '2mb',
-      keepLargerOutput: false,
     });
     expect(withTarget.length).toBeGreaterThanOrEqual(2);
     expect(withTarget.length).toBeLessThanOrEqual(3);
@@ -73,7 +69,6 @@ describe('pdf-compress-utils', () => {
   it('computes honest savings telemetry and guards against inflating already-optimal PDFs', () => {
     const shrunk = computeCompressionTelemetry(8_420_000, 1_380_000, {
       targetBytes: 2 * 1024 * 1024,
-      keepLargerOutput: false,
     });
     expect(shrunk.wasAlreadyOptimal).toBe(false);
     expect(shrunk.keptOriginal).toBe(false);
@@ -84,7 +79,6 @@ describe('pdf-compress-utils', () => {
 
     const alreadyOptimal = computeCompressionTelemetry(50_000, 52_400, {
       targetBytes: 1 * 1024 * 1024,
-      keepLargerOutput: false,
     });
     expect(alreadyOptimal.wasAlreadyOptimal).toBe(true);
     expect(alreadyOptimal.keptOriginal).toBe(true);
@@ -92,16 +86,6 @@ describe('pdf-compress-utils', () => {
     expect(alreadyOptimal.savedBytes).toBe(0);
     expect(alreadyOptimal.percentLabel).toBe('0.0%');
     expect(alreadyOptimal.meetsTarget).toBe(true);
-
-    const optedInLarger = computeCompressionTelemetry(50_000, 52_400, {
-      targetBytes: null,
-      keepLargerOutput: true,
-    });
-    expect(optedInLarger.wasAlreadyOptimal).toBe(true);
-    expect(optedInLarger.keptOriginal).toBe(false);
-    expect(optedInLarger.finalBytes).toBe(52_400);
-    expect(optedInLarger.percentLabel).toBe('+4.8%');
-    expect(optedInLarger.meetsTarget).toBeNull();
   });
 
   it('computes DPI-clamped embedded image dimensions without ever upscaling', () => {

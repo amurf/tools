@@ -6,6 +6,7 @@ import {
   evaluateGuardrails,
   getToolById,
   toExactArrayBuffer,
+  triggerBrowserDownload,
 } from '@suite/core';
 import {
   ActionExportBar,
@@ -194,13 +195,7 @@ async function handleImportFiles(files: File[]): Promise<void> {
 
 function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = session.urls.create(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.rel = 'noopener';
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
+  triggerBrowserDownload(url, filename);
   setTimeout(() => {
     session.urls.revoke(url);
   }, 1500);

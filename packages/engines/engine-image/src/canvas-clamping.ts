@@ -2,8 +2,11 @@ import {
   IOS_MAX_CANVAS_PIXELS,
   MOBILE_EDIT_MAX_EDGE_PX,
   loadHtmlImage,
+  releaseCanvas,
   type DeviceProfile,
 } from '@suite/core';
+
+export { releaseCanvas };
 
 export type ImageCodecFormat = 'jpeg' | 'png' | 'webp';
 
@@ -68,14 +71,6 @@ export function hasWebpSignature(bytes: Uint8Array): boolean {
     bytes[10] === 0x42 &&
     bytes[11] === 0x50
   );
-}
-
-/**
- * Releases Canvas backing store memory immediately (important for iOS Safari's aggregate canvas cap).
- */
-export function releaseCanvas(canvas: HTMLCanvasElement): void {
-  canvas.width = 0;
-  canvas.height = 0;
 }
 
 /**

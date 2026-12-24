@@ -23,3 +23,5 @@ export {
   type ImageCodecRunner,
   type ImageEngineErrorCode,
 } from './codec-runner.ts';
+
+export { stripJpegMetadata, stripPngMetadata } from './metadata-strip.ts';

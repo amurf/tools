@@ -1,3 +1,5 @@
+import { parsePageRange, type PageRangeResult } from '@suite/core';
+
 export interface OcrPageText {
   readonly pageNumber: number;
   readonly text: string;
@@ -142,61 +144,6 @@ export function deriveExportFilename(sourceName: string, ext: OcrExportFormat): 
   return `${stem}-ocr.${ext}`;
 }
 
-export function parseOcrPageSelection(input: string, totalPages: number): PageSelectionResult {
-  if (totalPages <= 0) {
-    return { ok: true, pages: [] };
-  }
-
-  const trimmed = input.trim();
-  if (!trimmed) {
-    const all: number[] = [];
-    for (let i = 1; i <= totalPages; i++) {
-      all.push(i);
-    }
-    return { ok: true, pages: all };
-  }
-
-  const chosen = new Set<number>();
-  const parts = trimmed.split(',');
-
-  for (const rawPart of parts) {
-    const part = rawPart.trim();
-    if (!part) continue;
-
-    const rangeMatch = /^(\d+)\s*-\s*(\d+)$/.exec(part);
-    if (rangeMatch) {
-      const start = Number(rangeMatch[1]);
-      const end = Number(rangeMatch[2]);
-      if (start < 1 || end < 1 || start > totalPages || end > totalPages) {
-        return { ok: false, error: `Pages must be between 1 and ${totalPages}.` };
-      }
-      if (start > end) {
-        return { ok: false, error: `Invalid range "${part}" (start must be <= end).` };
-      }
-      for (let p = start; p <= end; p++) {
-        chosen.add(p);
-      }
-      continue;
-    }
-
-    if (/^\d+$/.test(part)) {
-      const pageNum = Number(part);
-      if (pageNum < 1 || pageNum > totalPages) {
-        return { ok: false, error: `Page ${pageNum} is outside 1–${totalPages}.` };
-      }
-      chosen.add(pageNum);
-      continue;
-    }
-
-    return { ok: false, error: `Invalid page selection "${part}". Use e.g. 1-3, 5.` };
-  }
-
-  if (chosen.size === 0) {
-    return { ok: false, error: 'Select at least one page.' };
-  }
-
-  return {
-    ok: true,
-    pages: [...chosen].toSorted((a, b) => a - b),
-  };
+export function parseOcrPageSelection(input: string, totalPages: number): PageRangeResult {
+  return parsePageRange(input, totalPages, { emptyMeansAll: true, allowAllKeyword: true });
 }

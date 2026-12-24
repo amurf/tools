@@ -267,6 +267,12 @@ const deterministicTestReencoder: EmbeddedImageReencoder = async (input) => {
   };
 };
 
+async function inflatingCompactor(bytes: Uint8Array): Promise<Uint8Array> {
+  const larger = new Uint8Array(bytes.byteLength + 512);
+  larger.set(bytes);
+  return larger;
+}
+
 describe('pdf-compress-engine', () => {
   it('(a) shrinks a bloated synthetic PDF under lossless qpdf-wasm compaction while preserving extracted text', async () => {
     const bloated = await makeBloatedSyntheticPdf();
@@ -319,7 +325,7 @@ describe('pdf-compress-engine', () => {
 
     const result = await compressPdfDocument(
       alreadyCompact,
-      { ...getDefaultModeSettings('lossless'), stripMetadata: false, keepLargerOutput: false },
+      { ...getDefaultModeSettings('lossless'), stripMetadata: false },
       {
         compactPdf: async (bytes) => {
           const slightlyLarger = new Uint8Array(bytes.byteLength + 256);
@@ -332,6 +338,40 @@ describe('pdf-compress-engine', () => {
     expect(result.telemetry.wasAlreadyOptimal).toBe(true);
     expect(result.telemetry.keptOriginal).toBe(true);
     expect(result.outputBytes.byteLength).toBe(alreadyCompact.byteLength);
+  });
+
+  it('(c2) strips Info/XMP metadata even on an already-optimal PDF when stripMetadata is enabled', async () => {
+    const { loadPdfLib } = await import('@suite/engine-pdf');
+    const { PDFDocument, PDFName } = await loadPdfLib();
+
+    const doc = await PDFDocument.create();
+    doc.setTitle('Already Optimal Secret Title');
+    doc.setAuthor('Private Author');
+    doc.setSubject('Sensitive Subject');
+    const xmpXml =
+      '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta>OptimalSecretXMP</x:xmpmeta>';
+    const xmpRef = doc.context.register(doc.context.stream(new TextEncoder().encode(xmpXml)));
+    doc.catalog.set(PDFName.of('Metadata'), xmpRef);
+    doc.addPage([300, 400]);
+    const minimalWithMetadata = await doc.save({ useObjectStreams: true });
+
+    for (const mode of ['lossless', 'balanced'] as const) {
+      const result = await compressPdfDocument(
+        minimalWithMetadata,
+        { ...getDefaultModeSettings(mode), stripMetadata: true },
+        { compactPdf: inflatingCompactor },
+      );
+
+      const reloaded = await PDFDocument.load(result.outputBytes, { updateMetadata: false });
+      expect(reloaded.getTitle() ?? '').toBe('');
+      expect(reloaded.getAuthor() ?? '').toBe('');
+      expect(reloaded.getSubject() ?? '').toBe('');
+      expect(reloaded.catalog.has(PDFName.of('Metadata'))).toBe(false);
+      const rawAscii = new TextDecoder('latin1').decode(result.outputBytes);
+      expect(rawAscii).not.toContain('Already Optimal Secret Title');
+      expect(rawAscii).not.toContain('Private Author');
+      expect(rawAscii).not.toContain('OptimalSecretXMP');
+    }
   });
 
   it('(d) strips Info/XMP metadata, detects /Sig digital signatures, rejects encrypted PDFs cleanly, and builds batch ZIP', async () => {

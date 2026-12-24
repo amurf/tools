@@ -1,4 +1,3 @@
-import type { PDFDocument as PdfLibDocument, PDFName as PdfLibName } from '@cantoo/pdf-lib';
 import {
   loadHtmlImage,
   rotateClockwise90,
@@ -119,6 +118,7 @@ async function loadPdfJs() {
   const [pdfjs, workerMod] = await Promise.all([
     import('pdfjs-dist'),
     import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+    import('@suite/engine-pdf').catch(() => null),
   ]);
   pdfjs.GlobalWorkerOptions.workerSrc = workerMod.default;
   return pdfjs;
@@ -410,20 +410,6 @@ async function createBrowserPdfRasterizer(signal?: AbortSignal): Promise<{
   return { rasterize, cleanup };
 }
 
-function stripPdfMetadata(pdfDoc: PdfLibDocument, PDFName: typeof PdfLibName): void {
-  pdfDoc.setTitle('');
-  pdfDoc.setAuthor('');
-  pdfDoc.setSubject('');
-  pdfDoc.setKeywords([]);
-  pdfDoc.setProducer('');
-  pdfDoc.setCreator('');
-  pdfDoc.catalog.delete(PDFName.of('Metadata'));
-  const infoRef = pdfDoc.context.trailerInfo.Info;
-  if (infoRef) {
-    pdfDoc.context.trailerInfo.Info = undefined;
-  }
-}
-
 /**
  * Assembles an ordered list of PDF and image pages into a single output PDF via @cantoo/pdf-lib.
  * Pages with redactions (or all pages when `flattenAllPages` is enabled) are rasterized sequentially
@@ -504,6 +490,7 @@ export async function buildOrganizedPdf(
     }
 
     if (options.stripMetadata !== false) {
+      const { stripPdfMetadata } = await import('@suite/engine-pdf');
       stripPdfMetadata(outDoc, PDFName);
     }
 

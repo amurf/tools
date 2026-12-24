@@ -4,7 +4,6 @@ import {
   encodeJpegToTargetBytes,
   exportPrintSheetPdf,
   hasJpegExifOrGps,
-  stripJpegExifMetadata,
 } from './passport-export.ts';
 
 /**
@@ -114,14 +113,15 @@ describe('binary-search JPEG portal KB targeting', () => {
 });
 
 describe('zero EXIF/GPS JPEG stripping', () => {
-  it('strips APP1 EXIF/GPS and COM segments while keeping valid JPEG structure', () => {
+  it('strips APP1 EXIF/GPS and COM segments while keeping valid JPEG structure', async () => {
+    const { stripJpegMetadata } = await import('@suite/engine-image');
     const dirty = buildSyntheticJpegWithExif();
     expect(hasJpegExifOrGps(dirty)).toBe(true);
     expect(new TextDecoder('latin1').decode(dirty)).toContain('TestCamera');
     expect(new TextDecoder('latin1').decode(dirty)).toContain('GPSLatitude');
     expect(new TextDecoder('latin1').decode(dirty)).toContain('PrivateComment');
 
-    const clean = stripJpegExifMetadata(dirty);
+    const clean = stripJpegMetadata(dirty);
     expect(clean[0]).toBe(0xff);
     expect(clean[1]).toBe(0xd8);
     expect(clean[clean.length - 2]).toBe(0xff);
