@@ -14,6 +14,12 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
       'Merge, reorder, rotate, split, strip metadata, and permanently rasterize-redact PDFs.',
     iconPath: 'M4.5 2.5h5l3 3v8a1 1 0 01-1 1h-7a1 1 0 01-1-1v-10a1 1 0 011-1zM9.5 2.5v3h3',
   },
+  'pdf-to-image': {
+    summary:
+      'Render PDF pages to high-DPI PNG, JPEG, or WebP images locally with batch ZIP export.',
+    iconPath:
+      'M2.5 3.5h11a1 1 0 011 1v7a1 1 0 01-1 1h-11a1 1 0 01-1-1v-7a1 1 0 011-1zM4.5 10.5l2.5-2.5 2 2 2.5-3 2 3.5',
+  },
   'pdf-to-md': {
     summary:
       'Convert PDFs into clean, structured Markdown locally with headings, lists, and GFM tables.',

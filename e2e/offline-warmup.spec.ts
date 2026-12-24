@@ -16,8 +16,8 @@ declare global {
   }
 }
 
-test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', () => {
-  test('warms all 4 tools from /about (without storage.persist) and runs every route offline', async ({
+test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', () => {
+  test('warms all standard tools from /about (without storage.persist) and runs every route offline', async ({
     context,
     page,
     baseURL,
@@ -144,6 +144,24 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
     ]);
     const exportedPdf = await readDownloadBuffer(pdfDownload);
     expect(exportedPdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Verify `/pdf-to-image` offline (pdfjs-dist renderer + PNG export)
+    await page.goto('/pdf-to-image', { waitUntil: 'load' });
+    await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
+      name: 'offline-pages.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    await expect(page.getByRole('img', { name: /thumbnail of page 1/i })).toBeVisible({
+      timeout: 20_000,
+    });
+    const [imgDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /export png/i }).click(),
+    ]);
+    expect(imgDownload.suggestedFilename()).toBe('offline-pages-page-01.png');
+    const exportedPng = await readDownloadBuffer(imgDownload);
+    expect(exportedPng.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
     // Verify `/pdf-to-md` offline (pdfjs-dist text extraction + Markdown export)
     await page.goto('/pdf-to-md', { waitUntil: 'load' });
