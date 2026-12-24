@@ -1,4 +1,12 @@
-export type ToolId = 'pdf' | 'pdf-to-image' | 'pdf-to-md' | 'sign' | 'compress' | 'edit' | 'lock';
+export type ToolId =
+  | 'pdf'
+  | 'pdf-to-image'
+  | 'pdf-to-md'
+  | 'sign'
+  | 'fill'
+  | 'compress'
+  | 'edit'
+  | 'lock';
 
 export type ToolCategoryId = 'pdf' | 'documents' | 'images' | 'video' | 'privacy';
 
@@ -34,6 +42,7 @@ export const SUITE_TOOLS: readonly ToolMeta[] = [
   defineTool('pdf-to-image', 'PDF to Image', 'pdf'),
   defineTool('pdf-to-md', 'PDF to Markdown', 'pdf'),
   defineTool('sign', 'PDF Signer & Date Stamper', 'pdf'),
+  defineTool('fill', 'PDF Form Filler', 'pdf'),
   defineTool('compress', 'Image Compress & Convert', 'images'),
   defineTool('edit', 'Image Editor & Redactor', 'images'),
   defineTool('lock', 'Secret Locker', 'privacy'),
