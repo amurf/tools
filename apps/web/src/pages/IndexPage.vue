@@ -30,6 +30,10 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
       'Draw, type, or upload ink signatures and date stamps onto PDFs with optional flattening.',
     iconPath: 'M3 13.5h10M3.5 10.5l6.8-6.8a1.4 1.4 0 012 2L5.5 12.5 3 13l.5-2.5z',
   },
+  invoice: {
+    summary: 'Build vector PDF invoices, receipts, and estimates with portable JSON templates.',
+    iconPath: 'M4 2h8v12l-2-1.5L8 14l-2-1.5L4 14V2zM6.5 5.5h3M6.5 8.5h3',
+  },
   compress: {
     summary:
       'Batch optimize, resize, convert between JPEG, PNG, and WebP, and strip EXIF metadata.',
