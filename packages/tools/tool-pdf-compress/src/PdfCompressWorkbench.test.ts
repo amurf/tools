@@ -193,4 +193,46 @@ describe('PdfCompressWorkbench', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(screen.getByLabelText('Choose PDFs')).toBeTruthy();
   });
+
+  it('aligns inspector segmented bars full-width, folds secondary options under collapsed Advanced disclosure, and uses explicit toast tones', async () => {
+    const user = userEvent.setup();
+    render(PdfCompressWorkbench);
+
+    await user.upload(screen.getByLabelText('Choose PDFs'), makeFakePdfFile('packet.pdf', 4096));
+    await waitFor(() => {
+      expect(mockCompress).toHaveBeenCalledTimes(1);
+    });
+
+    // Both inspector segmented controls span 100% width with equal columns (no compact inline-flex)
+    const modeGroup = screen.getByRole('radiogroup', { name: 'Compression mode' });
+    const targetGroup = screen.getByRole('radiogroup', { name: 'Target file size preset' });
+    expect(modeGroup.className).toContain('w-full');
+    expect(targetGroup.className).toContain('w-full');
+    expect(targetGroup.className).not.toContain('inline-flex');
+
+    // Secondary options are collapsed behind Advanced disclosure by default
+    const advancedBtn = screen.getByRole('button', { name: /advanced/i });
+    expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('switch', { name: /strip pdf metadata/i })).toBeNull();
+    expect(screen.queryByLabelText(/image dpi cap/i)).toBeNull();
+
+    // Switch to Balanced and expand Advanced to reveal DPI, quality, grayscale, and metadata controls
+    await user.click(screen.getByRole('radio', { name: 'Balanced' }));
+    await waitFor(() => {
+      expect(mockCompress).toHaveBeenCalledTimes(2);
+    });
+    await user.click(advancedBtn);
+    expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByLabelText(/image dpi cap/i)).toBeTruthy();
+    expect(screen.getByLabelText(/image quality/i)).toBeTruthy();
+    expect(screen.getByRole('switch', { name: /grayscale images/i })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: /strip pdf metadata/i })).toBeTruthy();
+
+    // Download link triggers an explicit success-toned toast (bg-success dot)
+    const downloadLink = screen.getByRole('link', { name: 'Download PDF' });
+    await user.click(downloadLink);
+    const toast = await screen.findByRole('status');
+    expect(toast.textContent).toContain('Compressed PDF downloaded');
+    expect(toast.innerHTML).toContain('bg-success');
+  });
 });

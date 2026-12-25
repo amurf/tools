@@ -63,6 +63,7 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
       page.waitForEvent('download'),
       page.getByRole('button', { name: /export pdf \(3\)/i }).click(),
     ]);
+    await expect(page.getByRole('link', { name: /download last export/i })).toHaveCount(0);
     expect(pdfDownload.suggestedFilename()).toBe('organized-document.pdf');
     const pdfBytes = await readDownloadBuffer(pdfDownload);
     expect(pdfBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
