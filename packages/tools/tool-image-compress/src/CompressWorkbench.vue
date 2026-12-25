@@ -610,7 +610,6 @@ useKeyboardShortcuts(() => [
         </div>
 
         <ActionExportBar
-          framed
           :download-url="activeItem?.outputUrl ?? ''"
           :download-name="activeItem?.outputName ?? ''"
           :download-label="

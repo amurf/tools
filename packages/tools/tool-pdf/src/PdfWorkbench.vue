@@ -1080,7 +1080,6 @@ useKeyboardShortcuts(() => [
 
         <!-- Pinned mobile bottom bar / clean desktop action bar -->
         <ActionExportBar
-          framed
           :share-file="exportedFile"
           clear-label="Reset"
           :disabled="processing"

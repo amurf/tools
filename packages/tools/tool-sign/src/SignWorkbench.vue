@@ -272,7 +272,6 @@ const {
         />
 
         <ActionExportBar
-          framed
           :share-file="exportedFile"
           clear-label="Reset"
           :disabled="processing"

@@ -64,11 +64,118 @@ function lineNumberAt(text, offset) {
   return line;
 }
 
+function parseTagAttributes(attrSource) {
+  const attrs = [];
+  let i = 0;
+  const len = attrSource.length;
+  while (i < len) {
+    while (i < len && /\s/.test(attrSource[i])) i++;
+    if (i >= len) break;
+    const nameStart = i;
+    while (i < len && !/[\s=/>]/.test(attrSource[i])) i++;
+    const name = attrSource.slice(nameStart, i);
+    if (!name) {
+      i++;
+      continue;
+    }
+    while (i < len && /\s/.test(attrSource[i])) i++;
+    let value = null;
+    if (i < len && attrSource[i] === '=') {
+      i++;
+      while (i < len && /\s/.test(attrSource[i])) i++;
+      if (i < len && (attrSource[i] === '"' || attrSource[i] === "'")) {
+        const quote = attrSource[i++];
+        const valStart = i;
+        while (i < len && attrSource[i] !== quote) i++;
+        value = attrSource.slice(valStart, i);
+        if (i < len && attrSource[i] === quote) i++;
+      } else {
+        const valStart = i;
+        while (i < len && !/[\s/>]/.test(attrSource[i])) i++;
+        value = attrSource.slice(valStart, i);
+      }
+    }
+    attrs.push({ name, value });
+  }
+  return attrs;
+}
+
+function scanTemplateTags(template) {
+  const tags = [];
+  let i = 0;
+  const len = template.length;
+  while (i < len) {
+    const lt = template.indexOf('<', i);
+    if (lt === -1) break;
+    if (template.startsWith('<!--', lt)) {
+      const endComment = template.indexOf('-->', lt + 4);
+      i = endComment === -1 ? len : endComment + 3;
+      continue;
+    }
+    if (template[lt + 1] === '/') {
+      const closeMatch = /^<\/([A-Za-z][A-Za-z0-9-]*)\s*>/.exec(template.slice(lt));
+      if (closeMatch) {
+        tags.push({
+          type: 'close',
+          tagName: closeMatch[1],
+          offset: lt,
+          attrs: [],
+          selfClosing: false,
+        });
+        i = lt + closeMatch[0].length;
+        continue;
+      }
+      i = lt + 2;
+      continue;
+    }
+    const openMatch = /^<([A-Za-z][A-Za-z0-9-]*)(?=[\s/>])/.exec(template.slice(lt));
+    if (!openMatch) {
+      i = lt + 1;
+      continue;
+    }
+    const tagName = openMatch[1];
+    let j = lt + openMatch[0].length;
+    let quote = null;
+    while (j < len) {
+      const ch = template[j];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        break;
+      }
+      j++;
+    }
+    if (j >= len) break;
+    const rawInside = template.slice(lt + openMatch[0].length, j);
+    const trimmedInside = rawInside.trimEnd();
+    const selfClosing = trimmedInside.endsWith('/');
+    const attrSource = selfClosing ? trimmedInside.slice(0, -1) : trimmedInside;
+    tags.push({
+      type: 'open',
+      tagName,
+      offset: lt,
+      attrs: parseTagAttributes(attrSource),
+      selfClosing,
+    });
+    i = j + 1;
+  }
+  return tags;
+}
+
+function stripBindPrefix(attrName) {
+  if (attrName.startsWith('v-bind:')) return attrName.slice(7);
+  if (attrName.startsWith(':')) return attrName.slice(1);
+  return attrName;
+}
+
 export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
   const violations = [];
   const normalizedLabel = fileLabel.replace(/\\/g, '/');
+  const isToolFile = normalizedLabel.startsWith('packages/tools/');
 
-  if (normalizedLabel.startsWith('packages/tools/')) {
+  if (isToolFile) {
     const lineCount = sfcSource.replace(/\r?\n$/, '').split(/\r?\n/).length;
     const cap = LEGACY_TOOL_SFC_LINE_CAPS[normalizedLabel] ?? MAX_TOOL_SFC_LINES;
     if (lineCount > cap) {
@@ -108,6 +215,89 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
     violations.push(
       `${fileLabel} (template line ${lineNum}): forbidden native <${tag} v-model> — hoists Vue's vModel* helper into root Shell app.js; use :value + @input/@change or a @suite/ui control.`,
     );
+  }
+
+  const isSecretLockerFile = normalizedLabel.startsWith('packages/tools/tool-secret-locker/');
+  const isInspectorComponent = /(?:Inspector|Signature.*Panel)\.vue$/i.test(
+    path.posix.basename(normalizedLabel),
+  );
+  const tags = scanTemplateTags(template);
+  let inspectorDepth = 0;
+
+  for (const tag of tags) {
+    const isInspectorTag = tag.tagName === 'InspectorPanel' || tag.tagName === 'inspector-panel';
+    if (tag.type === 'close') {
+      if (isInspectorTag) {
+        inspectorDepth = Math.max(0, inspectorDepth - 1);
+      }
+      continue;
+    }
+
+    const lineNum = lineNumberAt(template, tag.offset);
+
+    if (isToolFile) {
+      const classText = tag.attrs
+        .filter((attr) => stripBindPrefix(attr.name) === 'class' && attr.value !== null)
+        .map((attr) => attr.value)
+        .join(' ');
+      if (
+        /\bsticky\b/.test(classText) &&
+        (/\bbottom-0\b/.test(classText) || /-mx-4(?![\w-])/.test(classText))
+      ) {
+        violations.push(
+          `${fileLabel} (template line ${lineNum}): forbidden manual sticky bottom action-bar wrapper — use self-framed <ActionExportBar> instead of manual sticky bottom / -mx-4 wrappers.`,
+        );
+      }
+    }
+
+    if (!isSecretLockerFile) {
+      for (const attr of tag.attrs) {
+        const bareName = stripBindPrefix(attr.name);
+        if (
+          (bareName === 'clear-label' || bareName === 'clearLabel') &&
+          attr.value !== null &&
+          /\bwipe\b/i.test(attr.value)
+        ) {
+          violations.push(
+            `${fileLabel} (template line ${lineNum}): forbidden clear-label="Wipe" outside Secret Locker — use clear-label="Reset" on file/document Tools (reserve "Wipe" for /lock).`,
+          );
+        }
+      }
+    }
+
+    if (isInspectorTag) {
+      const hasCollapsible = tag.attrs.some((attr) => {
+        const bareName = stripBindPrefix(attr.name);
+        if (bareName !== 'collapsible') return false;
+        if (attr.value === null) return true;
+        return attr.value.trim() !== 'false';
+      });
+      if (!hasCollapsible) {
+        violations.push(
+          `${fileLabel} (template line ${lineNum}): <InspectorPanel> must include collapsible so desktop users can collapse the inspector.`,
+        );
+      }
+      if (!tag.selfClosing) {
+        inspectorDepth++;
+      }
+    }
+
+    const isSegmentedTag =
+      tag.tagName === 'SegmentedControl' || tag.tagName === 'segmented-control';
+    if (isSegmentedTag && (inspectorDepth > 0 || isInspectorComponent)) {
+      const hasCompact = tag.attrs.some((attr) => {
+        const bareName = stripBindPrefix(attr.name);
+        if (bareName !== 'compact') return false;
+        if (attr.value === null) return true;
+        const val = attr.value.trim();
+        return val === '' || val === 'true';
+      });
+      if (hasCompact) {
+        violations.push(
+          `${fileLabel} (template line ${lineNum}): forbidden compact on <SegmentedControl> inside inspector — inspector segmented controls must span 100% width without compact.`,
+        );
+      }
+    }
   }
 
   return violations;

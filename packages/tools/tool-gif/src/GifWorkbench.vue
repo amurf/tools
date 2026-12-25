@@ -197,7 +197,6 @@ const {
           />
 
           <ActionExportBar
-            framed
             :share-file="activeShareFile"
             clear-label="Reset"
             :disabled="busy"

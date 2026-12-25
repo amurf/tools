@@ -38,7 +38,7 @@ describe('ActionExportBar', () => {
     expect(view.emitted().downloaded).toHaveLength(1);
   });
 
-  it('defaults framed to false and applies edge-to-edge mobile sticky + desktop card framing when framed is true', async () => {
+  it('defaults framed to true with edge-to-edge mobile sticky + desktop card framing and allows opting out with framed=false', async () => {
     const view = render(ActionExportBar, {
       props: {
         clearLabel: 'Reset',
@@ -47,14 +47,6 @@ describe('ActionExportBar', () => {
 
     const bar = view.container.firstElementChild;
     expect(bar).toBeTruthy();
-    expect(bar?.className).not.toContain('sticky');
-    expect(bar?.className).not.toContain('-mx-5');
-
-    await view.rerender({
-      clearLabel: 'Reset',
-      framed: true,
-    });
-
     expect(bar?.className).toContain('sticky');
     expect(bar?.className).toContain('bottom-0');
     expect(bar?.className).toContain('z-20');
@@ -64,6 +56,15 @@ describe('ActionExportBar', () => {
     expect(bar?.className).toContain('md:mx-0');
     expect(bar?.className).toContain('md:rounded-lg');
     expect(bar?.className).toContain('md:border');
+
+    await view.rerender({
+      clearLabel: 'Reset',
+      framed: false,
+    });
+
+    expect(bar?.className).not.toContain('sticky');
+    expect(bar?.className).not.toContain('-mx-5');
+    expect(bar?.className).not.toContain('md:border');
   });
 
   it('renders primary slot actions before secondary outline download and Share actions', () => {

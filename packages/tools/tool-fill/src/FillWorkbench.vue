@@ -344,7 +344,6 @@ const {
 
         <!-- Self-Framed Action / Export Bar inside desktop stage column -->
         <ActionExportBar
-          framed
           :share-file="exportedFile"
           clear-label="Reset"
           :disabled="processing"

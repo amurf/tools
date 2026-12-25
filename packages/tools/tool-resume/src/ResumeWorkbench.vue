@@ -190,7 +190,6 @@ const {
         </div>
 
         <ActionExportBar
-          framed
           :share-file="lastExportedFile"
           clear-label="Reset"
           :disabled="exportingPdf"

@@ -1139,7 +1139,7 @@ useKeyboardShortcuts(() => [
           />
         </div>
 
-        <ActionExportBar framed :share-file="exportedFile" clear-label="Reset" @clear="handleReset">
+        <ActionExportBar :share-file="exportedFile" clear-label="Reset" @clear="handleReset">
           <SuiteButton
             variant="primary"
             :disabled="blockedByGuardrail"

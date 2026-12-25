@@ -320,7 +320,6 @@ const {
 
         <!-- Pinned Export Bar inside desktop main stage column -->
         <ActionExportBar
-          framed
           :download-url="items.length === 1 ? (activeItem?.outputUrl ?? '') : ''"
           :download-name="items.length === 1 ? (activeItem?.outputName ?? '') : ''"
           download-label="Download PDF"

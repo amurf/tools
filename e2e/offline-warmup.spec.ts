@@ -227,9 +227,16 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       mimeType: 'application/pdf',
       buffer: pdfBuf,
     });
-    const fillTextBtn = page.getByRole('button', { name: '+ Text box' });
-    await expect(fillTextBtn).toBeVisible({ timeout: 20_000 });
-    await fillTextBtn.click();
+    const fillCanvas = page.getByRole('img', { name: /pdf page 1 form canvas/i });
+    await expect(fillCanvas).toBeVisible({ timeout: 20_000 });
+    await page
+      .getByRole('radiogroup', { name: 'Placement tool mode' })
+      .getByRole('radio', { name: 'Text' })
+      .click();
+    const fillBox = await fillCanvas.boundingBox();
+    expect(fillBox).not.toBeNull();
+    if (!fillBox) throw new Error('Expected PDF form canvas box');
+    await page.mouse.click(fillBox.x + fillBox.width * 0.5, fillBox.y + fillBox.height * 0.35);
     const [fillDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /export flattened pdf/i }).click(),
@@ -240,7 +247,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     await page.goto('/invoice', { waitUntil: 'load' });
     await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Business / sender name').fill('Airplane Studio');
-    await page.getByLabel('Line item unit price').fill('50.00');
+    await page.getByLabel('Unit price').fill('50.00');
     const [invoiceDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /download pdf/i }).click(),

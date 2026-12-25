@@ -217,7 +217,6 @@ const {
 
         <!-- Pinned Bottom Action / Export Bar -->
         <ActionExportBar
-          framed
           :copy-text="markdownText"
           copy-label="Copy Markdown"
           :download-url="!processing ? downloadUrl : ''"

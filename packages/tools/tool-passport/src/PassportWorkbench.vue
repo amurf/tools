@@ -173,7 +173,6 @@ const {
           />
 
           <ActionExportBar
-            framed
             :share-file="lastExportFile"
             clear-label="Reset"
             :disabled="exporting"

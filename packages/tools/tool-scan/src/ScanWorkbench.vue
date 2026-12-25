@@ -255,7 +255,6 @@ const {
 
           <!-- Self-framed 1-click export + single ghost Reset -->
           <ActionExportBar
-            framed
             :share-file="exportedFile"
             clear-label="Reset"
             :disabled="processing"

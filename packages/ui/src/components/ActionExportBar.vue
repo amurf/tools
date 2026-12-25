@@ -14,7 +14,7 @@ const {
   clearLabel = 'Clear',
   showClear = true,
   disabled = false,
-  framed = false,
+  framed = true,
 } = defineProps<{
   copyText?: string;
   copyLabel?: string;
