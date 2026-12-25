@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import {
   FileDropzone,
+  InspectorDisclosure,
   InspectorPanel,
   SegmentedControl,
   SuiteButton,
@@ -73,6 +74,13 @@ const dpiPresetCaption = computed<string>(() => {
   return 'High';
 });
 
+const advancedSummary = computed<string>(() => {
+  const selectionSummary = `${selectedCount}/${totalPages} selected`;
+  return format !== 'jpeg' && transparentBackground
+    ? `${selectedCount}/${totalPages} · Transparent`
+    : selectionSummary;
+});
+
 function onFormatChange(next: string): void {
   if (next === 'png' || next === 'jpeg' || next === 'webp') {
     emit('update:format', next);
@@ -89,69 +97,66 @@ function onDpiChange(next: string): void {
 <template>
   <InspectorPanel
     :mobile-open
-    title="Output Options"
+    title="Output options"
     collapsible
     @update:mobile-open="emit('update:mobileOpen', $event)"
   >
-    <div class="space-y-3 py-1">
-      <!-- Output Format -->
-      <div class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-secondary">Output format</span>
-        <SegmentedControl
-          :model-value="format"
-          :options="formatOptions"
-          label="Output image format"
-          compact
-          @update:model-value="onFormatChange"
-        />
-        <p class="text-[11px] leading-relaxed text-ink-muted">
-          <template v-if="format === 'png'">Lossless PNG for crisp text and diagrams.</template>
-          <template v-else-if="format === 'jpeg'">
-            Compact JPEG with opaque white page backdrop.
-          </template>
-          <template v-else>Modern WebP encoded locally via WASM (Safari-safe).</template>
-        </p>
-      </div>
-
-      <!-- Quality Slider (JPEG & WebP) -->
-      <SuiteSlider
-        v-if="format !== 'png'"
-        :model-value="quality"
-        label="Quality"
-        :min="40"
-        :max="100"
-        :step="1"
-        :value-label="`${quality}%`"
-        :disabled
-        @update:model-value="emit('update:quality', $event)"
+    <!-- Output Format -->
+    <div class="space-y-1.5">
+      <span class="block text-[11px] font-medium text-ink-secondary">Output format</span>
+      <SegmentedControl
+        :model-value="format"
+        :options="formatOptions"
+        label="Output image format"
+        @update:model-value="onFormatChange"
       />
+      <p class="text-[11px] leading-relaxed text-ink-muted">
+        <template v-if="format === 'png'">Lossless PNG for crisp text and diagrams.</template>
+        <template v-else-if="format === 'jpeg'">
+          Compact JPEG with opaque white page backdrop.
+        </template>
+        <template v-else>Modern WebP encoded locally via WASM (Safari-safe).</template>
+      </p>
+    </div>
 
-      <!-- Resolution Presets -->
-      <div class="space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-medium text-ink-secondary">Resolution</span>
-          <span class="font-mono text-[11px] text-ink-muted">{{ dpiPresetCaption }}</span>
-        </div>
-        <SegmentedControl
-          :model-value="dpiString"
-          :options="dpiOptions"
-          label="Resolution preset"
-          compact
-          @update:model-value="onDpiChange"
-        />
-        <p v-if="activeDimensions" class="font-mono text-[11px] text-ink-secondary tabular-nums">
-          Page {{ activePageNumber }}: {{ activeDimensions.width }} × {{ activeDimensions.height }}
-          px
-        </p>
-        <p
-          v-if="activeDimensions?.wasClamped"
-          class="text-[11px] leading-relaxed text-warning tabular-nums"
-        >
-          Clamped to ≤ 16 MP for mobile memory (~{{ activeDimensions.effectiveDpi }} DPI).
-        </p>
+    <!-- Quality Slider (JPEG & WebP) -->
+    <SuiteSlider
+      v-if="format !== 'png'"
+      :model-value="quality"
+      label="Quality"
+      :min="40"
+      :max="100"
+      :step="1"
+      :value-label="`${quality}%`"
+      :disabled
+      @update:model-value="emit('update:quality', $event)"
+    />
+
+    <!-- Resolution Presets -->
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-medium text-ink-secondary">Resolution</span>
+        <span class="font-mono text-[11px] text-ink-muted">{{ dpiPresetCaption }}</span>
       </div>
+      <SegmentedControl
+        :model-value="dpiString"
+        :options="dpiOptions"
+        label="Resolution preset"
+        @update:model-value="onDpiChange"
+      />
+      <p v-if="activeDimensions" class="font-mono text-[11px] text-ink-secondary tabular-nums">
+        Page {{ activePageNumber }}: {{ activeDimensions.width }} × {{ activeDimensions.height }} px
+      </p>
+      <p
+        v-if="activeDimensions?.wasClamped"
+        class="text-[11px] leading-relaxed text-warning tabular-nums"
+      >
+        Clamped to ≤ 16 MP for mobile memory (~{{ activeDimensions.effectiveDpi }} DPI).
+      </p>
+    </div>
 
-      <!-- Transparent Background (PNG / WebP) -->
+    <!-- Secondary Options: Transparent background + Page range -->
+    <InspectorDisclosure label="Advanced" :summary="advancedSummary">
       <SuiteSwitch
         v-if="format !== 'jpeg'"
         :model-value="transparentBackground"
@@ -160,10 +165,7 @@ function onDpiChange(next: string): void {
         :disabled
         @update:model-value="emit('update:transparentBackground', $event)"
       />
-    </div>
 
-    <!-- Page Selection -->
-    <div class="space-y-2.5 border-t border-border py-3">
       <form class="space-y-1.5" @submit.prevent="emit('applyRange')">
         <SuiteInput
           :model-value="rangeText"
@@ -177,7 +179,7 @@ function onDpiChange(next: string): void {
             <button
               type="submit"
               :disabled
-              class="text-[11px] font-medium text-ink-secondary hover:text-ink cursor-pointer disabled:opacity-40"
+              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2 text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-40 md:min-h-7 md:min-w-0 md:px-1.5 md:text-[11px]"
             >
               Apply
             </button>
@@ -208,10 +210,10 @@ function onDpiChange(next: string): void {
           Clear
         </SuiteButton>
       </div>
-    </div>
+    </InspectorDisclosure>
 
     <!-- Replace PDF -->
-    <div class="border-t border-border py-3">
+    <div class="border-t border-border pt-3">
       <FileDropzone
         title="Convert another PDF"
         accept=".pdf,application/pdf"

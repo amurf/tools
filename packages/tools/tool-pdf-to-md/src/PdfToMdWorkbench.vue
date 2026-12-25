@@ -1,19 +1,18 @@
 <script setup lang="ts">
 import '@suite/ui/styles/workbench.css';
-import { shallowRef, useId } from 'vue';
 import { formatByteSize } from '@suite/core';
 import {
   ActionExportBar,
   DiagnosticsBanner,
   FileDropzone,
+  InspectorDisclosure,
   InspectorPanel,
   ProcessingGuardrailStrip,
   SegmentedControl,
-  ShortcutsPopover,
-  SuiteButton,
   SuiteInput,
   SuiteSwitch,
   SuiteToast,
+  WorkbenchHeader,
 } from '@suite/ui';
 import MarkdownPreviewView from './MarkdownPreviewView.vue';
 import {
@@ -21,9 +20,6 @@ import {
   PDF_TO_MD_VIEW_MODE_OPTIONS,
   usePdfToMdWorkbench,
 } from './usePdfToMdWorkbench.ts';
-
-const advancedPanelId = useId();
-const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 
 const {
   tool,
@@ -55,6 +51,7 @@ const {
   errorCode,
   showDiagnostics,
   toastMessage,
+  toastTone,
   hasActiveFile,
   blockedByGuardrail,
   pageRangeError,
@@ -67,10 +64,11 @@ const {
   handleCancel,
   handleMarkdownEdited,
   handleCopied,
+  handleCopyError,
   handleDownloaded,
   handleShared,
   handleWipe,
-} = usePdfToMdWorkbench(downloadAnchorRef);
+} = usePdfToMdWorkbench();
 </script>
 
 <template>
@@ -112,24 +110,22 @@ const {
 
   <!-- STAGE 2: Active Markdown Workbench + Inspector -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <header class="flex items-start justify-between gap-3 sm:items-center">
-      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-        <h1 class="shrink-0 text-sm font-medium tracking-tight text-ink">
-          {{ tool.name }}
-        </h1>
-        <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
-        <p class="w-full truncate font-mono text-xs text-ink-secondary tabular-nums sm:w-auto">
-          {{ totalPages }} {{ totalPages === 1 ? 'page' : 'pages' }} ·
-          {{ formatByteSize(sourceSize) }}
-          <template v-if="hasExtracted && !isScannedOrEmpty">
-            · {{ liveWordCount.toLocaleString() }} words ·
-            {{ liveCharCount.toLocaleString() }} chars · ~{{ liveEstimatedTokens.toLocaleString() }}
-            tokens
-          </template>
-        </p>
-      </div>
+    <WorkbenchHeader
+      v-model:shortcuts-open="showShortcuts"
+      :title="tool.name"
+      :shortcuts="PDF_TO_MD_SHORTCUTS"
+      @open-settings="mobileInspectorOpen = true"
+    >
+      <template #meta>
+        {{ totalPages }} {{ totalPages === 1 ? 'page' : 'pages' }} ·
+        {{ formatByteSize(sourceSize) }}
+        <template v-if="hasExtracted && !isScannedOrEmpty">
+          · {{ liveWordCount.toLocaleString() }} words · {{ liveCharCount.toLocaleString() }} chars
+          · ~{{ liveEstimatedTokens.toLocaleString() }} tokens
+        </template>
+      </template>
 
-      <div class="flex shrink-0 items-center gap-2">
+      <template #actions>
         <SegmentedControl
           v-if="hasExtracted && !isScannedOrEmpty"
           :model-value="viewMode"
@@ -138,24 +134,8 @@ const {
           compact
           @update:model-value="setViewMode"
         />
-
-        <SuiteButton
-          variant="outline"
-          compact
-          class="md:hidden"
-          @click="mobileInspectorOpen = true"
-        >
-          Settings
-        </SuiteButton>
-
-        <ShortcutsPopover
-          :open="showShortcuts"
-          :shortcuts="PDF_TO_MD_SHORTCUTS"
-          @toggle="showShortcuts = !showShortcuts"
-          @close="showShortcuts = false"
-        />
-      </div>
-    </header>
+      </template>
+    </WorkbenchHeader>
 
     <ProcessingGuardrailStrip
       :active="processing"
@@ -170,10 +150,9 @@ const {
     <div
       v-if="errorMessage"
       role="alert"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-surface p-3 text-xs text-danger"
+      class="rounded-lg border border-border-strong bg-surface p-3 text-xs text-danger"
     >
-      <span>{{ errorMessage }}</span>
-      <SuiteButton variant="outline" compact @click="handleWipe">Choose another PDF</SuiteButton>
+      {{ errorMessage }}
     </div>
 
     <DiagnosticsBanner
@@ -204,9 +183,6 @@ const {
             extract text from scanned pages, run OCR on the document first rather than converting
             empty pages.
           </p>
-          <SuiteButton variant="outline" class="mt-4" @click="handleWipe">
-            Choose another PDF
-          </SuiteButton>
         </div>
 
         <!-- Waiting for guardrail override -->
@@ -230,7 +206,7 @@ const {
             :value="markdownText"
             :disabled="processing"
             spellcheck="false"
-            class="min-h-72 w-full flex-1 resize-none rounded-lg bg-transparent p-4 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-ink-muted"
+            class="min-h-72 w-full flex-1 resize-none rounded-lg bg-transparent p-4 font-mono text-sm leading-relaxed text-ink outline-none placeholder:text-ink-muted md:text-xs"
             placeholder="Converted Markdown will appear here…"
             @input="handleMarkdownEdited"
           />
@@ -240,41 +216,23 @@ const {
         <MarkdownPreviewView v-else :blocks="previewBlocks" class="min-h-72 flex-1" />
 
         <!-- Pinned Bottom Action / Export Bar -->
-        <div
-          class="sticky bottom-0 -mx-4 border-t border-border bg-surface px-4 py-2.5 md:static md:mx-0 md:rounded-lg md:border md:px-3.5"
-        >
-          <ActionExportBar
-            :copy-text="markdownText"
-            copy-label="Copy Markdown"
-            :share-file="downloadFile"
-            clear-label="Wipe"
-            :disabled="processing"
-            @copied="handleCopied"
-            @shared="handleShared"
-            @clear="handleWipe"
-          >
-            <a
-              v-if="downloadUrl && downloadName && !processing"
-              :href="downloadUrl"
-              :download="downloadName"
-              class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-subtle md:min-h-8"
-              @click="handleDownloaded"
-            >
-              Download {{ downloadName }}
-            </a>
-          </ActionExportBar>
-          <a
-            v-if="downloadUrl && downloadName"
-            ref="downloadAnchorRef"
-            :href="downloadUrl"
-            :download="downloadName"
-            class="sr-only"
-            tabindex="-1"
-            aria-hidden="true"
-          >
-            Hidden Markdown download
-          </a>
-        </div>
+        <ActionExportBar
+          framed
+          :copy-text="markdownText"
+          copy-label="Copy Markdown"
+          :download-url="!processing ? downloadUrl : ''"
+          :download-name
+          :download-label="`Download ${downloadName}`"
+          download-variant="outline"
+          :share-file="downloadFile"
+          clear-label="Reset"
+          :disabled="processing"
+          @copied="handleCopied"
+          @copy-error="handleCopyError"
+          @downloaded="handleDownloaded"
+          @shared="handleShared"
+          @clear="handleWipe"
+        />
       </div>
 
       <!-- Desktop 268px Inspector / Mobile Bottom Sheet -->
@@ -284,82 +242,69 @@ const {
         collapsible
         @update:mobile-open="mobileInspectorOpen = $event"
       >
-        <div class="space-y-4">
-          <SuiteInput
-            v-model="pageRangeInput"
-            label="Page range"
-            placeholder="All (e.g. 1-5, 8)"
-            monospace
+        <SuiteInput
+          v-model="pageRangeInput"
+          label="Page range"
+          placeholder="All (e.g. 1-5, 8)"
+          monospace
+          :disabled="processing"
+          :hint="pageRangeError || `1–${Math.max(1, totalPages)} pages`"
+        />
+
+        <div class="space-y-2.5 border-t border-border pt-3">
+          <SuiteSwitch
+            v-model="stripHeadersFooters"
+            label="Strip headers & footers"
+            description="Remove repeating margins and page numbers"
             :disabled="processing"
-            :hint="pageRangeError || `1–${Math.max(1, totalPages)} pages`"
+          />
+          <SuiteSwitch
+            v-model="detectTables"
+            label="Detect GFM tables"
+            description="Convert aligned columns into Markdown tables"
+            :disabled="processing"
+          />
+          <SuiteSwitch
+            v-model="includePageSeparators"
+            label="Page separators (---)"
+            description="Insert horizontal rules between pages"
+            :disabled="processing"
+          />
+        </div>
+
+        <InspectorDisclosure
+          v-model="showAdvanced"
+          label="Advanced"
+          :summary="includeFrontmatter ? 'YAML' : ''"
+        >
+          <SuiteSwitch
+            v-model="includeFrontmatter"
+            label="YAML frontmatter"
+            description="Prepend title and page count metadata"
+            :disabled="processing"
           />
 
-          <div class="space-y-2.5 border-t border-border pt-3">
-            <SuiteSwitch
-              v-model="stripHeadersFooters"
-              label="Strip headers & footers"
-              description="Remove repeating margins and page numbers"
-              :disabled="processing"
-            />
-            <SuiteSwitch
-              v-model="detectTables"
-              label="Detect GFM tables"
-              description="Convert aligned columns into Markdown tables"
-              :disabled="processing"
-            />
-            <SuiteSwitch
-              v-model="includePageSeparators"
-              label="Page separators (---)"
-              description="Insert horizontal rules between pages"
-              :disabled="processing"
-            />
-          </div>
-
-          <div class="border-t border-border pt-3">
-            <button
-              type="button"
-              :aria-expanded="showAdvanced"
-              :aria-controls="advancedPanelId"
-              class="suite-touch-target flex w-full items-center justify-between text-left text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer"
-              @click="showAdvanced = !showAdvanced"
-            >
-              <span>Advanced</span>
-              <span class="font-mono text-ink-muted" aria-hidden="true">{{
-                showAdvanced ? '▾' : '▸'
-              }}</span>
-            </button>
-
-            <div v-if="showAdvanced" :id="advancedPanelId" class="mt-3 space-y-3">
-              <SuiteSwitch
-                v-model="includeFrontmatter"
-                label="YAML frontmatter"
-                description="Prepend title and page count metadata"
-                :disabled="processing"
-              />
-
-              <dl
-                v-if="hasExtracted && !isScannedOrEmpty"
-                class="grid grid-cols-2 gap-x-2 gap-y-1 rounded border border-border bg-surface-subtle p-2.5 font-mono text-[11px] tabular-nums"
-              >
-                <dt class="text-ink-muted">Headings</dt>
-                <dd class="text-right text-ink">{{ reconstructStats.headingCount }}</dd>
-                <dt class="text-ink-muted">Tables</dt>
-                <dd class="text-right text-ink">{{ reconstructStats.tableCount }}</dd>
-                <dt class="text-ink-muted">Lists</dt>
-                <dd class="text-right text-ink">{{ reconstructStats.listItemCount }}</dd>
-                <dt class="text-ink-muted">Code blocks</dt>
-                <dd class="text-right text-ink">{{ reconstructStats.codeBlockCount }}</dd>
-                <dt class="text-ink-muted">Stripped</dt>
-                <dd class="text-right text-ink">
-                  {{ reconstructStats.strippedHeaderFooterLines }}
-                </dd>
-              </dl>
-            </div>
-          </div>
-        </div>
+          <dl
+            v-if="hasExtracted && !isScannedOrEmpty"
+            class="grid grid-cols-2 gap-x-2 gap-y-1 rounded border border-border bg-surface-subtle p-2.5 font-mono text-[11px] tabular-nums"
+          >
+            <dt class="text-ink-muted">Headings</dt>
+            <dd class="text-right text-ink">{{ reconstructStats.headingCount }}</dd>
+            <dt class="text-ink-muted">Tables</dt>
+            <dd class="text-right text-ink">{{ reconstructStats.tableCount }}</dd>
+            <dt class="text-ink-muted">Lists</dt>
+            <dd class="text-right text-ink">{{ reconstructStats.listItemCount }}</dd>
+            <dt class="text-ink-muted">Code blocks</dt>
+            <dd class="text-right text-ink">{{ reconstructStats.codeBlockCount }}</dd>
+            <dt class="text-ink-muted">Stripped</dt>
+            <dd class="text-right text-ink">
+              {{ reconstructStats.strippedHeaderFooterLines }}
+            </dd>
+          </dl>
+        </InspectorDisclosure>
       </InspectorPanel>
     </div>
 
-    <SuiteToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
   </section>
 </template>
