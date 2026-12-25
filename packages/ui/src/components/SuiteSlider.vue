@@ -37,7 +37,7 @@ function onInput(event: Event): void {
   <div class="space-y-1.5">
     <div class="flex items-center justify-between gap-2 text-xs">
       <label :for="inputId" class="font-medium text-ink">{{ label }}</label>
-      <span class="font-mono text-ink-secondary">{{ valueLabel || modelValue }}</span>
+      <span class="font-mono text-ink-secondary tabular-nums">{{ valueLabel || modelValue }}</span>
     </div>
     <input
       :id="inputId"
@@ -47,7 +47,7 @@ function onInput(event: Event): void {
       :max
       :step
       :disabled
-      class="min-h-10 w-full accent-accent cursor-pointer disabled:opacity-50 md:min-h-6"
+      class="min-h-11 w-full accent-accent cursor-pointer disabled:opacity-50 md:min-h-6"
       @input="onInput"
     />
   </div>
