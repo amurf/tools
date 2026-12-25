@@ -1,4 +1,4 @@
-import { HEAVY_ASSET_CACHE_NAME, isHtmlContentType, isValidHeavyAssetPayload } from '@suite/core';
+import { HeavyAssetLoadError, loadCachedAssetBytes } from '@suite/core';
 import {
   isTesseractCoreModule,
   runTesseractLstmOcr,
@@ -56,58 +56,6 @@ function resolveRawFactory(mod: unknown): RawFactoryFn {
   throw new Error('HEAVY_ASSET_UNAVAILABLE: Could not resolve Tesseract LSTM core loader.');
 }
 
-async function loadSameOriginBinary(url: string, label: string): Promise<Uint8Array> {
-  if (!url.startsWith('/') || url.startsWith('//') || url.includes('..')) {
-    throw new Error(`HEAVY_ASSET_UNAVAILABLE: Invalid same-origin asset URL for ${label}.`);
-  }
-
-  // Prefer Cache Storage (`suite-lazy-assets`) populated by HeavyAssetCue or `/about` warm-up
-  if (typeof caches !== 'undefined') {
-    try {
-      const cache = await caches.open(HEAVY_ASSET_CACHE_NAME);
-      const cached = await cache.match(url);
-      if (cached?.ok) {
-        if (isHtmlContentType(cached.headers)) {
-          await cache.delete(url).catch(() => {});
-        } else {
-          const cachedBytes = new Uint8Array(await cached.arrayBuffer());
-          if (isValidHeavyAssetPayload(url, cached.headers, cachedBytes)) {
-            return cachedBytes;
-          }
-          await cache.delete(url).catch(() => {});
-        }
-      }
-    } catch {
-      // Fall through to same-origin fetch
-    }
-  }
-
-  let response: Response;
-  try {
-    response = await fetch(url, { credentials: 'same-origin' });
-  } catch (error: unknown) {
-    const detail = error instanceof Error ? error.message : 'network error';
-    throw new Error(`HEAVY_ASSET_UNAVAILABLE: Could not load ${label} (${detail}).`, {
-      cause: error,
-    });
-  }
-
-  if (!response.ok) {
-    throw new Error(`HEAVY_ASSET_UNAVAILABLE: HTTP ${response.status} loading ${label}.`);
-  }
-
-  if (isHtmlContentType(response.headers)) {
-    throw new Error(`HEAVY_ASSET_UNAVAILABLE: Unexpected HTML response loading ${label}.`);
-  }
-
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (!isValidHeavyAssetPayload(url, response.headers, bytes)) {
-    throw new Error(`HEAVY_ASSET_UNAVAILABLE: Invalid or empty payload loading ${label}.`);
-  }
-
-  return bytes;
-}
-
 async function createWorkerCore(options: TesseractCoreInitOptions): Promise<TesseractCoreModule> {
   const coreMod: unknown = await import('tesseract.js-core/tesseract-core-lstm.js');
   const factory = resolveRawFactory(coreMod);
@@ -133,8 +81,8 @@ self.addEventListener('message', (event: MessageEvent<unknown>) => {
 
       const { rgba, width, height, wasmUrl, trainedDataUrl, dpi } = event.data;
       const [wasmBinary, trainedData] = await Promise.all([
-        loadSameOriginBinary(wasmUrl, 'OCR WebAssembly engine'),
-        loadSameOriginBinary(trainedDataUrl, 'English OCR language data'),
+        loadCachedAssetBytes(wasmUrl, { label: 'OCR WebAssembly engine' }),
+        loadCachedAssetBytes(trainedDataUrl, { label: 'English OCR language data' }),
       ]);
 
       const result = await runTesseractLstmOcr({
@@ -151,7 +99,11 @@ self.addEventListener('message', (event: MessageEvent<unknown>) => {
       self.postMessage({ type: 'result', data: result });
     } catch (error: unknown) {
       const message =
-        error instanceof Error ? error.message : 'OCR recognition failed in Web Worker.';
+        error instanceof HeavyAssetLoadError
+          ? `HEAVY_ASSET_UNAVAILABLE: ${error.message}`
+          : error instanceof Error
+            ? error.message
+            : 'OCR recognition failed in Web Worker.';
       self.postMessage({ type: 'error', message });
     }
   })();

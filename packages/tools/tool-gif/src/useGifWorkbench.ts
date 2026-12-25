@@ -1,13 +1,4 @@
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  watch,
-  type ShallowRef,
-} from 'vue';
+import { computed, nextTick, ref, shallowRef, watch, type ShallowRef } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -20,6 +11,7 @@ import {
   isPrimaryModifier,
   useKeyboardShortcuts,
   useToolSession,
+  useWindowFileIntake,
   type ShortcutDefinition,
 } from '@suite/ui';
 import { createGifEncoderRunner, GifEncodeError } from './gif-runner.ts';
@@ -94,7 +86,7 @@ export function useGifWorkbench(
 ) {
   const session = useToolSession();
   const device = detectDeviceProfile();
-  const gifRunner = createGifEncoderRunner();
+  const gifRunner = session.manageWorker(createGifEncoderRunner());
 
   const videoFile = shallowRef<File | null>(null);
   const videoUrl = ref('');
@@ -272,10 +264,7 @@ export function useGifWorkbench(
     videoElementRef.value = null;
     clearGifOutput();
     clearStillOutputs();
-    if (videoUrl.value) {
-      session.urls.revoke(videoUrl.value);
-      videoUrl.value = '';
-    }
+    videoUrl.value = '';
     videoFile.value = null;
     videoMeta.value = null;
     currentTime.value = 0;
@@ -285,15 +274,14 @@ export function useGifWorkbench(
     overrideAccepted.value = false;
     mobileInspectorOpen.value = false;
     errorBanner.value = null;
-    session.markClean();
+    session.reset();
   }
 
-  session.onCleanup(() => {
+  session.onDispose(() => {
     if (activeAbortController) {
       activeAbortController.abort();
       activeAbortController = null;
     }
-    gifRunner.dispose();
     releaseOffscreenVideo();
     releaseVideoElement(videoElementRef.value);
     videoElementRef.value = null;
@@ -320,7 +308,10 @@ export function useGifWorkbench(
     progressPct.value = null;
 
     try {
-      const meta = await loadMetadata(probeVideo, objectUrl, controller.signal);
+      const [meta] = await Promise.all([
+        loadMetadata(probeVideo, objectUrl, controller.signal),
+        import('@suite/engine-image').catch(() => undefined),
+      ]);
       videoFile.value = file;
       videoUrl.value = objectUrl;
       videoMeta.value = meta;
@@ -851,33 +842,12 @@ export function useGifWorkbench(
     },
   ]);
 
-  function onWindowDragOver(event: DragEvent): void {
-    if (!hasVideo.value) return;
-    event.preventDefault();
-  }
-
-  function onWindowDrop(event: DragEvent): void {
-    if (!hasVideo.value) return;
-    event.preventDefault();
-    if (busy.value) return;
-    const files = event.dataTransfer?.files;
-    if (files && files.length > 0) {
-      void handleFiles(Array.from(files));
-    }
-  }
-
-  onMounted(() => {
-    if (typeof window !== 'undefined') {
-      window.addEventListener('dragover', onWindowDragOver);
-      window.addEventListener('drop', onWindowDrop);
-    }
-  });
-
-  onBeforeUnmount(() => {
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('dragover', onWindowDragOver);
-      window.removeEventListener('drop', onWindowDrop);
-    }
+  useWindowFileIntake({
+    preventDropNavigation: () => hasVideo.value,
+    canDropFiles: () => !busy.value,
+    onDropFiles: (files) => {
+      void handleFiles(files);
+    },
   });
 
   useKeyboardShortcuts(() => shortcuts.value);

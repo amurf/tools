@@ -1,3 +1,4 @@
+import { drawOverlaySelectionHandles } from '@suite/core';
 import type { SignatureInkColor } from '@suite/engine-pdf';
 import type { AcroFormFieldDescriptor, FillAnnotation, FormFieldValues } from './fill-engine.ts';
 
@@ -212,55 +213,7 @@ export function drawFillStageCanvas(options: DrawFillPageOptions): void {
 
     // Draw selection box + delete (top-right) & resize (bottom-right) handles
     if (ann.id === selectedAnnotationId) {
-      ctx.save();
-      ctx.strokeStyle = '#18181b';
-      ctx.lineWidth = 1.75 * scaleUi;
-      ctx.setLineDash([5 * scaleUi, 4 * scaleUi]);
-      ctx.strokeRect(ax, ay, aw, ah);
-      ctx.setLineDash([]);
-
-      const handleR = 11 * scaleUi;
-
-      // Delete handle (top-right)
-      const delX = ax + aw;
-      const delY = ay;
-      ctx.beginPath();
-      ctx.arc(delX, delY, handleR, 0, Math.PI * 2);
-      ctx.fillStyle = '#dc2626';
-      ctx.fill();
-      ctx.lineWidth = 2 * scaleUi;
-      ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
-
-      const cross = 4 * scaleUi;
-      ctx.beginPath();
-      ctx.moveTo(delX - cross, delY - cross);
-      ctx.lineTo(delX + cross, delY + cross);
-      ctx.moveTo(delX + cross, delY - cross);
-      ctx.lineTo(delX - cross, delY + cross);
-      ctx.stroke();
-
-      // Resize handle (bottom-right)
-      const resX = ax + aw;
-      const resY = ay + ah;
-      ctx.beginPath();
-      ctx.arc(resX, resY, handleR, 0, Math.PI * 2);
-      ctx.fillStyle = '#18181b';
-      ctx.fill();
-      ctx.lineWidth = 2 * scaleUi;
-      ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
-
-      const arrow = 4 * scaleUi;
-      ctx.beginPath();
-      ctx.moveTo(resX - arrow, resY - arrow);
-      ctx.lineTo(resX + arrow, resY + arrow);
-      ctx.moveTo(resX + arrow, resY - arrow * 0.2);
-      ctx.lineTo(resX + arrow, resY + arrow);
-      ctx.lineTo(resX - arrow * 0.2, resY + arrow);
-      ctx.stroke();
-
-      ctx.restore();
+      drawOverlaySelectionHandles(ctx, { x: ax, y: ay, width: aw, height: ah }, scaleUi);
     }
   }
 }

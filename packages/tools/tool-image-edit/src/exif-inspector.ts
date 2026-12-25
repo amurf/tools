@@ -11,6 +11,13 @@ export interface InspectedMetadata {
   readonly entries: readonly MetadataEntry[];
 }
 
+export const EMPTY_INSPECTED_METADATA: InspectedMetadata = {
+  hasMetadata: false,
+  hasGps: false,
+  orientation: null,
+  entries: [],
+};
+
 function formatTagValue(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (value instanceof Date) return value.toISOString().slice(0, 19).replace('T', ' ');

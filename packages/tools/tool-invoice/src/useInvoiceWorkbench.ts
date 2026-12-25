@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -10,6 +10,7 @@ import {
   isPrimaryModifier,
   useKeyboardShortcuts,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -62,10 +63,6 @@ export const INVOICE_DISCOUNT_TYPE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'percent', label: '%' },
   { value: 'fixed', label: 'Fixed' },
 ];
-
-function preventWindowFileNavigation(event: DragEvent): void {
-  event.preventDefault();
-}
 
 export function useInvoiceWorkbench() {
   const tool = getToolById('invoice');
@@ -352,21 +349,11 @@ export function useInvoiceWorkbench() {
     showToast('All invoice fields wiped from memory', 'default');
   }
 
-  onMounted(() => {
-    if (typeof window !== 'undefined') {
-      window.addEventListener('dragover', preventWindowFileNavigation);
-      window.addEventListener('drop', preventWindowFileNavigation);
-    }
+  useWindowFileIntake({
+    preventDropNavigation: () => true,
   });
 
-  onBeforeUnmount(() => {
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('dragover', preventWindowFileNavigation);
-      window.removeEventListener('drop', preventWindowFileNavigation);
-    }
-  });
-
-  session.onCleanup(() => {
+  session.onDispose(() => {
     clearLogo();
     lastExportedFile.value = null;
   });

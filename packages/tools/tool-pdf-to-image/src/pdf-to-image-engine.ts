@@ -144,7 +144,12 @@ export function classifyPdfError(error: unknown, signal?: AbortSignal): PdfToIma
   const message = error instanceof Error ? error.message : String(error);
   const code = readErrorCode(error);
 
+  if (code === 'CANCELLED') {
+    return new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
+  }
+
   if (
+    code === 'ENCRYPTED_PDF' ||
     name === 'PasswordException' ||
     code === 1 ||
     code === 2 ||
@@ -156,7 +161,7 @@ export function classifyPdfError(error: unknown, signal?: AbortSignal): PdfToIma
     );
   }
 
-  if (name === 'InvalidPDFException' || /invalid pdf/i.test(message)) {
+  if (code === 'INVALID_PDF' || name === 'InvalidPDFException' || /invalid pdf/i.test(message)) {
     return new PdfToImageError(
       'INVALID_PDF',
       'This file does not appear to be a valid PDF document.',
@@ -187,30 +192,10 @@ async function stripExportedImageMetadata(
   bytes: Uint8Array,
   format: PdfImageFormat,
 ): Promise<Uint8Array> {
-  if (format === 'webp') return bytes;
-  const { stripJpegMetadata, stripPngMetadata } = await import('@suite/engine-image');
+  const { stripJpegMetadata, stripPngMetadata, stripWebpMetadata } =
+    await import('@suite/engine-image');
+  if (format === 'webp') return stripWebpMetadata(bytes);
   return format === 'png' ? stripPngMetadata(bytes) : stripJpegMetadata(bytes);
-}
-
-async function encodeCanvasToBlob(
-  canvas: HTMLCanvasElement,
-  mime: 'image/png' | 'image/jpeg',
-  quality?: number,
-): Promise<Blob> {
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (result) => {
-        if (result) resolve(result);
-        else reject(new PdfToImageError('RENDER_FAILED', `Could not encode ${mime} output.`));
-      },
-      mime,
-      mime === 'image/jpeg' ? quality : undefined,
-    );
-  });
-  if (blob.type !== mime) {
-    throw new PdfToImageError('RENDER_FAILED', `Browser emitted ${blob.type} instead of ${mime}.`);
-  }
-  return blob;
 }
 
 /**
@@ -313,61 +298,21 @@ export async function renderSinglePagePreview(
     readonly signal?: AbortSignal;
   },
 ): Promise<Blob | null> {
-  const { createEphemeralPdfSession } = await import('@suite/engine-pdf');
-  const session = await createEphemeralPdfSession(options.signal);
+  const { renderPdfPageToBlob } = await import('@suite/engine-pdf');
+  const useTransparent = options.format !== 'jpeg' && options.transparentBackground;
   try {
-    const pdf = await session.openDocument(pdfBytes).promise;
-    if (options.signal?.aborted) return null;
-
-    const page = await pdf.getPage(pageNumber);
-    const rotation = normalizeQuarterTurn(page.rotate);
-    const unrotatedVp = page.getViewport({ scale: 1, rotation: 0 });
-    const targetDims = computePageRenderDimensions(
-      unrotatedVp.width,
-      unrotatedVp.height,
-      rotation,
-      options.dpi,
-      options.isMobile,
-    );
-
-    // Cap interactive preview canvas at 1600px max edge for crisp zoom without wasting RAM
-    const previewCap = Math.min(1, 1600 / Math.max(1, targetDims.width, targetDims.height));
-    const scale = Math.max(0.25, targetDims.scale * previewCap);
-    const viewport = page.getViewport({ scale });
-    const useTransparent = options.format !== 'jpeg' && options.transparentBackground;
-
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(viewport.width));
-    canvas.height = Math.max(1, Math.round(viewport.height));
-    try {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
-      if (useTransparent) {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-      } else {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-      }
-      await page.render({
-        canvas,
-        canvasContext: ctx,
-        viewport,
-        background: useTransparent ? 'rgba(0,0,0,0)' : '#ffffff',
-      }).promise;
-      if (options.signal?.aborted) return null;
-      return await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), 'image/png'),
-      );
-    } finally {
-      canvas.width = 0;
-      canvas.height = 0;
-      page.cleanup();
-    }
+    const rendered = await renderPdfPageToBlob(pdfBytes, pageNumber, {
+      dpi: options.dpi,
+      maxEdgePx: 1600,
+      isMobile: options.isMobile,
+      background: useTransparent ? 'transparent' : '#ffffff',
+      mime: 'image/png',
+      signal: options.signal,
+    });
+    return rendered?.blob ?? null;
   } catch (error: unknown) {
     if (isAbortLike(error, options.signal)) return null;
     throw classifyPdfError(error, options.signal);
-  } finally {
-    await session.destroy();
   }
 }
 
@@ -437,15 +382,17 @@ async function createBrowserExportRasterizer(
         };
       }
 
-      const mime = opts.format === 'jpeg' ? 'image/jpeg' : 'image/png';
-      const blob = await encodeCanvasToBlob(canvas, mime, opts.quality / 100);
-      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const { encodeCanvasToCleanImage } = await import('@suite/engine-image');
+      const encoded = await encodeCanvasToCleanImage(canvas, {
+        format: opts.format,
+        quality: opts.quality,
+      });
       return {
         width: canvas.width,
         height: canvas.height,
         wasClamped: dims.wasClamped,
-        bytes,
-        mime,
+        bytes: encoded.bytes,
+        mime: encoded.mime,
       };
     } finally {
       canvas.width = 0;

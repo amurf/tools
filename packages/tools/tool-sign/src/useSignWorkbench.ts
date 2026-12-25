@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -21,6 +21,7 @@ import {
   isPrimaryModifier,
   useKeyboardShortcuts,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -567,29 +568,14 @@ export function useSignWorkbench() {
     }
   });
 
-  session.onCleanup(() => {
+  session.onDispose(() => {
     activeAbort?.abort();
     activeAbort = null;
-  });
-
-  function preventStage2FileDrop(event: DragEvent): void {
-    if (!hasDocument.value) return;
-    event.preventDefault();
-  }
-
-  onMounted(() => {
-    if (typeof window !== 'undefined') {
-      window.addEventListener('dragover', preventStage2FileDrop);
-      window.addEventListener('drop', preventStage2FileDrop);
-    }
-  });
-
-  onBeforeUnmount(() => {
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('dragover', preventStage2FileDrop);
-      window.removeEventListener('drop', preventStage2FileDrop);
-    }
     wipeAllState();
+  });
+
+  useWindowFileIntake({
+    preventDropNavigation: () => hasDocument.value,
   });
 
   useKeyboardShortcuts(() => [

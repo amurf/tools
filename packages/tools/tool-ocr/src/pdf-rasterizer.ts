@@ -1,4 +1,5 @@
-import { releaseCanvas, type NormalizedBox, type QuarterTurnDegrees } from '@suite/core';
+import type { NormalizedBox, QuarterTurnDegrees } from '@suite/core';
+import type { PdfEngineError } from '@suite/engine-pdf';
 import { renderSourceToOcrRgba, type PreparedOcrBitmap } from './image-preprocess.ts';
 import { OcrEngineError } from './ocr-runner.ts';
 
@@ -17,9 +18,28 @@ export interface PdfRasterizePageOptions {
   readonly grayscaleContrast: boolean;
 }
 
-function classifyPdfError(error: unknown): OcrEngineError {
+function isPdfEngineError(error: unknown): error is PdfEngineError {
+  return error instanceof Error && error.name === 'PdfEngineError' && 'code' in error;
+}
+
+function mapPdfError(error: unknown): OcrEngineError {
   if (error instanceof OcrEngineError) {
     return error;
+  }
+  if (isPdfEngineError(error)) {
+    if (error.code === 'ENCRYPTED_PDF') {
+      return new OcrEngineError(
+        'ENCRYPTED_PDF',
+        'This PDF is password-protected or encrypted. Unlock it before running OCR.',
+      );
+    }
+    if (error.code === 'CANCELLED') {
+      return new OcrEngineError('CANCELLED', 'PDF rendering cancelled.');
+    }
+    return new OcrEngineError(
+      'PROCESSING_FAILED',
+      'Could not open this PDF locally. Ensure the file is a valid PDF.',
+    );
   }
   const msg = error instanceof Error ? error.message : String(error);
   if (/password|encrypted/i.test(msg)) {
@@ -49,15 +69,12 @@ export async function inspectPdfForOcr(
     throw new OcrEngineError('CANCELLED', 'PDF inspection cancelled.');
   }
 
-  const { createEphemeralPdfSession } = await import('@suite/engine-pdf');
-  const session = await createEphemeralPdfSession(options.signal);
+  const { inspectPdfPageCount } = await import('@suite/engine-pdf');
   try {
-    const doc = await session.openDocument(bytes).promise;
-    return { pageCount: doc.numPages };
+    const pageCount = await inspectPdfPageCount(bytes, { signal: options.signal });
+    return { pageCount };
   } catch (error: unknown) {
-    throw classifyPdfError(error);
-  } finally {
-    await session.destroy();
+    throw mapPdfError(error);
   }
 }
 
@@ -74,58 +91,31 @@ export async function renderPdfPagePreviewBlob(
     throw new OcrEngineError('CANCELLED', 'PDF preview cancelled.');
   }
 
-  const { computePdfThumbnailScale, createEphemeralPdfSession } = await import('@suite/engine-pdf');
-  const session = await createEphemeralPdfSession(options.signal);
-  const canvas = document.createElement('canvas');
-
+  const { renderPdfPageToBlob } = await import('@suite/engine-pdf');
   try {
-    const doc = await session.openDocument(bytes).promise;
-    const clampedPage = Math.max(1, Math.min(doc.numPages, pageNumber));
-    const page = await doc.getPage(clampedPage);
-
-    try {
-      const baseViewport = page.getViewport({ scale: 1 });
-      const scale = computePdfThumbnailScale(
-        baseViewport.width,
-        baseViewport.height,
-        options.maxPixels ?? 1_500_000,
-      );
-      const viewport = page.getViewport({ scale });
-      canvas.width = Math.max(1, Math.round(viewport.width));
-      canvas.height = Math.max(1, Math.round(viewport.height));
-
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        throw new Error('Could not acquire 2D canvas context for PDF preview.');
+    const rendered = await renderPdfPageToBlob(bytes, pageNumber, {
+      maxPixels: options.maxPixels ?? 1_500_000,
+      background: '#ffffff',
+      mime: 'image/png',
+      clampPage: true,
+      signal: options.signal,
+    });
+    if (!rendered) {
+      if (options.signal?.aborted) {
+        throw new OcrEngineError('CANCELLED', 'PDF preview cancelled.');
       }
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob((out) => {
-          if (out) resolve(out);
-          else reject(new Error('Could not encode PDF page preview.'));
-        }, 'image/png');
-      });
-
-      return { blob, width: canvas.width, height: canvas.height };
-    } finally {
-      page.cleanup();
+      throw new OcrEngineError('PROCESSING_FAILED', 'Could not encode PDF page preview.');
     }
+    return rendered;
   } catch (error: unknown) {
-    throw classifyPdfError(error);
-  } finally {
-    releaseCanvas(canvas);
-    await session.destroy();
+    throw mapPdfError(error);
   }
 }
 
 /**
  * Sequentially (`concurrency = 1`) renders selected PDF pages at 200 DPI (clamped <= 16 MP
- * on mobile), applies optional rotation/crop/grayscale preprocessing, invokes `onPage`,
- * and immediately zeroes each canvas before moving to the next page.
+ * on mobile) via `@suite/engine-pdf`, applies optional rotation/crop/grayscale preprocessing,
+ * and invokes `onPage` outside PDF error mapping so OCR/worker failures propagate verbatim.
  */
 export async function rasterizePdfPagesSequentially(
   bytes: Uint8Array,
@@ -142,71 +132,32 @@ export async function rasterizePdfPagesSequentially(
     throw new OcrEngineError('CANCELLED', 'PDF OCR cancelled.');
   }
 
-  const { computePdfRasterScale, createEphemeralPdfSession } = await import('@suite/engine-pdf');
-  const session = await createEphemeralPdfSession(options.signal);
-
+  const { forEachPdfPageRasterized } = await import('@suite/engine-pdf');
   try {
-    let doc;
-    try {
-      doc = await session.openDocument(bytes).promise;
-    } catch (error: unknown) {
-      throw classifyPdfError(error);
+    await forEachPdfPageRasterized(
+      bytes,
+      pageNumbers,
+      {
+        signal: options.signal,
+        isMobile: options.isMobile,
+        targetDpi: options.targetDpi ?? PDF_OCR_TARGET_DPI,
+        background: '#ffffff',
+      },
+      async (pageNumber, renderCanvas, index, total, releasePage) => {
+        const bitmap = renderSourceToOcrRgba(renderCanvas, {
+          rotation: options.rotation,
+          cropRect: options.cropRect,
+          grayscaleContrast: options.grayscaleContrast,
+          isMobile: options.isMobile,
+        });
+        releasePage();
+        await onPage(pageNumber, bitmap, index, total);
+      },
+    );
+  } catch (error: unknown) {
+    if (isPdfEngineError(error)) {
+      throw mapPdfError(error);
     }
-    const total = pageNumbers.length;
-
-    for (let i = 0; i < total; i++) {
-      if (options.signal?.aborted) {
-        throw new OcrEngineError('CANCELLED', 'PDF OCR cancelled.');
-      }
-      const pageNumber = pageNumbers[i];
-      if (!pageNumber || pageNumber < 1 || pageNumber > doc.numPages) {
-        continue;
-      }
-
-      let bitmap: PreparedOcrBitmap;
-      try {
-        const page = await doc.getPage(pageNumber);
-        const renderCanvas = document.createElement('canvas');
-
-        try {
-          const baseViewport = page.getViewport({ scale: 1 });
-          const scale = computePdfRasterScale(
-            baseViewport.width,
-            baseViewport.height,
-            options.isMobile,
-            options.targetDpi ?? PDF_OCR_TARGET_DPI,
-          );
-          const viewport = page.getViewport({ scale });
-          renderCanvas.width = Math.max(1, Math.round(viewport.width));
-          renderCanvas.height = Math.max(1, Math.round(viewport.height));
-
-          const ctx = renderCanvas.getContext('2d', { willReadFrequently: true });
-          if (!ctx) {
-            throw new Error('Could not acquire 2D canvas context for PDF rasterization.');
-          }
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, renderCanvas.width, renderCanvas.height);
-
-          await page.render({ canvas: renderCanvas, canvasContext: ctx, viewport }).promise;
-
-          bitmap = renderSourceToOcrRgba(renderCanvas, {
-            rotation: options.rotation,
-            cropRect: options.cropRect,
-            grayscaleContrast: options.grayscaleContrast,
-            isMobile: options.isMobile,
-          });
-        } finally {
-          releaseCanvas(renderCanvas);
-          page.cleanup();
-        }
-      } catch (error: unknown) {
-        throw classifyPdfError(error);
-      }
-
-      // Invoke onPage outside classifyPdfError so OCR/worker errors are not misclassified as invalid PDF.
-      await onPage(pageNumber, bitmap, i, total);
-    }
-  } finally {
-    await session.destroy();
+    throw error;
   }
 }

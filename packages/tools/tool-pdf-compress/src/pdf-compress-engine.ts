@@ -823,49 +823,16 @@ export async function renderPdfFirstPagePreview(
   if (typeof document === 'undefined') return null;
   throwIfAborted(options.signal);
 
-  const { computePdfRasterScale, createEphemeralPdfSession } = await import('@suite/engine-pdf');
-  const session = await createEphemeralPdfSession(options.signal);
-
-  const canvas = document.createElement('canvas');
-  try {
-    const doc = await session.openDocument(bytes).promise;
-    if (options.signal?.aborted || doc.numPages < 1) {
-      return null;
-    }
-
-    const page = await doc.getPage(1);
-    try {
-      const baseViewport = page.getViewport({ scale: 1 });
-      const scale = computePdfRasterScale(
-        baseViewport.width,
-        baseViewport.height,
-        options.isMobile ?? false,
-        120,
-      );
-      const viewport = page.getViewport({ scale });
-      canvas.width = Math.max(1, Math.round(viewport.width));
-      canvas.height = Math.max(1, Math.round(viewport.height));
-
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
-
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-      if (options.signal?.aborted) return null;
-
-      return await new Promise<Blob | null>((resolve) => {
-        canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.88);
-      });
-    } finally {
-      page.cleanup();
-    }
-  } finally {
-    canvas.width = 0;
-    canvas.height = 0;
-    await session.destroy();
-  }
+  const { renderPdfPageToBlob } = await import('@suite/engine-pdf');
+  const rendered = await renderPdfPageToBlob(bytes, 1, {
+    dpi: 120,
+    isMobile: options.isMobile ?? false,
+    background: '#ffffff',
+    mime: 'image/jpeg',
+    quality: 0.88,
+    signal: options.signal,
+  });
+  return rendered?.blob ?? null;
 }
 
 /**

@@ -39,6 +39,7 @@ export declare const BINARY_MODEL_ASSET_RE: RegExp;
 export declare const OFFLINE_CACHEABLE_ASSET_RE: RegExp;
 
 export declare function routeToHtmlFile(route: string): string;
+export declare function listFilesRecursive(dir: string): string[];
 export declare function buildTwoTierOfflineManifest(options: {
   readonly distDir: string;
   readonly tools: readonly OfflineManifestToolRef[];

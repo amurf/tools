@@ -15,7 +15,7 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 ## Runtime & Browser Invariants
 
 - Scope global `window` `paste` and `keydown` listeners to ignore editable targets (`input`, `textarea`, `select`, `contentEditable`).
-- Recreate or lazily re-initialize Web Workers after Wipe/Reset instead of calling a terminated worker handle.
+- Register ephemeral Web Workers with `session.manageWorker(runner)` and call `session.reset()` on Wipe/Reset (canceling without disposing) while reserving `session.dispose()` / `session.onDispose()` for terminal unmount/route-leave.
 - Map caught errors to fixed, actionable user-facing messages before passing them to `DiagnosticsBanner` (keep raw `err.message`, filenames, and user content out of diagnostics).
 - Keep media and Cache Storage lifecycles cross-browser safe: resolve `<video>` metadata on `loadedmetadata` with a timeout, verify WebCodecs `canDecode()` before transcoding, and strip `Content-Encoding` + validate content-type/magic bytes before `cache.put()`.
 

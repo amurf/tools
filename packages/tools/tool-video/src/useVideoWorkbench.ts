@@ -1,13 +1,4 @@
-import {
-  computed,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  watch,
-  type Ref,
-  type ShallowRef,
-} from 'vue';
+import { computed, onMounted, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -19,6 +10,7 @@ import {
   isPrimaryModifier,
   useKeyboardShortcuts,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -74,10 +66,6 @@ export interface VideoWorkbenchOptions {
   readonly downloadAnchorRef?: ShallowRef<HTMLAnchorElement | null>;
 }
 
-function onWindowDragOver(event: DragEvent): void {
-  event.preventDefault();
-}
-
 export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   const detectCapabilities = options.detectCapabilities ?? detectWebCodecsCapabilities;
   const createEngine = options.createEngine ?? createVideoEngine;
@@ -130,7 +118,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   const toastMessage = ref('');
   const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
 
-  const engine: VideoEngine = createEngine();
+  const engine: VideoEngine = session.manageWorker(createEngine());
   let exportStartTimeMs = 0;
 
   const trimmedDuration = computed(() => Math.max(0, trimEnd.value - trimStart.value));
@@ -412,16 +400,11 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   }
 
   function wipeSession(): void {
-    engine.cancel();
     stageRef.value?.releaseMediaElement();
     clearExportedOutput();
-    const oldSourceUrl = sourceUrl.value;
     sourceUrl.value = '';
     sourceFile.value = null;
     metadata.value = null;
-    if (oldSourceUrl) {
-      session.urls.revoke(oldSourceUrl);
-    }
     trimStart.value = 0;
     trimEnd.value = 0;
     guardrailWarnings.value = [];
@@ -431,7 +414,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     showDiagnostics.value = false;
     mobileInspectorOpen.value = false;
     showShortcuts.value = false;
-    session.markClean();
+    session.reset();
   }
 
   function handlePreviewModeChange(value: string): void {
@@ -447,43 +430,24 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     }
   });
 
-  function onWindowDrop(event: DragEvent): void {
-    const dropzoneActive =
-      !sourceFile.value &&
-      capabilitiesChecked.value &&
-      capabilities.value.supported &&
-      !processing.value;
-    if (dropzoneActive) {
-      return;
-    }
-    event.preventDefault();
-    if (!sourceFile.value || !capabilities.value.supported || processing.value) {
-      return;
-    }
-    const files = event.dataTransfer?.files;
-    if (files && files.length > 0) {
-      void handleFiles(Array.from(files));
-    }
-  }
-
-  session.onCleanup(() => {
-    engine.dispose();
+  useWindowFileIntake({
+    preventDropNavigation: () =>
+      !(
+        !sourceFile.value &&
+        capabilitiesChecked.value &&
+        capabilities.value.supported &&
+        !processing.value
+      ),
+    canDropFiles: () =>
+      Boolean(sourceFile.value) && capabilities.value.supported && !processing.value,
+    onDropFiles: (files) => {
+      void handleFiles(files);
+    },
   });
 
   onMounted(async () => {
-    if (typeof window !== 'undefined') {
-      window.addEventListener('dragover', onWindowDragOver);
-      window.addEventListener('drop', onWindowDrop);
-    }
     capabilities.value = await detectCapabilities();
     capabilitiesChecked.value = true;
-  });
-
-  onBeforeUnmount(() => {
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('dragover', onWindowDragOver);
-      window.removeEventListener('drop', onWindowDrop);
-    }
   });
 
   useKeyboardShortcuts(() => [

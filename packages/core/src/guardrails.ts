@@ -107,310 +107,386 @@ function computePixels(width?: number, height?: number): number {
   return width * height;
 }
 
+type GuardrailMetric =
+  | 'totalBytes'
+  | 'fileCount'
+  | 'itemCount'
+  | 'pageCount'
+  | 'pixels'
+  | 'durationSeconds'
+  | 'clipDurationSeconds'
+  | 'frameCount';
+
+interface SoftGuardrailRule {
+  readonly code: GuardrailWarning['code'];
+  readonly metric: GuardrailMetric;
+  readonly mobileLimit: number;
+  readonly desktopLimit: number;
+  readonly formatMessage: (limit: number, isMobile: boolean) => string;
+}
+
+type CanvasFatalMode =
+  | 'mobile-ios-pixel-limit'
+  | 'mobile-or-ios-pixel-limit'
+  | 'mobile-clamp-edge-or-pixels'
+  | 'edit-lossless-aware';
+
+interface ToolGuardrailPolicy {
+  readonly rules: readonly SoftGuardrailRule[];
+  readonly canvasFatal?: CanvasFatalMode;
+  readonly armoredFragmentLimitBytes?: number;
+}
+
+const PDF_SIZE_RULE: SoftGuardrailRule = {
+  code: 'PDF_SIZE',
+  metric: 'totalBytes',
+  mobileLimit: 25 * BYTES_PER_MB,
+  desktopLimit: 100 * BYTES_PER_MB,
+  formatMessage: (_limit, isMobile) =>
+    `Large PDF input (> ${isMobile ? '25 MB' : '100 MB'}) may be slow or exhaust memory on this device.`,
+};
+
+function pdfPagesRule(mobileLimit: number, desktopLimit: number): SoftGuardrailRule {
+  return {
+    code: 'PDF_PAGES',
+    metric: 'pageCount',
+    mobileLimit,
+    desktopLimit,
+    formatMessage: (limit) =>
+      `Document has over ${limit} pages; processing runs sequentially to protect memory.`,
+  };
+}
+
+function imageMegapixelRule(
+  code: 'OCR_MEGAPIXELS' | 'EDIT_MEGAPIXELS' | 'PASSPORT_MEGAPIXELS' | 'BG_MEGAPIXELS',
+  noun: string,
+  suffix: string,
+): SoftGuardrailRule {
+  return {
+    code,
+    metric: 'pixels',
+    mobileLimit: 12 * 1_000_000,
+    desktopLimit: 40 * 1_000_000,
+    formatMessage: (_limit, isMobile) =>
+      `High-resolution ${noun} (> ${isMobile ? '12 MP' : '40 MP'}) ${suffix}`,
+  };
+}
+
+function imageSizeRule(code: 'EDIT_SIZE' | 'PASSPORT_SIZE' | 'BG_SIZE'): SoftGuardrailRule {
+  return {
+    code,
+    metric: 'totalBytes',
+    mobileLimit: 20 * BYTES_PER_MB,
+    desktopLimit: 50 * BYTES_PER_MB,
+    formatMessage: (_limit, isMobile) =>
+      `Large image file (> ${isMobile ? '20 MB' : '50 MB'}) may pressure browser memory.`,
+  };
+}
+
+const STANDARD_PDF_PAGES_RULE = pdfPagesRule(40, 150);
+
+const TOOL_GUARDRAIL_POLICIES: Readonly<Record<ToolId, ToolGuardrailPolicy>> = {
+  pdf: {
+    rules: [PDF_SIZE_RULE, STANDARD_PDF_PAGES_RULE],
+    canvasFatal: 'mobile-ios-pixel-limit',
+  },
+  'pdf-compress': {
+    rules: [
+      PDF_SIZE_RULE,
+      STANDARD_PDF_PAGES_RULE,
+      {
+        code: 'PDF_COMPRESS_COUNT',
+        metric: 'fileCount',
+        mobileLimit: 5,
+        desktopLimit: 20,
+        formatMessage: (limit) =>
+          `Large batch (> ${limit} PDFs) will compress sequentially to protect memory.`,
+      },
+    ],
+  },
+  'pdf-to-image': {
+    rules: [PDF_SIZE_RULE, pdfPagesRule(30, 150)],
+  },
+  'pdf-to-md': {
+    rules: [PDF_SIZE_RULE, pdfPagesRule(60, 250)],
+  },
+  sign: {
+    rules: [PDF_SIZE_RULE, STANDARD_PDF_PAGES_RULE],
+  },
+  fill: {
+    rules: [PDF_SIZE_RULE, STANDARD_PDF_PAGES_RULE],
+  },
+  invoice: {
+    rules: [
+      {
+        code: 'INVOICE_LINE_ITEMS',
+        metric: 'itemCount',
+        mobileLimit: 100,
+        desktopLimit: 100,
+        formatMessage: () =>
+          'Over 100 line items will span multiple PDF pages and may take a moment to render.',
+      },
+      {
+        code: 'INVOICE_LOGO_SIZE',
+        metric: 'totalBytes',
+        mobileLimit: 5 * BYTES_PER_MB,
+        desktopLimit: 5 * BYTES_PER_MB,
+        formatMessage: () =>
+          'Logo image exceeds 5 MB; it will be downscaled and EXIF-stripped before embedding.',
+      },
+    ],
+  },
+  resume: {
+    rules: [
+      {
+        code: 'RESUME_PAGES',
+        metric: 'pageCount',
+        mobileLimit: 3,
+        desktopLimit: 3,
+        formatMessage: () =>
+          'Resume exceeds 3 pages; most ATS parsers and recruiters prefer 1–2 pages.',
+      },
+    ],
+  },
+  ocr: {
+    rules: [
+      imageMegapixelRule(
+        'OCR_MEGAPIXELS',
+        'image',
+        'may be slow or require scaling on this device.',
+      ),
+      {
+        code: 'OCR_PDF_PAGES',
+        metric: 'pageCount',
+        mobileLimit: 5,
+        desktopLimit: 20,
+        formatMessage: (limit) =>
+          `Over ${limit} PDF pages selected; OCR runs sequentially to protect memory.`,
+      },
+    ],
+    canvasFatal: 'mobile-clamp-edge-or-pixels',
+  },
+  compress: {
+    rules: [
+      {
+        code: 'COMPRESS_COUNT',
+        metric: 'fileCount',
+        mobileLimit: 20,
+        desktopLimit: 50,
+        formatMessage: (limit) =>
+          `Large batch (> ${limit} images) will process one at a time and may take a moment.`,
+      },
+      {
+        code: 'COMPRESS_TOTAL_SIZE',
+        metric: 'totalBytes',
+        mobileLimit: 50 * BYTES_PER_MB,
+        desktopLimit: 250 * BYTES_PER_MB,
+        formatMessage: (_limit, isMobile) =>
+          `Large total batch size (> ${isMobile ? '50 MB' : '250 MB'}) may pressure browser memory.`,
+      },
+    ],
+    canvasFatal: 'mobile-or-ios-pixel-limit',
+  },
+  edit: {
+    rules: [
+      imageMegapixelRule('EDIT_MEGAPIXELS', 'image', 'may require scaling on this device.'),
+      imageSizeRule('EDIT_SIZE'),
+    ],
+    canvasFatal: 'edit-lossless-aware',
+  },
+  passport: {
+    rules: [
+      imageMegapixelRule('PASSPORT_MEGAPIXELS', 'photo', 'may require scaling on this device.'),
+      imageSizeRule('PASSPORT_SIZE'),
+    ],
+    canvasFatal: 'mobile-clamp-edge-or-pixels',
+  },
+  stitch: {
+    rules: [
+      {
+        code: 'STITCH_COUNT',
+        metric: 'fileCount',
+        mobileLimit: 8,
+        desktopLimit: 20,
+        formatMessage: (limit) =>
+          `Large stitch batch (> ${limit} images) may be slow or scaled down to stay within browser canvas limits.`,
+      },
+      {
+        code: 'STITCH_TOTAL_SIZE',
+        metric: 'totalBytes',
+        mobileLimit: 30 * BYTES_PER_MB,
+        desktopLimit: 100 * BYTES_PER_MB,
+        formatMessage: (_limit, isMobile) =>
+          `Large total image size (> ${isMobile ? '30 MB' : '100 MB'}) may pressure browser memory.`,
+      },
+    ],
+  },
+  scan: {
+    rules: [
+      {
+        code: 'SCAN_PAGES',
+        metric: 'pageCount',
+        mobileLimit: 12,
+        desktopLimit: 30,
+        formatMessage: (limit) =>
+          `Over ${limit} scanned pages will process sequentially and may pressure device memory.`,
+      },
+      {
+        code: 'SCAN_TOTAL_SIZE',
+        metric: 'totalBytes',
+        mobileLimit: 30 * BYTES_PER_MB,
+        desktopLimit: 100 * BYTES_PER_MB,
+        formatMessage: (_limit, isMobile) =>
+          `Large photo batch (> ${isMobile ? '30 MB' : '100 MB'}) may be slow or pressure memory on this device.`,
+      },
+    ],
+  },
+  bg: {
+    rules: [
+      imageMegapixelRule('BG_MEGAPIXELS', 'image', 'may require scaling on this device.'),
+      imageSizeRule('BG_SIZE'),
+    ],
+    canvasFatal: 'mobile-clamp-edge-or-pixels',
+  },
+  gif: {
+    rules: [
+      {
+        code: 'GIF_VIDEO_SIZE',
+        metric: 'totalBytes',
+        mobileLimit: 50 * BYTES_PER_MB,
+        desktopLimit: 200 * BYTES_PER_MB,
+        formatMessage: (_limit, isMobile) =>
+          `Large video file (> ${isMobile ? '50 MB' : '200 MB'}) may pressure browser memory on this device.`,
+      },
+      {
+        code: 'GIF_CLIP_DURATION',
+        metric: 'clipDurationSeconds',
+        mobileLimit: 10,
+        desktopLimit: 20,
+        formatMessage: (limit) =>
+          `Trimmed clip exceeds ${limit}s; shorter clips produce much smaller GIFs and encode faster.`,
+      },
+      {
+        code: 'GIF_FRAME_COUNT',
+        metric: 'frameCount',
+        mobileLimit: 120,
+        desktopLimit: 250,
+        formatMessage: (limit) =>
+          `Clip exceeds ${limit} frames; lower FPS or trim shorter to keep GIF size and RAM safe.`,
+      },
+    ],
+  },
+  video: {
+    rules: [
+      {
+        code: 'VIDEO_SIZE',
+        metric: 'totalBytes',
+        mobileLimit: 100 * BYTES_PER_MB,
+        desktopLimit: 500 * BYTES_PER_MB,
+        formatMessage: (_limit, isMobile) =>
+          `Large video file (> ${isMobile ? '100 MB' : '500 MB'}) may be slow or pressure memory on this device.`,
+      },
+      {
+        code: 'VIDEO_DURATION',
+        metric: 'durationSeconds',
+        mobileLimit: 60,
+        desktopLimit: 300,
+        formatMessage: (_limit, isMobile) =>
+          `Trimmed clip exceeds ${isMobile ? '60 seconds' : '5 minutes'}; local encoding may take a moment.`,
+      },
+    ],
+  },
+  lock: {
+    rules: [
+      {
+        code: 'LOCK_FILE_SIZE',
+        metric: 'totalBytes',
+        mobileLimit: 50 * BYTES_PER_MB,
+        desktopLimit: 200 * BYTES_PER_MB,
+        formatMessage: (_limit, isMobile) =>
+          `Large encrypted file (> ${isMobile ? '50 MB' : '200 MB'}) may require substantial memory on this device.`,
+      },
+    ],
+    armoredFragmentLimitBytes: LOCK_FRAGMENT_MAX_BYTES,
+  },
+};
+
 /**
  * Evaluates SPEC §5.1 soft amber guardrail warnings and browser-fatal technical flags.
  */
 export function evaluateGuardrails(input: GuardrailInput): GuardrailResult {
-  const warnings: GuardrailWarning[] = [];
+  const policy = TOOL_GUARDRAIL_POLICIES[input.toolId];
+  const { isMobile, isIosSafari } = input.device;
   const totalBytes = input.totalBytes ?? 0;
-  const fileCount = input.fileCount ?? 0;
-  const itemCount = input.itemCount ?? 0;
-  const pageCount = input.pageCount ?? 0;
-  const durationSeconds = input.durationSeconds ?? 0;
   const pixels = computePixels(input.imageWidth, input.imageHeight);
   const maxEdge = Math.max(input.imageWidth ?? 0, input.imageHeight ?? 0);
-  const { isMobile, isIosSafari } = input.device;
+
+  const metrics: Record<GuardrailMetric, number> = {
+    totalBytes,
+    fileCount: input.fileCount ?? 0,
+    itemCount: input.itemCount ?? 0,
+    pageCount: input.pageCount ?? 0,
+    pixels,
+    durationSeconds: input.durationSeconds ?? 0,
+    clipDurationSeconds: input.clipDurationSeconds ?? 0,
+    frameCount: input.frameCount ?? 0,
+  };
+
+  const warnings: GuardrailWarning[] = [];
+  for (const rule of policy.rules) {
+    const limit = isMobile ? rule.mobileLimit : rule.desktopLimit;
+    if (metrics[rule.metric] > limit) {
+      warnings.push({
+        code: rule.code,
+        message: rule.formatMessage(limit, isMobile),
+      });
+    }
+  }
 
   let exceedsIosCanvasLimit = false;
   let shouldClampCanvasEdge = false;
   let clampMaxEdgePx: number | null = null;
-  let useArmoredTextBlock = false;
   let exceedsLosslessBypassLimit = false;
 
-  switch (input.toolId) {
-    case 'pdf':
-    case 'pdf-compress':
-    case 'pdf-to-image':
-    case 'pdf-to-md':
-    case 'sign':
-    case 'fill': {
-      const maxBytes = (isMobile ? 25 : 100) * BYTES_PER_MB;
-      const maxPages =
-        input.toolId === 'pdf-to-md'
-          ? isMobile
-            ? 60
-            : 250
-          : isMobile
-            ? input.toolId === 'pdf-to-image'
-              ? 30
-              : 40
-            : 150;
-      if (totalBytes > maxBytes) {
-        warnings.push({
-          code: 'PDF_SIZE',
-          message: `Large PDF input (> ${isMobile ? '25 MB' : '100 MB'}) may be slow or exhaust memory on this device.`,
-        });
-      }
-      if (pageCount > maxPages) {
-        warnings.push({
-          code: 'PDF_PAGES',
-          message: `Document has over ${maxPages} pages; processing runs sequentially to protect memory.`,
-        });
-      }
-      if (input.toolId === 'pdf-compress') {
-        const maxFiles = isMobile ? 5 : 20;
-        if (fileCount > maxFiles) {
-          warnings.push({
-            code: 'PDF_COMPRESS_COUNT',
-            message: `Large batch (> ${maxFiles} PDFs) will compress sequentially to protect memory.`,
-          });
-        }
-      }
-      if (input.toolId === 'pdf' && isMobile && pixels > IOS_MAX_CANVAS_PIXELS) {
+  switch (policy.canvasFatal) {
+    case 'mobile-ios-pixel-limit':
+      if (isMobile && pixels > IOS_MAX_CANVAS_PIXELS) {
         exceedsIosCanvasLimit = true;
       }
       break;
-    }
-
-    case 'invoice': {
-      if (itemCount > 100) {
-        warnings.push({
-          code: 'INVOICE_LINE_ITEMS',
-          message:
-            'Over 100 line items will span multiple PDF pages and may take a moment to render.',
-        });
-      }
-      if (totalBytes > 5 * BYTES_PER_MB) {
-        warnings.push({
-          code: 'INVOICE_LOGO_SIZE',
-          message:
-            'Logo image exceeds 5 MB; it will be downscaled and EXIF-stripped before embedding.',
-        });
-      }
-      break;
-    }
-
-    case 'resume': {
-      if (pageCount > 3) {
-        warnings.push({
-          code: 'RESUME_PAGES',
-          message: 'Resume exceeds 3 pages; most ATS parsers and recruiters prefer 1–2 pages.',
-        });
-      }
-      break;
-    }
-
-    case 'ocr': {
-      const maxPixels = (isMobile ? 12 : 40) * 1_000_000;
-      const maxPages = isMobile ? 5 : 20;
-      if (pixels > maxPixels) {
-        warnings.push({
-          code: 'OCR_MEGAPIXELS',
-          message: `High-resolution image (> ${isMobile ? '12 MP' : '40 MP'}) may be slow or require scaling on this device.`,
-        });
-      }
-      if (pageCount > maxPages) {
-        warnings.push({
-          code: 'OCR_PDF_PAGES',
-          message: `Over ${maxPages} PDF pages selected; OCR runs sequentially to protect memory.`,
-        });
-      }
-      if (isMobile && (maxEdge > MOBILE_EDIT_MAX_EDGE_PX || pixels > IOS_MAX_CANVAS_PIXELS)) {
-        shouldClampCanvasEdge = true;
-        clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
-      }
-      break;
-    }
-
-    case 'compress': {
-      const maxImages = isMobile ? 20 : 50;
-      const maxBytes = (isMobile ? 50 : 250) * BYTES_PER_MB;
-      if (fileCount > maxImages) {
-        warnings.push({
-          code: 'COMPRESS_COUNT',
-          message: `Large batch (> ${maxImages} images) will process one at a time and may take a moment.`,
-        });
-      }
-      if (totalBytes > maxBytes) {
-        warnings.push({
-          code: 'COMPRESS_TOTAL_SIZE',
-          message: `Large total batch size (> ${isMobile ? '50 MB' : '250 MB'}) may pressure browser memory.`,
-        });
-      }
+    case 'mobile-or-ios-pixel-limit':
       if ((isIosSafari || isMobile) && pixels > IOS_MAX_CANVAS_PIXELS) {
         exceedsIosCanvasLimit = true;
       }
       break;
-    }
-
-    case 'edit': {
-      const maxPixels = (isMobile ? 12 : 40) * 1_000_000;
-      const maxBytes = (isMobile ? 20 : 50) * BYTES_PER_MB;
-      if (pixels > maxPixels) {
-        warnings.push({
-          code: 'EDIT_MEGAPIXELS',
-          message: `High-resolution image (> ${isMobile ? '12 MP' : '40 MP'}) may require scaling on this device.`,
-        });
+    case 'mobile-clamp-edge-or-pixels':
+      if (isMobile && (maxEdge > MOBILE_EDIT_MAX_EDGE_PX || pixels > IOS_MAX_CANVAS_PIXELS)) {
+        shouldClampCanvasEdge = true;
+        clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
       }
-      if (totalBytes > maxBytes) {
-        warnings.push({
-          code: 'EDIT_SIZE',
-          message: `Large image file (> ${isMobile ? '20 MB' : '50 MB'}) may pressure browser memory.`,
-        });
-      }
+      break;
+    case 'edit-lossless-aware':
       if (input.isLosslessMetadataOnly) {
         if (totalBytes > EDIT_LOSSLESS_MAX_BYTES) {
           exceedsLosslessBypassLimit = true;
         }
-      } else if (isMobile && maxEdge > MOBILE_EDIT_MAX_EDGE_PX) {
-        shouldClampCanvasEdge = true;
-        clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
-      }
-      if (!input.isLosslessMetadataOnly && isIosSafari && pixels > IOS_MAX_CANVAS_PIXELS) {
-        exceedsIosCanvasLimit = true;
-      }
-      break;
-    }
-
-    case 'passport': {
-      const maxPixels = (isMobile ? 12 : 40) * 1_000_000;
-      const maxBytes = (isMobile ? 20 : 50) * BYTES_PER_MB;
-      if (pixels > maxPixels) {
-        warnings.push({
-          code: 'PASSPORT_MEGAPIXELS',
-          message: `High-resolution photo (> ${isMobile ? '12 MP' : '40 MP'}) may require scaling on this device.`,
-        });
-      }
-      if (totalBytes > maxBytes) {
-        warnings.push({
-          code: 'PASSPORT_SIZE',
-          message: `Large image file (> ${isMobile ? '20 MB' : '50 MB'}) may pressure browser memory.`,
-        });
-      }
-      if (isMobile && (maxEdge > MOBILE_EDIT_MAX_EDGE_PX || pixels > IOS_MAX_CANVAS_PIXELS)) {
-        shouldClampCanvasEdge = true;
-        clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
+      } else {
+        if (isMobile && maxEdge > MOBILE_EDIT_MAX_EDGE_PX) {
+          shouldClampCanvasEdge = true;
+          clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
+        }
+        if (isIosSafari && pixels > IOS_MAX_CANVAS_PIXELS) {
+          exceedsIosCanvasLimit = true;
+        }
       }
       break;
-    }
-
-    case 'stitch': {
-      const maxImages = isMobile ? 8 : 20;
-      const maxBytes = (isMobile ? 30 : 100) * BYTES_PER_MB;
-      if (fileCount > maxImages) {
-        warnings.push({
-          code: 'STITCH_COUNT',
-          message: `Large stitch batch (> ${maxImages} images) may be slow or scaled down to stay within browser canvas limits.`,
-        });
-      }
-      if (totalBytes > maxBytes) {
-        warnings.push({
-          code: 'STITCH_TOTAL_SIZE',
-          message: `Large total image size (> ${isMobile ? '30 MB' : '100 MB'}) may pressure browser memory.`,
-        });
-      }
+    case undefined:
       break;
-    }
-
-    case 'scan': {
-      const maxPages = isMobile ? 12 : 30;
-      const maxBytes = (isMobile ? 30 : 100) * BYTES_PER_MB;
-      if (pageCount > maxPages) {
-        warnings.push({
-          code: 'SCAN_PAGES',
-          message: `Over ${maxPages} scanned pages will process sequentially and may pressure device memory.`,
-        });
-      }
-      if (totalBytes > maxBytes) {
-        warnings.push({
-          code: 'SCAN_TOTAL_SIZE',
-          message: `Large photo batch (> ${isMobile ? '30 MB' : '100 MB'}) may be slow or pressure memory on this device.`,
-        });
-      }
-      break;
-    }
-
-    case 'bg': {
-      const maxPixels = (isMobile ? 12 : 40) * 1_000_000;
-      const maxBytes = (isMobile ? 20 : 50) * BYTES_PER_MB;
-      if (pixels > maxPixels) {
-        warnings.push({
-          code: 'BG_MEGAPIXELS',
-          message: `High-resolution image (> ${isMobile ? '12 MP' : '40 MP'}) may require scaling on this device.`,
-        });
-      }
-      if (totalBytes > maxBytes) {
-        warnings.push({
-          code: 'BG_SIZE',
-          message: `Large image file (> ${isMobile ? '20 MB' : '50 MB'}) may pressure browser memory.`,
-        });
-      }
-      if (isMobile && (maxEdge > MOBILE_EDIT_MAX_EDGE_PX || pixels > IOS_MAX_CANVAS_PIXELS)) {
-        shouldClampCanvasEdge = true;
-        clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
-      }
-      break;
-    }
-
-    case 'gif': {
-      const maxBytes = (isMobile ? 50 : 200) * BYTES_PER_MB;
-      const maxSeconds = isMobile ? 10 : 20;
-      const maxFrames = isMobile ? 120 : 250;
-      const clipSeconds = input.clipDurationSeconds ?? 0;
-      const frameCount = input.frameCount ?? 0;
-      if (totalBytes > maxBytes) {
-        warnings.push({
-          code: 'GIF_VIDEO_SIZE',
-          message: `Large video file (> ${isMobile ? '50 MB' : '200 MB'}) may pressure browser memory on this device.`,
-        });
-      }
-      if (clipSeconds > maxSeconds) {
-        warnings.push({
-          code: 'GIF_CLIP_DURATION',
-          message: `Trimmed clip exceeds ${maxSeconds}s; shorter clips produce much smaller GIFs and encode faster.`,
-        });
-      }
-      if (frameCount > maxFrames) {
-        warnings.push({
-          code: 'GIF_FRAME_COUNT',
-          message: `Clip exceeds ${maxFrames} frames; lower FPS or trim shorter to keep GIF size and RAM safe.`,
-        });
-      }
-      break;
-    }
-
-    case 'video': {
-      const maxBytes = (isMobile ? 100 : 500) * BYTES_PER_MB;
-      const maxDurationSec = isMobile ? 60 : 300;
-      if (totalBytes > maxBytes) {
-        warnings.push({
-          code: 'VIDEO_SIZE',
-          message: `Large video file (> ${isMobile ? '100 MB' : '500 MB'}) may be slow or pressure memory on this device.`,
-        });
-      }
-      if (durationSeconds > maxDurationSec) {
-        warnings.push({
-          code: 'VIDEO_DURATION',
-          message: `Trimmed clip exceeds ${isMobile ? '60 seconds' : '5 minutes'}; local encoding may take a moment.`,
-        });
-      }
-      break;
-    }
-
-    case 'lock': {
-      const maxBytes = (isMobile ? 50 : 200) * BYTES_PER_MB;
-      if (totalBytes > maxBytes) {
-        warnings.push({
-          code: 'LOCK_FILE_SIZE',
-          message: `Large encrypted file (> ${isMobile ? '50 MB' : '200 MB'}) may require substantial memory on this device.`,
-        });
-      }
-      if ((input.plaintextBytes ?? 0) > LOCK_FRAGMENT_MAX_BYTES) {
-        useArmoredTextBlock = true;
-      }
-      break;
-    }
   }
+
+  const useArmoredTextBlock =
+    policy.armoredFragmentLimitBytes !== undefined &&
+    (input.plaintextBytes ?? 0) > policy.armoredFragmentLimitBytes;
 
   return {
     softWarnings: warnings,

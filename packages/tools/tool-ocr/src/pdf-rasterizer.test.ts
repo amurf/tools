@@ -1,32 +1,37 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 
-const destroyMock = vi.fn(async () => {});
-const cleanupMock = vi.fn();
+const releasePageSpy = vi.fn();
+
+const forEachSpy = vi.fn(
+  async (
+    _bytes: Uint8Array,
+    pageNumbers: readonly number[],
+    _options: unknown,
+    onPage: (
+      pageNumber: number,
+      canvas: HTMLCanvasElement,
+      index: number,
+      total: number,
+      releasePage: () => void,
+    ) => Promise<void>,
+  ) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 20;
+    canvas.height = 20;
+    await onPage(pageNumbers[0] ?? 1, canvas, 0, pageNumbers.length, releasePageSpy);
+  },
+);
 
 vi.mock('@suite/engine-pdf', () => ({
-  computePdfRasterScale: () => 1,
-  computePdfThumbnailScale: () => 1,
-  createEphemeralPdfSession: async () => ({
-    openDocument: () => ({
-      promise: Promise.resolve({
-        numPages: 1,
-        getPage: async () => ({
-          getViewport: () => ({ width: 20, height: 20 }),
-          render: () => ({ promise: Promise.resolve() }),
-          cleanup: cleanupMock,
-        }),
-      }),
-    }),
-    destroy: destroyMock,
-  }),
+  forEachPdfPageRasterized: forEachSpy,
 }));
 
 import { rasterizePdfPagesSequentially } from './pdf-rasterizer.ts';
 
 describe('pdf-rasterizer', () => {
-  it('propagates onPage OCR errors without misclassifying them as invalid PDF errors', async () => {
-    destroyMock.mockClear();
-    cleanupMock.mockClear();
+  it('releases the PDF canvas before OCR runs and propagates onPage errors verbatim', async () => {
+    forEachSpy.mockClear();
+    releasePageSpy.mockClear();
 
     const origGetContext = Object.getOwnPropertyDescriptor(
       HTMLCanvasElement.prototype,
@@ -61,13 +66,13 @@ describe('pdf-rasterizer', () => {
             grayscaleContrast: false,
           },
           async () => {
+            expect(releasePageSpy).toHaveBeenCalledTimes(1);
             throw workerBoom;
           },
         ),
       ).rejects.toBe(workerBoom);
 
-      expect(cleanupMock).toHaveBeenCalledTimes(1);
-      expect(destroyMock).toHaveBeenCalledTimes(1);
+      expect(forEachSpy).toHaveBeenCalledTimes(1);
     } finally {
       if (origGetContext) {
         Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);

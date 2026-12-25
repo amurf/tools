@@ -7,12 +7,10 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@cantoo/pdf-lib": "^2.11.1",
     "@suite/core": "workspace:*",
     "@suite/engine-pdf": "workspace:*",
     "@suite/ui": "workspace:*",
-    "client-zip": "^2.6.0",
-    "pdfjs-dist": "^6.5.438"
+    "client-zip": "^2.6.0"
   },
   "peerDependencies": {
     "vue": "^3.5.48"

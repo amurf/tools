@@ -191,19 +191,12 @@ async function encodeCanvasToJpegBytes(
   canvas: HTMLCanvasElement,
   qualityPercent: number,
 ): Promise<Uint8Array> {
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (result) => {
-        if (result) resolve(result);
-        else reject(new Error('Browser failed to encode JPEG image.'));
-      },
-      'image/jpeg',
-      Math.max(0.05, Math.min(0.98, qualityPercent / 100)),
-    );
+  const { encodeCanvasToCleanImage } = await import('@suite/engine-image');
+  const encoded = await encodeCanvasToCleanImage(canvas, {
+    format: 'jpeg',
+    quality: Math.max(5, Math.min(98, qualityPercent)),
   });
-  const raw = new Uint8Array(await blob.arrayBuffer());
-  const { stripJpegMetadata } = await import('@suite/engine-image');
-  return stripJpegMetadata(raw);
+  return encoded.bytes;
 }
 
 export interface PassportExportArtifact {

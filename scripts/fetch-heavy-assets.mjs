@@ -11,10 +11,11 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HEAVY_ASSET_MAX_SINGLE_BYTES } from '../packages/core/src/index.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 
-export const MAX_HEAVY_ASSET_BYTES = 15 * 1024 * 1024; // 15 MB raw hard ceiling (ADR-0004)
+export const MAX_HEAVY_ASSET_BYTES = HEAVY_ASSET_MAX_SINGLE_BYTES;
 export const DEFAULT_MANIFEST_PATH = path.join(repoRoot, 'scripts', 'heavy-assets.manifest.json');
 export const DEFAULT_CACHE_DIR = path.join(repoRoot, '.cache', 'heavy-assets');
 export const DEFAULT_OUTPUT_DIR = path.join(repoRoot, 'apps', 'web', 'public', 'assets');

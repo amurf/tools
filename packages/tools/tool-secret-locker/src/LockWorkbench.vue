@@ -43,7 +43,7 @@ import { generateMemorablePassphrase } from './passphrase.ts';
 const tool = getToolById('lock');
 const session = useToolSession();
 const kdfRunner = createArgon2KeyRunner();
-session.onCleanup(() => kdfRunner.dispose());
+session.manageWorker(kdfRunner);
 
 const targetOptions: readonly SegmentedOption[] = [
   { value: 'text', label: 'Text' },
@@ -384,7 +384,6 @@ function handleUnlockInputChange(event: Event): void {
 }
 
 function handleClearWipe(): void {
-  kdfRunner.cancel();
   busy.value = false;
   plaintext.value = '';
   passphrase.value = '';
@@ -402,8 +401,7 @@ function handleClearWipe(): void {
   errorCode.value = '';
   showRetryKdf.value = false;
   showDiagnostics.value = false;
-  session.urls.revokeAll();
-  session.markClean();
+  session.reset();
 
   if (typeof window !== 'undefined' && window.location.hash) {
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
@@ -527,7 +525,7 @@ onMounted(() => {
     window.addEventListener('paste', handleGlobalPaste);
     window.addEventListener('dragover', handleGlobalDragOver);
     window.addEventListener('drop', handleGlobalDrop);
-    session.onCleanup(() => {
+    session.onDispose(() => {
       window.removeEventListener('hashchange', applyHashPayload);
       window.removeEventListener('paste', handleGlobalPaste);
       window.removeEventListener('dragover', handleGlobalDragOver);

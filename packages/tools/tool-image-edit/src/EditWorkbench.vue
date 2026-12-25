@@ -50,8 +50,11 @@ import {
   type NormalizedPoint,
   type NormalizedRect,
 } from './editor-engine.ts';
-import { inspectImageMetadata, type InspectedMetadata } from './exif-inspector.ts';
-import { stripImageMetadataLossless } from './metadata-stripper.ts';
+import {
+  EMPTY_INSPECTED_METADATA,
+  inspectImageMetadata,
+  type InspectedMetadata,
+} from './exif-inspector.ts';
 
 const tool = getToolById('edit');
 const session = useToolSession();
@@ -522,9 +525,13 @@ async function handleFilesPicked(files: File[]): Promise<void> {
 
   inspecting.value = true;
   try {
-    metadata.value = await inspectImageMetadata(file);
+    const [inspected] = await Promise.all([
+      inspectImageMetadata(file),
+      import('@suite/engine-image').catch(() => undefined),
+    ]);
+    metadata.value = inspected;
   } catch {
-    metadata.value = { hasMetadata: false, hasGps: false, orientation: null, entries: [] };
+    metadata.value = EMPTY_INSPECTED_METADATA;
   } finally {
     inspecting.value = false;
   }
@@ -547,17 +554,12 @@ async function renderCanvasToBlob(format: 'png' | 'jpeg'): Promise<Blob> {
     throw new Error('Canvas is empty.');
   }
   try {
-    const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (blob) => {
-          if (blob) resolve(blob);
-          else reject(new Error('Canvas export failed.'));
-        },
-        mime,
-        format === 'jpeg' ? 0.92 : undefined,
-      );
+    const { encodeCanvasToCleanImage } = await import('@suite/engine-image');
+    const encoded = await encodeCanvasToCleanImage(canvas, {
+      format,
+      quality: 92,
     });
+    return encoded.blob;
   } finally {
     draftCropRect.value = savedDraftCrop;
     redrawCanvas();
@@ -605,12 +607,7 @@ async function handleExport(): Promise<void> {
     if (!hasVisualEdits.value && losslessBypassAllowed.value) {
       let currentMeta = metadata.value;
       if (isSourceJpeg.value && (inspecting.value || currentMeta === null)) {
-        currentMeta = await inspectImageMetadata(file).catch(() => ({
-          hasMetadata: false,
-          hasGps: false,
-          orientation: null,
-          entries: [],
-        }));
+        currentMeta = await inspectImageMetadata(file).catch(() => EMPTY_INSPECTED_METADATA);
         metadata.value = currentMeta;
       }
 
@@ -637,7 +634,10 @@ async function handleExport(): Promise<void> {
       }
 
       // Zero visual edits (<= 50 MB) and upright pixels: bypass Canvas and strip metadata losslessly!
-      const raw = new Uint8Array(await file.arrayBuffer());
+      const [{ stripImageMetadataLossless }, raw] = await Promise.all([
+        import('@suite/engine-image'),
+        file.arrayBuffer().then((buf) => new Uint8Array(buf)),
+      ]);
       const stripped = stripImageMetadataLossless(raw);
       const mime = file.type || 'application/octet-stream';
       const blob = new Blob([toExactArrayBuffer(stripped.bytes)], { type: mime });

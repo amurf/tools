@@ -29,4 +29,13 @@ export {
   useKeyboardShortcuts,
   type ShortcutDefinition,
 } from './composables/useKeyboardShortcuts.ts';
+export {
+  useHeavyAssets,
+  type UseHeavyAssetsController,
+  type UseHeavyAssetsOptions,
+} from './composables/useHeavyAssets.ts';
 export { useToolSession } from './composables/useToolSession.ts';
+export {
+  useWindowFileIntake,
+  type UseWindowFileIntakeOptions,
+} from './composables/useWindowFileIntake.ts';

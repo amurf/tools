@@ -1,4 +1,4 @@
-import { toExactArrayBuffer, type QuarterTurnDegrees } from '@suite/core';
+import type { QuarterTurnDegrees } from '@suite/core';
 import type { OverlapStripInput } from './overlap-detector.ts';
 import {
   PAPER_DIMENSIONS_PT,
@@ -325,8 +325,7 @@ export async function exportStitchedImage(
   format: 'png' | 'jpeg',
   qualityPercent = 92,
 ): Promise<ExportedStitchImage> {
-  const { releaseCanvas, stripJpegMetadata, stripPngMetadata } =
-    await import('@suite/engine-image');
+  const { encodeCanvasToCleanImage, releaseCanvas } = await import('@suite/engine-image');
   const canvas = document.createElement('canvas');
   try {
     const plan = renderStitchedCanvas(canvas, items, imagesById, {
@@ -339,24 +338,13 @@ export async function exportStitchedImage(
     }
 
     const mime: 'image/png' | 'image/jpeg' = format === 'jpeg' ? 'image/jpeg' : 'image/png';
-    const clampedQuality = Math.max(0.4, Math.min(1, qualityPercent / 100));
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => {
-          if (result) resolve(result);
-          else reject(new Error('Could not encode stitched canvas image.'));
-        },
-        mime,
-        format === 'jpeg' ? clampedQuality : undefined,
-      );
+    const encoded = await encodeCanvasToCleanImage(canvas, {
+      format,
+      quality: Math.max(40, Math.min(100, qualityPercent)),
     });
-    const rawBytes = new Uint8Array(await blob.arrayBuffer());
-    const bytes = format === 'jpeg' ? stripJpegMetadata(rawBytes) : stripPngMetadata(rawBytes);
-    const cleanBlob =
-      bytes === rawBytes ? blob : new Blob([toExactArrayBuffer(bytes)], { type: mime });
     return {
-      blob: cleanBlob,
-      bytes,
+      blob: encoded.blob,
+      bytes: encoded.bytes,
       width: plan.width,
       height: plan.height,
       mime,

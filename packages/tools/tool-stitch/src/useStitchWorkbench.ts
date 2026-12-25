@@ -1,13 +1,4 @@
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  watch,
-  type Ref,
-} from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -21,10 +12,10 @@ import {
   type GuardrailWarning,
 } from '@suite/core';
 import {
-  isEditableTarget,
   isPrimaryModifier,
   useKeyboardShortcuts,
   useToolSession,
+  useWindowFileIntake,
   type ShortcutDisplayItem,
 } from '@suite/ui';
 import { createOverlapDetectorRunner } from './overlap-detector.ts';
@@ -73,7 +64,7 @@ export function useStitchWorkbench(
 ) {
   const tool = getToolById('stitch');
   const session = useToolSession();
-  const overlapRunner = createOverlapDetectorRunner();
+  const overlapRunner = session.manageWorker(createOverlapDetectorRunner());
 
   const items = ref<StitchLoadedItem[]>([]);
   const imagesById = shallowRef<Map<string, HTMLImageElement>>(new Map());
@@ -534,12 +525,10 @@ export function useStitchWorkbench(
   }
 
   function handleWipe(): void {
-    overlapRunner.cancel();
     if (previewCanvasRef.value) {
       releaseCanvas(previewCanvasRef.value);
     }
     clearLastExport();
-    session.urls.revokeAll();
     items.value = [];
     imagesById.value = new Map();
     seamTrims.value = [];
@@ -552,19 +541,17 @@ export function useStitchWorkbench(
     showShortcuts.value = false;
     processing.value = false;
     detectingOverlap.value = false;
-    session.markClean();
+    session.reset();
   }
 
-  function onStagePaste(event: ClipboardEvent): void {
-    if (items.value.length === 0 || processing.value || isEditableTarget(event.target)) return;
-    const files = event.clipboardData?.files;
-    if (files && files.length > 0) {
-      void handleFilesPicked(Array.from(files));
-    }
-  }
+  useWindowFileIntake({
+    canPaste: () => items.value.length > 0 && !processing.value,
+    onPasteFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+  });
 
-  session.onCleanup(() => {
-    overlapRunner.dispose();
+  session.onDispose(() => {
     if (previewCanvasRef.value) {
       releaseCanvas(previewCanvasRef.value);
     }
@@ -671,21 +658,8 @@ export function useStitchWorkbench(
     },
   ]);
 
-  onMounted(() => {
-    if (typeof window !== 'undefined') {
-      window.addEventListener('paste', onStagePaste);
-    }
-  });
-
   onBeforeUnmount(() => {
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('paste', onStagePaste);
-    }
     if (copiedResetTimer !== null) clearTimeout(copiedResetTimer);
-    overlapRunner.dispose();
-    if (previewCanvasRef.value) {
-      releaseCanvas(previewCanvasRef.value);
-    }
   });
 
   return {

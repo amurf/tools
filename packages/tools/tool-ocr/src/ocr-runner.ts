@@ -89,7 +89,7 @@ function classifyOcrWorkerError(error: unknown): OcrEngineError {
 
   const rawMessage = error instanceof Error ? error.message : String(error);
   if (
-    /HEAVY_ASSET_UNAVAILABLE|failed to fetch|failed to load|networkerror|instantiate|worker failed/i.test(
+    /HEAVY_ASSET_UNAVAILABLE|OFFLINE_UNCACHED|INVALID_ASSET_URL|failed to fetch|failed to load|networkerror|instantiate|worker failed/i.test(
       rawMessage,
     )
   ) {

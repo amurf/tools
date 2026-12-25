@@ -1,36 +1,24 @@
-import {
-  computed,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  useId,
-  watch,
-  type ShallowRef,
-} from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, useId, watch, type ShallowRef } from 'vue';
 import {
   copyTextToClipboard,
   detectDeviceProfile,
-  ensureHeavyAssetsCached,
   evaluateGuardrails,
   formatByteSize,
   getToolById,
-  HeavyAssetLoadError,
-  isHeavyAssetSetCached,
   loadHtmlImage,
   rotateClockwise90,
   rotateNormalizedBox90,
   type GuardrailWarning,
-  type HeavyAssetLoadState,
   type NormalizedBox,
   type QuarterTurnDegrees,
 } from '@suite/core';
 import {
   hasNonEmptySelection,
-  isEditableTarget,
   isPrimaryModifier,
+  useHeavyAssets,
   useKeyboardShortcuts,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -93,10 +81,12 @@ export function useOcrWorkbench(
   const advancedPanelId = useId();
 
   const heavyAssetDescriptors = getOcrHeavyAssetDescriptors();
-  const heavyAssetState = ref<HeavyAssetLoadState>('idle');
-  const heavyAssetProgress = ref<number | null>(null);
-  const heavyAssetError = ref('');
-  let heavyAssetAbort: AbortController | null = null;
+  const heavyAssetCtrl = useHeavyAssets(heavyAssetDescriptors, {
+    fallbackErrorMessage: 'Could not download the English OCR engine and language data.',
+  });
+  const heavyAssetState = heavyAssetCtrl.state;
+  const heavyAssetProgress = heavyAssetCtrl.progress;
+  const heavyAssetError = heavyAssetCtrl.errorMessage;
 
   type SourceKind = 'image' | 'pdf';
   const sourceKind = ref<SourceKind | null>(null);
@@ -140,7 +130,7 @@ export function useOcrWorkbench(
   const showDiagnostics = ref(false);
   const toastMessage = ref('');
 
-  const ocrRunner = createOcrRunner();
+  const ocrRunner = session.manageWorker(createOcrRunner());
   let activeAbort: AbortController | null = null;
   let previewAbort: AbortController | null = null;
   let previewLoadSeq = 0;
@@ -232,86 +222,21 @@ export function useOcrWorkbench(
     refreshDownloadArtifact(formatted);
   }
 
-  async function refreshHeavyAssetCacheStatus(): Promise<boolean> {
-    try {
-      const cached = await isHeavyAssetSetCached(heavyAssetDescriptors);
-      if (cached) {
-        heavyAssetState.value = 'ready';
-        heavyAssetError.value = '';
-        return true;
-      }
-      const offline = typeof navigator !== 'undefined' && !navigator.onLine;
-      heavyAssetState.value = offline ? 'offline-uncached' : 'idle';
-      return false;
-    } catch {
-      heavyAssetState.value = 'idle';
-      return false;
-    }
-  }
-
-  async function ensureOcrAssetsReady(
-    options: { readonly forceRefresh?: boolean } = {},
-  ): Promise<boolean> {
-    if (!options.forceRefresh && heavyAssetState.value === 'ready') return true;
-    if (heavyAssetState.value === 'downloading') return false;
-
-    heavyAssetAbort?.abort();
-    heavyAssetAbort = new AbortController();
-    heavyAssetState.value = 'downloading';
-    heavyAssetProgress.value = 0;
-    heavyAssetError.value = '';
-    errorMessage.value = '';
-
-    try {
-      await ensureHeavyAssetsCached(heavyAssetDescriptors, {
-        signal: heavyAssetAbort.signal,
-        forceRefresh: options.forceRefresh,
-        onProgress: (p) => {
-          heavyAssetProgress.value = Math.round(p.ratio * 100);
-        },
-      });
-      heavyAssetState.value = 'ready';
-      heavyAssetProgress.value = null;
-      return true;
-    } catch (error: unknown) {
-      heavyAssetProgress.value = null;
-      if (error instanceof HeavyAssetLoadError) {
-        if (error.code === 'ABORTED') {
-          heavyAssetState.value = 'idle';
-          return false;
-        }
-        if (error.code === 'OFFLINE_UNCACHED') {
-          heavyAssetState.value = 'offline-uncached';
-          return false;
-        }
-        heavyAssetState.value = 'error';
-        heavyAssetError.value = error.message;
-        return false;
-      }
-      heavyAssetState.value = 'error';
-      heavyAssetError.value = 'Could not download the English OCR engine and language data.';
-      return false;
-    } finally {
-      heavyAssetAbort = null;
-    }
-  }
-
   function handleCancelAssetDownload(): void {
-    heavyAssetAbort?.abort();
-    heavyAssetAbort = null;
-    heavyAssetState.value = 'idle';
-    heavyAssetProgress.value = null;
+    heavyAssetCtrl.cancel();
   }
 
   async function handleDownloadAssetsAndRun(): Promise<void> {
-    const ready = await ensureOcrAssetsReady();
+    errorMessage.value = '';
+    const ready = await heavyAssetCtrl.download();
     if (ready && hasActiveFile.value && !blockedByGuardrail.value) {
       await runOcr();
     }
   }
 
   async function handleRetryAssetsAndRun(): Promise<void> {
-    const ready = await ensureOcrAssetsReady({ forceRefresh: true });
+    errorMessage.value = '';
+    const ready = await heavyAssetCtrl.download({ forceRefresh: true });
     if (ready && hasActiveFile.value && !blockedByGuardrail.value) {
       await runOcr();
     }
@@ -354,9 +279,10 @@ export function useOcrWorkbench(
     }
 
     if (heavyAssetState.value !== 'ready') {
-      const cached = await refreshHeavyAssetCacheStatus();
+      const cached = await heavyAssetCtrl.checkCache();
       if (!cached) {
-        const ok = await ensureOcrAssetsReady();
+        errorMessage.value = '';
+        const ok = await heavyAssetCtrl.download();
         if (!ok) return;
       }
     }
@@ -471,8 +397,11 @@ export function useOcrWorkbench(
         errorCode.value = error.code;
         if (error.code === 'HEAVY_ASSET_UNAVAILABLE') {
           const offline = typeof navigator !== 'undefined' && !navigator.onLine;
-          heavyAssetState.value = offline ? 'offline-uncached' : 'error';
-          heavyAssetError.value = error.message;
+          if (offline) {
+            heavyAssetCtrl.markOfflineUncached(error.message);
+          } else {
+            heavyAssetCtrl.markError(error.message);
+          }
         } else {
           errorMessage.value = error.message;
           showDiagnostics.value = error.code === 'PROCESSING_FAILED';
@@ -553,7 +482,7 @@ export function useOcrWorkbench(
 
         const hasWarning = updateGuardrails();
         const assetsReady =
-          heavyAssetState.value === 'ready' ? true : await refreshHeavyAssetCacheStatus();
+          heavyAssetState.value === 'ready' ? true : await heavyAssetCtrl.checkCache();
         if (myPickSeq !== pickSeq) return;
         if (!hasWarning && assetsReady) {
           await runOcr();
@@ -590,7 +519,7 @@ export function useOcrWorkbench(
 
       const hasWarning = updateGuardrails();
       const assetsReady =
-        heavyAssetState.value === 'ready' ? true : await refreshHeavyAssetCacheStatus();
+        heavyAssetState.value === 'ready' ? true : await heavyAssetCtrl.checkCache();
       if (isAborted(signal) || myPickSeq !== pickSeq) return;
       if (!hasWarning && assetsReady) {
         await runOcr();
@@ -665,9 +594,7 @@ export function useOcrWorkbench(
     activeAbort = null;
     previewAbort?.abort();
     previewAbort = null;
-    heavyAssetAbort?.abort();
-    heavyAssetAbort = null;
-    ocrRunner.cancel();
+    heavyAssetCtrl.cancel();
     processing.value = false;
     processingProgress.value = null;
     sourceKind.value = null;
@@ -694,49 +621,21 @@ export function useOcrWorkbench(
     mobileInspectorOpen.value = false;
     revokePreviewUrl();
     revokeDownloadUrl();
-    session.urls.revokeAll();
-    session.markClean();
+    session.reset();
   }
 
-  function handleWindowPaste(event: ClipboardEvent): void {
-    if (!hasActiveFile.value || processing.value || isEditableTarget(event.target)) return;
-    const files = event.clipboardData?.files;
-    if (files && files.length > 0) {
+  useWindowFileIntake({
+    preventDropNavigation: () => hasActiveFile.value,
+    canDropFiles: () => !processing.value,
+    onDropFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+    canPaste: () => hasActiveFile.value && !processing.value,
+    onPasteFiles: (files) => {
       const first = files[0];
-      if (first) {
-        event.preventDefault();
-        void handleFilesPicked([first]);
-        return;
-      }
-    }
-    const items = event.clipboardData?.items;
-    if (!items) return;
-    for (const item of Array.from(items)) {
-      if (item.kind === 'file' && item.type.startsWith('image/')) {
-        const pasted = item.getAsFile();
-        if (pasted) {
-          event.preventDefault();
-          void handleFilesPicked([pasted]);
-          return;
-        }
-      }
-    }
-  }
-
-  function handleStage2DragOver(event: DragEvent): void {
-    if (!hasActiveFile.value) return;
-    event.preventDefault();
-  }
-
-  function handleStage2Drop(event: DragEvent): void {
-    if (!hasActiveFile.value) return;
-    event.preventDefault();
-    if (processing.value) return;
-    const dropped = event.dataTransfer?.files;
-    if (dropped && dropped.length > 0) {
-      void handleFilesPicked(Array.from(dropped));
-    }
-  }
+      if (first) void handleFilesPicked([first]);
+    },
+  });
 
   watch(unwrapParagraphs, () => {
     if (hasRunOcr.value && ocrPages.value.length > 0) {
@@ -763,30 +662,13 @@ export function useOcrWorkbench(
     }
   });
 
-  onMounted(() => {
-    void refreshHeavyAssetCacheStatus();
-    if (typeof window !== 'undefined') {
-      window.addEventListener('paste', handleWindowPaste);
-      window.addEventListener('dragover', handleStage2DragOver);
-      window.addEventListener('drop', handleStage2Drop);
-    }
-  });
-
   onBeforeUnmount(() => {
     pickSeq += 1;
     previewLoadSeq += 1;
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('paste', handleWindowPaste);
-      window.removeEventListener('dragover', handleStage2DragOver);
-      window.removeEventListener('drop', handleStage2Drop);
-    }
     activeAbort?.abort();
     activeAbort = null;
     previewAbort?.abort();
     previewAbort = null;
-    heavyAssetAbort?.abort();
-    heavyAssetAbort = null;
-    ocrRunner.dispose();
     revokePreviewUrl();
     revokeDownloadUrl();
   });

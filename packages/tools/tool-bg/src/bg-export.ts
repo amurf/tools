@@ -2,7 +2,6 @@ import {
   IOS_MAX_CANVAS_PIXELS,
   MOBILE_EDIT_MAX_EDGE_PX,
   loadHtmlImage,
-  toExactArrayBuffer,
   type DeviceProfile,
 } from '@suite/core';
 import type { BgOutputFormat, CompositedCutout } from './matte-math.ts';
@@ -162,7 +161,6 @@ export async function renderCutoutToBlob(
     }
   }
 
-  const mime = options.format === 'jpeg' ? 'image/jpeg' : 'image/png';
   const createCanvas = options.createCanvas ?? (() => document.createElement('canvas'));
   const canvas = createCanvas();
 
@@ -178,38 +176,17 @@ export async function renderCutoutToBlob(
     imageData.data.set(cutout.rgba);
     ctx.putImageData(imageData, 0, 0);
 
-    const qualityNorm =
-      options.format === 'jpeg' ? Math.max(0.2, Math.min(1, options.quality / 100)) : undefined;
-
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => {
-          if (result) {
-            resolve(result);
-          } else {
-            reject(new Error(`Browser failed to encode ${options.format.toUpperCase()} cutout.`));
-          }
-        },
-        mime,
-        qualityNorm,
-      );
+    const { encodeCanvasToCleanImage } = await import('@suite/engine-image');
+    const encoded = await encodeCanvasToCleanImage(canvas, {
+      format: options.format,
+      quality: Math.max(20, Math.min(100, options.quality)),
     });
-
-    const { stripJpegMetadata, stripPngMetadata } = await import('@suite/engine-image');
-    const rawBytes = new Uint8Array(await blob.arrayBuffer());
-    const cleanBytes =
-      options.format === 'png' ? stripPngMetadata(rawBytes) : stripJpegMetadata(rawBytes);
-    const resolvedMime = blob.type || mime;
-    const cleanBlob =
-      cleanBytes === rawBytes
-        ? blob
-        : new Blob([toExactArrayBuffer(cleanBytes)], { type: resolvedMime });
     return {
-      blob: cleanBlob,
-      bytes: cleanBytes,
-      mime: resolvedMime,
-      width: cutout.width,
-      height: cutout.height,
+      blob: encoded.blob,
+      bytes: encoded.bytes,
+      mime: encoded.mime,
+      width: encoded.width,
+      height: encoded.height,
     };
   } finally {
     canvas.width = 0;

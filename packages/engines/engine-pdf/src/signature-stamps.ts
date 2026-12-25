@@ -1,15 +1,14 @@
-import type { PDFDocument as PdfLibDocument } from '@cantoo/pdf-lib';
-import { loadHtmlImage, type NormalizedBox } from '@suite/core';
+import { loadHtmlImage, releaseCanvas, type NormalizedBox } from '@suite/core';
 import { getPageGeometryFromPdfLibPage, type PdfPageGeometry } from './geometry.ts';
 import {
-  PDF_MOBILE_MAX_RASTER_PIXELS,
-  computePdfPreviewScale,
   computePdfRasterScale,
   createEphemeralPdfSession,
+  renderPdfPageToBlob,
 } from './pdfjs-runner.ts';
 import {
   detectPdfSignatures,
   loadPdfLib,
+  loadUnencryptedPdfDocument,
   stampImageOnPdfPage,
   stampTextOnPdfPage,
   stripPdfMetadata,
@@ -110,17 +109,6 @@ export interface PdfDocumentInspection {
   readonly pageCount: number;
   readonly signatures: PdfSignatureDetectionResult;
   readonly pageGeometries: readonly PdfPageGeometry[];
-}
-
-export class PdfEncryptedError extends Error {
-  readonly code = 'PDF_ENCRYPTED' as const;
-
-  constructor(
-    message = 'This PDF is password-protected or encrypted. Remove encryption before signing it locally.',
-  ) {
-    super(message);
-    this.name = 'PdfEncryptedError';
-  }
 }
 
 const MONTH_SHORT_NAMES = [
@@ -463,25 +451,6 @@ export async function reencodeSignatureImageToCleanPng(
   }
 }
 
-async function loadUnencryptedPdfDocument(bytes: Uint8Array): Promise<PdfLibDocument> {
-  const { PDFDocument } = await loadPdfLib();
-  let doc: PdfLibDocument;
-  try {
-    doc = await PDFDocument.load(bytes, { ignoreEncryption: false, updateMetadata: false });
-  } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (/encrypt|password/i.test(msg)) {
-      throw new PdfEncryptedError();
-    }
-    throw error;
-  }
-
-  if (doc.isEncrypted || doc.context.trailerInfo.Encrypt !== undefined) {
-    throw new PdfEncryptedError();
-  }
-  return doc;
-}
-
 /**
  * Inspects a PDF for encryption, page count, CropBox+/Rotate geometries, and existing
  * cryptographic signatures (`/Sig` or `/ByteRange`). Throws `PdfEncryptedError` on encrypted PDFs.
@@ -498,47 +467,20 @@ export async function inspectPdfDocument(bytes: Uint8Array): Promise<PdfDocument
 }
 
 /**
- * Renders a single PDF page to a PNG preview Blob via an ephemeral `pdfjs-dist` worker.
+ * Renders a single 0-based PDF page to a `#ffffff`-backed PNG preview Blob via an ephemeral
+ * `pdfjs-dist` worker.
  */
 export async function renderSinglePdfPagePreview(
   pdfBytes: Uint8Array,
   pageIndex: number,
   options: { readonly maxWidthPx?: number; readonly signal?: AbortSignal } = {},
 ): Promise<{ readonly blob: Blob; readonly width: number; readonly height: number } | null> {
-  const maxWidthPx = options.maxWidthPx ?? 1120;
-  const session = await createEphemeralPdfSession(options.signal);
-  try {
-    const pdf = await session.openDocument(pdfBytes).promise;
-    const page = await pdf.getPage(pageIndex + 1);
-    const baseVp = page.getViewport({ scale: 1 });
-    const scale = computePdfPreviewScale(
-      baseVp.width,
-      baseVp.height,
-      maxWidthPx,
-      PDF_MOBILE_MAX_RASTER_PIXELS,
-    );
-    const viewport = page.getViewport({ scale });
-
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(viewport.width));
-    canvas.height = Math.max(1, Math.round(viewport.height));
-    try {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
-      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), 'image/png'),
-      );
-      if (!blob) return null;
-      return { blob, width: canvas.width, height: canvas.height };
-    } finally {
-      canvas.width = 0;
-      canvas.height = 0;
-      page.cleanup();
-    }
-  } finally {
-    await session.destroy();
-  }
+  return renderPdfPageToBlob(pdfBytes, pageIndex + 1, {
+    maxWidthPx: options.maxWidthPx ?? 1120,
+    background: '#ffffff',
+    mime: 'image/png',
+    signal: options.signal,
+  });
 }
 
 async function createBrowserStampedPageRasterizer(
@@ -566,7 +508,9 @@ async function createBrowserStampedPageRasterizer(
       if (!ctx) {
         throw new Error('Canvas 2D unavailable for PDF page flattening.');
       }
-      await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' }).promise;
       const bytes = await canvasToPngBytes(canvas);
       return {
         bytes,
@@ -575,8 +519,7 @@ async function createBrowserStampedPageRasterizer(
         heightPt: baseVp.height,
       };
     } finally {
-      canvas.width = 0;
-      canvas.height = 0;
+      releaseCanvas(canvas);
       page.cleanup();
     }
   };

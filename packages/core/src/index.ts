@@ -11,6 +11,22 @@ export {
   type QuarterTurnDegrees,
 } from './bytes.ts';
 
+export {
+  OVERLAY_HANDLE_TOUCH_SIZE_CSS_PX,
+  clampOverlayRect,
+  drawOverlaySelectionHandles,
+  hitTestOverlayRects,
+  moveOverlayRect,
+  resizeOverlayRect,
+  type OverlayBoxBounds,
+  type OverlayHitResult,
+  type OverlayHitTarget,
+  type OverlayPoint,
+  type OverlayRectItem,
+  type OverlayViewportSize,
+  type ResizeOverlayRectOptions,
+} from './overlay-geometry.ts';
+
 export { parsePageRange, type PageRangeResult, type ParsePageRangeOptions } from './page-range.ts';
 
 export {
@@ -20,17 +36,17 @@ export {
   SUITE_SPONSORS_URL,
   SUITE_TAGLINE,
   SUITE_TOOLS,
+  SUITE_TOOL_CATEGORIES,
   SUITE_VERSION,
   getRouteTitle,
   getToolById,
+  groupToolsByCategory,
   type ToolCategoryGroup,
   type ToolCategoryId,
   type ToolCategoryMeta,
   type ToolId,
   type ToolMeta,
 } from './tools.ts';
-
-export { SUITE_TOOL_CATEGORIES, groupToolsByCategory } from './tool-categories.ts';
 
 export {
   buildDiagnosticsReport,
@@ -78,6 +94,7 @@ export {
   DISCARD_UNSAVED_PROMPT,
   createObjectUrlRegistry,
   createToolCleanupController,
+  type ManagedWorkerLike,
   type ObjectUrlRegistry,
   type ToolCleanupController,
   type ToolCleanupControllerOptions,
@@ -89,14 +106,13 @@ export {
   HEAVY_ASSET_MAX_SINGLE_BYTES,
   HEAVY_ASSET_THRESHOLD_BYTES,
   HeavyAssetLoadError,
-  createCacheableAssetResponse,
+  cacheValidatedAsset,
   ensureHeavyAssetsCached,
   getHeavyAssetsTotalBytes,
-  hasValidWasmMagic,
   isHeavyAssetSetCached,
-  isHtmlContentType,
-  isValidHeavyAssetPayload,
-  isWasmAssetUrl,
+  loadCachedAssetBytes,
+  type CacheValidatedAssetOptions,
+  type CacheValidatedAssetResult,
   type EnsureHeavyAssetsOptions,
   type EnsureHeavyAssetsResult,
   type HeavyAssetCacheCheckOptions,
@@ -104,4 +120,5 @@ export {
   type HeavyAssetLoadErrorCode,
   type HeavyAssetLoadState,
   type HeavyAssetProgress,
+  type LoadCachedAssetBytesOptions,
 } from './heavy-assets.ts';

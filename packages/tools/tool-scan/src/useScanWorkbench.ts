@@ -1,14 +1,4 @@
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  ref,
-  shallowRef,
-  useId,
-  watch,
-  type Ref,
-  type ShallowRef,
-} from 'vue';
+import { computed, nextTick, ref, shallowRef, useId, watch, type Ref, type ShallowRef } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -138,7 +128,7 @@ export function useScanWorkbench(refs?: {
   let cancelIntakeFlag = false;
   let previewRequestSeq = 0;
   let previewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  let workerRunner = createScanWorkerRunner();
+  const workerRunner = session.manageWorker(createScanWorkerRunner());
 
   const activeIndex = computed(() => pages.value.findIndex((p) => p.id === activePageId.value));
   const activePage = computed<ScanSessionPage | null>(() => {
@@ -661,8 +651,6 @@ export function useScanWorkbench(refs?: {
 
   function resetWorkbench(): void {
     cancelPendingWork();
-    workerRunner.dispose();
-    workerRunner = createScanWorkerRunner();
     pages.value = [];
     activePageId.value = '';
     viewMode.value = 'corners';
@@ -674,8 +662,7 @@ export function useScanWorkbench(refs?: {
     guardrailWarnings.value = [];
     guardrailAccepted.value = false;
     clearError();
-    session.urls.revokeAll();
-    session.markClean();
+    session.reset();
     toastMessage.value = 'Session cleared';
   }
 
@@ -782,14 +769,8 @@ export function useScanWorkbench(refs?: {
     },
   ]);
 
-  session.onCleanup(() => {
+  session.onDispose(() => {
     cancelPendingWork();
-    workerRunner.dispose();
-  });
-
-  onBeforeUnmount(() => {
-    cancelPendingWork();
-    workerRunner.dispose();
   });
 
   return {

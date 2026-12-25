@@ -1,3 +1,4 @@
+import { drawOverlaySelectionHandles } from '@suite/core';
 import type { SignatureInkColor } from '@suite/engine-pdf';
 import type { PlacedStamp } from './sign-types.ts';
 
@@ -64,55 +65,7 @@ export function drawSignStageCanvas(options: DrawSignStageOptions): void {
     }
 
     if (stamp.id === selectedStampId) {
-      ctx.save();
-      ctx.strokeStyle = '#18181b';
-      ctx.lineWidth = 1.75 * rectScale;
-      ctx.setLineDash([5 * rectScale, 4 * rectScale]);
-      ctx.strokeRect(sx, sy, sw, sh);
-      ctx.setLineDash([]);
-
-      const handleR = 11 * rectScale;
-
-      // Top-right delete handle (×)
-      const delX = sx + sw;
-      const delY = sy;
-      ctx.beginPath();
-      ctx.arc(delX, delY, handleR, 0, Math.PI * 2);
-      ctx.fillStyle = '#dc2626';
-      ctx.fill();
-      ctx.lineWidth = 2 * rectScale;
-      ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
-
-      const cross = 4 * rectScale;
-      ctx.beginPath();
-      ctx.moveTo(delX - cross, delY - cross);
-      ctx.lineTo(delX + cross, delY + cross);
-      ctx.moveTo(delX + cross, delY - cross);
-      ctx.lineTo(delX - cross, delY + cross);
-      ctx.stroke();
-
-      // Bottom-right resize handle (↘)
-      const resX = sx + sw;
-      const resY = sy + sh;
-      ctx.beginPath();
-      ctx.arc(resX, resY, handleR, 0, Math.PI * 2);
-      ctx.fillStyle = '#18181b';
-      ctx.fill();
-      ctx.lineWidth = 2 * rectScale;
-      ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
-
-      const arrow = 4 * rectScale;
-      ctx.beginPath();
-      ctx.moveTo(resX - arrow, resY - arrow);
-      ctx.lineTo(resX + arrow, resY + arrow);
-      ctx.moveTo(resX + arrow, resY - arrow * 0.2);
-      ctx.lineTo(resX + arrow, resY + arrow);
-      ctx.lineTo(resX - arrow * 0.2, resY + arrow);
-      ctx.stroke();
-
-      ctx.restore();
+      drawOverlaySelectionHandles(ctx, { x: sx, y: sy, width: sw, height: sh }, rectScale);
     }
   }
 }

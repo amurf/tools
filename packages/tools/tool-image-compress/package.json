@@ -7,10 +7,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@jsquash/jpeg": "^1.6.0",
-    "@jsquash/oxipng": "^2.3.0",
-    "@jsquash/webp": "^1.5.0",
     "@suite/core": "workspace:*",
+    "@suite/engine-image": "workspace:*",
     "@suite/ui": "workspace:*",
     "client-zip": "^2.6.0"
   },

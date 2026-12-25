@@ -1,24 +1,20 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
   detectDeviceProfile,
-  ensureHeavyAssetsCached,
   evaluateGuardrails,
   formatByteSize,
-  getHeavyAssetsTotalBytes,
   getToolById,
-  HeavyAssetLoadError,
-  isHeavyAssetSetCached,
   triggerBrowserDownload,
   type DeviceProfile,
   type GuardrailWarning,
   type HeavyAssetDescriptor,
-  type HeavyAssetLoadState,
 } from '@suite/core';
 import {
-  isEditableTarget,
   isPrimaryModifier,
+  useHeavyAssets,
   useKeyboardShortcuts,
   useToolSession,
+  useWindowFileIntake,
   type ShortcutDisplayItem,
 } from '@suite/ui';
 import { getBgHeavyAssetDescriptors } from './bg-assets.ts';
@@ -79,13 +75,16 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
   const tool = getToolById('bg');
   const device = detectDeviceProfile();
   const session = useToolSession();
-  const runner = options.inferenceRunner ?? createBgInferenceRunner();
+  const runner = session.manageWorker(options.inferenceRunner ?? createBgInferenceRunner());
 
-  const assetLoadState = ref<HeavyAssetLoadState>('idle');
-  const assetDownloadProgress = ref<number | null>(null);
-  const assetErrorMessage = ref('');
-  const heavyAssetTotalBytes = computed(() => getHeavyAssetsTotalBytes(heavyAssets));
-  let assetAbortCtrl: AbortController | null = null;
+  const heavyAssetCtrl = useHeavyAssets(heavyAssets, {
+    isOffline: isOfflineFn,
+    fallbackErrorMessage: 'Could not download background removal model. Connect and retry.',
+  });
+  const assetLoadState = heavyAssetCtrl.state;
+  const assetDownloadProgress = heavyAssetCtrl.progress;
+  const assetErrorMessage = heavyAssetCtrl.errorMessage;
+  const heavyAssetTotalBytes = heavyAssetCtrl.totalBytes;
 
   const sourceFile = shallowRef<File | null>(null);
   const originalUrl = ref('');
@@ -161,78 +160,19 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     toastMessage.value = message;
   }
 
-  async function checkInitialAssetCache(): Promise<void> {
-    try {
-      const cached = await isHeavyAssetSetCached(heavyAssets);
-      if (cached) {
-        assetLoadState.value = 'ready';
-      } else {
-        assetLoadState.value = isOfflineFn() ? 'offline-uncached' : 'idle';
-      }
-    } catch {
-      assetLoadState.value = isOfflineFn() ? 'offline-uncached' : 'idle';
-    }
-  }
-
-  async function downloadHeavyAssets(
-    opts: { readonly forceRefresh?: boolean } = {},
-  ): Promise<boolean> {
-    if (!opts.forceRefresh && assetLoadState.value === 'ready') return true;
-
-    assetAbortCtrl?.abort();
-    const ctrl = new AbortController();
-    assetAbortCtrl = ctrl;
-    assetLoadState.value = 'downloading';
-    assetDownloadProgress.value = 0;
-    assetErrorMessage.value = '';
-
-    try {
-      await ensureHeavyAssetsCached(heavyAssets, {
-        isOffline: isOfflineFn,
-        signal: ctrl.signal,
-        forceRefresh: opts.forceRefresh,
-        onProgress: (p) => {
-          assetDownloadProgress.value = Math.round(p.ratio * 100);
-        },
-      });
-      assetLoadState.value = 'ready';
-      assetDownloadProgress.value = 100;
-      return true;
-    } catch (error: unknown) {
-      if (error instanceof HeavyAssetLoadError) {
-        if (error.code === 'ABORTED') {
-          assetLoadState.value = isOfflineFn() ? 'offline-uncached' : 'idle';
-        } else if (error.code === 'OFFLINE_UNCACHED') {
-          assetLoadState.value = 'offline-uncached';
-        } else {
-          assetLoadState.value = 'error';
-          assetErrorMessage.value = error.message;
-        }
-      } else {
-        assetLoadState.value = 'error';
-        assetErrorMessage.value = 'Could not download background removal model. Connect and retry.';
-      }
-      return false;
-    } finally {
-      if (assetAbortCtrl === ctrl) {
-        assetAbortCtrl = null;
-      }
-    }
-  }
-
   function cancelAssetDownload(): void {
-    assetAbortCtrl?.abort();
+    heavyAssetCtrl.cancel();
   }
 
   async function handleDownloadAssets(): Promise<void> {
-    const ready = await downloadHeavyAssets();
+    const ready = await heavyAssetCtrl.download();
     if (ready && hasImage.value && !hasMask.value && !blockedByGuardrail.value) {
       await runSegmentationForCurrentImage();
     }
   }
 
   async function handleRetryAssets(): Promise<void> {
-    const ready = await downloadHeavyAssets({ forceRefresh: true });
+    const ready = await heavyAssetCtrl.download({ forceRefresh: true });
     if (ready && hasImage.value && !hasMask.value && !blockedByGuardrail.value) {
       await runSegmentationForCurrentImage();
     }
@@ -301,7 +241,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     if (!img || blockedByGuardrail.value) return;
 
     if (assetLoadState.value !== 'ready') {
-      const ready = await downloadHeavyAssets();
+      const ready = await heavyAssetCtrl.download();
       if (!ready) return;
     }
 
@@ -338,7 +278,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
           return;
         }
         if (error.code === 'OFFLINE_UNCACHED') {
-          assetLoadState.value = 'offline-uncached';
+          heavyAssetCtrl.markOfflineUncached();
           return;
         }
         errorMessage.value = error.message;
@@ -413,7 +353,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
 
   function handleCancelProcessing(): void {
     runner.cancel();
-    assetAbortCtrl?.abort();
+    heavyAssetCtrl.cancel();
     processing.value = false;
     progressPct.value = null;
   }
@@ -502,31 +442,6 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     }
   }
 
-  function handleWindowPaste(event: ClipboardEvent): void {
-    if (!hasImage.value || busy.value || isEditableTarget(event.target)) return;
-    const files = event.clipboardData?.files;
-    if (files && files.length > 0) {
-      const first = files[0];
-      if (first?.type.startsWith('image/')) {
-        event.preventDefault();
-        void handleFilesPicked([first]);
-        return;
-      }
-    }
-    const items = event.clipboardData?.items;
-    if (!items) return;
-    for (const item of Array.from(items)) {
-      if (item.kind === 'file' && item.type.startsWith('image/')) {
-        const pasted = item.getAsFile();
-        if (pasted) {
-          event.preventDefault();
-          void handleFilesPicked([pasted]);
-          return;
-        }
-      }
-    }
-  }
-
   function handleWipe(): void {
     if (previewDebounceTimer !== null) {
       clearTimeout(previewDebounceTimer);
@@ -535,8 +450,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     pickSeq++;
     previewSeq++;
     lastDownloadUrl = '';
-    runner.cancel();
-    assetAbortCtrl?.abort();
+    heavyAssetCtrl.cancel();
     processing.value = false;
     exporting.value = false;
     progressPct.value = null;
@@ -559,8 +473,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     showDiagnostics.value = false;
     mobileInspectorOpen.value = false;
 
-    session.urls.revokeAll();
-    session.markClean();
+    session.reset();
   }
 
   watch([backdrop, customHex, threshold, feather, autoTrim, trimPadding], () => {
@@ -571,31 +484,28 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     }, 30);
   });
 
-  session.onCleanup(() => {
+  useWindowFileIntake({
+    canPaste: () => hasImage.value && !busy.value,
+    pasteMimePrefix: 'image/',
+    onPasteFiles: (files) => {
+      const first = files[0];
+      if (first) void handleFilesPicked([first]);
+    },
+  });
+
+  session.onDispose(() => {
     if (previewDebounceTimer !== null) {
       clearTimeout(previewDebounceTimer);
       previewDebounceTimer = null;
     }
-    assetAbortCtrl?.abort();
-    runner.dispose();
-  });
-
-  onMounted(() => {
-    void checkInitialAssetCache();
-    if (typeof window !== 'undefined') {
-      window.addEventListener('paste', handleWindowPaste);
-    }
+    heavyAssetCtrl.cancel();
   });
 
   onBeforeUnmount(() => {
     pickSeq++;
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('paste', handleWindowPaste);
-    }
     if (previewDebounceTimer !== null) {
       clearTimeout(previewDebounceTimer);
     }
-    assetAbortCtrl?.abort();
   });
 
   useKeyboardShortcuts(() => [

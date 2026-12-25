@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@suite/core": "workspace:*",
+    "@suite/engine-image": "workspace:*",
     "@suite/ui": "workspace:*",
     "client-zip": "^2.6.0",
     "gifenc": "1.0.3"
