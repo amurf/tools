@@ -236,7 +236,7 @@ onBeforeUnmount(() => {
         <template v-if="compareEnabled && originalUrl && processedUrl">
           <button
             type="button"
-            class="rounded border px-2 py-1 text-xs cursor-pointer"
+            class="inline-flex min-h-11 items-center justify-center rounded border px-2.5 py-1 text-xs cursor-pointer md:min-h-7 md:px-2"
             :class="
               compareMode === 'split'
                 ? 'border-border-strong bg-surface-subtle font-medium text-ink'
@@ -248,7 +248,7 @@ onBeforeUnmount(() => {
           </button>
           <button
             type="button"
-            class="rounded border px-2 py-1 text-xs cursor-pointer"
+            class="inline-flex min-h-11 items-center justify-center rounded border px-2.5 py-1 text-xs cursor-pointer md:min-h-7 md:px-2"
             :class="
               compareMode === 'hold'
                 ? 'border-border-strong bg-surface-subtle font-medium text-ink'
@@ -262,7 +262,7 @@ onBeforeUnmount(() => {
 
         <button
           type="button"
-          class="rounded border border-border px-2 py-1 font-mono text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer"
+          class="inline-flex min-h-11 items-center justify-center rounded border border-border px-2.5 py-1 font-mono text-xs tabular-nums text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:px-2"
           @click="zoomLevel = zoomLevel === 'fit' ? 'actual' : 'fit'"
         >
           {{ zoomLevel === 'fit' ? 'Fit' : '100%' }}
@@ -305,10 +305,12 @@ onBeforeUnmount(() => {
           max="100"
           :value="splitPercent"
           aria-label="Before and after split position"
-          class="flex-1 accent-accent cursor-pointer"
+          class="min-h-11 flex-1 accent-accent cursor-pointer md:min-h-6"
           @input="onSliderInput"
         />
-        <span class="w-9 text-right font-mono text-ink-muted">{{ splitPercent }}%</span>
+        <span class="w-9 text-right font-mono text-ink-muted tabular-nums"
+          >{{ splitPercent }}%</span
+        >
       </template>
       <template v-else>
         <button

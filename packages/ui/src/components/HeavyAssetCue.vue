@@ -12,6 +12,7 @@ const {
   cancellable = true,
   actionLabel = 'Download model',
   errorMessage = '',
+  variant = 'primary',
 } = defineProps<{
   assetLabel: string;
   totalBytes: number;
@@ -20,6 +21,7 @@ const {
   cancellable?: boolean;
   actionLabel?: string;
   errorMessage?: string;
+  variant?: 'primary' | 'outline';
 }>();
 
 const emit = defineEmits<{
@@ -41,7 +43,7 @@ const formattedSize = computed(() => formatByteSize(totalBytes));
           — cached on your device for offline use.
         </p>
       </div>
-      <SuiteButton variant="primary" @click="emit('download')">
+      <SuiteButton :variant @click="emit('download')">
         {{ actionLabel }} <span class="sr-only">({{ formattedSize }})</span>
       </SuiteButton>
     </div>
@@ -82,14 +84,14 @@ const formattedSize = computed(() => formatByteSize(totalBytes));
           About </RouterLink
         >.
       </p>
-      <SuiteButton variant="primary" @click="emit('retry')">Retry</SuiteButton>
+      <SuiteButton :variant @click="emit('retry')">Retry</SuiteButton>
     </div>
 
     <div v-else role="alert" class="flex flex-wrap items-center justify-between gap-3 text-xs">
       <p class="min-w-0 flex-1 leading-relaxed text-danger">
         {{ errorMessage || `Could not download ${assetLabel}. Connect and retry.` }}
       </p>
-      <SuiteButton variant="primary" @click="emit('retry')">Retry</SuiteButton>
+      <SuiteButton :variant @click="emit('retry')">Retry</SuiteButton>
     </div>
   </div>
 </template>

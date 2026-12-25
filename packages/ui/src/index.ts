@@ -2,6 +2,7 @@ export { default as ActionExportBar } from './components/ActionExportBar.vue';
 export { default as DiagnosticsBanner } from './components/DiagnosticsBanner.vue';
 export { default as FileDropzone } from './components/FileDropzone.vue';
 export { default as HeavyAssetCue } from './components/HeavyAssetCue.vue';
+export { default as InspectorDisclosure } from './components/InspectorDisclosure.vue';
 export { default as InspectorPanel } from './components/InspectorPanel.vue';
 export { default as ProcessingGuardrailStrip } from './components/ProcessingGuardrailStrip.vue';
 export { default as QuietFooter } from './components/QuietFooter.vue';
@@ -20,8 +21,10 @@ export { default as SuiteButton } from './components/SuiteButton.vue';
 export { default as SuiteInput } from './components/SuiteInput.vue';
 export { default as SuiteSlider } from './components/SuiteSlider.vue';
 export { default as SuiteSwitch } from './components/SuiteSwitch.vue';
+export { default as SuiteTextarea } from './components/SuiteTextarea.vue';
 export { default as SuiteToast } from './components/SuiteToast.vue';
 export { default as ToolLazyLoader } from './components/ToolLazyLoader.vue';
+export { default as WorkbenchHeader } from './components/WorkbenchHeader.vue';
 export {
   hasNonEmptySelection,
   isEditableTarget,

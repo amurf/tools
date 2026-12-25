@@ -134,10 +134,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div
-      class="mt-2 flex-1 divide-y divide-border overflow-y-auto"
-      :class="collapsed ? 'hidden' : ''"
-    >
+    <div class="mt-3 flex-1 space-y-4 overflow-y-auto" :class="collapsed ? 'hidden' : ''">
       <slot />
     </div>
   </aside>
@@ -165,7 +162,7 @@ onBeforeUnmount(() => {
           Done
         </button>
       </div>
-      <div class="mt-2 divide-y divide-border">
+      <div class="mt-3 space-y-4">
         <slot />
       </div>
     </div>
