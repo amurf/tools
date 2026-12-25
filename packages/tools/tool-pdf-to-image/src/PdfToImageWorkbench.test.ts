@@ -64,7 +64,7 @@ describe('PdfToImageWorkbench', () => {
     });
   });
 
-  it('supports range selection, format/DPI controls, live dimensions, export, and 1-click Wipe', async () => {
+  it('supports collapsed Advanced disclosure, full-width segmented bars, range selection, strict 1-click export, and Reset', async () => {
     const user = userEvent.setup();
 
     inspectMock.mockImplementationOnce(
@@ -117,8 +117,30 @@ describe('PdfToImageWorkbench', () => {
       expect(screen.getByText(/3 pages ·/i)).toBeTruthy();
     });
 
+    // Inspector uses sentence-case title and full-width equal-column segmented bars
+    expect(screen.getByRole('complementary', { name: 'Output options' })).toBeTruthy();
+    const formatGroup = screen.getByRole('radiogroup', { name: 'Output image format' });
+    const dpiGroup = screen.getByRole('radiogroup', { name: 'Resolution preset' });
+    expect(formatGroup.className).toContain('w-full');
+    expect(formatGroup.className).not.toContain('inline-flex');
+    expect(dpiGroup.className).toContain('w-full');
+    expect(dpiGroup.className).not.toContain('inline-flex');
+
     // Default 150 DPI shows 1275 × 1650 px
     expect(screen.getAllByText(/1275 × 1650/i).length).toBeGreaterThan(0);
+
+    // Secondary options (Transparent background & Page range) are collapsed under Advanced by default
+    const advancedBtn = screen.getByRole('button', { name: /advanced/i });
+    expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('switch', { name: /Transparent background/i })).toBeNull();
+    expect(screen.queryByLabelText('Page range')).toBeNull();
+
+    // Expand Advanced to access Transparent background and Page range
+    await user.click(advancedBtn);
+    expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('switch', { name: /Transparent background/i })).toBeTruthy();
+    const applyBtn = screen.getByRole('button', { name: 'Apply' });
+    expect(applyBtn.className).toContain('min-h-11');
 
     // Switch DPI to 300 DPI -> updates live estimated pixel dimensions to 2550 × 3300 px
     await user.click(screen.getByRole('radio', { name: /300 DPI/i }));
@@ -135,7 +157,7 @@ describe('PdfToImageWorkbench', () => {
     await user.type(rangeInput, '1, 3{Enter}');
     expect(screen.getByRole('button', { name: /Export ZIP \(2 pages\)/i })).toBeTruthy();
 
-    // Trigger batch ZIP export
+    // Trigger batch ZIP export -> strict 1-click export with NO redundant "Download last export"
     await user.click(screen.getByRole('button', { name: /Export ZIP \(2 pages\)/i }));
     await waitFor(() => {
       expect(exportMock).toHaveBeenCalledTimes(1);
@@ -145,9 +167,10 @@ describe('PdfToImageWorkbench', () => {
       format: 'jpeg',
       dpi: 300,
     });
+    expect(screen.queryByRole('link', { name: /download last export/i })).toBeNull();
 
-    // 1-click Wipe returns to Stage 1
-    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    // 1-click Reset returns to Stage 1
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     await waitFor(() => {
       expect(screen.getByLabelText('Choose PDF')).toBeTruthy();
     });
