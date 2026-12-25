@@ -71,7 +71,7 @@ const sectionSpacingClass = computed(() => {
     <div class="flex-1 space-y-4 overflow-y-auto bg-surface-subtle p-3 sm:p-4">
       <div
         v-if="isEmpty"
-        class="mx-auto flex w-full max-w-[540px] flex-col items-center justify-center rounded border border-dashed border-border-strong bg-white p-8 text-center text-zinc-600"
+        class="mx-auto flex w-full max-w-[540px] flex-col items-center justify-center rounded border border-dashed border-border-strong bg-paper p-8 text-center text-zinc-600"
         :class="sheetAspectClass"
       >
         <p class="text-sm font-medium text-zinc-900">Your ATS-clean resume preview</p>
@@ -86,7 +86,7 @@ const sectionSpacingClass = computed(() => {
         v-else
         :key="page.pageNumber"
         :aria-label="`Resume page ${page.pageNumber} of ${plan.pages.length}`"
-        class="mx-auto flex w-full max-w-[560px] flex-col rounded border border-border bg-white text-zinc-900 shadow-xs"
+        class="mx-auto flex w-full max-w-[560px] flex-col rounded border border-border bg-paper text-zinc-900 shadow-xs"
         :class="[sheetAspectClass, sheetTypographyClass, sheetPaddingClass, bodyTextSizeClass]"
       >
         <div class="flex-1">

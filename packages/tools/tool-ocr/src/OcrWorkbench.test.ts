@@ -109,6 +109,7 @@ describe('OcrWorkbench', () => {
   let origImageDescriptor: PropertyDescriptor | undefined;
   let origCachesDescriptor: PropertyDescriptor | undefined;
   let origOnLineDescriptor: PropertyDescriptor | undefined;
+  let origClipboardDescriptor: PropertyDescriptor | undefined;
   let origGetContextDescriptor: PropertyDescriptor | undefined;
 
   beforeEach(() => {
@@ -122,6 +123,7 @@ describe('OcrWorkbench', () => {
     origImageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Image');
     origCachesDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'caches');
     origOnLineDescriptor = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    origClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     origGetContextDescriptor = Object.getOwnPropertyDescriptor(
       HTMLCanvasElement.prototype,
       'getContext',
@@ -198,12 +200,13 @@ describe('OcrWorkbench', () => {
     restoreProp(globalThis, 'Image', origImageDescriptor);
     restoreProp(globalThis, 'caches', origCachesDescriptor);
     restoreProp(navigator, 'onLine', origOnLineDescriptor);
+    restoreProp(navigator, 'clipboard', origClipboardDescriptor);
     restoreProp(HTMLCanvasElement.prototype, 'getContext', origGetContextDescriptor);
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it('shows English-only cue on Stage 1, runs OCR when cached, toggles paragraph unwrap, and cleans up ObjectURLs & Workers on Wipe', async () => {
+  it('shows English-only cue on Stage 1, runs OCR when cached, toggles paragraph unwrap, and cleans up ObjectURLs & Workers on Reset', async () => {
     installFakeCaches(['/assets/eng_fast.traineddata']);
     const user = userEvent.setup();
     render(OcrWorkbench);
@@ -222,37 +225,77 @@ describe('OcrWorkbench', () => {
     if (!(textbox instanceof HTMLTextAreaElement)) {
       throw new Error('Expected textarea');
     }
+    expect(textbox.className).toContain('text-sm');
     await waitFor(() => {
       expect(textbox.value).toBe('Invoice #4021\nTotal: $99.00');
     });
     expect(activeWorkers).toHaveLength(1);
     expect(activeWorkers[0]?.terminated).toBe(true);
 
-    // Toggle Unwrap paragraphs -> live reformat without spawning a second Worker
+    // Static Language | English (v1) inspector box is removed
+    expect(screen.queryByText('Language')).toBeNull();
+    expect(screen.queryByText('English (v1)')).toBeNull();
+
+    // Re-run OCR is exposed directly in the main stage / action bar (outside the aside inspector)
+    const rerunButton = screen.getByRole('button', { name: 'Re-run OCR' });
+    const inspector = screen.getByRole('complementary', { name: 'OCR options' });
+    expect(inspector.contains(rerunButton)).toBe(false);
+
+    // Clicking Re-run OCR directly from the action bar runs OCR again
+    workerResponseText = 'Re-run line\n';
+    await user.click(rerunButton);
+    await waitFor(() => {
+      expect(textbox.value).toBe('Re-run line');
+    });
+    expect(activeWorkers).toHaveLength(2);
+
+    // Toggle Unwrap paragraphs -> live reformat without spawning a third Worker
+    workerResponseText = 'Invoice #4021\nTotal: $99.00\n';
+    await user.click(screen.getByRole('button', { name: 'Re-run OCR' }));
+    await waitFor(() => {
+      expect(textbox.value).toBe('Invoice #4021\nTotal: $99.00');
+    });
     await user.click(screen.getByRole('switch', { name: /unwrap paragraphs/i }));
     await waitFor(() => {
       expect(textbox.value).toBe('Invoice #4021 Total: $99.00');
     });
-    expect(activeWorkers).toHaveLength(1);
+    expect(activeWorkers).toHaveLength(3);
 
-    // 1-click Wipe returns to Stage 1 and revokes every created ObjectURL
-    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    // 1-click Reset returns to Stage 1 and revokes every created ObjectURL
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.getByLabelText('Choose image or PDF')).toBeTruthy();
     for (const url of createdUrls) {
       expect(revokedUrls).toContain(url);
     }
   });
 
-  it('shows HeavyAssetCue MB readout online when uncached and offline recovery when uncached offline', async () => {
+  it('places Stage 1 HeavyAssetCue below FileDropzone with outline CTA, keeps primary in Stage 2, and handles offline recovery', async () => {
     installFakeCaches([]);
     const user = userEvent.setup();
     const onlineView = render(OcrWorkbench, { global: ROUTER_LINK_STUB });
 
-    // Online uncached: shows explicit MB readout before any download starts
+    // Online uncached: Stage 1 HeavyAssetCue uses outline CTA and sits beneath FileDropzone
+    const stage1DownloadBtn = await screen.findByRole('button', {
+      name: /download ocr engine \(\d+\.\d{2} mb\)/i,
+    });
+    const stage1ChooseBtn = screen.getByRole('button', { name: 'Choose image or PDF' });
     expect(
-      await screen.findByRole('button', { name: /download ocr engine \(\d+\.\d{2} mb\)/i }),
+      stage1ChooseBtn.compareDocumentPosition(stage1DownloadBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(stage1DownloadBtn.className).toContain('bg-surface');
+    expect(stage1DownloadBtn.className).not.toContain('bg-accent');
     expect(activeWorkers).toHaveLength(0);
+
+    // Stage 2 HeavyAssetCue promotes CTA to primary
+    const fileInput = screen.getByLabelText('Choose image or PDF');
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'stage2.png', {
+      type: 'image/png',
+    });
+    await user.upload(fileInput, pngFile);
+    const stage2DownloadBtn = await screen.findByRole('button', {
+      name: /download ocr & extract \(\d+\.\d{2} mb\)/i,
+    });
+    expect(stage2DownloadBtn.className).toContain('bg-accent');
     onlineView.unmount();
 
     // Offline uncached: shows offline recovery alert + Retry and spawns zero workers
@@ -261,11 +304,11 @@ describe('OcrWorkbench', () => {
 
     expect(await screen.findByRole('alert')).toBeTruthy();
 
-    const fileInput = screen.getByLabelText('Choose image or PDF');
-    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'offline.png', {
+    const offlineFileInput = screen.getByLabelText('Choose image or PDF');
+    const offlinePng = new File([new Uint8Array([137, 80, 78, 71])], 'offline.png', {
       type: 'image/png',
     });
-    await user.upload(fileInput, pngFile);
+    await user.upload(offlineFileInput, offlinePng);
 
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
@@ -311,11 +354,20 @@ describe('OcrWorkbench', () => {
 
     // Open Advanced and toggle export format to Markdown (.md) -> manual edit MUST stay intact
     await user.click(screen.getByRole('button', { name: /advanced/i }));
+    const formatGroup = screen.getByRole('radiogroup', { name: 'Export format' });
+    const fontGroup = screen.getByRole('radiogroup', { name: 'Text font' });
+    expect(formatGroup.className).toContain('w-full');
+    expect(fontGroup.className).toContain('w-full');
+
     await user.click(screen.getByRole('radio', { name: /markdown \(\.md\)/i }));
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: 'Download .md' }).getAttribute('download')).toBe(
-        'receipt-ocr.md',
-      );
+      const downloadLink = screen.getByRole('link', { name: 'Download .md' });
+      expect(downloadLink.getAttribute('download')).toBe('receipt-ocr.md');
+      // Primary Copy text renders before secondary outline Download link
+      const copyBtn = screen.getByRole('button', { name: /copy text/i });
+      expect(
+        copyBtn.compareDocumentPosition(downloadLink) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     });
     expect(textbox.value).toBe('Custom manual edit');
 
@@ -393,6 +445,51 @@ describe('OcrWorkbench', () => {
     });
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses non-success toast tones for OCR cancellation and clipboard copy errors', async () => {
+    installFakeCaches(['/assets/eng_fast.traineddata']);
+    autoResolveWorker = false;
+    const user = userEvent.setup();
+    render(OcrWorkbench, { global: ROUTER_LINK_STUB });
+
+    const fileInput = screen.getByLabelText('Choose image or PDF');
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'cancel-job.png', {
+      type: 'image/png',
+    });
+    await user.upload(fileInput, pngFile);
+
+    await waitFor(() => {
+      expect(activeWorkers).toHaveLength(1);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const cancelToast = await screen.findByText('OCR cancelled.');
+    const cancelStatus = cancelToast.closest('[role="status"]');
+    expect(cancelStatus?.querySelector('.bg-success')).toBeNull();
+
+    // Run OCR to completion, then trigger a clipboard failure
+    autoResolveWorker = true;
+    await user.click(screen.getByRole('button', { name: 'Extract text' }));
+    await waitFor(() => {
+      const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Extracted text' });
+      expect(box.value).toBe('Invoice #4021\nTotal: $99.00');
+    });
+
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn(async () => {
+          throw new DOMException('Denied', 'NotAllowedError');
+        }),
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: /copy text/i }));
+    const copyErrorToast = await screen.findByText(/copy blocked/i);
+    const copyErrorStatus = copyErrorToast.closest('[role="status"]');
+    expect(copyErrorStatus?.querySelector('.bg-warning')).toBeTruthy();
+    expect(copyErrorStatus?.querySelector('.bg-success')).toBeNull();
   });
 
   it('terminates in-flight Worker and revokes ObjectURLs immediately on unmount', async () => {

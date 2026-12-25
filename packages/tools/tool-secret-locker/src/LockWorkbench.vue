@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import '@suite/ui/styles/workbench.css';
-import { computed, nextTick, onMounted, ref, shallowRef, useId } from 'vue';
+import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 import {
   copyTextToClipboard,
   detectDeviceProfile,
@@ -23,6 +23,7 @@ import {
   ShortcutsPopover,
   SuiteButton,
   SuiteInput,
+  SuiteTextarea,
   SuiteToast,
   useKeyboardShortcuts,
   useToolSession,
@@ -59,6 +60,7 @@ const shortcutsList: readonly ShortcutDisplayItem[] = [
 const mode = ref<'lock' | 'unlock'>('lock');
 const targetKind = ref<'text' | 'file'>('text');
 const isFragmentAutoUnlock = ref(false);
+const isFileAutoUnlock = ref(false);
 
 // Text state
 const plaintext = ref('');
@@ -78,7 +80,6 @@ const encryptedFileName = ref('');
 const encryptedShareFile = shallowRef<File | null>(null);
 const decryptedFileUrl = ref('');
 const decryptedFileName = ref('');
-const decryptedFileSize = ref(0);
 const decryptedShareFile = shallowRef<File | null>(null);
 
 // Shared status state
@@ -90,11 +91,40 @@ const showRetryKdf = ref(false);
 const showDiagnostics = ref(false);
 const showShortcuts = ref(false);
 const toastMessage = ref('');
+const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
 
-const plaintextId = useId();
-const unlockInputId = useId();
 const unlockPassphraseRef = ref<InstanceType<typeof SuiteInput> | null>(null);
 const fileUnlockPassphraseRef = ref<InstanceType<typeof SuiteInput> | null>(null);
+
+function showToast(
+  message: string,
+  tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
+): void {
+  toastTone.value = tone;
+  toastMessage.value = message;
+}
+
+function clearStatus(): void {
+  errorMessage.value = '';
+  errorCode.value = '';
+  showRetryKdf.value = false;
+  showDiagnostics.value = false;
+}
+
+const handleCopyError = (): void => showToast('Copy blocked by browser.', 'warning');
+
+const headerSubtitle = computed(() => {
+  if (isFragmentAutoUnlock.value) return 'Enter the passphrase to decrypt this link locally.';
+  if (isFileAutoUnlock.value) return 'Enter the passphrase to decrypt this .enc file locally.';
+  return 'Encrypt text links or local files with Argon2id.';
+});
+
+const cardTitle = computed(() => {
+  if (mode.value === 'unlock') {
+    return targetKind.value === 'file' ? 'Unlock file (.enc)' : 'Unlock secret';
+  }
+  return targetKind.value === 'file' ? 'Lock file (.enc)' : 'Lock secret';
+});
 
 const plaintextByteCount = computed(() => new TextEncoder().encode(plaintext.value).byteLength);
 const willUseArmoredBlock = computed(() => plaintextByteCount.value > LOCK_FRAGMENT_MAX_BYTES);
@@ -113,6 +143,7 @@ function setMode(next: string): void {
     mode.value = next;
     if (next === 'lock') {
       isFragmentAutoUnlock.value = false;
+      isFileAutoUnlock.value = false;
     }
     errorMessage.value = '';
     showRetryKdf.value = false;
@@ -129,7 +160,7 @@ function setTargetKind(next: string): void {
 
 function handleGeneratePassphrase(): void {
   passphrase.value = generateMemorablePassphrase();
-  toastMessage.value = 'Generated local passphrase.';
+  showToast('Generated local passphrase.', 'success');
 }
 
 function resetFileExports(): void {
@@ -144,7 +175,6 @@ function resetFileExports(): void {
   encryptedFileName.value = '';
   encryptedShareFile.value = null;
   decryptedFileName.value = '';
-  decryptedFileSize.value = 0;
   decryptedShareFile.value = null;
 }
 
@@ -168,24 +198,17 @@ function handleFilePicked(files: File[]): void {
 
   if (file.name.toLowerCase().endsWith('.enc')) {
     mode.value = 'unlock';
+    isFileAutoUnlock.value = true;
     unlockPassphrase.value = '';
     void nextTick().then(() => fileUnlockPassphraseRef.value?.focus());
   } else {
     mode.value = 'lock';
-  }
-}
-
-function onPlaintextInput(event: Event): void {
-  if (event.target instanceof HTMLTextAreaElement) {
-    plaintext.value = event.target.value;
+    isFileAutoUnlock.value = false;
   }
 }
 
 async function handleLockText(): Promise<void> {
-  errorMessage.value = '';
-  errorCode.value = '';
-  showRetryKdf.value = false;
-  showDiagnostics.value = false;
+  clearStatus();
 
   if (!plaintext.value.trim()) {
     errorMessage.value = 'Enter the secret text you want to lock.';
@@ -216,10 +239,7 @@ async function handleLockText(): Promise<void> {
 }
 
 async function handleUnlockText(): Promise<void> {
-  errorMessage.value = '';
-  errorCode.value = '';
-  showRetryKdf.value = false;
-  showDiagnostics.value = false;
+  clearStatus();
 
   if (!unlockInput.value.trim()) {
     errorMessage.value = 'Paste a #fragment link or armored secret block.';
@@ -247,10 +267,7 @@ async function handleUnlockText(): Promise<void> {
 }
 
 async function handleLockFile(): Promise<void> {
-  errorMessage.value = '';
-  errorCode.value = '';
-  showRetryKdf.value = false;
-  showDiagnostics.value = false;
+  clearStatus();
 
   const file = selectedFile.value;
   if (!file) {
@@ -291,7 +308,7 @@ async function handleLockFile(): Promise<void> {
     });
     triggerBrowserDownload(url, result.outputFilename);
     session.markClean();
-    toastMessage.value = `Downloaded ${result.outputFilename}.`;
+    showToast(`Downloaded ${result.outputFilename}.`, 'success');
   } catch (error: unknown) {
     handleLockerError(error, 'CRYPTO_FILE_LOCK_FAILED');
   } finally {
@@ -300,10 +317,7 @@ async function handleLockFile(): Promise<void> {
 }
 
 async function handleUnlockFile(): Promise<void> {
-  errorMessage.value = '';
-  errorCode.value = '';
-  showRetryKdf.value = false;
-  showDiagnostics.value = false;
+  clearStatus();
 
   const file = selectedFile.value;
   if (!file) {
@@ -334,12 +348,11 @@ async function handleUnlockFile(): Promise<void> {
     const url = session.urls.create(downloadBlob);
     decryptedFileUrl.value = url;
     decryptedFileName.value = restored.filename;
-    decryptedFileSize.value = restored.bytes.byteLength;
     decryptedShareFile.value = new File([shareBlob], restored.filename, {
       type: restored.mime || 'application/octet-stream',
     });
     triggerBrowserDownload(url, restored.filename);
-    toastMessage.value = `Downloaded ${restored.filename}.`;
+    showToast(`Downloaded ${restored.filename}.`, 'success');
   } catch (error: unknown) {
     handleLockerError(error, 'CRYPTO_FILE_UNLOCK_FAILED');
   } finally {
@@ -350,7 +363,7 @@ async function handleUnlockFile(): Promise<void> {
 function handleCancelWork(): void {
   kdfRunner.cancel();
   busy.value = false;
-  toastMessage.value = 'Operation cancelled.';
+  showToast('Operation cancelled.', 'default');
 }
 
 function handleLockerError(error: unknown, fallbackCode: string): void {
@@ -374,11 +387,9 @@ function handleRetry(): void {
   }
 }
 
-function handleUnlockInputChange(event: Event): void {
-  const target = event.target;
-  if (!(target instanceof HTMLTextAreaElement)) return;
-  unlockInput.value = target.value;
-  if (extractEncodedPayload(target.value)) {
+function handleUnlockInputChange(next: string): void {
+  unlockInput.value = next;
+  if (extractEncodedPayload(next)) {
     void nextTick().then(() => unlockPassphraseRef.value?.focus());
   }
 }
@@ -394,19 +405,17 @@ function handleClearWipe(): void {
   decryptedText.value = '';
   selectedFile.value = null;
   isFragmentAutoUnlock.value = false;
+  isFileAutoUnlock.value = false;
   fileGuardrailWarnings.value = [];
   fileGuardrailAccepted.value = false;
   resetFileExports();
-  errorMessage.value = '';
-  errorCode.value = '';
-  showRetryKdf.value = false;
-  showDiagnostics.value = false;
+  clearStatus();
   session.reset();
 
   if (typeof window !== 'undefined' && window.location.hash) {
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
   }
-  toastMessage.value = 'Cleared all secret fields, files, and URL fragment.';
+  showToast('Cleared all secret fields, files, and URL fragment.', 'default');
 }
 
 async function copyActiveResult(): Promise<void> {
@@ -414,8 +423,10 @@ async function copyActiveResult(): Promise<void> {
   const ok = await copyTextToClipboard(activeCopyableText.value);
   if (ok) {
     session.markClean();
+    showToast('Copied to clipboard.', 'success');
+  } else {
+    showToast('Copy blocked by browser.', 'warning');
   }
-  toastMessage.value = ok ? 'Copied to clipboard.' : 'Copy blocked by browser.';
 }
 
 useKeyboardShortcuts(() => [
@@ -456,66 +467,48 @@ useKeyboardShortcuts(() => [
   },
 ]);
 
-function applyHashPayload(): void {
-  if (typeof window === 'undefined') return;
-  const hash = window.location.hash;
-  if (hash && hash.length > 1) {
-    const payload = extractEncodedPayload(hash);
-    if (payload) {
-      targetKind.value = 'text';
-      mode.value = 'unlock';
-      isFragmentAutoUnlock.value = true;
-      unlockInput.value = hash;
-      unlockPassphrase.value = '';
-      decryptedText.value = '';
-      errorMessage.value = '';
-      void nextTick().then(() => {
-        unlockPassphraseRef.value?.focus();
-      });
-    }
-  }
-}
-
-function handleGlobalPaste(event: ClipboardEvent): void {
-  const target = event.target;
-  const isUnlockInput = target instanceof HTMLTextAreaElement && target.id === unlockInputId;
-  if (isEditableTarget(target) && !isUnlockInput) {
-    return;
-  }
-
-  const pastedText = event.clipboardData?.getData('text/plain') ?? '';
-  if (!pastedText) return;
-  const isArmoredOrLink =
-    pastedText.includes('-----BEGIN SUITE SECRET v1-----') || pastedText.includes(`${tool.route}#`);
-  if (!isArmoredOrLink) return;
-  const extracted = extractEncodedPayload(pastedText);
-  if (!extracted) return;
-
-  event.preventDefault();
+function enterTextUnlock(payload: string, fragmentAuto: boolean): void {
   targetKind.value = 'text';
   mode.value = 'unlock';
-  unlockInput.value = pastedText.trim();
+  isFragmentAutoUnlock.value = fragmentAuto;
+  isFileAutoUnlock.value = false;
+  unlockInput.value = payload;
   unlockPassphrase.value = '';
   decryptedText.value = '';
   errorMessage.value = '';
   void nextTick().then(() => unlockPassphraseRef.value?.focus());
 }
 
+function applyHashPayload(): void {
+  if (typeof window === 'undefined') return;
+  const hash = window.location.hash;
+  if (hash.length > 1 && extractEncodedPayload(hash)) enterTextUnlock(hash, true);
+}
+
+function handleGlobalPaste(event: ClipboardEvent): void {
+  const target = event.target;
+  const isUnlockInput =
+    targetKind.value === 'text' && mode.value === 'unlock' && target instanceof HTMLTextAreaElement;
+  if (isEditableTarget(target) && !isUnlockInput) return;
+
+  const pastedText = event.clipboardData?.getData('text/plain') ?? '';
+  const isArmoredOrLink =
+    pastedText.includes('-----BEGIN SUITE SECRET v1-----') || pastedText.includes(`${tool.route}#`);
+  if (!pastedText || !isArmoredOrLink || !extractEncodedPayload(pastedText)) return;
+
+  event.preventDefault();
+  enterTextUnlock(pastedText.trim(), false);
+}
+
 function handleGlobalDragOver(event: DragEvent): void {
-  if (targetKind.value === 'text') {
-    event.preventDefault();
-  }
+  if (targetKind.value === 'text') event.preventDefault();
 }
 
 function handleGlobalDrop(event: DragEvent): void {
-  if (targetKind.value !== 'text') return;
-  const dropped = event.dataTransfer?.files;
-  if (!dropped || dropped.length === 0) return;
-  const first = dropped[0];
-  if (first) {
-    event.preventDefault();
-    handleFilePicked([first]);
-  }
+  const first = targetKind.value === 'text' ? event.dataTransfer?.files?.[0] : undefined;
+  if (!first) return;
+  event.preventDefault();
+  handleFilePicked([first]);
 }
 
 onMounted(() => {
@@ -543,11 +536,7 @@ onMounted(() => {
           {{ tool.name }}
         </h1>
         <p class="mt-1 text-sm leading-relaxed text-ink-secondary">
-          {{
-            isFragmentAutoUnlock
-              ? 'Enter the passphrase to decrypt this link locally.'
-              : 'Encrypt text links or local files with Argon2id.'
-          }}
+          {{ headerSubtitle }}
         </p>
       </div>
       <div class="flex shrink-0 items-center gap-1.5">
@@ -571,18 +560,10 @@ onMounted(() => {
       <!-- Quiet card header: mode label on left, compact Text | File toggle on right -->
       <div class="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
         <span class="text-xs font-medium text-ink">
-          {{
-            mode === 'unlock'
-              ? targetKind === 'file'
-                ? 'Unlock file (.enc)'
-                : 'Unlock secret'
-              : targetKind === 'file'
-                ? 'Lock file (.enc)'
-                : 'Lock secret'
-          }}
+          {{ cardTitle }}
         </span>
         <SegmentedControl
-          v-if="!isFragmentAutoUnlock"
+          v-if="!isFragmentAutoUnlock && !isFileAutoUnlock"
           :model-value="targetKind"
           :options="targetOptions"
           label="Secret Locker format"
@@ -598,26 +579,24 @@ onMounted(() => {
           class="space-y-4"
           @submit.prevent="handleLockText"
         >
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <label :for="plaintextId" class="text-xs font-medium text-ink"> Secret text </label>
+          <SuiteTextarea
+            v-model="plaintext"
+            label="Secret text"
+            :rows="4"
+            placeholder="Paste an API key, recovery code, or note…"
+            :hint="
+              willUseArmoredBlock
+                ? 'Over 4 KB — outputs a copyable armored block so messaging apps never truncate it.'
+                : ''
+            "
+          >
+            <template #label-action>
               <span class="font-mono text-xs text-ink-muted tabular-nums">
                 {{ plaintextByteCount }} B
                 <span v-if="willUseArmoredBlock"> · Armored block</span>
               </span>
-            </div>
-            <textarea
-              :id="plaintextId"
-              :value="plaintext"
-              rows="4"
-              placeholder="Paste an API key, recovery code, or note…"
-              class="w-full rounded-md border border-border bg-canvas p-3 text-sm text-ink placeholder:text-ink-muted focus:border-border-strong"
-              @input="onPlaintextInput"
-            />
-            <p v-if="willUseArmoredBlock" class="text-xs text-ink-secondary">
-              Over 4 KB — outputs a copyable armored block so messaging apps never truncate it.
-            </p>
-          </div>
+            </template>
+          </SuiteTextarea>
 
           <SuiteInput
             v-model="passphrase"
@@ -629,7 +608,7 @@ onMounted(() => {
             <template #label-action>
               <button
                 type="button"
-                class="text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink cursor-pointer"
+                class="inline-flex min-h-11 items-center px-1 text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink cursor-pointer md:min-h-7"
                 @click="handleGeneratePassphrase"
               >
                 Generate passphrase
@@ -640,7 +619,11 @@ onMounted(() => {
           <ProcessingGuardrailStrip :active="busy" :status-label @cancel="handleCancelWork" />
 
           <div class="flex flex-wrap items-center gap-2 pt-0.5">
-            <SuiteButton type="submit" variant="primary" :disabled="busy">
+            <SuiteButton
+              type="submit"
+              :variant="lockedOutput ? 'outline' : 'primary'"
+              :disabled="busy"
+            >
               {{ busy ? 'Deriving Argon2id key…' : 'Lock secret' }}
             </SuiteButton>
             <SuiteButton
@@ -658,16 +641,13 @@ onMounted(() => {
             v-if="lockedOutput"
             class="space-y-2.5 rounded-md border border-border bg-surface-subtle p-3.5"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-medium text-ink">
-                {{
-                  lockedOutputKind === 'armored'
-                    ? 'Encrypted armored block'
-                    : 'Shareable #fragment link'
-                }}
-              </span>
-              <span class="font-mono text-[11px] text-ink-muted">AES-256-GCM</span>
-            </div>
+            <span class="block text-xs font-medium text-ink">
+              {{
+                lockedOutputKind === 'armored'
+                  ? 'Encrypted armored block'
+                  : 'Shareable #fragment link'
+              }}
+            </span>
             <output
               aria-label="Encrypted secret output"
               class="block max-h-36 overflow-auto rounded border border-border bg-surface p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-ink"
@@ -675,13 +655,16 @@ onMounted(() => {
               {{ lockedOutput }}
             </output>
             <ActionExportBar
+              :framed="false"
               :copy-text="lockedOutput"
               :copy-label="lockedOutputKind === 'armored' ? 'Copy armored block' : 'Copy link'"
+              clear-label="Clear / Wipe"
               :show-clear="false"
               @copied="
                 session.markClean();
-                toastMessage = 'Encrypted secret copied.';
+                showToast('Encrypted secret copied.', 'success');
               "
+              @copy-error="handleCopyError"
             />
           </div>
         </form>
@@ -692,19 +675,15 @@ onMounted(() => {
           class="space-y-4"
           @submit.prevent="handleUnlockText"
         >
-          <div v-if="!isFragmentAutoUnlock" class="space-y-1.5">
-            <label :for="unlockInputId" class="text-xs font-medium text-ink">
-              Encrypted link or armored block
-            </label>
-            <textarea
-              :id="unlockInputId"
-              :value="unlockInput"
-              rows="3"
-              placeholder="Paste a /lock#... link or -----BEGIN SUITE SECRET v1----- block"
-              class="w-full rounded-md border border-border bg-canvas p-3 font-mono text-xs text-ink placeholder:text-ink-muted focus:border-border-strong"
-              @input="handleUnlockInputChange"
-            />
-          </div>
+          <SuiteTextarea
+            v-if="!isFragmentAutoUnlock"
+            :model-value="unlockInput"
+            label="Encrypted link or armored block"
+            :rows="3"
+            monospace
+            placeholder="Paste a /lock#... link or -----BEGIN SUITE SECRET v1----- block"
+            @update:model-value="handleUnlockInputChange"
+          />
           <p
             v-else
             class="truncate rounded-md border border-border bg-surface-subtle px-3 py-2 font-mono text-xs text-ink-secondary"
@@ -724,7 +703,11 @@ onMounted(() => {
           <ProcessingGuardrailStrip :active="busy" :status-label @cancel="handleCancelWork" />
 
           <div class="flex flex-wrap items-center gap-2 pt-0.5">
-            <SuiteButton type="submit" variant="primary" :disabled="busy">
+            <SuiteButton
+              type="submit"
+              :variant="decryptedText ? 'outline' : 'primary'"
+              :disabled="busy"
+            >
               {{ busy ? 'Unlocking…' : 'Unlock secret' }}
             </SuiteButton>
             <SuiteButton
@@ -750,10 +733,13 @@ onMounted(() => {
               {{ decryptedText }}
             </output>
             <ActionExportBar
+              :framed="false"
               :copy-text="decryptedText"
               copy-label="Copy secret"
+              clear-label="Clear / Wipe"
               :show-clear="false"
-              @copied="toastMessage = 'Decrypted secret copied.'"
+              @copied="showToast('Decrypted secret copied.', 'success')"
+              @copy-error="handleCopyError"
             />
           </div>
         </form>
@@ -765,6 +751,7 @@ onMounted(() => {
           @submit.prevent="mode === 'lock' ? handleLockFile() : handleUnlockFile()"
         >
           <FileDropzone
+            class="tabular-nums"
             :title="
               selectedFile
                 ? `${selectedFile.name} (${formatByteSize(selectedFile.size)})`
@@ -805,7 +792,7 @@ onMounted(() => {
             <template #label-action>
               <button
                 type="button"
-                class="text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink cursor-pointer"
+                class="inline-flex min-h-11 items-center px-1 text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink cursor-pointer md:min-h-7"
                 @click="handleGeneratePassphrase"
               >
                 Generate passphrase
@@ -835,11 +822,13 @@ onMounted(() => {
               v-if="
                 encryptedFileUrl || decryptedFileUrl || encryptedShareFile || decryptedShareFile
               "
+              :framed="false"
               :download-url="mode === 'lock' ? encryptedFileUrl : decryptedFileUrl"
               :download-name="mode === 'lock' ? encryptedFileName : decryptedFileName"
               :download-label="mode === 'lock' ? 'Download .enc' : 'Download file'"
               download-variant="outline"
               :share-file="mode === 'lock' ? encryptedShareFile : decryptedShareFile"
+              clear-label="Clear / Wipe"
               :show-clear="false"
             />
             <SuiteButton
@@ -886,6 +875,6 @@ onMounted(() => {
       Stays on your device · Original filenames are encrypted inside .enc files
     </p>
 
-    <SuiteToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
   </section>
 </template>
