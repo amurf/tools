@@ -298,4 +298,119 @@ describe('EditWorkbench runtime fixes', () => {
     });
     expect(clipboardPayloads[0]?.['image/png']).toBeInstanceOf(Promise);
   });
+
+  it('uses WorkbenchHeader, self-framed ActionExportBar, InspectorDisclosure for EXIF, >=44px mobile color swatches, and non-success toast tones on clipboard errors', async () => {
+    const user = userEvent.setup();
+    let seq = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:edit-ui-${++seq}`);
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    class MockImage extends EventTarget {
+      naturalWidth = 320;
+      naturalHeight = 240;
+      set src(_val: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event('load')));
+      }
+    }
+    vi.stubGlobal('Image', MockImage);
+
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value() {
+        return {
+          save: vi.fn(),
+          restore: vi.fn(),
+          translate: vi.fn(),
+          scale: vi.fn(),
+          rotate: vi.fn(),
+          drawImage: vi.fn(),
+          clearRect: vi.fn(),
+          fillRect: vi.fn(),
+        };
+      },
+    });
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+      configurable: true,
+      value(cb: (blob: Blob | null) => void, mime = 'image/png') {
+        queueMicrotask(() =>
+          cb(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: mime })),
+        );
+      },
+    });
+
+    class MockClipboardItem {
+      readonly items: Record<string, unknown>;
+      constructor(items: Record<string, unknown>) {
+        this.items = items;
+      }
+    }
+    vi.stubGlobal('ClipboardItem', MockClipboardItem);
+    const writeSpy = vi.fn(async () => {
+      throw new Error('NotAllowedError');
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { write: writeSpy },
+    });
+
+    render(EditWorkbench);
+
+    const input = screen.getByLabelText('Choose image');
+    const jpegBytes = buildExifOrientation6Jpeg();
+    const file = new File([toExactArrayBuffer(jpegBytes)], 'photo.jpg', { type: 'image/jpeg' });
+    await user.upload(input, file);
+
+    // WorkbenchHeader hairline border
+    const heading = await screen.findByRole('heading', {
+      level: 1,
+      name: 'Image Editor & Redactor',
+    });
+    expect(heading.closest('header')?.className).toContain('border-b');
+
+    // Self-framed ActionExportBar with Reset button (no legacy -mx-4 outer wrapper)
+    const resetBtn = screen.getByRole('button', { name: 'Reset' });
+    const actionBar = resetBtn.parentElement;
+    expect(actionBar?.className).toContain('-mx-5');
+    expect(actionBar?.className).toContain('sticky');
+    expect(actionBar?.parentElement?.className).not.toContain('-mx-4');
+
+    // EXIF & GPS InspectorDisclosure starts collapsed and wires aria-controls
+    const exifToggle = screen.getByRole('button', { name: /exif & gps/i });
+    expect(exifToggle.getAttribute('aria-expanded')).toBe('false');
+    const exifPanelId = exifToggle.getAttribute('aria-controls');
+    expect(exifPanelId).toBeTruthy();
+    expect(document.getElementById(exifPanelId ?? '')).toBeNull();
+    await user.click(exifToggle);
+    expect(exifToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.getElementById(exifPanelId ?? '')).toBeTruthy();
+
+    // Markup inspector: Color label matches standard typography & swatches have >=44px mobile target
+    await user.click(screen.getByRole('radio', { name: 'Markup' }));
+    const colorLabel = screen.getByText('Color');
+    expect(colorLabel.className).toContain('text-[11px]');
+    expect(colorLabel.className).toContain('font-medium');
+    const redSwatch = screen.getByRole('radio', { name: 'Red' });
+    expect(redSwatch.className).toContain('h-11');
+    expect(redSwatch.className).toContain('w-11');
+
+    // Clipboard failure shows non-success (danger) toast tone, never green bg-success
+    await user.click(screen.getByRole('button', { name: /Copy image/i }));
+    const blockedToast = await screen.findByRole('status');
+    expect(blockedToast.textContent).toContain('Clipboard copy blocked');
+    expect(blockedToast.className).toContain('border-danger/60');
+    expect(blockedToast.innerHTML).not.toContain('bg-success');
+
+    // Unsupported clipboard API shows warning toast tone, never green bg-success
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    });
+    await user.click(screen.getByRole('button', { name: /Copy image/i }));
+    await waitFor(() => {
+      const unsupportedToast = screen.getByRole('status');
+      expect(unsupportedToast.textContent).toContain('not supported');
+      expect(unsupportedToast.className).toContain('border-warning/60');
+      expect(unsupportedToast.innerHTML).not.toContain('bg-success');
+    });
+  });
 });

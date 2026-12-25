@@ -65,6 +65,7 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     // EXIF disclosure surfaces summary first, expanding to reveal detected Make & Model via lazy exifr
     const exifToggle = page.getByRole('button', { name: /exif & gps/i });
     await expect(exifToggle).toContainText(/2 tags/i, { timeout: 10_000 });
+    await expect(page.getByText('TestCam')).toHaveCount(0);
     await exifToggle.click();
     await expect(page.getByText('TestCam')).toBeVisible();
     await expect(page.getByText('PrivacyOne')).toBeVisible();
@@ -187,6 +188,10 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     expect(jpgBytes[0]).toBe(0xff);
     expect(jpgBytes[1]).toBe(0xd8);
     expect(jpgBytes.toString('latin1')).not.toContain('PrivacyOne');
+
+    // Reset returns cleanly to Stage 1
+    await page.getByRole('button', { name: 'Reset' }).click();
+    await expect(page.getByText('Drop an image to edit or redact')).toBeVisible();
 
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
