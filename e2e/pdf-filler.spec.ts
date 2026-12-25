@@ -103,7 +103,7 @@ test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
 
     // Switch to Airplane Mode (offline)
     await setOfflineMode(context, page, true);
-    await expect(page.getByRole('status')).toContainText('Offline · Ready');
+    await expect(page.getByRole('status')).toContainText('Offline ready');
 
     await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
       name: 'offline-form.pdf',

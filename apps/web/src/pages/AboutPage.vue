@@ -40,7 +40,7 @@ async function openWarmup(auto: boolean): Promise<void> {
 </script>
 
 <template>
-  <article class="mx-auto w-full max-w-xl py-6 sm:py-10">
+  <article class="mx-auto w-full max-w-xl py-6 sm:py-12">
     <header class="mb-6">
       <h1 class="text-2xl font-medium tracking-tight text-ink">About {{ SUITE_NAME }}</h1>
       <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
@@ -71,7 +71,7 @@ async function openWarmup(auto: boolean): Promise<void> {
           </li>
         </ol>
 
-        <div class="space-y-2 pt-1">
+        <div class="space-y-2">
           <component
             :is="offlineUi.OfflineWarmupPanel"
             v-if="warmupAuto !== null && offlineUi"

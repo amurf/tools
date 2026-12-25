@@ -15,7 +15,7 @@ function activeToolId(): string {
 watchEffect(() => {
   if (typeof document !== 'undefined') {
     document.title = getRouteTitle(route.path);
-    if (route.path !== '/about') void loadOfflineUi();
+    if (activeToolId()) void loadOfflineUi();
   }
 });
 </script>

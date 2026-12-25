@@ -120,7 +120,7 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
 
     // Switch to Airplane Mode (offline)
     await setOfflineMode(context, page, true);
-    await expect(page.getByRole('status')).toContainText('Offline · Ready');
+    await expect(page.getByRole('status')).toContainText('Offline ready');
 
     const offlinePdf = makeFixturePdf('OFFLINE-NDA-SECRET', 1);
     await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
