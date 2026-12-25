@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   PDF_MAX_THUMBNAIL_PIXELS,
   PDF_MOBILE_MAX_RASTER_PIXELS,
@@ -15,20 +15,47 @@ import {
   type PdfRasterSessionLike,
 } from './index.ts';
 
-describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
-  it('computes bounded thumbnail, preview, and mobile raster scales', () => {
-    const thumbScale = computePdfThumbnailScale(612, 792);
-    expect(612 * thumbScale * (792 * thumbScale)).toBeLessThanOrEqual(PDF_MAX_THUMBNAIL_PIXELS + 5);
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
-    const previewScale = computePdfPreviewScale(5000, 5000, 1120);
-    expect(5000 * previewScale * (5000 * previewScale)).toBeLessThanOrEqual(
+describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
+  it('computes bounded thumbnail, preview, and mobile raster scales with non-zero lower bounds', () => {
+    // Small letter page (484,704 px < 0.5 MP) stays unscaled at 1.0; huge page clamps <= 0.5 MP
+    expect(computePdfThumbnailScale(612, 792)).toBe(1);
+    const largeThumbScale = computePdfThumbnailScale(2000, 3000);
+    expect(largeThumbScale).toBeGreaterThan(0.25);
+    expect(largeThumbScale).toBeLessThan(1);
+    expect(2000 * largeThumbScale * (3000 * largeThumbScale)).toBeLessThanOrEqual(
+      PDF_MAX_THUMBNAIL_PIXELS + 5,
+    );
+
+    // Standard US Letter fits at full maxWidthPx=1120 scale (~1.83x)
+    const letterPreviewScale = computePdfPreviewScale(612, 792, 1120);
+    expect(letterPreviewScale).toBeCloseTo(1120 / 612, 4);
+
+    // Oversized architectural sheet (25 MP at 1.0x) and tall narrow banner clamp <= 16 MP while staying positive
+    const archPreviewScale = computePdfPreviewScale(5000, 5000, 1120);
+    expect(archPreviewScale).toBeGreaterThan(0.2);
+    expect(archPreviewScale).toBeLessThan(1);
+    expect(5000 * archPreviewScale * (5000 * archPreviewScale)).toBeLessThanOrEqual(
       PDF_MOBILE_MAX_RASTER_PIXELS + 10,
     );
 
+    const bannerPreviewScale = computePdfPreviewScale(612, 15_000, 1120);
+    expect(bannerPreviewScale).toBeGreaterThan(1);
+    expect(bannerPreviewScale).toBeLessThan(1120 / 612);
+    expect(
+      Math.round(612 * bannerPreviewScale) * Math.round(15_000 * bannerPreviewScale),
+    ).toBeLessThanOrEqual(PDF_MOBILE_MAX_RASTER_PIXELS + 10_000);
+
+    // Desktop honors full DPI; mobile clamps oversized poster <= 16 MP while staying well above 0
     const desktopRaster = computePdfRasterScale(2400, 3200, false, 150);
     expect(desktopRaster).toBeCloseTo(150 / 72, 4);
 
     const mobileRaster = computePdfRasterScale(2400, 3200, true, 200);
+    expect(mobileRaster).toBeGreaterThan(1);
+    expect(mobileRaster).toBeLessThan(200 / 72);
     expect(2400 * mobileRaster * (3200 * mobileRaster)).toBeLessThanOrEqual(
       PDF_MOBILE_MAX_RASTER_PIXELS + 50,
     );
@@ -178,6 +205,8 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
     } finally {
       if (origGetContext) {
         Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+      } else {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
       }
     }
   });

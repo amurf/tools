@@ -234,8 +234,25 @@ describe('OfflineWarmupPanel', () => {
       screen.queryByRole('status', { name: /text extractor \(ocr\) cached offline/i }),
     ).toBeNull();
 
-    // Clicking Download all heavy caches the remaining heavy tool
+    // Clicking Download all heavy shows bulk progress + Cancel all, then caches the remaining heavy tool
+    let releaseOcrAsset!: () => void;
+    const baseFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        if (requestKey(input) === '/assets/eng_fast.traineddata') {
+          await new Promise<void>((resolve) => {
+            releaseOcrAsset = resolve;
+          });
+        }
+        return baseFetch(input, init);
+      }),
+    );
+
     await user.click(screen.getByRole('button', { name: /download all heavy/i }));
+    expect(await screen.findByRole('button', { name: /cancel all/i })).toBeTruthy();
+
+    releaseOcrAsset();
     await waitFor(() => {
       expect(
         screen.getByRole('status', { name: /text extractor \(ocr\) cached offline/i }),

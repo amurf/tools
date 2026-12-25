@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { SUITE_REPO_URL } from '../packages/core/src/index.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -56,7 +57,7 @@ test.describe('Manual Scrubbed Diagnostics (/about)', () => {
     const reportLink = page.getByRole('link', { name: /report on github/i });
     const href = await reportLink.getAttribute('href');
     expect(href).toBeTruthy();
-    expect(href).toContain('https://github.com/amurf/privacy-apps/issues/new?');
+    expect(href).toContain(`${SUITE_REPO_URL}/issues/new?`);
     const body = new URL(href ?? '').searchParams.get('body') ?? '';
     expect(body).toContain('- toolId: about');
     expect(body).toContain('- errorCode: MANUAL_REPORT');

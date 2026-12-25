@@ -11,55 +11,14 @@ import {
 
 describe('pdf-to-image pure utilities', () => {
   describe('parsePageRange & formatPageRange', () => {
-    it('parses single pages, ranges, and duplicates into deduplicated sorted 1-based pages', () => {
+    it('delegates to @suite/core with emptyMeansAll=false and allowAllKeyword=false', () => {
       expect(parsePageRange('1-3, 5, 5', 10)).toEqual({
         ok: true,
         pages: [1, 2, 3, 5],
       });
-
-      expect(parsePageRange(' 7, 2 - 4 , 1 , 3-5 ', 10)).toEqual({
-        ok: true,
-        pages: [1, 2, 3, 4, 5, 7],
-      });
-
-      expect(parsePageRange('4-4', 5)).toEqual({
-        ok: true,
-        pages: [4],
-      });
-    });
-
-    it('treats empty or whitespace-only range input as an empty selection', () => {
       expect(parsePageRange('', 5)).toEqual({ ok: true, pages: [] });
       expect(parsePageRange('   ', 5)).toEqual({ ok: true, pages: [] });
-    });
-
-    it('rejects out-of-range, reversed, zero/negative, and malformed page ranges', () => {
-      const zeroRes = parsePageRange('0', 5);
-      expect(zeroRes.ok).toBe(false);
-
-      const aboveMax = parsePageRange('1-6', 5);
-      expect(aboveMax.ok).toBe(false);
-
-      const reversed = parsePageRange('4-2', 5);
-      expect(reversed.ok).toBe(false);
-
-      const alpha = parsePageRange('1, foo, 3', 5);
-      expect(alpha.ok).toBe(false);
-
-      const trailingDash = parsePageRange('2-', 5);
-      expect(trailingDash.ok).toBe(false);
-
-      const leadingDash = parsePageRange('-3', 5);
-      expect(leadingDash.ok).toBe(false);
-
-      const doubleDash = parsePageRange('1--3', 5);
-      expect(doubleDash.ok).toBe(false);
-
-      const emptySegment = parsePageRange('1,,3', 5);
-      expect(emptySegment.ok).toBe(false);
-
-      const zeroTotal = parsePageRange('1', 0);
-      expect(zeroTotal.ok).toBe(false);
+      expect(parsePageRange('all', 5).ok).toBe(false);
     });
 
     it('formats sorted page numbers back into compact range notation', () => {
@@ -112,8 +71,8 @@ describe('pdf-to-image pure utilities', () => {
       expect(rotated180.height).toBe(1650);
 
       const landscape = computePageRenderDimensions(842, 595, 0, 200, false);
-      expect(landscape.width).toBe(Math.round((842 * 200) / 72));
-      expect(landscape.height).toBe(Math.round((595 * 200) / 72));
+      expect(landscape.width).toBe(2339);
+      expect(landscape.height).toBe(1653);
     });
 
     it('clamps oversized pages on mobile to <= 16 MP while preserving aspect ratio', () => {

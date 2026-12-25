@@ -94,11 +94,21 @@ function installFakeCaches(preCachedUrls: readonly string[]): {
   return { store, deleteMock };
 }
 
+function restoreProp(target: object, key: PropertyKey, desc: PropertyDescriptor | undefined): void {
+  if (desc) {
+    Object.defineProperty(target, key, desc);
+  } else {
+    Reflect.deleteProperty(target, key);
+  }
+}
+
 describe('OcrWorkbench', () => {
   const createdUrls: string[] = [];
   const revokedUrls: string[] = [];
-  let origWorker: typeof Worker | undefined;
-  let origImage: typeof Image | undefined;
+  let origWorkerDescriptor: PropertyDescriptor | undefined;
+  let origImageDescriptor: PropertyDescriptor | undefined;
+  let origCachesDescriptor: PropertyDescriptor | undefined;
+  let origOnLineDescriptor: PropertyDescriptor | undefined;
   let origGetContextDescriptor: PropertyDescriptor | undefined;
 
   beforeEach(() => {
@@ -108,7 +118,15 @@ describe('OcrWorkbench', () => {
     autoResolveWorker = true;
     workerResponseText = 'Invoice #4021\nTotal: $99.00\n';
 
-    origWorker = globalThis.Worker;
+    origWorkerDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+    origImageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'Image');
+    origCachesDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+    origOnLineDescriptor = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    origGetContextDescriptor = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      'getContext',
+    );
+
     Object.defineProperty(globalThis, 'Worker', {
       configurable: true,
       value: FakeWorker,
@@ -125,7 +143,6 @@ describe('OcrWorkbench', () => {
       revokedUrls.push(url);
     });
 
-    origImage = globalThis.Image;
     class FakeImage extends EventTarget {
       width = 240;
       height = 80;
@@ -147,10 +164,6 @@ describe('OcrWorkbench', () => {
       value: FakeImage,
     });
 
-    origGetContextDescriptor = Object.getOwnPropertyDescriptor(
-      HTMLCanvasElement.prototype,
-      'getContext',
-    );
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
       configurable: true,
       value: vi.fn(() => ({
@@ -181,16 +194,13 @@ describe('OcrWorkbench', () => {
 
   afterEach(() => {
     cleanup();
-    if (origWorker) {
-      Object.defineProperty(globalThis, 'Worker', { configurable: true, value: origWorker });
-    }
-    if (origImage) {
-      Object.defineProperty(globalThis, 'Image', { configurable: true, value: origImage });
-    }
-    if (origGetContextDescriptor) {
-      Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContextDescriptor);
-    }
+    restoreProp(globalThis, 'Worker', origWorkerDescriptor);
+    restoreProp(globalThis, 'Image', origImageDescriptor);
+    restoreProp(globalThis, 'caches', origCachesDescriptor);
+    restoreProp(navigator, 'onLine', origOnLineDescriptor);
+    restoreProp(HTMLCanvasElement.prototype, 'getContext', origGetContextDescriptor);
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('shows English-only cue on Stage 1, runs OCR when cached, toggles paragraph unwrap, and cleans up ObjectURLs & Workers on Wipe', async () => {
@@ -233,13 +243,22 @@ describe('OcrWorkbench', () => {
     }
   });
 
-  it('shows HeavyAssetCue MB readout before fetching uncached assets and offline recovery when uncached offline', async () => {
+  it('shows HeavyAssetCue MB readout online when uncached and offline recovery when uncached offline', async () => {
     installFakeCaches([]);
-    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
     const user = userEvent.setup();
+    const onlineView = render(OcrWorkbench, { global: ROUTER_LINK_STUB });
+
+    // Online uncached: shows explicit MB readout before any download starts
+    expect(
+      await screen.findByRole('button', { name: /download ocr engine \(\d+\.\d{2} mb\)/i }),
+    ).toBeTruthy();
+    expect(activeWorkers).toHaveLength(0);
+    onlineView.unmount();
+
+    // Offline uncached: shows offline recovery alert + Retry and spawns zero workers
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
     render(OcrWorkbench, { global: ROUTER_LINK_STUB });
 
-    // Stage 1 immediately shows HeavyAssetCue offline recovery alert
     expect(await screen.findByRole('alert')).toBeTruthy();
 
     const fileInput = screen.getByLabelText('Choose image or PDF');
@@ -248,7 +267,6 @@ describe('OcrWorkbench', () => {
     });
     await user.upload(fileInput, pngFile);
 
-    // Stage 2 also shows offline uncached HeavyAssetCue alert and does NOT spawn a worker while uncached offline
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(activeWorkers).toHaveLength(0);
@@ -326,7 +344,7 @@ describe('OcrWorkbench', () => {
     });
   });
 
-  it('passes forceRefresh on Retry and does not double-fetch when Cache Storage is unavailable', async () => {
+  it('does not double-fetch when Cache Storage is unavailable and recovers cleanly on Retry', async () => {
     const user = userEvent.setup();
     Object.defineProperty(globalThis, 'caches', {
       configurable: true,
@@ -337,40 +355,44 @@ describe('OcrWorkbench', () => {
       },
     });
 
-    const fetchSpy = vi.fn<typeof fetch>(
-      async () =>
-        new Response(new Uint8Array([1, 2, 3, 4]), {
-          status: 200,
-          headers: { 'Content-Type': 'application/octet-stream' },
-        }),
-    );
+    let fetchAttempt = 0;
+    const fetchSpy = vi.fn<typeof fetch>(async () => {
+      fetchAttempt += 1;
+      if (fetchAttempt === 1) {
+        return new Response(null, { status: 503 });
+      }
+      return new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/octet-stream' },
+      });
+    });
     vi.stubGlobal('fetch', fetchSpy);
 
-    try {
-      render(OcrWorkbench, { global: ROUTER_LINK_STUB });
+    render(OcrWorkbench, { global: ROUTER_LINK_STUB });
 
-      const fileInput = screen.getByLabelText('Choose image or PDF');
-      const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'lan.png', {
-        type: 'image/png',
-      });
-      await user.upload(fileInput, pngFile);
+    const fileInput = screen.getByLabelText('Choose image or PDF');
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'lan.png', {
+      type: 'image/png',
+    });
+    await user.upload(fileInput, pngFile);
 
-      const dlBtn = await screen.findByRole('button', { name: /download ocr & extract/i });
-      await user.click(dlBtn);
+    // First attempt fails with 503 -> displays error alert and Retry button
+    await user.click(await screen.findByRole('button', { name: /download ocr & extract/i }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-      const textbox = await screen.findByRole('textbox', { name: 'Extracted text' });
-      if (!(textbox instanceof HTMLTextAreaElement)) {
-        throw new Error('Expected textarea');
-      }
-      await waitFor(() => {
-        expect(textbox.value).toBe('Invoice #4021\nTotal: $99.00');
-      });
+    // Clicking Retry refetches once (no double-fetch despite caches.open throwing SecurityError) and completes OCR
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
 
-      // Asset was fetched strictly ONCE even though caches.open throws SecurityError!
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.unstubAllGlobals();
+    const textbox = await screen.findByRole('textbox', { name: 'Extracted text' });
+    if (!(textbox instanceof HTMLTextAreaElement)) {
+      throw new Error('Expected textarea');
     }
+    await waitFor(() => {
+      expect(textbox.value).toBe('Invoice #4021\nTotal: $99.00');
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
   it('terminates in-flight Worker and revokes ObjectURLs immediately on unmount', async () => {

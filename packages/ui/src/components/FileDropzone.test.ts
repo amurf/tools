@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/vue';
+import { nextTick } from 'vue';
+import { cleanup, render, screen } from '@testing-library/vue';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import FileDropzone from './FileDropzone.vue';
 
@@ -54,21 +55,21 @@ describe('FileDropzone', () => {
     expect(await screen.findByText('Drop file to open locally')).toBeTruthy();
 
     window.dispatchEvent(createDragEvent('dragleave', { relatedTarget: null }));
-    await fireEvent.click(document.body);
+    await nextTick();
     expect(screen.queryByText('Drop file to open locally')).toBeNull();
 
     // Enter again, then window blur clears veil
     window.dispatchEvent(createDragEvent('dragenter'));
     expect(await screen.findByText('Drop file to open locally')).toBeTruthy();
     window.dispatchEvent(new Event('blur'));
-    await fireEvent.click(document.body);
+    await nextTick();
     expect(screen.queryByText('Drop file to open locally')).toBeNull();
 
     // Enter again, then dragend clears veil
     window.dispatchEvent(createDragEvent('dragenter'));
     expect(await screen.findByText('Drop file to open locally')).toBeTruthy();
     window.dispatchEvent(new Event('dragend'));
-    await fireEvent.click(document.body);
+    await nextTick();
     expect(screen.queryByText('Drop file to open locally')).toBeNull();
   });
 
@@ -85,13 +86,16 @@ describe('FileDropzone', () => {
     // Paste inside a textarea must be ignored
     const textarea = document.createElement('textarea');
     document.body.appendChild(textarea);
-    const editablePaste = new Event('paste', { bubbles: true, cancelable: true });
-    Object.defineProperty(editablePaste, 'clipboardData', {
-      value: { files: [file], items: [] },
-    });
-    textarea.dispatchEvent(editablePaste);
-    expect(view.emitted().files).toBeUndefined();
-    textarea.remove();
+    try {
+      const editablePaste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(editablePaste, 'clipboardData', {
+        value: { files: [file], items: [] },
+      });
+      textarea.dispatchEvent(editablePaste);
+      expect(view.emitted().files).toBeUndefined();
+    } finally {
+      textarea.remove();
+    }
 
     // Paste on document body with empty clipboardData.files falls back to clipboardData.items
     const itemPaste = new Event('paste', { bubbles: true, cancelable: true });

@@ -112,13 +112,30 @@ describe('stitch engine export, EXIF hygiene, and metadata-free PDF output', () 
     expect(pdfLatin1).not.toContain('/Author');
   });
 
-  it('releases temporary offscreen canvas immediately after exporting PNG/JPEG', async () => {
+  it('strips EXIF/eXIf metadata and releases temporary offscreen canvases immediately after exporting PNG and JPEG', async () => {
     const usedCanvases: HTMLCanvasElement[] = [];
     const origGetContext = Object.getOwnPropertyDescriptor(
       HTMLCanvasElement.prototype,
       'getContext',
     );
     const origToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+
+    // Inject an eXIf chunk before IEND in MINIMAL_1X1_PNG and an APP1 Exif segment in MINIMAL_CLEAN_JPEG
+    const iendOffset = MINIMAL_1X1_PNG.byteLength - 12;
+    const exifChunk = new Uint8Array([
+      0x00, 0x00, 0x00, 0x04, 0x65, 0x58, 0x49, 0x66, 0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00,
+      0x00,
+    ]);
+    const dirtyPng = new Uint8Array(MINIMAL_1X1_PNG.byteLength + exifChunk.byteLength);
+    dirtyPng.set(MINIMAL_1X1_PNG.subarray(0, iendOffset), 0);
+    dirtyPng.set(exifChunk, iendOffset);
+    dirtyPng.set(MINIMAL_1X1_PNG.subarray(iendOffset), iendOffset + exifChunk.byteLength);
+
+    const app1Exif = new Uint8Array([0xff, 0xe1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00]);
+    const dirtyJpeg = new Uint8Array(MINIMAL_CLEAN_JPEG.byteLength + app1Exif.byteLength);
+    dirtyJpeg.set(MINIMAL_CLEAN_JPEG.subarray(0, 2), 0);
+    dirtyJpeg.set(app1Exif, 2);
+    dirtyJpeg.set(MINIMAL_CLEAN_JPEG.subarray(2), 2 + app1Exif.byteLength);
 
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
       configurable: true,
@@ -144,40 +161,44 @@ describe('stitch engine export, EXIF hygiene, and metadata-free PDF output', () 
     Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
       configurable: true,
       value(cb: BlobCallback, type?: string) {
-        const bytes = type === 'image/jpeg' ? MINIMAL_CLEAN_JPEG : MINIMAL_1X1_PNG;
+        const bytes = type === 'image/jpeg' ? dirtyJpeg : dirtyPng;
         cb(new Blob([bytes], { type: type ?? 'image/png' }));
       },
     });
 
     try {
       const fakeImg = document.createElement('img');
-      const exported = await exportStitchedImage(
-        [
-          { id: '1', naturalWidth: 300, naturalHeight: 200, rotation: 0 },
-          { id: '2', naturalWidth: 300, naturalHeight: 200, rotation: 90 },
-        ],
-        new Map([
-          ['1', fakeImg],
-          ['2', fakeImg],
-        ]),
-        {
-          mode: 'vertical',
-          gapPx: 0,
-          marginPx: 0,
-          gridColumns: 2,
-          idSheetPaper: 'a4',
-          idSheetSizing: 'iso-id1',
-          seamTrims: [],
-          isMobile: false,
-          background: 'white',
-        },
-        'jpeg',
-        90,
-      );
+      const items = [
+        { id: '1', naturalWidth: 300, naturalHeight: 200, rotation: 0 as const },
+        { id: '2', naturalWidth: 300, naturalHeight: 200, rotation: 90 as const },
+      ];
+      const imgMap = new Map([
+        ['1', fakeImg],
+        ['2', fakeImg],
+      ]);
+      const layoutOpts = {
+        mode: 'vertical' as const,
+        gapPx: 0,
+        marginPx: 0,
+        gridColumns: 2 as const,
+        idSheetPaper: 'a4' as const,
+        idSheetSizing: 'iso-id1' as const,
+        seamTrims: [],
+        isMobile: false,
+        background: 'white' as const,
+      };
 
-      expect(exported.mime).toBe('image/jpeg');
-      expect(hasExifOrTextMetadataMarkers(exported.bytes)).toBe(false);
-      expect(usedCanvases.length).toBeGreaterThanOrEqual(1);
+      const jpegExport = await exportStitchedImage(items, imgMap, layoutOpts, 'jpeg', 90);
+      expect(jpegExport.mime).toBe('image/jpeg');
+      expect(hasExifOrTextMetadataMarkers(jpegExport.bytes)).toBe(false);
+      expect(jpegExport.bytes.byteLength).toBe(MINIMAL_CLEAN_JPEG.byteLength);
+
+      const pngExport = await exportStitchedImage(items, imgMap, layoutOpts, 'png', 90);
+      expect(pngExport.mime).toBe('image/png');
+      expect(hasExifOrTextMetadataMarkers(pngExport.bytes)).toBe(false);
+      expect(pngExport.bytes.byteLength).toBe(MINIMAL_1X1_PNG.byteLength);
+
+      expect(usedCanvases.length).toBeGreaterThanOrEqual(2);
       // Every temporary canvas must be zeroed immediately after export
       for (const c of usedCanvases) {
         expect(c.width).toBe(0);
@@ -186,9 +207,13 @@ describe('stitch engine export, EXIF hygiene, and metadata-free PDF output', () 
     } finally {
       if (origGetContext) {
         Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+      } else {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
       }
       if (origToBlob) {
         Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', origToBlob);
+      } else {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, 'toBlob');
       }
     }
   });

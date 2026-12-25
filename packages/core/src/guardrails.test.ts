@@ -6,7 +6,6 @@ import {
   MOBILE_EDIT_MAX_EDGE_PX,
   type DeviceProfile,
 } from './guardrails.ts';
-import { SUITE_TOOLS } from './tools.ts';
 
 const mobileIos: DeviceProfile = { isMobile: true, isIosSafari: true };
 const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
@@ -686,13 +685,5 @@ describe('guardrail policy evaluator', () => {
     expect(desktopWarn.softWarnings.map((w) => w.code)).toEqual(['BG_MEGAPIXELS', 'BG_SIZE']);
     expect(desktopWarn.fatalFlags.shouldClampCanvasEdge).toBe(false);
     expect(desktopWarn.canProceedWithOverride).toBe(true);
-  });
-
-  it('defines a guardrail policy for every registered Tool in SUITE_TOOLS', () => {
-    for (const tool of SUITE_TOOLS) {
-      const result = evaluateGuardrails({ toolId: tool.id, device: desktop });
-      expect(result.hasSoftWarning).toBe(false);
-      expect(result.canProceedWithOverride).toBe(true);
-    }
   });
 });

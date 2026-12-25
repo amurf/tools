@@ -50,10 +50,18 @@ afterEach(() => {
 });
 
 describe('fetch-heavy-assets', () => {
-  it('reads the checked-in heavy-assets.manifest.json as a valid v1 manifest', () => {
-    const manifest = readHeavyAssetsManifest();
+  it('reads the checked-in heavy-assets.manifest.json with pinned bg and ocr models', () => {
+    const manifestPath = path.resolve(process.cwd(), 'scripts/heavy-assets.manifest.json');
+    expect(existsSync(manifestPath)).toBe(true);
+
+    const manifest = readHeavyAssetsManifest(manifestPath);
     expect(manifest.version).toBe(1);
-    expect(Array.isArray(manifest.assets)).toBe(true);
+    expect(manifest.assets.map((asset) => asset.toolId).toSorted()).toEqual(['bg', 'ocr']);
+    for (const asset of manifest.assets) {
+      expect(asset.sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(asset.bytes).toBeGreaterThan(0);
+      expect(asset.bytes).toBeLessThanOrEqual(MAX_HEAVY_ASSET_BYTES);
+    }
   });
 
   it('acts as a fast no-op without calling fetch when the manifest has zero entries', async () => {

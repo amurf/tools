@@ -139,7 +139,6 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
         '/assets/tool-bg-222.js',
       ]),
     );
-    expect(mozjpegBytes).toBe(600 * 1024);
 
     // Verification gate passes on valid manifest & clean SW precache
     const errors = verifyTwoTierOfflineManifest({

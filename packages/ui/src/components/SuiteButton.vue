@@ -8,12 +8,14 @@ const {
   disabled = false,
   shortcut = '',
   compact = false,
+  ariaLabel = undefined,
 } = defineProps<{
   variant?: 'primary' | 'outline' | 'ghost' | 'destructive';
   type?: 'button' | 'submit' | 'reset';
   disabled?: boolean;
   shortcut?: string;
   compact?: boolean;
+  ariaLabel?: string;
 }>();
 const emit = defineEmits<{
   click: [event: MouseEvent];
@@ -58,6 +60,7 @@ function closeTooltip(): void {
       ref="buttonRef"
       :type
       :disabled
+      :aria-label
       :aria-describedby="tooltipOpen && shortcut ? tooltipId : undefined"
       class="inline-flex items-center justify-center gap-1.5 rounded-md border text-xs font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
       :class="[

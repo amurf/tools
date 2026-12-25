@@ -94,7 +94,7 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
 
-  test('round-trips encrypted .enc file download, auto-unlocks .enc drop/pick, supports cancel and offline mode', async ({
+  test('round-trips encrypted .enc file download, auto-unlocks .enc drop/pick, and works offline', async ({
     context,
     page,
     baseURL,

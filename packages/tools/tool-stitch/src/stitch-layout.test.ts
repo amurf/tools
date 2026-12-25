@@ -2,9 +2,6 @@ import { describe, expect, it } from 'vite-plus/test';
 import { IOS_MAX_CANVAS_PIXELS } from '@suite/core';
 import {
   DESKTOP_MAX_STITCH_PIXELS,
-  ID_SHEET_DPI,
-  ISO_ID1_MM,
-  PAPER_DIMENSIONS_MM,
   clampStitchDimensions,
   computeStitchLayout,
   getRotatedDimensions,
@@ -166,7 +163,7 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
   });
 
   it('computes ID Card Sheet with exact ISO/IEC 7810 ID-1 proportions centered on A4 and US Letter', () => {
-    const idRatio = ISO_ID1_MM.width / ISO_ID1_MM.height;
+    const idRatio = 85.6 / 53.98;
     const frontBack: StitchImageDescriptor[] = [
       { id: 'front', naturalWidth: Math.round(1000 * idRatio), naturalHeight: 1000, rotation: 0 },
       { id: 'back', naturalWidth: Math.round(1000 * idRatio), naturalHeight: 1000, rotation: 0 },
@@ -176,10 +173,11 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
       frontBack,
       baseOptions({ mode: 'id-sheet', idSheetPaper: 'a4', idSheetSizing: 'iso-id1', gapPx: 0 }),
     );
-    const expectedA4W = Math.round((PAPER_DIMENSIONS_MM.a4.width / 25.4) * ID_SHEET_DPI);
-    const expectedA4H = Math.round((PAPER_DIMENSIONS_MM.a4.height / 25.4) * ID_SHEET_DPI);
-    const expectedCardW = Math.round((ISO_ID1_MM.width / 25.4) * ID_SHEET_DPI);
-    const expectedCardH = Math.round((ISO_ID1_MM.height / 25.4) * ID_SHEET_DPI);
+    // Independent 300 DPI pixel sizes: A4 (210x297mm) = 2480x3508 px; ISO ID-1 (85.6x53.98mm) = 1011x638 px
+    const expectedA4W = 2480;
+    const expectedA4H = 3508;
+    const expectedCardW = 1011;
+    const expectedCardH = 638;
 
     expect(a4Plan.width).toBe(expectedA4W);
     expect(a4Plan.height).toBe(expectedA4H);
@@ -201,12 +199,9 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
       frontBack,
       baseOptions({ mode: 'id-sheet', idSheetPaper: 'letter', idSheetSizing: 'iso-id1' }),
     );
-    expect(letterPlan.width).toBe(
-      Math.round((PAPER_DIMENSIONS_MM.letter.width / 25.4) * ID_SHEET_DPI),
-    );
-    expect(letterPlan.height).toBe(
-      Math.round((PAPER_DIMENSIONS_MM.letter.height / 25.4) * ID_SHEET_DPI),
-    );
+    // US Letter (8.5x11 in) @ 300 DPI = 2550x3300 px
+    expect(letterPlan.width).toBe(2550);
+    expect(letterPlan.height).toBe(3300);
 
     // Fit Width mode expands cards wider than ISO ID-1 while staying inside printable sheet bounds
     const fitPlan = computeStitchLayout(

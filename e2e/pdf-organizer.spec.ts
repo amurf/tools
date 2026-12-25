@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
-import { makeFixturePdf } from './helpers/pdf.ts';
+import { extractReadablePdfStrings, makeFixturePdf } from './helpers/pdf.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -66,7 +66,9 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
     expect(pdfDownload.suggestedFilename()).toBe('organized-document.pdf');
     const pdfBytes = await readDownloadBuffer(pdfDownload);
     expect(pdfBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
-    const pdfText = pdfBytes.toString('latin1');
+    const pdfText = extractReadablePdfStrings(pdfBytes);
+    expect(pdfText).toContain('/Count 3');
+    expect(pdfText).toContain('/Rotate 90');
     expect(pdfText).not.toContain('Secret Source Title');
     expect(pdfText).not.toContain('Private Author');
 
@@ -134,10 +136,11 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
     const flattenedBytes = await readDownloadBuffer(download);
     expect(flattenedBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
 
-    const raw = flattenedBytes.toString('latin1');
-    expect(raw).not.toContain('TOP-SECRET-SSN-99988');
-    expect(raw).not.toContain('Secret Source Title');
-    expect(raw).not.toContain('Private Author');
+    const readable = extractReadablePdfStrings(flattenedBytes);
+    expect(readable).toContain('/Subtype /Image');
+    expect(readable).not.toContain('TOP-SECRET-SSN-99988');
+    expect(readable).not.toContain('Secret Source Title');
+    expect(readable).not.toContain('Private Author');
 
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);

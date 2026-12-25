@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { inflateSync } from 'node:zlib';
 
 /**
  * Generates a valid multi-page PDF fixture with standard Helvetica text and Info metadata
@@ -83,4 +84,68 @@ export function makeAcroFormFixturePdf(): Buffer {
   }
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 4 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
   return Buffer.from(pdf, 'ascii');
+}
+
+/**
+ * Generates a minimal PDF with a `/Encrypt` trailer dictionary for E2E rejection checks.
+ */
+export function makeEncryptedFixturePdf(): Buffer {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>',
+    '<< /Filter /Standard /V 1 /R 2 /O (01234567890123456789012345678901) /U (01234567890123456789012345678901) /P -4 >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (let i = 0; i < objects.length; i += 1) {
+    offsets.push(Buffer.byteLength(pdf, 'ascii'));
+    pdf += `${i + 1} 0 obj\n${objects[i] ?? ''}\nendobj\n`;
+  }
+  const xrefPos = Buffer.byteLength(pdf, 'ascii');
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i += 1) {
+    pdf += `${String(offsets[i] ?? 0).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Encrypt 4 0 R /ID [<0123456789abcdef> <0123456789abcdef>] >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  return Buffer.from(pdf, 'ascii');
+}
+
+/**
+ * Extracts readable Latin-1 text from both uncompressed PDF text and FlateDecode streams
+ * so E2E tests can verify written or redacted text without extra dependencies.
+ */
+export function extractReadablePdfStrings(pdfBytes: Buffer): string {
+  const parts: string[] = [pdfBytes.toString('latin1')];
+  const streamToken = Buffer.from('stream');
+  const endToken = Buffer.from('endstream');
+  let cursor = 0;
+
+  while (cursor < pdfBytes.length) {
+    const startIdx = pdfBytes.indexOf(streamToken, cursor);
+    if (startIdx < 0) break;
+    let dataStart = startIdx + streamToken.length;
+    if (pdfBytes[dataStart] === 0x0d && pdfBytes[dataStart + 1] === 0x0a) {
+      dataStart += 2;
+    } else if (pdfBytes[dataStart] === 0x0a) {
+      dataStart += 1;
+    }
+    const endIdx = pdfBytes.indexOf(endToken, dataStart);
+    if (endIdx < 0) break;
+    const slice = pdfBytes.subarray(dataStart, endIdx);
+    try {
+      const inflated = inflateSync(slice).toString('latin1');
+      parts.push(inflated);
+      // Decode PDF hex text strings like `<4F4646...>` written by pdf-lib
+      const decodedHex = inflated.replace(/<([0-9A-Fa-f]{4,})>/g, (_m, hex: string) =>
+        hex.length % 2 === 0 ? Buffer.from(hex, 'hex').toString('latin1') : '',
+      );
+      parts.push(decodedHex);
+    } catch {
+      // Non-flate or partial stream; ignore
+    }
+    cursor = endIdx + endToken.length;
+  }
+
+  return parts.join('\n');
 }

@@ -90,9 +90,7 @@ describe('InspectorPanel', () => {
     expect(view.emitted()['update:mobileOpen']).toBeUndefined();
 
     // When scrolled down (scrollTop > 0), swiping down on header must NOT dismiss
-    const dialog = document.querySelector('dialog');
-    expect(dialog).not.toBeNull();
-    if (!dialog) return;
+    const dialog = screen.getByRole('dialog', { name: 'Controls', hidden: true });
     Object.defineProperty(dialog, 'scrollTop', { configurable: true, value: 40 });
     const heading = screen.getByRole('heading', { name: 'Controls' });
     await fireEvent.touchStart(heading, { touches: [{ clientY: 100 }] });

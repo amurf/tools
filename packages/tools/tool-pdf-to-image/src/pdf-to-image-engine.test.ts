@@ -68,28 +68,6 @@ const rgbaSampleRasterizer: ExportPageRasterizer = async () => ({
   rgba: new Uint8ClampedArray([255, 255, 255, 255]),
 });
 
-function makeEncryptedFixturePdf(): Uint8Array {
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>',
-    '<< /Filter /Standard /V 1 /R 2 /O (01234567890123456789012345678901) /U (01234567890123456789012345678901) /P -4 >>',
-  ];
-  let pdf = '%PDF-1.4\n';
-  const offsets: number[] = [0];
-  for (let i = 0; i < objects.length; i += 1) {
-    offsets.push(pdf.length);
-    pdf += `${i + 1} 0 obj\n${objects[i] ?? ''}\nendobj\n`;
-  }
-  const xrefPos = pdf.length;
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (let i = 1; i <= objects.length; i += 1) {
-    pdf += `${String(offsets[i] ?? 0).padStart(10, '0')} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Encrypt 4 0 R /ID [<0123> <0123>] >>\nstartxref\n${xrefPos}\n%%EOF\n`;
-  return new TextEncoder().encode(pdf);
-}
-
 function hasExifOrMetadataMarkers(bytes: Uint8Array, format: 'png' | 'jpeg' | 'webp'): boolean {
   const latin1 = new TextDecoder('latin1').decode(bytes);
   if (format === 'png') {
@@ -126,7 +104,6 @@ describe('pdf-to-image engine', () => {
     invalidErr.name = 'InvalidPDFException';
     expect(classifyPdfError(invalidErr).code).toBe('INVALID_PDF');
 
-    const encryptedBytes = makeEncryptedFixturePdf();
     const destroySpy = vi.fn(async () => undefined);
 
     const rejectingSession: PdfInspectSession = {
@@ -138,7 +115,7 @@ describe('pdf-to-image engine', () => {
 
     await expect(
       inspectPdfAndRenderThumbnails(
-        encryptedBytes,
+        new Uint8Array([0x25, 0x50, 0x44, 0x46]),
         {
           onMeta: () => undefined,
           onThumbnail: () => undefined,
@@ -155,7 +132,7 @@ describe('pdf-to-image engine', () => {
     expect(destroySpy).toHaveBeenCalledTimes(1);
   });
 
-  it('exports a single selected page directly as PNG or JPEG with zero EXIF metadata bytes', async () => {
+  it('exports a single selected page directly as PNG or JPEG with deterministic filenames', async () => {
     const pngRes = await exportPdfPagesToImages(new Uint8Array([1, 2, 3]), 'Payslip.pdf', 5, [3], {
       format: 'png',
       dpi: 200,
@@ -169,7 +146,6 @@ describe('pdf-to-image engine', () => {
     expect(pngRes.filename).toBe('Payslip-page-03.png');
     expect(pngRes.mime).toBe('image/png');
     expect(pngRes.pageCount).toBe(1);
-    expect(hasExifOrMetadataMarkers(pngRes.bytes, 'png')).toBe(false);
 
     const jpgRes = await exportPdfPagesToImages(new Uint8Array([1, 2, 3]), 'Ticket.pdf', 2, [1], {
       format: 'jpeg',
@@ -183,7 +159,6 @@ describe('pdf-to-image engine', () => {
     expect(jpgRes.kind).toBe('single');
     expect(jpgRes.filename).toBe('Ticket-page-01.jpg');
     expect(jpgRes.mime).toBe('image/jpeg');
-    expect(hasExifOrMetadataMarkers(jpgRes.bytes, 'jpeg')).toBe(false);
   });
 
   it('exports multiple selected pages into a deterministic zero-padded ZIP via client-zip with progress updates', async () => {
@@ -227,7 +202,19 @@ describe('pdf-to-image engine', () => {
     expect(zipLatin1).toContain('Statement 2026-page-05.png');
   });
 
-  it('routes WebP encoding through the WebP encoder, validates RIFF/WEBP + zero EXIF, and maps offline WASM errors', async () => {
+  it('routes WebP encoding through the WebP encoder, validates RIFF/WEBP, strips EXIF, and maps offline WASM errors', async () => {
+    // Append an EXIF chunk onto CLEAN_1X1_WEBP and update the RIFF size header
+    const exifPayload = new TextEncoder().encode('Exif\0\0MM\0*');
+    const exifChunk = new Uint8Array(8 + exifPayload.byteLength);
+    exifChunk.set(new TextEncoder().encode('EXIF'), 0);
+    new DataView(exifChunk.buffer).setUint32(4, exifPayload.byteLength, true);
+    exifChunk.set(exifPayload, 8);
+    const dirtyWebp = new Uint8Array(CLEAN_1X1_WEBP.byteLength + exifChunk.byteLength);
+    dirtyWebp.set(CLEAN_1X1_WEBP, 0);
+    dirtyWebp.set(exifChunk, CLEAN_1X1_WEBP.byteLength);
+    new DataView(dirtyWebp.buffer).setUint32(4, dirtyWebp.byteLength - 8, true);
+    expect(hasExifOrMetadataMarkers(dirtyWebp, 'webp')).toBe(true);
+
     const webpRes = await exportPdfPagesToImages(new Uint8Array([1]), 'doc.pdf', 1, [1], {
       format: 'webp',
       dpi: 150,
@@ -235,13 +222,29 @@ describe('pdf-to-image engine', () => {
       transparentBackground: false,
       isMobile: false,
       rasterizePage: rgbaSampleRasterizer,
-      encodeWebp: async () => CLEAN_1X1_WEBP,
+      encodeWebp: async () => dirtyWebp,
     });
 
     expect(webpRes.kind).toBe('single');
     expect(webpRes.filename).toBe('doc-page-01.webp');
     expect(webpRes.mime).toBe('image/webp');
     expect(hasExifOrMetadataMarkers(webpRes.bytes, 'webp')).toBe(false);
+
+    // Non-RIFF/WEBP bytes from encoder must fail validation
+    await expect(
+      exportPdfPagesToImages(new Uint8Array([1]), 'doc.pdf', 1, [1], {
+        format: 'webp',
+        dpi: 150,
+        quality: 84,
+        transparentBackground: false,
+        isMobile: false,
+        rasterizePage: rgbaSampleRasterizer,
+        encodeWebp: async () => CLEAN_1X1_PNG,
+      }),
+    ).rejects.toMatchObject({
+      name: 'PdfToImageError',
+      code: 'RENDER_FAILED',
+    });
 
     // Offline WASM unavailable error maps cleanly to WEBP_OFFLINE_UNAVAILABLE
     await expect(

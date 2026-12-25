@@ -171,7 +171,24 @@ describe('bg-inference & bg-export', () => {
       BgInferenceError,
     );
     expect(errWorkers[0]?.terminated).toBe(true);
-    errRunner.dispose();
+
+    const disposeWorkers: MockSegmentationWorker[] = [];
+    const disposeRunner = createBgInferenceRunner({
+      createWorker: () => {
+        const w = new MockSegmentationWorker('hang');
+        disposeWorkers.push(w);
+        return w;
+      },
+      modelUrl: '/assets/u2netp.onnx',
+      ortWasmUrl: '/assets/ort-wasm-simd-threaded.wasm',
+    });
+    const pendingDispose = disposeRunner.segment({ rgba, width: 2, height: 2 });
+    disposeRunner.dispose();
+    await expect(pendingDispose).rejects.toMatchObject({
+      name: 'BgInferenceError',
+      code: 'CANCELLED',
+    });
+    expect(disposeWorkers[0]?.terminated).toBe(true);
   });
 
   it('exports EXIF-free PNG/JPEG output and immediately zeroes the export canvas', async () => {

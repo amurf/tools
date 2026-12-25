@@ -8,7 +8,11 @@ import {
   requireBaseOrigin,
   setOfflineMode,
 } from './helpers/privacy.ts';
-import { makeSyntheticMp4Fixture, probeBrowserWebCodecs } from './helpers/video.ts';
+import {
+  makePlayableVideoFixture,
+  makeSyntheticMp4Fixture,
+  probeBrowserWebCodecs,
+} from './helpers/video.ts';
 
 declare global {
   interface Window {
@@ -74,6 +78,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     });
     const pngBuf = Buffer.from(pngBytes);
     const pdfBuf = makeFixturePdf('Offline Warmup PDF');
+    const gifFixture = await makePlayableVideoFixture(page);
     const videoProbe = await probeBrowserWebCodecs(page);
     const mp4Buf = videoProbe.supported ? await makeSyntheticMp4Fixture(page, videoProbe) : null;
 
@@ -109,9 +114,12 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       timeout: 20_000,
     });
     await page.getByRole('radio', { name: 'WebP' }).click();
-    await expect(page.getByRole('link', { name: /download offline-img\.webp/i })).toBeVisible({
-      timeout: 20_000,
-    });
+    const webpLink = page.getByRole('link', { name: /download offline-img\.webp/i });
+    await expect(webpLink).toBeVisible({ timeout: 20_000 });
+    const [webpDownload] = await Promise.all([page.waitForEvent('download'), webpLink.click()]);
+    const webpBytes = await readDownloadBuffer(webpDownload);
+    expect(webpBytes.subarray(0, 4).toString('ascii')).toBe('RIFF');
+    expect(webpBytes.subarray(8, 12).toString('ascii')).toBe('WEBP');
 
     // Verify `/edit` offline (exifr + 1-click lossless binary metadata strip)
     await page.goto('/edit', { waitUntil: 'load' });
@@ -124,6 +132,10 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     await expect(stripBtn).toBeVisible({ timeout: 10_000 });
     const [editDownload] = await Promise.all([page.waitForEvent('download'), stripBtn.click()]);
     expect(editDownload.suggestedFilename()).toBe('offline-edit-clean.png');
+    const editBytes = await readDownloadBuffer(editDownload);
+    expect(Array.from(editBytes.subarray(0, 8))).toEqual([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
 
     // Verify `/pdf` offline (pdfjs-dist thumbnail worker + 1-click @cantoo/pdf-lib export)
     await page.goto('/pdf', { waitUntil: 'load' });
@@ -294,28 +306,23 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     ]);
     expect((await readDownloadBuffer(scanDownload)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
 
-    // Verify `/gif` offline (GIF encoder worker + frame capture)
+    // Verify `/gif` offline (GIF encoder worker + frame capture — works across both Chromium & WebKit)
     await page.goto('/gif', { waitUntil: 'load' });
     await expect(
       page.getByRole('heading', { level: 1, name: 'Video to GIF & Frames' }),
     ).toBeVisible({ timeout: 10_000 });
-    if (mp4Buf) {
-      await page.getByLabel('Choose video', { exact: true }).setInputFiles({
-        name: 'offline-gif.mp4',
-        mimeType: 'video/mp4',
-        buffer: mp4Buf,
-      });
-      const gifExportBtn = page.getByRole('button', { name: /Export GIF \(\.gif\)/i });
-      await expect(gifExportBtn).toBeVisible({ timeout: 15_000 });
-      const [gifDownload] = await Promise.all([
-        page.waitForEvent('download'),
-        gifExportBtn.click(),
-      ]);
-      const exportedGif = await readDownloadBuffer(gifDownload);
-      expect(exportedGif.subarray(0, 6).toString('ascii')).toBe('GIF89a');
-    }
+    await page.getByLabel('Choose video', { exact: true }).setInputFiles({
+      name: gifFixture.name,
+      mimeType: gifFixture.mimeType,
+      buffer: gifFixture.buffer,
+    });
+    const gifExportBtn = page.getByRole('button', { name: /Export GIF \(\.gif\)/i });
+    await expect(gifExportBtn).toBeVisible({ timeout: 15_000 });
+    const [gifDownload] = await Promise.all([page.waitForEvent('download'), gifExportBtn.click()]);
+    const exportedGif = await readDownloadBuffer(gifDownload);
+    expect(exportedGif.subarray(0, 6).toString('ascii')).toBe('GIF89a');
 
-    // Verify `/video` offline (WebCodecs + lazy mediabunny Worker MP4 export)
+    // Verify `/video` offline (WebCodecs + lazy mediabunny Worker MP4 export, or calm fallback notice on WebKit)
     await page.goto('/video', { waitUntil: 'load' });
     await expect(
       page.getByRole('heading', { level: 1, name: 'Video Trimmer & Compressor' }),
@@ -334,6 +341,12 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       ]);
       const exportedVideo = await readDownloadBuffer(videoDownload);
       expect(exportedVideo.subarray(4, 8).toString('ascii')).toBe('ftyp');
+    } else {
+      await expect(
+        page.getByText(
+          'Requires WebCodecs (supported in Chrome, Safari 26+, and desktop Firefox).',
+        ),
+      ).toBeVisible();
     }
 
     await setOfflineMode(context, page, false);
@@ -393,7 +406,23 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       timeout: 20_000,
     });
 
-    // Switch to full Airplane Mode and verify all 3 individually saved tools work offline
+    // Prepare a small PNG buffer online before switching to Airplane Mode
+    const soloPngBytes = await page.evaluate(async () => {
+      const c = document.createElement('canvas');
+      c.width = 48;
+      c.height = 48;
+      const ctx = c.getContext('2d');
+      if (!ctx) throw new Error('no ctx');
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(0, 0, 48, 48);
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        c.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png');
+      });
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    });
+    const soloPngBuf = Buffer.from(soloPngBytes);
+
+    // Switch to full Airplane Mode and verify all 3 individually saved tools execute end-to-end offline
     await setOfflineMode(context, page, true);
 
     // /lock works offline (never visited /lock while online!) and shows Offline ready in footer
@@ -407,15 +436,34 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       timeout: 15_000,
     });
 
-    // /invoice works offline (downloaded via /about individual picker)
+    // /invoice exports a PDF offline (verifies lazy @suite/engine-pdf chunk was cached by /about picker)
     await page.goto('/invoice', { waitUntil: 'load' });
     await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel(/invoice & receipt generator available offline/i)).toBeVisible();
+    await page.getByLabel('Business / sender name').fill('Solo Offline Studio');
+    const [soloInvoiceDl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /download pdf/i }).click(),
+    ]);
+    expect((await readDownloadBuffer(soloInvoiceDl)).subarray(0, 5).toString('ascii')).toBe(
+      '%PDF-',
+    );
 
-    // /edit works offline after hard reload (saved via Tool footer)
+    // /edit strips a PNG offline after hard reload (verifies lazy exifr/engine chunks cached by Tool footer)
     await page.goto('/edit', { waitUntil: 'load' });
     await expect(page.getByLabel('Choose image', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel(/image editor & redactor available offline/i)).toBeVisible();
+    await page.getByLabel('Choose image', { exact: true }).setInputFiles({
+      name: 'solo-edit.png',
+      mimeType: 'image/png',
+      buffer: soloPngBuf,
+    });
+    const soloStripBtn = page.getByRole('button', { name: /strip metadata losslessly/i });
+    await expect(soloStripBtn).toBeVisible({ timeout: 10_000 });
+    const [soloEditDl] = await Promise.all([page.waitForEvent('download'), soloStripBtn.click()]);
+    expect(Array.from((await readDownloadBuffer(soloEditDl)).subarray(0, 8))).toEqual([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
 
     // Home page offline still shows Offline ready badges for saved tools without console errors
     await page.goto('/', { waitUntil: 'load' });

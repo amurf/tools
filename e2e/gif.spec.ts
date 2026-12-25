@@ -79,6 +79,8 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     expect(zipDownload.suggestedFilename()).toBe('synthetic-clip-frames.zip');
     const zipBytes = await readDownloadBuffer(zipDownload);
     expect(Array.from(zipBytes.subarray(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    const zipEntries = zipBytes.toString('latin1').match(/synthetic-clip-frame-\d+\.\d{2}s\.png/g);
+    expect(new Set(zipEntries).size).toBe(3);
 
     // 1-Click Wipe clears state and returns to Stage 1
     await page.getByRole('button', { name: 'Wipe' }).click();
@@ -108,9 +110,8 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     // Reload once so the activated Service Worker cleanly controls /gif across Chromium & WebKit
     await page.reload({ waitUntil: 'networkidle' });
 
-    // Warm up the lazy gif.worker chunk via one online run or direct cache?
     // Load & export once online so the lazy gif.worker module is cached in suite-lazy-assets,
-    // then reload offline and verify full Airplane Mode encoding + frame extraction!
+    // then reload offline and verify full Airplane Mode encoding + frame extraction
     const videoFixture = await makePlayableVideoFixture(page);
 
     await page.getByLabel('Choose video', { exact: true }).setInputFiles({
@@ -127,8 +128,12 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     await page.getByRole('button', { name: 'Wipe' }).click();
     await expect(page.getByText('Drop a video clip here')).toBeVisible();
 
-    // Enter Airplane Mode (offline)
+    // Enter Airplane Mode (offline) and hard-reload /gif from Service Worker Cache Storage
     await setOfflineMode(context, page, true);
+    await page.reload({ waitUntil: 'load' });
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Video to GIF & Frames' }),
+    ).toBeVisible({ timeout: 10_000 });
 
     const offlineExt = videoFixture.name.endsWith('.mp4') ? 'mp4' : 'webm';
     await page.getByLabel('Choose video', { exact: true }).setInputFiles({

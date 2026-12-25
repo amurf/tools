@@ -244,55 +244,56 @@ describe('runTesseractLstmOcr', () => {
     ]);
   });
 
-  it('extracts exact expected text from a clean synthetic PNG fixture using real tesseract-core-lstm.wasm + eng_fast.traineddata', async () => {
-    const repoRoot = path.resolve(import.meta.dirname, '../../../..');
-    const trainedDataPath = path.join(repoRoot, 'apps/web/public/assets/eng_fast.traineddata');
-    const wasmPath = path.join(
-      repoRoot,
-      'packages/tools/tool-ocr/node_modules/tesseract.js-core/tesseract-core-lstm.wasm',
-    );
-    if (!existsSync(trainedDataPath)) {
-      // Heavy asset is fetched during `pnpm build` / `pnpm fetch:heavy-assets` (ADR-0004)
-      return;
-    }
+  const repoRoot = path.resolve(import.meta.dirname, '../../../..');
+  const trainedDataPath = path.join(repoRoot, 'apps/web/public/assets/eng_fast.traineddata');
+  const wasmPath = path.join(
+    repoRoot,
+    'packages/tools/tool-ocr/node_modules/tesseract.js-core/tesseract-core-lstm.wasm',
+  );
+  const hasOcrFixtures = existsSync(trainedDataPath) && existsSync(wasmPath);
 
-    const coreModule = await import('tesseract.js-core/tesseract-core-lstm.js');
-    const coreFactory = coreModule.default;
-    const wasmBuf = readFileSync(wasmPath);
-    const trainedBuf = readFileSync(trainedDataPath);
-    const wasmBinary = new Uint8Array(wasmBuf.buffer, wasmBuf.byteOffset, wasmBuf.byteLength);
-    const trainedData = new Uint8Array(
-      trainedBuf.buffer,
-      trainedBuf.byteOffset,
-      trainedBuf.byteLength,
-    );
-    const pngBytes = buildTestWordPng();
-    const progressEvents: number[] = [];
+  it.skipIf(!hasOcrFixtures)(
+    'extracts exact expected text from a clean synthetic PNG fixture using real tesseract-core-lstm.wasm + eng_fast.traineddata',
+    async () => {
+      const coreModule = await import('tesseract.js-core/tesseract-core-lstm.js');
+      const coreFactory = coreModule.default;
+      const wasmBuf = readFileSync(wasmPath);
+      const trainedBuf = readFileSync(trainedDataPath);
+      const wasmBinary = new Uint8Array(wasmBuf.buffer, wasmBuf.byteOffset, wasmBuf.byteLength);
+      const trainedData = new Uint8Array(
+        trainedBuf.buffer,
+        trainedBuf.byteOffset,
+        trainedBuf.byteLength,
+      );
+      const pngBytes = buildTestWordPng();
+      const progressEvents: number[] = [];
 
-    const result = await runTesseractLstmOcr({
-      image: { kind: 'encoded', bytes: pngBytes },
-      wasmBinary,
-      trainedData,
-      dpi: 150,
-      onProgress: (pct) => progressEvents.push(pct),
-      createCore: async (opts) => {
-        const mod = await coreFactory({
-          wasmBinary: opts.wasmBinary,
-          TesseractProgress: opts.TesseractProgress,
-          print: opts.print,
-          printErr: opts.printErr,
-        });
-        if (!isTesseractCoreModule(mod)) {
-          throw new Error('Unexpected Tesseract core module shape');
-        }
-        return mod;
-      },
-    });
+      const result = await runTesseractLstmOcr({
+        image: { kind: 'encoded', bytes: pngBytes },
+        wasmBinary,
+        trainedData,
+        dpi: 150,
+        onProgress: (pct) => progressEvents.push(pct),
+        createCore: async (opts) => {
+          const mod = await coreFactory({
+            wasmBinary: opts.wasmBinary,
+            TesseractProgress: opts.TesseractProgress,
+            print: opts.print,
+            printErr: opts.printErr,
+          });
+          if (!isTesseractCoreModule(mod)) {
+            throw new Error('Unexpected Tesseract core module shape');
+          }
+          return mod;
+        },
+      });
 
-    expect(result.text.trim()).toBe('TEST');
-    expect(result.confidence).toBeGreaterThanOrEqual(80);
-    expect(progressEvents.length).toBeGreaterThan(0);
-  }, 15_000);
+      expect(result.text.trim()).toBe('TEST');
+      expect(result.confidence).toBeGreaterThanOrEqual(80);
+      expect(progressEvents.length).toBeGreaterThan(0);
+    },
+    15_000,
+  );
 });
 
 describe('createOcrRunner', () => {
@@ -334,15 +335,26 @@ describe('createOcrRunner', () => {
     });
 
     const controller = new AbortController();
-    const pending = runner.recognizeRgba(
+    const pendingAbort = runner.recognizeRgba(
       { rgba: new Uint8ClampedArray(16), width: 2, height: 2 },
       { signal: controller.signal },
     );
     controller.abort();
 
-    await expect(pending).rejects.toMatchObject({ code: 'CANCELLED' });
+    await expect(pendingAbort).rejects.toMatchObject({ code: 'CANCELLED' });
     expect(workers).toHaveLength(1);
     expect(workers[0]?.terminated).toBe(true);
+
+    const pendingCancel = runner.recognizeRgba({
+      rgba: new Uint8ClampedArray(16),
+      width: 2,
+      height: 2,
+    });
+    runner.cancel();
+
+    await expect(pendingCancel).rejects.toMatchObject({ code: 'CANCELLED' });
+    expect(workers).toHaveLength(2);
+    expect(workers[1]?.terminated).toBe(true);
   });
 
   it('classifies uncached offline asset errors as HEAVY_ASSET_UNAVAILABLE and terminates worker', async () => {

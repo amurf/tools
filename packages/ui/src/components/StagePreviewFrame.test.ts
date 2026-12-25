@@ -1,3 +1,4 @@
+import { nextTick } from 'vue';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import StagePreviewFrame from './StagePreviewFrame.vue';
@@ -5,6 +6,7 @@ import StagePreviewFrame from './StagePreviewFrame.vue';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('StagePreviewFrame', () => {
@@ -57,7 +59,6 @@ describe('StagePreviewFrame', () => {
     const pendingLoads: Array<{ src: string; resolve: () => void }> = [];
     const drawnSources: string[] = [];
 
-    const origImage = globalThis.Image;
     class ControlledImage extends EventTarget {
       naturalWidth = 100;
       naturalHeight = 100;
@@ -130,12 +131,14 @@ describe('StagePreviewFrame', () => {
           entry.resolve();
         }
       }
-      await new Promise((r) => setTimeout(r, 10));
+      await nextTick();
+      await Promise.resolve();
       expect(drawnSources).not.toContain('blob:proc-slow');
     } finally {
-      vi.stubGlobal('Image', origImage);
       if (origGetContext) {
         Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+      } else {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
       }
     }
   });

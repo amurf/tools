@@ -54,54 +54,53 @@ describe('invoice logo EXIF stripping & dimension clamping', () => {
     expect(detectLogoMime(new TextEncoder().encode('<svg></svg>'))).toBeNull();
   });
 
-  it('re-encodes EXIF-laden JPEG via offscreen canvas to clean PNG, strips EXIF/GPS, clamps size, and zeroes canvas', async () => {
+  it('re-encodes JPEG via offscreen canvas as PNG at clamped dimensions, revokes temp URL, and zeroes canvas', async () => {
     const jpegWithExif = buildJpegWithExifPayload();
-    const rawLatin1Input = new TextDecoder('latin1').decode(jpegWithExif);
-    expect(rawLatin1Input).toContain('Exif');
-    expect(rawLatin1Input).toContain('Canon SecretCam');
-    expect(rawLatin1Input).toContain('GPS_LAT_33.8688');
-
+    const fakeImage = { naturalWidth: 1600, naturalHeight: 800 };
     const drawImage = vi.fn();
     let recordedWidth = 0;
     let recordedHeight = 0;
+    let requestedMime: string | undefined;
     const fakeCanvas: LogoCanvasLike = {
       width: 0,
       height: 0,
       getContext: () => ({ drawImage }),
-      toBlob: (cb) => {
+      toBlob: (cb, type) => {
         recordedWidth = fakeCanvas.width;
         recordedHeight = fakeCanvas.height;
-        cb(new Blob([CLEAN_PNG_BYTES], { type: 'image/png' }));
+        requestedMime = type;
+        cb(new Blob([CLEAN_PNG_BYTES], { type: type ?? 'image/png' }));
       },
     };
 
-    const file = new File([toExactArrayBuffer(jpegWithExif)], 'company-logo.jpg', {
-      type: 'image/jpeg',
-    });
-    const result = await processLogoImage(file, {
-      loadImage: async () => ({ naturalWidth: 1600, naturalHeight: 800 }),
-      createCanvas: () => fakeCanvas,
-    });
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    try {
+      const file = new File([toExactArrayBuffer(jpegWithExif)], 'company-logo.jpg', {
+        type: 'image/jpeg',
+      });
+      const result = await processLogoImage(file, {
+        loadImage: async () => fakeImage,
+        createCanvas: () => fakeCanvas,
+      });
 
-    // Clamped proportionally to <= 640x240 -> 480x240
-    expect(recordedWidth).toBe(480);
-    expect(recordedHeight).toBe(240);
-    expect(result.width).toBe(480);
-    expect(result.height).toBe(240);
-    expect(result.mime).toBe('image/png');
-    expect(drawImage).toHaveBeenCalledTimes(1);
+      // Clamped proportionally to <= 640x240 -> 480x240 and drawn via canvas.toBlob('image/png')
+      expect(recordedWidth).toBe(480);
+      expect(recordedHeight).toBe(240);
+      expect(requestedMime).toBe('image/png');
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      expect(drawImage).toHaveBeenCalledWith(fakeImage, 0, 0, 480, 240);
+      expect(result.width).toBe(480);
+      expect(result.height).toBe(240);
+      expect(result.mime).toBe('image/png');
+      expect(result.bytes).toEqual(CLEAN_PNG_BYTES);
 
-    // Output is valid PNG and contains zero EXIF/camera/GPS data
-    expect(Array.from(result.bytes.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
-    const outLatin1 = new TextDecoder('latin1').decode(result.bytes);
-    expect(outLatin1).not.toContain('Exif');
-    expect(outLatin1).not.toContain('eXIf');
-    expect(outLatin1).not.toContain('Canon SecretCam');
-    expect(outLatin1).not.toContain('GPS_LAT_33.8688');
-
-    // Offscreen canvas memory immediately zeroed
-    expect(fakeCanvas.width).toBe(0);
-    expect(fakeCanvas.height).toBe(0);
+      // Offscreen canvas memory and temporary ObjectURL immediately released
+      expect(fakeCanvas.width).toBe(0);
+      expect(fakeCanvas.height).toBe(0);
+      expect(revokeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      revokeSpy.mockRestore();
+    }
   });
 
   it('rejects non-PNG/JPEG logo files and zeroes canvas on encoding failure', async () => {

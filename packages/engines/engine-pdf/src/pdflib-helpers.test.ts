@@ -1,9 +1,7 @@
 import { degrees, PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vite-plus/test';
 import {
-  computePdfRasterScale,
-  computePdfThumbnailScale,
   detectPdfSignatures,
   stampImageOnPdfPage,
   stampTextOnPdfPage,
@@ -19,7 +17,7 @@ const ONE_BY_ONE_PNG = new Uint8Array([
   0x42, 0x60, 0x82,
 ]);
 
-describe('engine-pdf metadata stripping, /Sig detection, stamping, and scale helpers', () => {
+describe('engine-pdf metadata stripping, /Sig detection, and stamping helpers', () => {
   it('strips PDF Info dictionary fields, trailer Info reference, and catalog XMP Metadata', async () => {
     const doc = await PDFDocument.create();
     doc.addPage([300, 400]);
@@ -121,11 +119,14 @@ describe('engine-pdf metadata stripping, /Sig detection, stamping, and scale hel
     page.setCropBox(40, 60, 400, 600);
     page.setRotation(degrees(90));
 
-    await stampImageOnPdfPage(doc, page, {
+    const imagePlacement = await stampImageOnPdfPage(doc, page, {
       bytes: ONE_BY_ONE_PNG,
       mime: 'image/png',
       rect: { x: 0.1, y: 0.2, width: 0.25, height: 0.15 },
     });
+    expect(imagePlacement.rotateDegrees).toBe(90);
+    expect(imagePlacement.width).toBeCloseTo(150, 1);
+    expect(imagePlacement.height).toBeCloseTo(60, 1);
 
     const textResult = await stampTextOnPdfPage(doc, page, {
       text: '✓ Approved → €50',
@@ -141,24 +142,15 @@ describe('engine-pdf metadata stripping, /Sig detection, stamping, and scale hel
     try {
       const pdfJsDoc = await loadingTask.promise;
       const pdfJsPage = await pdfJsDoc.getPage(1);
-      const textContent = await pdfJsPage.getTextContent();
+      const [textContent, opList] = await Promise.all([
+        pdfJsPage.getTextContent(),
+        pdfJsPage.getOperatorList(),
+      ]);
       const extracted = textContent.items.map((item) => ('str' in item ? item.str : '')).join(' ');
       expect(extracted).toContain('X Approved -> €50');
+      expect(opList.fnArray).toContain(OPS.paintImageXObject);
     } finally {
       await loadingTask.destroy();
     }
-  });
-
-  it('computes bounded thumbnail (<= 0.5 MP) and mobile raster (<= 16 MP) scales', () => {
-    const thumbScale = computePdfThumbnailScale(612, 792);
-    expect(612 * thumbScale * (792 * thumbScale)).toBeLessThanOrEqual(500_001);
-    expect(thumbScale).toBeGreaterThanOrEqual(0.15);
-    expect(thumbScale).toBeLessThanOrEqual(1.0);
-
-    // Desktop honors full DPI
-    expect(computePdfRasterScale(612, 792, false, 144)).toBeCloseTo(2.0, 5);
-    // Huge poster on mobile is clamped <= 16 MP
-    const mobilePosterScale = computePdfRasterScale(2400, 3600, true, 300);
-    expect(2400 * mobilePosterScale * (3600 * mobilePosterScale)).toBeLessThanOrEqual(16_000_001);
   });
 });

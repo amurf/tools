@@ -1,3 +1,4 @@
+import { SUITE_REPO_URL } from '@suite/core';
 import { cleanup, render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -5,6 +6,7 @@ import DiagnosticsBanner from './DiagnosticsBanner.vue';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 describe('DiagnosticsBanner', () => {
@@ -41,7 +43,7 @@ describe('DiagnosticsBanner', () => {
 
     const githubLink = screen.getByRole('link', { name: /report on github/i });
     const href = githubLink.getAttribute('href') ?? '';
-    expect(href).toContain('https://github.com/amurf/privacy-apps/issues/new?');
+    expect(href).toContain(`${SUITE_REPO_URL}/issues/new?`);
     expect(new URL(href).searchParams.get('body')).toContain('- toolId: about');
   });
 });

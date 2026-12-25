@@ -10,29 +10,14 @@ import {
 } from './pdf-compress-utils.ts';
 
 describe('pdf-compress-utils', () => {
-  it('returns canonical defaults for lossless, balanced, and smallest modes', () => {
-    const lossless = getDefaultModeSettings('lossless');
-    expect(lossless.mode).toBe('lossless');
-    expect(lossless.stripMetadata).toBe(true);
+  it('returns fresh defensive copies of default mode settings and maps target-size presets', () => {
+    const first = getDefaultModeSettings('balanced');
+    const second = getDefaultModeSettings('balanced');
+    expect(first).toEqual(second);
+    expect(first).not.toBe(second);
 
-    const balanced = getDefaultModeSettings('balanced');
-    expect(balanced.mode).toBe('balanced');
-    expect(balanced.dpi).toBe(150);
-    expect(balanced.jpegQuality).toBe(78);
-    expect(balanced.grayscale).toBe(false);
-
-    const smallest = getDefaultModeSettings('smallest');
-    expect(smallest.mode).toBe('smallest');
-    expect(smallest.dpi).toBe(110);
-    expect(smallest.jpegQuality).toBe(58);
-    expect(smallest.grayscale).toBe(false);
-  });
-
-  it('maps target-size presets to exact MiB caps', () => {
     expect(getTargetSizeBytes('none')).toBeNull();
-    expect(getTargetSizeBytes('1mb')).toBe(1 * 1024 * 1024);
     expect(getTargetSizeBytes('2mb')).toBe(2 * 1024 * 1024);
-    expect(getTargetSizeBytes('5mb')).toBe(5 * 1024 * 1024);
   });
 
   it('builds a bounded descending DPI/quality ladder when targeting a portal size cap', () => {

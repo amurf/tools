@@ -62,8 +62,11 @@ describe('CompressWorkbench batch resilience and preset concurrency', () => {
 
     let activeWorkers = 0;
     let maxConcurrentWorkers = 0;
+    let totalWorkerRuns = 0;
     class StubCompressWorker {
       private listeners = new Map<string, Set<(e: { data: unknown }) => void>>();
+      private timerId: ReturnType<typeof setTimeout> | null = null;
+      private isActive = false;
       addEventListener(type: string, fn: (e: { data: unknown }) => void) {
         const set = this.listeners.get(type) ?? new Set();
         set.add(fn);
@@ -73,17 +76,29 @@ describe('CompressWorkbench batch resilience and preset concurrency', () => {
         this.listeners.get(type)?.delete(fn);
       }
       postMessage() {
+        totalWorkerRuns += 1;
+        this.isActive = true;
         activeWorkers += 1;
         maxConcurrentWorkers = Math.max(maxConcurrentWorkers, activeWorkers);
-        setTimeout(() => {
-          activeWorkers = Math.max(0, activeWorkers - 1);
+        this.timerId = setTimeout(() => {
+          this.timerId = null;
+          if (!this.isActive) return;
+          this.isActive = false;
+          activeWorkers -= 1;
           for (const fn of this.listeners.get('message') ?? []) {
             fn({ data: { type: 'result', data: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]) } });
           }
         }, 15);
       }
       terminate() {
-        activeWorkers = Math.max(0, activeWorkers - 1);
+        if (this.timerId !== null) {
+          clearTimeout(this.timerId);
+          this.timerId = null;
+        }
+        if (this.isActive) {
+          this.isActive = false;
+          activeWorkers -= 1;
+        }
       }
     }
     vi.stubGlobal('Worker', StubCompressWorker);
@@ -104,18 +119,24 @@ describe('CompressWorkbench batch resilience and preset concurrency', () => {
       await waitFor(() => {
         expect(screen.getByText(/8 B → 4 B/)).toBeTruthy();
       });
+      const runsBeforeToggle = totalWorkerRuns;
+      expect(runsBeforeToggle).toBeGreaterThanOrEqual(1);
 
-      // Rapidly toggle quality presets — should never exceed 1 concurrent worker or flag offline unavailable
+      // Rapidly toggle quality presets ending on a new preset — debounces & runs strictly <= 1 concurrent worker
       await user.click(screen.getByRole('radio', { name: 'Small' }));
       await user.click(screen.getByRole('radio', { name: 'High' }));
-      await user.click(screen.getByRole('radio', { name: 'Balanced' }));
+      await user.click(screen.getByRole('radio', { name: 'Small' }));
 
-      await new Promise((r) => setTimeout(r, 260));
-      expect(maxConcurrentWorkers).toBeLessThanOrEqual(1);
+      await waitFor(() => {
+        expect(totalWorkerRuns).toBeGreaterThan(runsBeforeToggle);
+      });
+      expect(maxConcurrentWorkers).toBe(1);
       expect(screen.queryByText(/Offline unavailable codecs/i)).toBeNull();
     } finally {
       if (origGetContext) {
         Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+      } else {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
       }
       vi.unstubAllGlobals();
     }

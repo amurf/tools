@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
-import { makeFixturePdf } from './helpers/pdf.ts';
+import { makeEncryptedFixturePdf, makeFixturePdf } from './helpers/pdf.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -8,28 +8,6 @@ import {
   requireBaseOrigin,
   setOfflineMode,
 } from './helpers/privacy.ts';
-
-function makeEncryptedFixturePdf(): Buffer {
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>',
-    '<< /Filter /Standard /V 1 /R 2 /O (01234567890123456789012345678901) /U (01234567890123456789012345678901) /P -4 >>',
-  ];
-  let pdf = '%PDF-1.4\n';
-  const offsets: number[] = [0];
-  for (let i = 0; i < objects.length; i += 1) {
-    offsets.push(Buffer.byteLength(pdf, 'ascii'));
-    pdf += `${i + 1} 0 obj\n${objects[i] ?? ''}\nendobj\n`;
-  }
-  const xrefPos = Buffer.byteLength(pdf, 'ascii');
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (let i = 1; i <= objects.length; i += 1) {
-    pdf += `${String(offsets[i] ?? 0).padStart(10, '0')} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Encrypt 4 0 R /ID [<0123> <0123>] >>\nstartxref\n${xrefPos}\n%%EOF\n`;
-  return Buffer.from(pdf, 'ascii');
-}
 
 test.describe('Offline PDF to Image Converter (/pdf-to-image)', () => {
   test('converts multi-page PDF to single PNG, Safari-safe WebP, preview, batch ZIP, and handles encrypted PDFs', async ({
@@ -126,7 +104,7 @@ test.describe('Offline PDF to Image Converter (/pdf-to-image)', () => {
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
 
-  test('converts multi-page PDF to PNG and batch ZIP in Airplane Mode offline', async ({
+  test('converts multi-page PDF to batch ZIP in Airplane Mode offline', async ({
     context,
     page,
     baseURL,

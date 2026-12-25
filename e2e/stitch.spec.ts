@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
+import { injectMinimalExifIntoJpeg, readImageDimensions } from './helpers/image.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -7,39 +8,6 @@ import {
   requireBaseOrigin,
   setOfflineMode,
 } from './helpers/privacy.ts';
-
-function injectMinimalExifIntoJpeg(jpegBytes: Buffer): Buffer {
-  const makeStr = Buffer.from('StitchCam\0', 'ascii');
-  const modelStr = Buffer.from('SecretDevice\0', 'ascii');
-  const makeOffset = 38;
-  const modelOffset = makeOffset + makeStr.length;
-  const tiff = Buffer.alloc(modelOffset + modelStr.length);
-  tiff.write('II', 0, 'ascii');
-  tiff.writeUInt16LE(42, 2);
-  tiff.writeUInt32LE(8, 4);
-  tiff.writeUInt16LE(2, 8);
-  tiff.writeUInt16LE(0x010f, 10);
-  tiff.writeUInt16LE(2, 12);
-  tiff.writeUInt32LE(makeStr.length, 14);
-  tiff.writeUInt32LE(makeOffset, 18);
-  tiff.writeUInt16LE(0x0110, 22);
-  tiff.writeUInt16LE(2, 24);
-  tiff.writeUInt32LE(modelStr.length, 26);
-  tiff.writeUInt32LE(modelOffset, 30);
-  tiff.writeUInt32LE(0, 34);
-  makeStr.copy(tiff, makeOffset);
-  modelStr.copy(tiff, modelOffset);
-
-  const exifHeader = Buffer.from('Exif\0\0', 'ascii');
-  const app1Payload = Buffer.concat([exifHeader, tiff]);
-  const app1 = Buffer.alloc(4 + app1Payload.length);
-  app1[0] = 0xff;
-  app1[1] = 0xe1;
-  app1.writeUInt16BE(app1Payload.length + 2, 2);
-  app1Payload.copy(app1, 4);
-
-  return Buffer.concat([jpegBytes.subarray(0, 2), app1, jpegBytes.subarray(2)]);
-}
 
 async function makeSyntheticJpeg(
   page: Parameters<typeof attachPrivacyMonitors>[0],
@@ -73,7 +41,9 @@ async function makeSyntheticJpeg(
     { w: width, h: height, fill: color },
   );
   const buf = Buffer.from(bytes);
-  return withExif ? injectMinimalExifIntoJpeg(buf) : buf;
+  return withExif
+    ? injectMinimalExifIntoJpeg(buf, { make: 'StitchCam', model: 'SecretDevice' })
+    : buf;
 }
 
 test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
@@ -120,10 +90,13 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
     ]);
     expect(pngDownload.suggestedFilename()).toBe('stitched-vertical.png');
     const pngBytes = await readDownloadBuffer(pngDownload);
-    expect(pngBytes[0]).toBe(0x89);
-    expect(pngBytes[1]).toBe(0x50);
-    expect(pngBytes[2]).toBe(0x4e);
-    expect(pngBytes[3]).toBe(0x47);
+    expect(Array.from(pngBytes.subarray(0, 8))).toEqual([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    expect(await readImageDimensions(page, pngBytes, 'image/png')).toEqual({
+      width: 240,
+      height: 320,
+    });
     expect(pngBytes.toString('latin1')).not.toContain('SecretDevice');
 
     // Switch to ID Card Sheet (Front & Back) mode -> A4 @ 300 DPI (2480x3508 px)
@@ -207,8 +180,9 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
       page.getByRole('button', { name: 'Export PNG' }).click(),
     ]);
     const pngBytes = await readDownloadBuffer(pngDownload);
-    expect(pngBytes[0]).toBe(0x89);
-    expect(pngBytes[1]).toBe(0x50);
+    expect(Array.from(pngBytes.subarray(0, 8))).toEqual([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
 
     // Switch to ID Sheet and export PDF offline
     await page.getByRole('radio', { name: 'ID Sheet' }).click();

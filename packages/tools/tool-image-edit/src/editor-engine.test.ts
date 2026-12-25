@@ -85,27 +85,34 @@ describe('Image Editor engine state, transforms, and mobile clamping', () => {
   });
 
   it('preserves and remaps redactions cleanly across 90° rotation, flip, and crop', () => {
+    // Use an asymmetric box (x=0.1, width=0.3) so horizontal flip produces a distinct x=0.6
     const redact = [
-      { kind: 'redact-box' as const, rect: { x: 0.25, y: 0.25, width: 0.5, height: 0.25 } },
+      { kind: 'redact-box' as const, rect: { x: 0.1, y: 0.25, width: 0.3, height: 0.25 } },
     ];
     const rotated = remapOperationsForRotate90(redact);
     expect(rotated[0]).toMatchObject({
       kind: 'redact-box',
-      rect: { x: 0.5, y: 0.25, width: 0.25, height: 0.5 },
+      rect: { x: 0.5, y: 0.1, width: 0.25, height: 0.3 },
     });
 
     const flipped = remapOperationsForFlipH(redact);
-    expect(flipped[0]).toMatchObject({
-      kind: 'redact-box',
-      rect: { x: 0.25, y: 0.25, width: 0.5, height: 0.25 },
-    });
+    expect(flipped[0]?.kind).toBe('redact-box');
+    if (flipped[0]?.kind === 'redact-box') {
+      expect(flipped[0].rect.x).toBeCloseTo(0.6, 5);
+      expect(flipped[0].rect.y).toBeCloseTo(0.25, 5);
+      expect(flipped[0].rect.width).toBeCloseTo(0.3, 5);
+      expect(flipped[0].rect.height).toBeCloseTo(0.25, 5);
+    }
 
     const cropped = remapOperationsForCrop(redact, { x: 0, y: 0, width: 0.5, height: 0.5 });
     expect(cropped).toHaveLength(1);
-    expect(cropped[0]).toMatchObject({
-      kind: 'redact-box',
-      rect: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
-    });
+    expect(cropped[0]?.kind).toBe('redact-box');
+    if (cropped[0]?.kind === 'redact-box') {
+      expect(cropped[0].rect.x).toBeCloseTo(0.2, 5);
+      expect(cropped[0].rect.y).toBeCloseTo(0.5, 5);
+      expect(cropped[0].rect.width).toBeCloseTo(0.6, 5);
+      expect(cropped[0].rect.height).toBeCloseTo(0.5, 5);
+    }
   });
 
   it('applies scale before rotate in renderEditedCanvas so Flip H/V aligns with rotated screen coordinates', () => {

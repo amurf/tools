@@ -1,5 +1,5 @@
 import { shallowRef } from 'vue';
-import { SUITE_TOOLS } from '@suite/core';
+import { SUITE_TOOLS, SUITE_TOOL_CATEGORIES, groupToolsByCategory } from '@suite/core';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -88,63 +88,40 @@ async function renderIndexPage() {
   });
 }
 
+const EMPTY_MANIFEST: OfflineAssetsManifest = {
+  version: 2,
+  heavyThresholdBytes: 2 * 1024 * 1024,
+  standard: { routes: [], assets: [], totalBytes: 0, tools: [] },
+  heavy: [],
+};
+
 describe('IndexPage', () => {
-  it('renders static Tool Category headings and omits empty categories', async () => {
+  it('renders canonical Tool Category headings in order', async () => {
+    stubOfflineCaches(EMPTY_MANIFEST);
     await renderIndexPage();
 
     const categoryHeadings = screen.getAllByRole('heading', { level: 2 });
-    expect(categoryHeadings.map((el) => el.textContent.trim())).toEqual([
-      'PDF',
-      'Documents & Text',
-      'Images & Photos',
-      'Video',
-      'Privacy & Security',
-    ]);
+    expect(categoryHeadings.map((el) => el.textContent.trim())).toEqual(
+      SUITE_TOOL_CATEGORIES.map((category) => category.label),
+    );
   });
 
-  it('groups each Tool inside its category section with its summary and zero search chrome', async () => {
+  it('groups every registered Tool inside its category section with zero search chrome', async () => {
+    stubOfflineCaches(EMPTY_MANIFEST);
     await renderIndexPage();
 
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
 
-    const pdfRegion = screen.getByRole('region', { name: 'PDF' });
-    expect(within(pdfRegion).getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeTruthy();
-    expect(within(pdfRegion).getByRole('link', { name: /PDF to Image/i })).toBeTruthy();
-    expect(within(pdfRegion).getByText(/rasterize-redact PDFs/i)).toBeTruthy();
-    expect(within(pdfRegion).getByRole('link', { name: /PDF to Markdown/i })).toBeTruthy();
-    expect(
-      within(pdfRegion).getByRole('link', { name: /PDF Signer & Date Stamper/i }),
-    ).toBeTruthy();
-    expect(within(pdfRegion).getByRole('link', { name: /PDF Form Filler/i })).toBeTruthy();
-
-    const documentsRegion = screen.getByRole('region', { name: 'Documents & Text' });
-    expect(
-      within(documentsRegion).getByRole('link', { name: /Invoice & Receipt Generator/i }),
-    ).toBeTruthy();
-    expect(
-      within(documentsRegion).getByRole('link', { name: /Resume \/ CV Builder/i }),
-    ).toBeTruthy();
-
-    const imagesRegion = screen.getByRole('region', { name: 'Images & Photos' });
-    expect(
-      within(imagesRegion).getByRole('link', { name: /Image Compress & Convert/i }),
-    ).toBeTruthy();
-    expect(
-      within(imagesRegion).getByRole('link', { name: /Image Editor & Redactor/i }),
-    ).toBeTruthy();
-    expect(
-      within(imagesRegion).getByRole('link', { name: /Document & Receipt Scanner/i }),
-    ).toBeTruthy();
-
-    const videoRegion = screen.getByRole('region', { name: 'Video' });
-    expect(within(videoRegion).getByRole('link', { name: /Video to GIF & Frames/i })).toBeTruthy();
-    expect(
-      within(videoRegion).getByRole('link', { name: /Video Trimmer & Compressor/i }),
-    ).toBeTruthy();
-
-    const privacyRegion = screen.getByRole('region', { name: 'Privacy & Security' });
-    expect(within(privacyRegion).getByRole('link', { name: /Secret Locker/i })).toBeTruthy();
+    for (const group of groupToolsByCategory()) {
+      const region = screen.getByRole('region', { name: group.category.label });
+      for (const tool of group.tools) {
+        const link = within(region).getByRole('link', {
+          name: new RegExp(tool.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'),
+        });
+        expect(link.getAttribute('href')).toBe(tool.route);
+      }
+    }
   });
 
   it('allows downloading an individual Tool offline directly from its card', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import type { WorkerErrorEventLike, WorkerLike, WorkerMessageEventLike } from '@suite/core';
-import { createQpdfCompactorRunner, PdfCompressError } from './qpdf-adapter.ts';
+import { createQpdfCompactorRunner } from './qpdf-adapter.ts';
 
 function createMockWorker(behavior: 'succeed' | 'wasm-unavailable' | 'encrypted' | 'hang'): {
   readonly worker: WorkerLike;
@@ -125,13 +125,16 @@ describe('qpdf-adapter ephemeral worker lifecycle', () => {
     });
     const pendingDispose = disposeRunner.compact(new Uint8Array([4, 5, 6]));
     disposeRunner.dispose();
-    await expect(pendingDispose).rejects.toBeInstanceOf(PdfCompressError);
+    await expect(pendingDispose).rejects.toMatchObject({
+      name: 'PdfCompressError',
+      code: 'CANCELLED',
+    });
     expect(mocks[1]?.getTerminated()).toBe(true);
   });
 
-  it('maps uncached WASM fetch failures to WASM_UNAVAILABLE and terminates the worker', async () => {
+  it('maps uncached WASM fetch and encrypted PDF worker failures to typed codes and terminates the worker', async () => {
     const mocks: ReturnType<typeof createMockWorker>[] = [];
-    const runner = createQpdfCompactorRunner({
+    const wasmRunner = createQpdfCompactorRunner({
       createWorker: () => {
         const mock = createMockWorker('wasm-unavailable');
         mocks.push(mock);
@@ -139,10 +142,24 @@ describe('qpdf-adapter ephemeral worker lifecycle', () => {
       },
     });
 
-    await expect(runner.compact(new Uint8Array([37, 80, 68, 70]))).rejects.toMatchObject({
+    await expect(wasmRunner.compact(new Uint8Array([37, 80, 68, 70]))).rejects.toMatchObject({
       name: 'PdfCompressError',
       code: 'WASM_UNAVAILABLE',
     });
     expect(mocks[0]?.getTerminated()).toBe(true);
+
+    const encRunner = createQpdfCompactorRunner({
+      createWorker: () => {
+        const mock = createMockWorker('encrypted');
+        mocks.push(mock);
+        return mock.worker;
+      },
+    });
+
+    await expect(encRunner.compact(new Uint8Array([37, 80, 68, 70]))).rejects.toMatchObject({
+      name: 'PdfCompressError',
+      code: 'ENCRYPTED_PDF',
+    });
+    expect(mocks[1]?.getTerminated()).toBe(true);
   });
 });
