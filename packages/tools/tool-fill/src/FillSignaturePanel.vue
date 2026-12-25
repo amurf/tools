@@ -238,23 +238,21 @@ onBeforeUnmount(() => {
 <template>
   <div class="space-y-3">
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-muted">Signature style</span>
+      <p class="text-[11px] font-medium text-ink-secondary">Signature style</p>
       <SegmentedControl
         :model-value="sigMode"
         :options="modeOptions"
         label="Signature style"
-        compact
         @update:model-value="setSigMode"
       />
     </div>
 
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-muted">Ink color</span>
+      <p class="text-[11px] font-medium text-ink-secondary">Ink color</p>
       <SegmentedControl
         :model-value="inkColor"
         :options="inkOptions"
         label="Signature ink color"
-        compact
         @update:model-value="setInkColor"
       />
     </div>
@@ -264,7 +262,7 @@ onBeforeUnmount(() => {
         ref="drawCanvasRef"
         role="img"
         aria-label="Signature drawing pad"
-        class="block h-28 w-full touch-none rounded-md border border-border-strong bg-white"
+        class="block h-28 w-full touch-none rounded-md border border-border bg-paper cursor-crosshair"
         @pointerdown="onPadPointerDown"
         @pointermove="onPadPointerMove"
         @pointerup="onPadPointerUp"
@@ -281,7 +279,7 @@ onBeforeUnmount(() => {
           Place signature
         </SuiteButton>
         <SuiteButton
-          variant="ghost"
+          variant="outline"
           compact
           :disabled="disabled || strokes.length === 0"
           @click="clearPad"
@@ -295,14 +293,14 @@ onBeforeUnmount(() => {
       <SuiteInput
         v-model="typedName"
         label="Full name or initials"
-        placeholder="e.g. Alex Rivera"
+        placeholder="Alex Rivera"
         :disabled
       />
       <canvas
         ref="typedCanvasRef"
         role="img"
         aria-label="Typed signature preview"
-        class="block h-20 w-full rounded-md border border-border bg-white"
+        class="block h-16 w-full rounded-md border border-border bg-paper"
       />
       <SuiteButton
         variant="primary"
@@ -316,7 +314,8 @@ onBeforeUnmount(() => {
     </div>
 
     <p class="text-[11px] leading-relaxed text-ink-muted">
-      Visual ink signature for everyday forms — not a cryptographic PKI/eIDAS certificate.
+      Visual ink signature for everyday forms — not a cryptographic PKI/eIDAS digital certificate
+      signature.
     </p>
   </div>
 </template>

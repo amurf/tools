@@ -25,10 +25,11 @@ import {
   type AcroFormFieldDescriptor,
   type FillAnnotation,
   type FillFontWeight,
-  type FillMarkSymbol,
 } from './fill-engine.ts';
 
 export type InspectorTab = 'fields' | 'annotate' | 'sign';
+export type FillToolbarGroup = 'select' | 'text' | 'mark' | 'sign';
+export type FillMarkToolMode = 'check' | 'cross' | 'bullet' | 'date';
 import {
   buildFilledFilename,
   createClickAnnotationRect,
@@ -49,13 +50,10 @@ export const FILL_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: '?', label: 'Toggle shortcuts' },
 ];
 
-export const FILL_TOOL_MODE_OPTIONS: readonly SegmentedOption[] = [
+export const FILL_TOOLBAR_GROUP_OPTIONS: readonly SegmentedOption[] = [
   { value: 'select', label: 'Select' },
   { value: 'text', label: 'Text' },
-  { value: 'check', label: '✓' },
-  { value: 'cross', label: '✗' },
-  { value: 'bullet', label: '•' },
-  { value: 'date', label: 'Date' },
+  { value: 'mark', label: 'Mark' },
   { value: 'sign', label: 'Sign' },
 ];
 
@@ -105,6 +103,7 @@ export function useFillWorkbench() {
   const pageLoading = ref(false);
 
   const toolMode = ref<FillToolMode>('select');
+  const lastMarkMode = ref<FillMarkToolMode>('check');
   const inspectorTab = ref<InspectorTab>('annotate');
   const defaultFontSize = ref(12);
   const defaultInkColor = ref<SignatureInkColor>('black');
@@ -124,10 +123,10 @@ export function useFillWorkbench() {
   const errorCode = ref('FILL_ERROR');
   const showDiagnostics = ref(false);
   const toastMessage = ref('');
+  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
   const unsupportedChars = ref<readonly string[]>([]);
 
   const exportedUrl = ref('');
-  const exportedName = ref('');
   const exportedFile = shallowRef<File | null>(null);
 
   let activeAbort: AbortController | null = null;
@@ -179,6 +178,13 @@ export function useFillWorkbench() {
   const exportButtonLabel = computed(() => {
     if (processing.value) return 'Exporting…';
     return flattenForm.value ? 'Export flattened PDF' : 'Export editable PDF';
+  });
+
+  const activeToolbarGroup = computed<FillToolbarGroup>(() => {
+    if (toolMode.value === 'select' || toolMode.value === 'text' || toolMode.value === 'sign') {
+      return toolMode.value;
+    }
+    return 'mark';
   });
 
   function refreshWinAnsiWarning(): void {
@@ -235,7 +241,6 @@ export function useFillWorkbench() {
       session.urls.revoke(exportedUrl.value);
       exportedUrl.value = '';
     }
-    exportedName.value = '';
     exportedFile.value = null;
   }
 
@@ -315,6 +320,7 @@ export function useFillWorkbench() {
     redoStack.value = [];
 
     toolMode.value = 'select';
+    lastMarkMode.value = 'check';
     inspectorTab.value = 'annotate';
     guardrailWarnings.value = [];
     guardrailAccepted.value = false;
@@ -419,11 +425,22 @@ export function useFillWorkbench() {
       next === 'sign'
     ) {
       toolMode.value = next;
+      if (next === 'check' || next === 'cross' || next === 'bullet' || next === 'date') {
+        lastMarkMode.value = next;
+      }
       if (next === 'sign') {
         inspectorTab.value = 'sign';
       } else if (next !== 'select') {
         inspectorTab.value = 'annotate';
       }
+    }
+  }
+
+  function setToolbarGroup(next: string): void {
+    if (next === 'select' || next === 'text' || next === 'sign') {
+      setToolMode(next);
+    } else if (next === 'mark') {
+      setToolMode(lastMarkMode.value);
     }
   }
 
@@ -545,18 +562,6 @@ export function useFillWorkbench() {
     }
   }
 
-  function handleQuickAddText(): void {
-    addAnnotationAtPoint({ x: 0.35, y: 0.35 }, 'text');
-  }
-
-  function handleQuickAddMark(symbol: FillMarkSymbol): void {
-    addAnnotationAtPoint({ x: 0.5, y: 0.5 }, symbol);
-  }
-
-  function handleQuickAddDate(): void {
-    addAnnotationAtPoint({ x: 0.65, y: 0.8 }, 'date');
-  }
-
   async function handlePlaceSignature(asset: RenderedSignatureAsset): Promise<void> {
     idSeq += 1;
     const id = `sig-${idSeq}`;
@@ -592,6 +597,7 @@ export function useFillWorkbench() {
     toolMode.value = 'select';
     clearExportArtifact();
     session.markDirty();
+    toastTone.value = 'success';
     toastMessage.value = 'Signature placed on page.';
   }
 
@@ -724,10 +730,10 @@ export function useFillWorkbench() {
       const blob = new Blob([toExactArrayBuffer(outBytes)], { type: 'application/pdf' });
       const url = session.urls.create(blob);
       exportedUrl.value = url;
-      exportedName.value = outName;
       exportedFile.value = new File([blob], outName, { type: 'application/pdf' });
       triggerBrowserDownload(url, outName);
       session.markClean();
+      toastTone.value = 'success';
       toastMessage.value = flattenForm.value
         ? `Exported flattened ${outName}.`
         : `Exported editable ${outName}.`;
@@ -751,6 +757,7 @@ export function useFillWorkbench() {
     activeAbort?.abort();
     processing.value = false;
     processingProgress.value = null;
+    toastTone.value = 'default';
     toastMessage.value = 'Cancelled.';
   }
 
@@ -932,7 +939,7 @@ export function useFillWorkbench() {
   return {
     tool,
     shortcutsList: FILL_SHORTCUTS,
-    toolModeOptions: FILL_TOOL_MODE_OPTIONS,
+    toolbarGroupOptions: FILL_TOOLBAR_GROUP_OPTIONS,
     pdfFileName,
     pdfByteSize,
     pageCount,
@@ -951,6 +958,7 @@ export function useFillWorkbench() {
     pagePreviewImage,
     pageLoading,
     toolMode,
+    activeToolbarGroup,
     inspectorTab,
     defaultFontSize,
     defaultInkColor,
@@ -969,9 +977,8 @@ export function useFillWorkbench() {
     errorCode,
     showDiagnostics,
     toastMessage,
+    toastTone,
     unsupportedChars,
-    exportedUrl,
-    exportedName,
     exportedFile,
     hasDocument,
     blockedByGuardrail,
@@ -983,14 +990,12 @@ export function useFillWorkbench() {
     wipeAllState,
     handlePdfFiles,
     setToolMode,
+    setToolbarGroup,
     goToPage,
     focusField,
     handleCanvasSelectField,
     updateFieldValue,
     handleCanvasPlaceAtPoint,
-    handleQuickAddText,
-    handleQuickAddMark,
-    handleQuickAddDate,
     handlePlaceSignature,
     handlePreviewRect,
     handleCommitRect,

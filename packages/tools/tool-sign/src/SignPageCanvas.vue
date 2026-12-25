@@ -182,7 +182,7 @@ defineExpose({
       role="img"
       :aria-label="canvasAriaLabel"
       tabindex="0"
-      class="block max-h-[66dvh] max-w-full touch-none rounded border border-border-strong bg-white shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      class="block max-h-[66dvh] max-w-full touch-none rounded border border-border-strong bg-paper shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="finishPointer"
