@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/vue';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/vue';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import SuiteButton from './SuiteButton.vue';
 
@@ -20,8 +20,8 @@ describe('SuiteButton', () => {
 
     const button = screen.getByRole('button', { name: 'Export PDF' });
     expect(button.textContent).toContain('⌘S');
-    const kbd = button.querySelector('kbd');
-    expect(kbd?.textContent.trim()).toBe('⌘S');
+    const kbd = within(button).getByText('⌘S');
+    expect(kbd.tagName).toBe('KBD');
 
     await fireEvent.mouseEnter(button);
     await fireEvent.focus(button);

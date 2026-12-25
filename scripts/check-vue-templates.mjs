@@ -235,6 +235,21 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
 
     const lineNum = lineNumberAt(template, tag.offset);
 
+    if (tag.tagName === 'template') {
+      const hasNamedSlot = tag.attrs.some(
+        (attr) =>
+          attr.name.startsWith('#') || attr.name === 'v-slot' || attr.name.startsWith('v-slot:'),
+      );
+      const hasConditional = tag.attrs.some(
+        (attr) => attr.name === 'v-if' || attr.name === 'v-else-if' || attr.name === 'v-else',
+      );
+      if (hasNamedSlot && hasConditional) {
+        violations.push(
+          `${fileLabel} (template line ${lineNum}): forbidden conditional named slot (<template v-if #...>) — Vue compiles this via createSlots which Rolldown hoists into Shell app.js; place v-if on the child inside <template #slot>.`,
+        );
+      }
+    }
+
     if (isToolFile) {
       const classText = tag.attrs
         .filter((attr) => stripBindPrefix(attr.name) === 'class' && attr.value !== null)

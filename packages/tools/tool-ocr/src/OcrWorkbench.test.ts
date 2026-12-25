@@ -466,7 +466,7 @@ describe('OcrWorkbench', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     const cancelToast = await screen.findByText('OCR cancelled.');
     const cancelStatus = cancelToast.closest('[role="status"]');
-    expect(cancelStatus?.querySelector('.bg-success')).toBeNull();
+    expect(cancelStatus?.className).toContain('suite-toast-default');
 
     // Run OCR to completion, then trigger a clipboard failure
     autoResolveWorker = true;
@@ -488,8 +488,7 @@ describe('OcrWorkbench', () => {
     await user.click(screen.getByRole('button', { name: /copy text/i }));
     const copyErrorToast = await screen.findByText(/copy blocked/i);
     const copyErrorStatus = copyErrorToast.closest('[role="status"]');
-    expect(copyErrorStatus?.querySelector('.bg-warning')).toBeTruthy();
-    expect(copyErrorStatus?.querySelector('.bg-success')).toBeNull();
+    expect(copyErrorStatus?.className).toContain('suite-toast-warning');
   });
 
   it('terminates in-flight Worker and revokes ObjectURLs immediately on unmount', async () => {

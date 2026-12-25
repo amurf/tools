@@ -271,4 +271,41 @@ describe('Vue template CSP/XSS guardrail', () => {
       checkVueTemplateSource(stageChildCompliant, 'packages/tools/tool-gif/src/GifStage.vue'),
     ).toEqual([]);
   });
+
+  it('rejects conditional named slots (<template v-if #...>) while allowing plain v-if templates and unconditional named slots', () => {
+    const violating = `
+      <template>
+        <WorkbenchHeader title="Demo">
+          <template v-if="ready" #actions>
+            <SuiteButton>Run</SuiteButton>
+          </template>
+          <template v-else-if="pending" v-slot:meta>
+            <span>Pending</span>
+          </template>
+        </WorkbenchHeader>
+      </template>
+    `;
+    const violations = checkVueTemplateSource(
+      violating,
+      'packages/tools/tool-demo/src/DemoWorkbench.vue',
+    );
+    expect(violations).toHaveLength(2);
+    expect(violations[0]).toContain('createSlots');
+    expect(violations[1]).toContain('createSlots');
+
+    const compliant = `
+      <template>
+        <template v-if="ready">
+          <WorkbenchHeader title="Demo">
+            <template #actions>
+              <SuiteButton v-if="canRun">Run</SuiteButton>
+            </template>
+          </WorkbenchHeader>
+        </template>
+      </template>
+    `;
+    expect(
+      checkVueTemplateSource(compliant, 'packages/tools/tool-demo/src/DemoWorkbench.vue'),
+    ).toEqual([]);
+  });
 });

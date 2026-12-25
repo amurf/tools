@@ -150,7 +150,7 @@ describe('LockWorkbench', () => {
     // Clear / Wipe uses neutral (non-success) toast tone
     await user.click(screen.getByRole('button', { name: 'Clear / Wipe' }));
     const clearToast = await screen.findByText(/cleared all secret fields/i);
-    expect(clearToast.closest('[role="status"]')?.querySelector('.bg-success')).toBeNull();
+    expect(clearToast.closest('[role="status"]')?.className).toContain('suite-toast-default');
   });
 
   it('hides the Text | File (.enc) toggle when auto-opening a dropped .enc file and restores it on Clear / Wipe', async () => {
@@ -194,7 +194,7 @@ describe('LockWorkbench', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
     const cancelToast = await screen.findByText('Operation cancelled.');
-    expect(cancelToast.closest('[role="status"]')?.querySelector('.bg-success')).toBeNull();
+    expect(cancelToast.closest('[role="status"]')?.className).toContain('suite-toast-default');
 
     // Now resolve KDF and trigger clipboard failure
     autoResolveKdf = true;
@@ -213,8 +213,7 @@ describe('LockWorkbench', () => {
     await user.click(screen.getByRole('button', { name: /copy link/i }));
     const copyErrorToast = await screen.findByText(/copy blocked/i);
     const statusEl = copyErrorToast.closest('[role="status"]');
-    expect(statusEl?.querySelector('.bg-warning')).toBeTruthy();
-    expect(statusEl?.querySelector('.bg-success')).toBeNull();
+    expect(statusEl?.className).toContain('suite-toast-warning');
   });
 
   it('aborts cleanly without spawning a stale worker when cancelled before KDF starts, allowing immediate retry', async () => {

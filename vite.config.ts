@@ -161,6 +161,13 @@ export default defineConfig({
           ],
         },
       },
+      // Accessible Testing Library queries only in DOM unit tests (no raw .querySelector()/.querySelectorAll())
+      {
+        files: ['apps/**/*.test.ts', 'packages/**/*.test.ts'],
+        rules: {
+          'suite/no-raw-dom-query': 'error',
+        },
+      },
       // Worker.postMessage & ServiceWorker.postMessage take Transferable[], not targetOrigin
       {
         files: ['**/*.worker.ts', 'packages/core/src/worker-runner.ts', 'apps/web/src/pwa.ts'],

@@ -126,6 +126,37 @@ const noRawPlaywrightLocator = defineRule({
   },
 });
 
+const RAW_DOM_QUERY_METHODS = new Set(['querySelector', 'querySelectorAll']);
+
+const noRawDomQuery = defineRule({
+  meta: {
+    type: 'suggestion',
+    messages: {
+      rawDomQuery:
+        'Prefer accessible Testing Library queries (getByRole, getByLabelText, getByText, within) over raw .{{method}}() CSS selectors.',
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const callee = node.callee;
+        if (
+          callee?.type === 'MemberExpression' &&
+          !callee.computed &&
+          callee.property?.type === 'Identifier' &&
+          RAW_DOM_QUERY_METHODS.has(callee.property.name)
+        ) {
+          context.report({
+            node: callee.property,
+            messageId: 'rawDomQuery',
+            data: { method: callee.property.name },
+          });
+        }
+      },
+    };
+  },
+});
+
 const noStaticEngineImport = defineRule({
   meta: {
     type: 'problem',
@@ -244,6 +275,7 @@ export default definePlugin({
     'no-static-engine-import': noStaticEngineImport,
     'no-banned-test-imports': noBannedTestImports,
     'no-raw-playwright-locator': noRawPlaywrightLocator,
+    'no-raw-dom-query': noRawDomQuery,
     'no-non-legacy-pdfjs': noNonLegacyPdfjs,
     'no-shell-hoisted-vue-imports': noShellHoistedVueImports,
   },
