@@ -40,7 +40,7 @@ async function openWarmup(auto: boolean): Promise<void> {
 </script>
 
 <template>
-  <article class="mx-auto w-full max-w-xl py-6 sm:py-10">
+  <article class="mx-auto w-full max-w-xl py-6 sm:py-12">
     <header class="mb-6">
       <h1 class="text-2xl font-medium tracking-tight text-ink">About {{ SUITE_NAME }}</h1>
       <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
@@ -48,10 +48,10 @@ async function openWarmup(auto: boolean): Promise<void> {
       </p>
     </header>
 
-    <div class="space-y-3">
+    <div class="flex flex-col gap-3">
       <section
         :aria-labelledby="`${idPrefix}-privacy`"
-        class="space-y-3 rounded-lg border border-border bg-surface p-4"
+        class="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
       >
         <h2 :id="`${idPrefix}-privacy`" class="text-sm font-medium text-ink">How it's private</h2>
         <p class="text-xs leading-relaxed text-ink-secondary">
@@ -71,7 +71,7 @@ async function openWarmup(auto: boolean): Promise<void> {
           </li>
         </ol>
 
-        <div class="space-y-2 pt-1">
+        <div class="flex flex-col gap-2">
           <component
             :is="offlineUi.OfflineWarmupPanel"
             v-if="warmupAuto !== null && offlineUi"
@@ -94,8 +94,8 @@ async function openWarmup(auto: boolean): Promise<void> {
         </div>
       </section>
 
-      <div class="space-y-4 rounded-lg border border-border bg-surface p-4">
-        <section :aria-labelledby="`${idPrefix}-oss`" class="space-y-2">
+      <div class="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4">
+        <section :aria-labelledby="`${idPrefix}-oss`" class="flex flex-col gap-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 :id="`${idPrefix}-oss`" class="text-sm font-medium text-ink">Open source</h2>

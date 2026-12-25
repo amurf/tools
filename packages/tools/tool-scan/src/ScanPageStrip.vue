@@ -74,7 +74,13 @@ function handleInputFiles(event: Event): void {
           @change="handleInputFiles"
         />
 
-        <SuiteButton variant="outline" compact :disabled @click="cameraInputRef?.click()">
+        <SuiteButton
+          variant="outline"
+          compact
+          class="md:hidden"
+          :disabled
+          @click="cameraInputRef?.click()"
+        >
           Camera
         </SuiteButton>
         <SuiteButton variant="outline" compact :disabled @click="galleryInputRef?.click()">
@@ -114,7 +120,7 @@ function handleInputFiles(event: Event): void {
         </button>
 
         <div
-          class="mt-1.5 flex items-center justify-between gap-0.5 transition-opacity"
+          class="mt-1.5 grid grid-cols-2 gap-1 transition-opacity md:flex md:items-center md:justify-between md:gap-0.5"
           :class="
             page.id === activePageId
               ? 'opacity-100'
@@ -125,7 +131,7 @@ function handleInputFiles(event: Event): void {
             type="button"
             :aria-label="`Move page ${index + 1} earlier`"
             :disabled="disabled || index === 0"
-            class="inline-flex min-h-8 min-w-7 items-center justify-center rounded border border-border text-[11px] text-ink-secondary hover:border-border-strong hover:text-ink disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-6 md:min-w-6"
+            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:border-border-strong hover:text-ink disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-7 md:min-w-7 md:text-[11px]"
             @click="emit('move', page.id, -1)"
           >
             ←
@@ -134,7 +140,7 @@ function handleInputFiles(event: Event): void {
             type="button"
             :aria-label="`Move page ${index + 1} later`"
             :disabled="disabled || index === pages.length - 1"
-            class="inline-flex min-h-8 min-w-7 items-center justify-center rounded border border-border text-[11px] text-ink-secondary hover:border-border-strong hover:text-ink disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-6 md:min-w-6"
+            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:border-border-strong hover:text-ink disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-7 md:min-w-7 md:text-[11px]"
             @click="emit('move', page.id, 1)"
           >
             →
@@ -143,7 +149,7 @@ function handleInputFiles(event: Event): void {
             type="button"
             :aria-label="`Rotate page ${index + 1} clockwise`"
             :disabled
-            class="inline-flex min-h-8 min-w-7 items-center justify-center rounded border border-border text-[11px] text-ink-secondary hover:border-border-strong hover:text-ink disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-6 md:min-w-6"
+            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:border-border-strong hover:text-ink disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-7 md:min-w-7 md:text-[11px]"
             @click="emit('rotate', page.id)"
           >
             ↻
@@ -152,7 +158,7 @@ function handleInputFiles(event: Event): void {
             type="button"
             :aria-label="`Remove page ${index + 1}`"
             :disabled
-            class="inline-flex min-h-8 min-w-7 items-center justify-center rounded border border-border text-[11px] text-danger hover:border-danger disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-6 md:min-w-6"
+            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-danger hover:border-danger disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-7 md:min-w-7 md:text-[11px]"
             @click="emit('remove', page.id)"
           >
             ×

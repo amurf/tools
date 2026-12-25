@@ -15,16 +15,17 @@ import {
   ActionExportBar,
   DiagnosticsBanner,
   FileDropzone,
+  InspectorDisclosure,
   InspectorPanel,
   isPrimaryModifier,
   ProcessingGuardrailStrip,
   SegmentedControl,
-  ShortcutsPopover,
   SuiteButton,
   SuiteSwitch,
   SuiteToast,
   useKeyboardShortcuts,
   useToolSession,
+  WorkbenchHeader,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -111,8 +112,15 @@ const guardrailAccepted = ref(false);
 const errorMessage = ref('');
 const showDiagnostics = ref(false);
 const toastMessage = ref('');
+const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
 
-const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
+function showToast(
+  message: string,
+  tone: 'default' | 'success' | 'warning' | 'danger' = 'success',
+): void {
+  toastTone.value = tone;
+  toastMessage.value = message;
+}
 
 let cancelFlag = false;
 let activeAbort: AbortController | null = null;
@@ -573,7 +581,7 @@ async function handleExportMergedPdf(subset?: readonly PageDisplayItem[]): Promi
     triggerBrowserDownload(url, filename);
     lastFailedAction = null;
     session.markClean();
-    toastMessage.value = `Downloaded ${filename} (${formatByteSize(blob.size)}).`;
+    showToast(`Downloaded ${filename} (${formatByteSize(blob.size)}).`, 'success');
   } catch {
     if (!cancelFlag) {
       errorMessage.value = 'Could not export PDF locally.';
@@ -622,7 +630,7 @@ async function handleExportSplitZip(): Promise<void> {
     triggerBrowserDownload(url, filename);
     lastFailedAction = null;
     session.markClean();
-    toastMessage.value = `Downloaded ${filename} (${filenames.length} PDFs).`;
+    showToast(`Downloaded ${filename} (${filenames.length} PDFs).`, 'success');
   } catch {
     if (!cancelFlag) {
       errorMessage.value = 'Could not split PDFs into ZIP locally.';
@@ -640,7 +648,7 @@ function handleCancel(): void {
   activeAbort = null;
   processing.value = false;
   processingProgress.value = null;
-  toastMessage.value = 'PDF operation cancelled.';
+  showToast('PDF operation cancelled.', 'default');
 }
 
 function handleRetryFailedAction(): void {
@@ -751,8 +759,8 @@ useKeyboardShortcuts(() => [
     allowInInput: true,
     match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
     handler: () => {
-      if (exportedUrl.value && exportedKind.value === 'merged' && downloadAnchorRef.value) {
-        downloadAnchorRef.value.click();
+      if (exportedUrl.value && exportedKind.value === 'merged' && exportedName.value) {
+        triggerBrowserDownload(exportedUrl.value, exportedName.value);
       } else {
         void handleExportMergedPdf();
       }
@@ -795,7 +803,16 @@ useKeyboardShortcuts(() => [
       accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
       multiple
       button-label="Choose PDFs or images"
+      :disabled="processing"
       @files="handleFilesPicked"
+    />
+
+    <ProcessingGuardrailStrip
+      :active="processing"
+      :status-label
+      :progress="processingProgress"
+      class="mt-4 w-full"
+      @cancel="handleCancel"
     />
 
     <p
@@ -809,23 +826,22 @@ useKeyboardShortcuts(() => [
 
   <!-- STAGE 2: Visual Thumbnail Grid / Interactive Redact Stage + Inspector -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <header class="flex items-start justify-between gap-3 sm:items-center">
-      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-        <h1 class="shrink-0 text-sm font-medium tracking-tight text-ink">
-          {{ tool.name }}
-        </h1>
-        <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
-        <p class="w-full truncate font-mono text-xs text-ink-secondary tabular-nums sm:w-auto">
-          {{ pages.length }} {{ pages.length === 1 ? 'page' : 'pages' }} ·
-          {{ formatByteSize(totalInputBytes) }}
-          <span v-if="totalRedactionCount > 0" class="text-ink">
-            · {{ totalRedactionCount }} redaction {{ totalRedactionCount === 1 ? 'box' : 'boxes' }}
-          </span>
-          <span v-if="selectedPages.length > 0"> · {{ selectedPages.length }} selected</span>
-        </p>
-      </div>
+    <WorkbenchHeader
+      v-model:shortcuts-open="showShortcuts"
+      :title="tool.name"
+      :shortcuts="shortcutsList"
+      @open-settings="mobileInspectorOpen = true"
+    >
+      <template #meta>
+        {{ pages.length }} {{ pages.length === 1 ? 'page' : 'pages' }} ·
+        {{ formatByteSize(totalInputBytes) }}
+        <span v-if="totalRedactionCount > 0" class="text-ink">
+          · {{ totalRedactionCount }} redaction {{ totalRedactionCount === 1 ? 'box' : 'boxes' }}
+        </span>
+        <span v-if="selectedPages.length > 0"> · {{ selectedPages.length }} selected</span>
+      </template>
 
-      <div class="flex shrink-0 items-center gap-1.5">
+      <template #actions>
         <SegmentedControl
           :model-value="redactMode ? 'redact' : 'organize'"
           :options="pdfModeOptions"
@@ -833,22 +849,8 @@ useKeyboardShortcuts(() => [
           compact
           @update:model-value="setPdfMode"
         />
-        <SuiteButton
-          variant="outline"
-          compact
-          class="md:hidden"
-          @click="mobileInspectorOpen = true"
-        >
-          Settings
-        </SuiteButton>
-        <ShortcutsPopover
-          :open="showShortcuts"
-          :shortcuts="shortcutsList"
-          @toggle="showShortcuts = !showShortcuts"
-          @close="showShortcuts = false"
-        />
-      </div>
-    </header>
+      </template>
+    </WorkbenchHeader>
 
     <ProcessingGuardrailStrip
       :active="processing"
@@ -860,27 +862,30 @@ useKeyboardShortcuts(() => [
       @override="guardrailAccepted = true"
     />
 
+    <DiagnosticsBanner
+      v-if="showDiagnostics"
+      variant="error"
+      :description="errorMessage || 'PDF operation failed.'"
+      :input="{
+        toolId: 'pdf',
+        errorCode: 'PDF_FAILED',
+        message: errorMessage,
+        fileMime: 'application/pdf',
+        fileSizeBytes: totalInputBytes,
+      }"
+      @dismiss="
+        showDiagnostics = false;
+        errorMessage = '';
+      "
+    />
+
     <div
-      v-if="errorMessage"
+      v-else-if="errorMessage"
       role="alert"
       class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
     >
       <p class="font-medium text-danger">{{ errorMessage }}</p>
       <SuiteButton variant="outline" compact @click="handleRetryFailedAction"> Retry </SuiteButton>
-    </div>
-
-    <div v-if="showDiagnostics">
-      <DiagnosticsBanner
-        variant="error"
-        :input="{
-          toolId: 'pdf',
-          errorCode: 'PDF_FAILED',
-          message: errorMessage,
-          fileMime: 'application/pdf',
-          fileSizeBytes: totalInputBytes,
-        }"
-        @dismiss="showDiagnostics = false"
-      />
     </div>
 
     <div class="flex flex-1 flex-col gap-4 md:flex-row">
@@ -894,11 +899,11 @@ useKeyboardShortcuts(() => [
           <div
             class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs"
           >
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 tabular-nums">
               <span class="font-medium text-ink">
                 Redacting Page {{ activeIndex + 1 }} of {{ pages.length }}
               </span>
-              <span class="font-mono text-ink-muted">
+              <span class="font-mono text-ink-muted tabular-nums">
                 ({{ activePage.redactions.length }}
                 {{ activePage.redactions.length === 1 ? 'box' : 'boxes' }})
               </span>
@@ -950,7 +955,7 @@ useKeyboardShortcuts(() => [
               ref="redactCanvasRef"
               role="img"
               :aria-label="`Redaction canvas for page ${activeIndex + 1}`"
-              class="max-h-[60dvh] max-w-full cursor-crosshair touch-none rounded border border-border bg-white"
+              class="max-h-[60dvh] max-w-full cursor-crosshair touch-none rounded border border-border bg-paper"
               @pointerdown="onRedactPointerDown"
               @pointermove="onRedactPointerMove"
               @pointerup="onRedactPointerUp"
@@ -985,18 +990,18 @@ useKeyboardShortcuts(() => [
           >
             <div class="mb-1.5 flex items-center justify-between gap-2 text-xs">
               <label
-                class="inline-flex items-center gap-1.5 font-mono text-ink tabular-nums cursor-pointer"
+                class="suite-touch-target inline-flex items-center gap-1.5 font-mono text-ink tabular-nums cursor-pointer md:min-h-7 md:min-w-0"
               >
                 <input
                   type="checkbox"
                   :checked="page.selected"
                   :aria-label="`Select page ${idx + 1}`"
-                  class="h-3.5 w-3.5 accent-accent cursor-pointer"
+                  class="h-4 w-4 accent-accent cursor-pointer"
                   @change="togglePageSelected(idx)"
                 />
                 <span>{{ idx + 1 }}</span>
               </label>
-              <span class="truncate font-mono text-[11px] text-ink-muted">
+              <span class="truncate font-mono text-[11px] text-ink-muted tabular-nums">
                 <template v-if="page.redactions.length > 0">
                   {{ page.redactions.length }} redacted
                 </template>
@@ -1031,7 +1036,7 @@ useKeyboardShortcuts(() => [
                   type="button"
                   :disabled="idx === 0"
                   :aria-label="`Move page ${idx + 1} earlier`"
-                  class="inline-flex min-h-11 min-w-9 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-7 md:min-w-7"
+                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-7 md:min-w-7"
                   @click.stop="handleMovePage(idx, idx - 1)"
                 >
                   ←
@@ -1040,7 +1045,7 @@ useKeyboardShortcuts(() => [
                   type="button"
                   :disabled="idx === pages.length - 1"
                   :aria-label="`Move page ${idx + 1} later`"
-                  class="inline-flex min-h-11 min-w-9 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-7 md:min-w-7"
+                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-7 md:min-w-7"
                   @click.stop="handleMovePage(idx, idx + 1)"
                 >
                   →
@@ -1050,7 +1055,7 @@ useKeyboardShortcuts(() => [
                 <button
                   type="button"
                   :aria-label="`Redact page ${idx + 1}`"
-                  class="inline-flex min-h-11 items-center justify-center rounded border border-border px-2 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7"
+                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:min-w-0"
                   @click.stop="openRedactForPage(idx)"
                 >
                   Redact
@@ -1058,7 +1063,7 @@ useKeyboardShortcuts(() => [
                 <button
                   type="button"
                   :aria-label="`Rotate page ${idx + 1} 90 degrees`"
-                  class="inline-flex min-h-11 min-w-9 items-center justify-center rounded border border-border px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:min-w-7"
+                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:min-w-7"
                   @click.stop="handleRotatePage(idx)"
                 >
                   ↻
@@ -1066,7 +1071,7 @@ useKeyboardShortcuts(() => [
                 <button
                   type="button"
                   :aria-label="`Delete page ${idx + 1}`"
-                  class="inline-flex min-h-11 min-w-9 items-center justify-center rounded border border-border px-1.5 text-xs text-danger hover:bg-surface-subtle cursor-pointer md:min-h-7 md:min-w-7"
+                  class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-1.5 text-xs text-danger hover:bg-surface-subtle cursor-pointer md:min-h-7 md:min-w-7"
                   @click.stop="handleDeletePage(idx)"
                 >
                   ×
@@ -1077,106 +1082,68 @@ useKeyboardShortcuts(() => [
         </ul>
 
         <!-- Pinned mobile bottom bar / clean desktop action bar -->
-        <div
-          class="sticky bottom-0 z-20 -mx-4 border-t border-border-strong bg-surface px-4 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5"
+        <ActionExportBar
+          :share-file="exportedFile"
+          clear-label="Reset"
+          :disabled="processing"
+          @clear="handleClearAll"
         >
-          <ActionExportBar
-            :download-url="exportedUrl"
-            :download-name="exportedName"
-            download-label="Download last export"
-            download-variant="outline"
-            :share-file="exportedFile"
-            clear-label="Reset"
-            :disabled="processing"
-            @clear="handleClearAll"
+          <SuiteButton
+            variant="primary"
+            :disabled="processing || blockedByGuardrail"
+            shortcut="⌘S"
+            @click="handleExportMergedPdf()"
           >
-            <SuiteButton
-              variant="primary"
-              :disabled="processing || blockedByGuardrail"
-              shortcut="⌘S"
-              @click="handleExportMergedPdf()"
-            >
-              {{
-                flattenAllPages || totalRedactionCount > 0
-                  ? `Export Flattened PDF (${pages.length})`
-                  : `Export PDF (${pages.length})`
-              }}
-            </SuiteButton>
-            <SuiteButton
-              v-if="selectedPages.length > 0"
-              variant="outline"
-              :disabled="processing || blockedByGuardrail"
-              @click="handleExportMergedPdf(selectedPages)"
-            >
-              Extract selected ({{ selectedPages.length }})
-            </SuiteButton>
-            <SuiteButton
-              v-if="pages.length > 1"
-              variant="outline"
-              :disabled="processing || blockedByGuardrail"
-              @click="handleExportSplitZip"
-            >
-              Split to ZIP
-            </SuiteButton>
-          </ActionExportBar>
-          <a
-            v-if="exportedUrl"
-            ref="downloadAnchorRef"
-            :href="exportedUrl"
-            :download="exportedName"
-            class="sr-only"
-            tabindex="-1"
-            aria-hidden="true"
+            {{
+              flattenAllPages || totalRedactionCount > 0
+                ? `Export Flattened PDF (${pages.length})`
+                : `Export PDF (${pages.length})`
+            }}
+          </SuiteButton>
+          <SuiteButton
+            v-if="selectedPages.length > 0"
+            variant="outline"
+            :disabled="processing || blockedByGuardrail"
+            @click="handleExportMergedPdf(selectedPages)"
           >
-            Hidden PDF download
-          </a>
-        </div>
+            Extract selected ({{ selectedPages.length }})
+          </SuiteButton>
+          <SuiteButton
+            v-if="pages.length > 1"
+            variant="outline"
+            :disabled="processing || blockedByGuardrail"
+            @click="handleExportSplitZip"
+          >
+            Split to ZIP
+          </SuiteButton>
+        </ActionExportBar>
       </div>
 
       <!-- Desktop 268px Inspector / Mobile Bottom Sheet -->
-      <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="PDF Options" collapsible>
+      <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="PDF options" collapsible>
         <SuiteSwitch v-model="stripMetadata" label="Strip metadata" />
 
-        <div class="py-2">
-          <button
-            type="button"
-            :aria-expanded="showAdvanced"
-            class="flex w-full items-center justify-between py-1 text-xs text-ink-secondary hover:text-ink cursor-pointer"
-            @click="showAdvanced = !showAdvanced"
-          >
-            <span>Advanced (flatten, select)</span>
-            <span class="font-mono text-[11px] text-ink-muted" aria-hidden="true">
-              {{ showAdvanced ? '▾' : '▸' }}
-            </span>
-          </button>
+        <InspectorDisclosure v-model="showAdvanced" label="Advanced" summary="Flatten, select">
+          <SuiteSwitch
+            v-model="flattenAllPages"
+            label="Flatten all pages"
+            description="Rasterizes every page into an image-only PDF with zero selectable text."
+          />
 
-          <div v-if="showAdvanced" class="mt-2 space-y-2">
-            <SuiteSwitch
-              v-model="flattenAllPages"
-              label="Flatten all pages"
-              description="Rasterizes every page into an image-only PDF with zero selectable text."
-            />
-
-            <div class="space-y-1.5 pt-1">
-              <span class="block text-[11px] font-medium text-ink-secondary">Page selection</span>
-              <div class="flex gap-1.5">
-                <SuiteButton variant="outline" compact class="flex-1" @click="selectAllPages(true)">
-                  Select all
-                </SuiteButton>
-                <SuiteButton
-                  variant="outline"
-                  compact
-                  class="flex-1"
-                  @click="selectAllPages(false)"
-                >
-                  Deselect
-                </SuiteButton>
-              </div>
+          <div class="space-y-1.5">
+            <span class="block text-[11px] font-medium text-ink-secondary">Page selection</span>
+            <div class="flex gap-1.5">
+              <SuiteButton variant="outline" compact class="flex-1" @click="selectAllPages(true)">
+                Select all
+              </SuiteButton>
+              <SuiteButton variant="outline" compact class="flex-1" @click="selectAllPages(false)">
+                Deselect
+              </SuiteButton>
             </div>
           </div>
-        </div>
+        </InspectorDisclosure>
 
-        <div class="py-2.5">
+        <div class="border-t border-border pt-3">
           <FileDropzone
             title="Append PDFs or images"
             accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
@@ -1193,6 +1160,6 @@ useKeyboardShortcuts(() => [
       </InspectorPanel>
     </div>
 
-    <SuiteToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
   </section>
 </template>

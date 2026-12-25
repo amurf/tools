@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import '@suite/ui/styles/workbench.css';
-import { ref, shallowRef } from 'vue';
+import { ref } from 'vue';
 import {
   ActionExportBar,
   DiagnosticsBanner,
   FileDropzone,
   ProcessingGuardrailStrip,
   SegmentedControl,
-  ShortcutsPopover,
   StagePreviewFrame,
   SuiteButton,
   SuiteToast,
+  WorkbenchHeader,
 } from '@suite/ui';
 import ScanInspector from './ScanInspector.vue';
 import ScanPageStrip from './ScanPageStrip.vue';
@@ -18,7 +18,6 @@ import ScanQuadCanvas from './ScanQuadCanvas.vue';
 import { useScanWorkbench } from './useScanWorkbench.ts';
 
 const quadCanvasRef = ref<InstanceType<typeof ScanQuadCanvas> | null>(null);
-const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 
 const {
   tool,
@@ -41,8 +40,6 @@ const {
   processing,
   processingProgress,
   statusLabel,
-  exportedUrl,
-  exportedName,
   exportedFile,
   guardrailWarnings,
   guardrailAccepted,
@@ -50,6 +47,7 @@ const {
   errorCode,
   showDiagnostics,
   toastMessage,
+  toastTone,
   activeIndex,
   activePage,
   totalInputBytes,
@@ -72,7 +70,7 @@ const {
   onViewModeChange,
   runExport,
   resetWorkbench,
-} = useScanWorkbench({ quadCanvasRef, downloadAnchorRef });
+} = useScanWorkbench({ quadCanvasRef });
 </script>
 
 <template>
@@ -80,13 +78,13 @@ const {
     <!-- Stage 1: Idle Intake -->
     <div
       v-if="pages.length === 0"
-      class="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center py-6"
+      class="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-8"
     >
       <header class="mb-6 text-center">
-        <h1 class="text-lg font-medium tracking-tight text-ink">
+        <h1 class="text-xl font-medium tracking-tight text-ink">
           {{ tool.name }}
         </h1>
-        <p class="mt-1 text-xs leading-relaxed text-ink-secondary">
+        <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
           Dewarp paper documents and receipts, remove shadows, and export clean multi-page PDFs.
         </p>
       </header>
@@ -94,7 +92,7 @@ const {
       <FileDropzone
         title="Drop document or receipt photos"
         description="Paste, pick from gallery, or add multiple pages for one PDF."
-        formats="JPEG · PNG · WebP"
+        formats="JPEG · PNG · WEBP"
         accept=".jpg,.jpeg,.png,.webp,image/*"
         multiple
         enable-paste
@@ -103,8 +101,8 @@ const {
         @files="handleIncomingFiles"
       />
 
-      <!-- Direct mobile camera trigger (zero getUserMedia friction) -->
-      <div class="mt-4 flex items-center justify-center">
+      <!-- Direct mobile camera trigger (zero getUserMedia friction; hidden on desktop) -->
+      <div class="mt-4 flex items-center justify-center md:hidden">
         <label :for="stageCameraInputId" class="sr-only">Scan with camera</label>
         <input
           :id="stageCameraInputId"
@@ -147,48 +145,24 @@ const {
 
     <!-- Stage 2: Active Perspective & Scan Cleanup Workbench -->
     <div v-else class="flex flex-1 flex-col gap-3">
-      <!-- Slim 1-row header -->
-      <header
-        class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5"
+      <WorkbenchHeader
+        :title="tool.name"
+        :meta="headerSummary"
+        :shortcuts="shortcutsList"
+        :shortcuts-open="showShortcuts"
+        @open-settings="mobileInspectorOpen = true"
+        @update:shortcuts-open="showShortcuts = $event"
       >
-        <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-          <h1 class="text-sm font-medium tracking-tight text-ink">
-            {{ tool.name }}
-          </h1>
-          <span class="hidden h-3.5 w-px bg-border sm:inline-block" aria-hidden="true" />
-          <p class="font-mono text-xs tabular-nums text-ink-muted">
-            {{ headerSummary }}
-          </p>
-        </div>
-
-        <div class="flex items-center gap-1.5">
-          <div class="w-36">
-            <SegmentedControl
-              :model-value="viewMode"
-              :options="viewModeOptions"
-              label="Workbench view"
-              compact
-              @update:model-value="onViewModeChange"
-            />
-          </div>
-
-          <SuiteButton
-            variant="outline"
+        <template #actions>
+          <SegmentedControl
+            :model-value="viewMode"
+            :options="viewModeOptions"
+            label="Workbench view"
             compact
-            class="md:hidden"
-            @click="mobileInspectorOpen = true"
-          >
-            Settings
-          </SuiteButton>
-
-          <ShortcutsPopover
-            :open="showShortcuts"
-            :shortcuts="shortcutsList"
-            @toggle="showShortcuts = !showShortcuts"
-            @close="showShortcuts = false"
+            @update:model-value="onViewModeChange"
           />
-        </div>
-      </header>
+        </template>
+      </WorkbenchHeader>
 
       <ProcessingGuardrailStrip
         :active="processing"
@@ -216,7 +190,7 @@ const {
       />
 
       <!-- Main desktop flex stage + collapsible right inspector -->
-      <div class="flex flex-1 flex-col gap-3 md:flex-row">
+      <div class="flex flex-1 flex-col gap-3 md:flex-row md:items-start">
         <div class="flex min-w-0 flex-1 flex-col gap-3">
           <!-- Stage canvas: Corners quad editor OR live Before/After Preview -->
           <template v-if="activePage && viewMode === 'corners'">
@@ -278,6 +252,23 @@ const {
             @rotate="rotatePageById"
             @remove="removePage"
           />
+
+          <!-- Self-framed 1-click export + single ghost Reset -->
+          <ActionExportBar
+            :share-file="exportedFile"
+            clear-label="Reset"
+            :disabled="processing"
+            @clear="resetWorkbench"
+          >
+            <SuiteButton
+              variant="primary"
+              shortcut="⌘S"
+              :disabled="processing || needsGuardrailOverride"
+              @click="runExport"
+            >
+              {{ exportButtonLabel }}
+            </SuiteButton>
+          </ActionExportBar>
         </div>
 
         <ScanInspector
@@ -298,45 +289,8 @@ const {
           @update:jpeg-quality="jpegQuality = $event"
         />
       </div>
-
-      <!-- Pinned bottom action bar (1-click export + single ghost Reset) -->
-      <div
-        class="sticky bottom-0 z-10 -mx-4 border-t border-border bg-surface px-4 py-2.5 md:static md:mx-0 md:rounded-lg md:border md:px-3"
-      >
-        <a
-          v-if="exportedUrl && exportedName"
-          ref="downloadAnchorRef"
-          :href="exportedUrl"
-          :download="exportedName"
-          class="sr-only"
-          aria-hidden="true"
-          tabindex="-1"
-        >
-          Download {{ exportedName }}
-        </a>
-
-        <ActionExportBar
-          :download-url="exportedUrl"
-          :download-name="exportedName"
-          :download-label="exportedName ? `Download ${exportedName}` : 'Download'"
-          download-variant="outline"
-          :share-file="exportedFile"
-          clear-label="Reset"
-          :disabled="processing"
-          @clear="resetWorkbench"
-        >
-          <SuiteButton
-            variant="primary"
-            shortcut="⌘S"
-            :disabled="processing || needsGuardrailOverride"
-            @click="runExport"
-          >
-            {{ exportButtonLabel }}
-          </SuiteButton>
-        </ActionExportBar>
-      </div>
     </div>
 
-    <SuiteToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
   </section>
 </template>

@@ -120,7 +120,7 @@ onBeforeUnmount(() => {
       class="flex w-full items-center justify-between gap-2"
       :class="collapsed ? '' : 'border-b border-border pb-2.5'"
     >
-      <h2 v-if="!collapsed" class="text-[11px] font-medium tracking-wider text-ink-muted uppercase">
+      <h2 v-if="!collapsed" class="text-[11px] font-medium tracking-wider text-ink-muted">
         {{ title }}
       </h2>
       <button
@@ -134,10 +134,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div
-      class="mt-2 flex-1 divide-y divide-border overflow-y-auto"
-      :class="collapsed ? 'hidden' : ''"
-    >
+    <div class="mt-3 flex-1 space-y-4 overflow-y-auto" :class="collapsed ? 'hidden' : ''">
       <slot />
     </div>
   </aside>
@@ -165,7 +162,7 @@ onBeforeUnmount(() => {
           Done
         </button>
       </div>
-      <div class="mt-2 divide-y divide-border">
+      <div class="mt-3 space-y-4">
         <slot />
       </div>
     </div>

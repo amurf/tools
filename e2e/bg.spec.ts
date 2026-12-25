@@ -102,7 +102,7 @@ async function inspectPngAlphaChannel(
 }
 
 test.describe('Offline Background Remover (/bg)', () => {
-  test('cuts out a synthetic subject locally, exports transparent EXIF-free PNG and solid JPEG, and wipes cleanly', async ({
+  test('cuts out a synthetic subject locally, exports transparent EXIF-free PNG and solid JPEG, and resets cleanly', async ({
     page,
     baseURL,
   }) => {
@@ -166,9 +166,19 @@ test.describe('Offline Background Remover (/bg)', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
+    // Single 4-choice Backdrop bar (Transparent | White | Dark | Custom) and Advanced disclosure
+    const backdropGroup = page.getByRole('radiogroup', { name: 'Backdrop' });
+    await expect(backdropGroup.getByRole('radio')).toHaveCount(4);
+    await expect(page.getByRole('switch', { name: /auto-trim margin/i })).toHaveCount(0);
+    await page.getByRole('button', { name: /advanced/i }).click();
+    await expect(page.getByRole('switch', { name: /auto-trim margin/i })).toBeVisible();
+    await expect(page.getByLabel('Trim padding')).toHaveCount(0);
+    await expect(page.getByLabel('JPEG / WebP quality')).toHaveCount(0);
+
     // Switch backdrop to White + JPEG export without re-fetching the model
     await page.getByRole('radio', { name: 'White' }).click();
     await page.getByRole('radio', { name: 'JPEG' }).click();
+    await expect(page.getByLabel('JPEG / WebP quality')).toBeVisible();
     const downloadJpegBtn = page.getByRole('button', { name: /download jpeg/i });
     await expect(downloadJpegBtn).toBeEnabled();
 
@@ -182,8 +192,8 @@ test.describe('Offline Background Remover (/bg)', () => {
     expect(jpegBytes.toString('latin1')).not.toContain('Exif');
     expect(modelFetchCount).toBe(fetchesAfterFirstCutout);
 
-    // 1-click Wipe clears active workbench and returns to Stage 1
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // 1-click Reset clears active workbench and returns to Stage 1
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop an image to remove its background')).toBeVisible();
 
     await assertZeroStorageAndNoInlineScripts(page, record);
@@ -243,13 +253,13 @@ test.describe('Offline Background Remover (/bg)', () => {
     // Optional Heavy Assets section must list Background Remover with exact MB readout
     await expect(page.getByText('Optional heavy offline tools')).toBeVisible();
     const bgWarmupBtn = page.getByRole('button', {
-      name: /download background remover \(\d+\.\d{2} MB\)/i,
+      name: /save background remover offline \(\d+\.\d{2} MB\)/i,
     });
     await expect(bgWarmupBtn).toBeVisible();
     await bgWarmupBtn.click();
 
     await expect(
-      page.getByRole('status', { name: 'Background Remover cached offline' }),
+      page.getByRole('status', { name: 'Background Remover offline ready' }),
     ).toBeVisible({
       timeout: 60_000,
     });

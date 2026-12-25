@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue';
+import { computed } from 'vue';
 import { formatByteSize } from '@suite/core';
 import {
+  InspectorDisclosure,
   InspectorPanel,
   SegmentedControl,
   SuiteInput,
@@ -54,9 +55,6 @@ const emit = defineEmits<{
   'update:loopTrimRange': [loop: boolean];
   'update:customBitrateKbpsText': [value: string];
 }>();
-
-const advancedOpen = ref(false);
-const advancedPanelId = useId();
 
 const sizeOptions: readonly SegmentedOption[] = [
   { value: 'balanced', label: 'Balanced' },
@@ -121,106 +119,90 @@ function handleResolutionChange(value: string): void {
 <template>
   <InspectorPanel
     title="Export settings"
+    collapsible
     :mobile-open
     @update:mobile-open="emit('update:mobileOpen', $event)"
   >
-    <div class="space-y-4">
-      <div class="space-y-1.5">
-        <p class="text-[11px] font-medium text-ink-secondary">Target size</p>
-        <SegmentedControl
-          :model-value="sizePreset"
-          :options="sizeOptions"
-          label="Target size preset"
-          @update:model-value="handleSizeChange"
-        />
-        <p class="font-mono text-[11px] text-ink-muted tabular-nums">
-          {{ presetHint }}
-        </p>
-        <p v-if="bitratePlan.hitMinimumFloor" class="text-[11px] text-warning">
-          Clip is long for this cap; using minimum safe bitrate. Trim or choose 480p to shrink
-          further.
-        </p>
-      </div>
+    <div class="space-y-1.5">
+      <p class="text-[11px] font-medium text-ink-secondary">Target size</p>
+      <SegmentedControl
+        :model-value="sizePreset"
+        :options="sizeOptions"
+        label="Target size preset"
+        @update:model-value="handleSizeChange"
+      />
+      <p class="font-mono text-[11px] text-ink-muted tabular-nums">
+        {{ presetHint }}
+      </p>
+      <p v-if="bitratePlan.hitMinimumFloor" class="text-[11px] text-warning">
+        Clip is long for this cap; using minimum safe bitrate. Trim or choose 480p to shrink
+        further.
+      </p>
+    </div>
 
-      <SuiteInput
-        v-if="sizePreset === 'custom'"
-        :model-value="customTargetMb"
-        label="Custom target size (MB)"
-        type="number"
-        placeholder="8"
-        hint="Video & audio bitrates adjust automatically for trimmed duration."
+    <SuiteInput
+      v-if="sizePreset === 'custom'"
+      :model-value="customTargetMb"
+      label="Custom target size (MB)"
+      type="number"
+      placeholder="8"
+      hint="Video & audio bitrates adjust automatically for trimmed duration."
+      :disabled
+      @update:model-value="emit('update:customTargetMb', $event)"
+    />
+
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <p class="text-[11px] font-medium text-ink-secondary">Resolution</p>
+        <span class="font-mono text-[11px] text-ink-muted tabular-nums">
+          {{ outputDimensions.width }}×{{ outputDimensions.height }}
+        </span>
+      </div>
+      <SegmentedControl
+        :model-value="resolutionPreset"
+        :options="resolutionOptions"
+        label="Resolution preset"
+        @update:model-value="handleResolutionChange"
+      />
+    </div>
+
+    <div class="border-t border-border pt-3">
+      <SuiteSwitch
+        :model-value="muteAudio"
+        label="Remove audio (mute)"
+        :description="muteDescription"
+        :disabled="muteSwitchDisabled"
+        @update:model-value="emit('update:muteAudio', $event)"
+      />
+    </div>
+
+    <InspectorDisclosure label="Advanced" summary="Bitrate · Loop · Metadata">
+      <SuiteSwitch
+        :model-value="loopTrimRange"
+        label="Loop trimmed range"
+        description="Keep preview playback inside Start and End markers."
         :disabled
-        @update:model-value="emit('update:customTargetMb', $event)"
+        @update:model-value="emit('update:loopTrimRange', $event)"
       />
 
-      <div class="space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
-          <p class="text-[11px] font-medium text-ink-secondary">Resolution</p>
-          <span class="font-mono text-[11px] text-ink-muted tabular-nums">
-            {{ outputDimensions.width }}×{{ outputDimensions.height }}
-          </span>
-        </div>
-        <SegmentedControl
-          :model-value="resolutionPreset"
-          :options="resolutionOptions"
-          label="Resolution preset"
-          @update:model-value="handleResolutionChange"
-        />
-      </div>
+      <SuiteInput
+        :model-value="customBitrateKbpsText"
+        label="Custom video bitrate (kbps)"
+        type="number"
+        placeholder="Auto from preset"
+        hint="Leave blank to compute automatically from preset."
+        :disabled
+        @update:model-value="emit('update:customBitrateKbpsText', $event)"
+      />
 
-      <div class="border-t border-border pt-3">
-        <SuiteSwitch
-          :model-value="muteAudio"
-          label="Remove audio (mute)"
-          :description="muteDescription"
-          :disabled="muteSwitchDisabled"
-          @update:model-value="emit('update:muteAudio', $event)"
-        />
-      </div>
-
-      <div class="border-t border-border pt-3">
-        <button
-          type="button"
-          class="suite-touch-target flex w-full items-center justify-between text-left text-xs font-medium text-ink-secondary hover:text-ink"
-          :aria-expanded="advancedOpen"
-          :aria-controls="advancedPanelId"
-          @click="advancedOpen = !advancedOpen"
-        >
-          <span>Advanced (bitrate · loop · metadata)</span>
-          <span aria-hidden="true" class="font-mono text-[11px] text-ink-muted">
-            {{ advancedOpen ? '▾' : '▸' }}
-          </span>
-        </button>
-
-        <div v-if="advancedOpen" :id="advancedPanelId" class="mt-3 space-y-3">
-          <SuiteSwitch
-            :model-value="loopTrimRange"
-            label="Loop trimmed range"
-            description="Keep preview playback inside Start and End markers."
-            :disabled
-            @update:model-value="emit('update:loopTrimRange', $event)"
-          />
-
-          <SuiteInput
-            :model-value="customBitrateKbpsText"
-            label="Custom video bitrate (kbps)"
-            type="number"
-            placeholder="Auto from preset"
-            hint="Leave blank to compute automatically from preset."
-            :disabled
-            @update:model-value="emit('update:customBitrateKbpsText', $event)"
-          />
-
-          <p
-            class="rounded-md border border-border bg-surface-subtle px-2.5 py-2 text-[11px] text-ink-secondary"
-          >
-            Clean MP4 container (`fastStart`) automatically strips GPS coordinates, camera tags, and
-            creation timestamps<span v-if="metadataTagCount > 0">
-              ({{ metadataTagCount }} source tags detected)</span
-            >.
-          </p>
-        </div>
-      </div>
-    </div>
+      <p
+        class="rounded-md border border-border bg-surface-subtle px-2.5 py-2 text-[11px] text-ink-secondary"
+      >
+        Clean fast-start MP4 container automatically strips GPS coordinates, camera tags, and
+        creation timestamps<span v-if="metadataTagCount > 0" class="tabular-nums">
+          ({{ metadataTagCount }} source tags detected)</span
+        >.
+      </p>
+    </InspectorDisclosure>
   </InspectorPanel>
 </template>

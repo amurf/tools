@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -54,11 +54,7 @@ export const PDF_TO_IMAGE_VIEW_OPTIONS: readonly SegmentedOption[] = [
   { value: 'preview', label: 'Preview' },
 ];
 
-export function usePdfToImageWorkbench(
-  downloadAnchorRef: ShallowRef<HTMLAnchorElement | null> = shallowRef<HTMLAnchorElement | null>(
-    null,
-  ),
-) {
+export function usePdfToImageWorkbench() {
   const tool = getToolById('pdf-to-image');
   const session = useToolSession();
 
@@ -96,6 +92,15 @@ export function usePdfToImageWorkbench(
   const errorCode = ref<PdfToImageErrorCode | ''>('');
   const showDiagnostics = ref(false);
   const toastMessage = ref('');
+  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
+
+  function showToast(
+    message: string,
+    tone: 'default' | 'success' | 'warning' | 'danger' = 'success',
+  ): void {
+    toastTone.value = tone;
+    toastMessage.value = message;
+  }
 
   let cancelFlag = false;
   let activeAbort: AbortController | null = null;
@@ -437,10 +442,12 @@ export function usePdfToImageWorkbench(
       triggerBrowserDownload(url, result.filename);
       lastFailedAction = null;
       session.markClean();
-      toastMessage.value =
+      showToast(
         result.kind === 'zip'
           ? `Downloaded ${result.filename} (${result.pageCount} images, ${formatByteSize(result.blob.size)}).`
-          : `Downloaded ${result.filename} (${formatByteSize(result.blob.size)}).`;
+          : `Downloaded ${result.filename} (${formatByteSize(result.blob.size)}).`,
+        'success',
+      );
     } catch (error: unknown) {
       if (!isAborted(signal)) {
         const classified =
@@ -464,7 +471,7 @@ export function usePdfToImageWorkbench(
     activeAbort = null;
     processing.value = false;
     processingProgress.value = null;
-    toastMessage.value = 'PDF conversion cancelled.';
+    showToast('PDF conversion cancelled.', 'default');
   }
 
   function handleRetryFailedAction(): void {
@@ -560,8 +567,8 @@ export function usePdfToImageWorkbench(
       allowInInput: true,
       match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
       handler: () => {
-        if (exportedUrl.value && downloadAnchorRef.value) {
-          downloadAnchorRef.value.click();
+        if (exportedUrl.value && exportedName.value) {
+          triggerBrowserDownload(exportedUrl.value, exportedName.value);
         } else {
           void handleExport();
         }
@@ -648,6 +655,7 @@ export function usePdfToImageWorkbench(
     errorCode,
     showDiagnostics,
     toastMessage,
+    toastTone,
     selectedPageNumbers,
     activePage,
     activeDimensions,

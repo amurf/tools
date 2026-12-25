@@ -47,7 +47,7 @@ async function makeSyntheticPortraitJpeg(page: Page, width = 900, height = 1100)
 }
 
 test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
-  test('frames a portrait, switches presets, exports zero-EXIF digital JPEG and 4x6 print sheet, and wipes cleanly', async ({
+  test('frames a portrait, switches presets, exports zero-EXIF digital JPEG and 4x6 print sheet, and resets cleanly', async ({
     page,
     baseURL,
   }) => {
@@ -97,6 +97,8 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
       width: 600,
       height: 600,
     });
+    // Strict 1-click export: no redundant post-export download link in ActionExportBar
+    await expect(page.getByRole('link', { name: /Download passport-/i })).toHaveCount(0);
 
     // Switch preset to UK / EU / Schengen (35x45 mm -> 413x531 px)
     const presetSelect = page.getByLabel('Country / document');
@@ -136,8 +138,8 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
     expect(sheetPdfLatin1).not.toContain('/Metadata');
     expect(sheetPdfLatin1).not.toContain('PrivacyOne');
 
-    // 1-Click Wipe clears photo and returns to Stage 1
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // 1-Click Reset clears photo and returns to Stage 1
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a portrait photo here')).toBeVisible();
 
     await assertZeroStorageAndNoInlineScripts(page, record);

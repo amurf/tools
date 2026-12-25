@@ -87,4 +87,225 @@ describe('Vue template CSP/XSS guardrail', () => {
     `;
     expect(checkVueTemplateSource(sfc, 'ScriptOnly.vue')).toEqual([]);
   });
+
+  it('rejects manual -mx-4 sticky bottom action-bar wrappers in Tool templates while allowing sticky top previews and ActionExportBar itself', () => {
+    const violating = `
+      <template>
+        <div class="sticky bottom-0 -mx-4 border-t bg-surface px-4 py-3">
+          <ActionExportBar clear-label="Reset" />
+        </div>
+        <div class="-mx-4 sticky bottom-0 z-10">
+          <ActionExportBar clear-label="Reset" />
+        </div>
+      </template>
+    `;
+    const toolViolations = checkVueTemplateSource(
+      violating,
+      'packages/tools/tool-demo/src/DemoWorkbench.vue',
+    );
+    expect(toolViolations).toHaveLength(2);
+    expect(toolViolations[0]).toContain('sticky bottom');
+    expect(toolViolations[1]).toContain('sticky bottom');
+
+    const compliantTool = `
+      <template>
+        <div class="lg:sticky lg:top-4">Preview</div>
+        <ActionExportBar clear-label="Reset" />
+      </template>
+    `;
+    expect(
+      checkVueTemplateSource(compliantTool, 'packages/tools/tool-demo/src/DemoWorkbench.vue'),
+    ).toEqual([]);
+
+    const uiPrimitive = `
+      <template>
+        <div class="sticky bottom-0 z-20 -mx-5 border-t bg-surface px-5 py-3">
+          <slot />
+        </div>
+      </template>
+    `;
+    expect(
+      checkVueTemplateSource(uiPrimitive, 'packages/ui/src/components/ActionExportBar.vue'),
+    ).toEqual([]);
+  });
+
+  it('rejects clear-label="Wipe" outside Secret Locker while allowing it inside tool-secret-locker', () => {
+    const violating = `
+      <template>
+        <ActionExportBar clear-label="Wipe" />
+        <ActionExportBar :clear-label="'Wipe'" />
+        <ActionExportBar clear-label="Clear / Wipe" />
+      </template>
+    `;
+    const otherToolViolations = checkVueTemplateSource(
+      violating,
+      'packages/tools/tool-pdf/src/PdfWorkbench.vue',
+    );
+    expect(otherToolViolations).toHaveLength(3);
+    expect(otherToolViolations[0]).toContain('clear-label="Wipe"');
+    expect(otherToolViolations[1]).toContain('clear-label="Wipe"');
+    expect(otherToolViolations[2]).toContain('clear-label="Wipe"');
+
+    expect(
+      checkVueTemplateSource(violating, 'packages/tools/tool-secret-locker/src/LockWorkbench.vue'),
+    ).toEqual([]);
+
+    const compliant = `
+      <template>
+        <ActionExportBar clear-label="Reset" />
+      </template>
+    `;
+    expect(
+      checkVueTemplateSource(compliant, 'packages/tools/tool-pdf/src/PdfWorkbench.vue'),
+    ).toEqual([]);
+  });
+
+  it('rejects InspectorPanel usages omitting collapsible or setting collapsible=false', () => {
+    const violating = `
+      <template>
+        <InspectorPanel
+          title="Export settings"
+          :mobile-open="mobileInspectorOpen"
+          @update:mobile-open="(open) => (mobileInspectorOpen = open)"
+        >
+          <p>Body</p>
+        </InspectorPanel>
+        <InspectorPanel title="Locked" :collapsible="false">
+          <p>Body</p>
+        </InspectorPanel>
+      </template>
+    `;
+    const violations = checkVueTemplateSource(
+      violating,
+      'packages/tools/tool-video/src/VideoInspector.vue',
+    );
+    expect(violations).toHaveLength(2);
+    expect(violations[0]).toContain('collapsible');
+    expect(violations[1]).toContain('collapsible');
+
+    const compliant = `
+      <template>
+        <InspectorPanel
+          title="Export settings"
+          collapsible
+          @update:mobile-open="(open) => (mobileInspectorOpen = open)"
+        >
+          <p>Body</p>
+        </InspectorPanel>
+        <InspectorPanel title="Other" :collapsible="true">
+          <p>Body</p>
+        </InspectorPanel>
+      </template>
+    `;
+    expect(
+      checkVueTemplateSource(compliant, 'packages/tools/tool-video/src/VideoInspector.vue'),
+    ).toEqual([]);
+  });
+
+  it('rejects compact on SegmentedControl inside InspectorPanel and inspector subcomponents while allowing header/stage compact controls', () => {
+    const workbenchWithMixed = `
+      <template>
+        <WorkbenchHeader title="Demo">
+          <template #actions>
+            <SegmentedControl :model-value="mode" :options="opts" label="Workspace mode" compact />
+          </template>
+        </WorkbenchHeader>
+        <InspectorPanel title="Options" collapsible>
+          <SegmentedControl :model-value="fmt" :options="fmtOpts" label="Format" compact />
+          <SegmentedControl :model-value="size" :options="sizeOpts" label="Size" :compact="true" />
+          <SegmentedControl :model-value="fit" :options="fitOpts" label="Fit" />
+        </InspectorPanel>
+        <SegmentedControl :model-value="view" :options="viewOpts" label="Stage view" compact />
+      </template>
+    `;
+    const inlineViolations = checkVueTemplateSource(
+      workbenchWithMixed,
+      'packages/tools/tool-demo/src/DemoWorkbench.vue',
+    );
+    expect(inlineViolations).toHaveLength(2);
+    expect(inlineViolations[0]).toContain('compact');
+    expect(inlineViolations[1]).toContain('compact');
+
+    const inspectorChildViolating = `
+      <template>
+        <div class="space-y-3">
+          <SegmentedControl :model-value="bg" :options="bgOpts" label="Backdrop" compact />
+          <SegmentedControl :model-value="fmt" :options="fmtOpts" label="Format" />
+        </div>
+      </template>
+    `;
+    expect(
+      checkVueTemplateSource(inspectorChildViolating, 'packages/tools/tool-bg/src/BgInspector.vue'),
+    ).toHaveLength(1);
+    expect(
+      checkVueTemplateSource(
+        inspectorChildViolating,
+        'packages/tools/tool-sign/src/SignatureCreatorPanel.vue',
+      ),
+    ).toHaveLength(1);
+    expect(
+      checkVueTemplateSource(
+        inspectorChildViolating,
+        'packages/tools/tool-fill/src/FillSignaturePanel.vue',
+      ),
+    ).toHaveLength(1);
+    expect(
+      checkVueTemplateSource(
+        inspectorChildViolating,
+        'packages/tools/tool-fill/src/FillInspectorControls.vue',
+      ),
+    ).toHaveLength(1);
+    expect(
+      checkVueTemplateSource(
+        inspectorChildViolating,
+        'packages/tools/tool-passport/src/PassportInspectorControls.vue',
+      ),
+    ).toHaveLength(1);
+
+    const stageChildCompliant = `
+      <template>
+        <SegmentedControl :model-value="tab" :options="tabOpts" label="Preview view" compact />
+      </template>
+    `;
+    expect(
+      checkVueTemplateSource(stageChildCompliant, 'packages/tools/tool-gif/src/GifStage.vue'),
+    ).toEqual([]);
+  });
+
+  it('rejects conditional named slots (<template v-if #...>) while allowing plain v-if templates and unconditional named slots', () => {
+    const violating = `
+      <template>
+        <WorkbenchHeader title="Demo">
+          <template v-if="ready" #actions>
+            <SuiteButton>Run</SuiteButton>
+          </template>
+          <template v-else-if="pending" v-slot:meta>
+            <span>Pending</span>
+          </template>
+        </WorkbenchHeader>
+      </template>
+    `;
+    const violations = checkVueTemplateSource(
+      violating,
+      'packages/tools/tool-demo/src/DemoWorkbench.vue',
+    );
+    expect(violations).toHaveLength(2);
+    expect(violations[0]).toContain('createSlots');
+    expect(violations[1]).toContain('createSlots');
+
+    const compliant = `
+      <template>
+        <template v-if="ready">
+          <WorkbenchHeader title="Demo">
+            <template #actions>
+              <SuiteButton v-if="canRun">Run</SuiteButton>
+            </template>
+          </WorkbenchHeader>
+        </template>
+      </template>
+    `;
+    expect(
+      checkVueTemplateSource(compliant, 'packages/tools/tool-demo/src/DemoWorkbench.vue'),
+    ).toEqual([]);
+  });
 });

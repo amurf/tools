@@ -217,7 +217,7 @@ onBeforeUnmount(() => {
           class="inline-flex items-center justify-center rounded-md border text-xs font-medium cursor-pointer disabled:cursor-not-allowed"
           :class="
             compact
-              ? 'min-h-9 w-full border-border bg-canvas px-3 text-ink-secondary hover:border-border-strong hover:text-ink md:min-h-8'
+              ? 'min-h-11 w-full border-border bg-canvas px-3 text-ink-secondary hover:border-border-strong hover:text-ink md:min-h-8'
               : 'min-h-11 border-transparent bg-accent px-4 text-accent-ink hover:bg-accent-hover md:min-h-8'
           "
           @click="triggerPicker"

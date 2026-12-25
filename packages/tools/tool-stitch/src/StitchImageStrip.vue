@@ -79,9 +79,9 @@ function onDragEnd(): void {
 <template>
   <section aria-label="Loaded images" class="rounded-lg border border-border bg-surface p-3">
     <div class="mb-2.5 flex items-center justify-between gap-2">
-      <h2 class="text-xs font-medium text-ink">Images ({{ items.length }})</h2>
+      <h2 class="text-xs font-medium tabular-nums text-ink">Images ({{ items.length }})</h2>
       <p class="text-[11px] text-ink-muted">
-        Drag or use arrows to reorder · Paste (⌘/Ctrl+V) to append
+        Drag or use arrows to reorder · Paste (⌘/Ctrl + V) to append
       </p>
     </div>
 
@@ -122,7 +122,7 @@ function onDragEnd(): void {
         </div>
 
         <div
-          class="flex shrink-0 items-center gap-0.5 transition-opacity md:opacity-80 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+          class="flex shrink-0 items-center gap-0.5 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
         >
           <button
             type="button"

@@ -6,9 +6,9 @@ import {
   DiagnosticsBanner,
   FileDropzone,
   ProcessingGuardrailStrip,
-  ShortcutsPopover,
   SuiteButton,
   SuiteToast,
+  WorkbenchHeader,
 } from '@suite/ui';
 import StitchImageStrip from './StitchImageStrip.vue';
 import StitchInspector from './StitchInspector.vue';
@@ -43,6 +43,7 @@ const {
   errorCode,
   showDiagnostics,
   toastMessage,
+  toastTone,
   copiedImage,
   lastExportedFile,
   totalInputBytes,
@@ -70,204 +71,184 @@ const {
 </script>
 
 <template>
-  <!-- STAGE 1: Centered focal dropzone + multi-image paste -->
-  <section
-    v-if="items.length === 0"
-    class="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center py-8"
-  >
-    <header class="mb-6 text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">
-        {{ tool.name }}
-      </h1>
-      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Stitch screenshots with seam overlap trim, build clean photo grids, or center front &amp;
-        back ID cards on a print-ready sheet.
-      </p>
-    </header>
-
-    <FileDropzone
-      title="Drop, pick, or paste (⌘/Ctrl+V) 2+ images"
-      formats="PNG · JPEG · WebP"
-      accept=".jpg,.jpeg,.png,.webp,image/*"
-      multiple
-      enable-paste
-      button-label="Choose images"
-      @files="handleFilesPicked"
-    />
-
-    <p v-if="errorMessage" role="alert" class="mt-3 text-xs text-danger">
-      {{ errorMessage }}
-    </p>
-  </section>
-
-  <!-- STAGE 2: Active stitch & layout workbench -->
-  <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <header class="flex items-start justify-between gap-3 sm:items-center">
-      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-        <h1 class="shrink-0 text-sm font-medium tracking-tight text-ink">
+  <section class="flex w-full flex-1 flex-col">
+    <!-- STAGE 1: Centered focal dropzone + multi-image paste -->
+    <div
+      v-if="items.length === 0"
+      class="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-8"
+    >
+      <header class="mb-6 text-center">
+        <h1 class="text-xl font-medium tracking-tight text-ink">
           {{ tool.name }}
         </h1>
-        <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
-        <p class="w-full truncate font-mono text-xs text-ink-secondary tabular-nums sm:w-auto">
+        <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
+          Stitch screenshots with seam overlap trim, build clean photo grids, or center front &amp;
+          back ID cards on a print-ready sheet.
+        </p>
+      </header>
+
+      <FileDropzone
+        title="Drop, pick, or paste (⌘/Ctrl + V) 2+ images"
+        formats="PNG · JPEG · WEBP"
+        accept=".jpg,.jpeg,.png,.webp,image/*"
+        multiple
+        enable-paste
+        button-label="Choose images"
+        @files="handleFilesPicked"
+      />
+
+      <p v-if="errorMessage" role="alert" class="mt-3 text-center text-xs text-danger">
+        {{ errorMessage }}
+      </p>
+    </div>
+
+    <!-- STAGE 2: Active stitch & layout workbench -->
+    <div v-else class="flex w-full flex-1 flex-col gap-3">
+      <WorkbenchHeader
+        :title="tool.name"
+        :shortcuts="shortcutsList"
+        :shortcuts-open="showShortcuts"
+        @open-settings="mobileInspectorOpen = true"
+        @update:shortcuts-open="showShortcuts = $event"
+      >
+        <template #meta>
           {{ items.length }} {{ items.length === 1 ? 'image' : 'images' }} ·
           {{ layoutPlan.width }}×{{ layoutPlan.height }} px · {{ pixelBudgetLabel }}
           <span v-if="layoutPlan.wasClamped" class="text-warning">
             · Scaled to fit browser canvas limit
           </span>
-        </p>
-      </div>
+        </template>
+      </WorkbenchHeader>
 
-      <div class="flex shrink-0 items-center gap-1.5">
-        <SuiteButton
-          variant="outline"
-          compact
-          class="md:hidden"
-          @click="mobileInspectorOpen = true"
-        >
-          Settings
-        </SuiteButton>
-        <ShortcutsPopover
-          :open="showShortcuts"
-          :shortcuts="shortcutsList"
-          @toggle="showShortcuts = !showShortcuts"
-          @close="showShortcuts = false"
-        />
-      </div>
-    </header>
+      <ProcessingGuardrailStrip
+        :active="processing"
+        :status-label="processingLabel"
+        :warnings="guardrailWarnings"
+        :override-accepted="guardrailAccepted"
+        @cancel="handleCancelProcessing"
+        @override="guardrailAccepted = true"
+      />
 
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label="processingLabel"
-      :warnings="guardrailWarnings"
-      :override-accepted="guardrailAccepted"
-      @cancel="handleCancelProcessing"
-      @override="guardrailAccepted = true"
-    />
+      <DiagnosticsBanner
+        v-if="showDiagnostics"
+        :input="{
+          toolId: 'stitch',
+          errorCode,
+          message: errorMessage,
+          fileSizeBytes: totalInputBytes,
+        }"
+        variant="error"
+        @dismiss="showDiagnostics = false"
+      />
 
-    <DiagnosticsBanner
-      v-if="showDiagnostics"
-      :input="{
-        toolId: 'stitch',
-        errorCode,
-        message: errorMessage,
-        fileSizeBytes: totalInputBytes,
-      }"
-      variant="error"
-      @dismiss="showDiagnostics = false"
-    />
-
-    <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
-      <!-- Main Stage: Preview Canvas + Reorder Strip -->
-      <div class="flex min-w-0 flex-1 flex-col gap-3">
-        <div class="flex flex-1 flex-col rounded-lg border border-border bg-surface">
-          <div
-            class="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs"
-          >
-            <span class="font-medium text-ink"> Live preview </span>
-            <button
-              type="button"
-              class="rounded border border-border px-2 py-1 font-mono text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer"
-              @click="zoomLevel = zoomLevel === 'fit' ? 'actual' : 'fit'"
+      <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
+        <!-- Main Stage: Preview Canvas + Reorder Strip + Framed Action Bar -->
+        <div class="flex min-w-0 flex-1 flex-col gap-3">
+          <div class="flex flex-1 flex-col rounded-lg border border-border bg-surface">
+            <div
+              class="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs"
             >
-              {{ zoomLevel === 'fit' ? 'Fit' : '100%' }}
-            </button>
+              <span class="font-medium text-ink"> Live preview </span>
+              <button
+                type="button"
+                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2.5 font-mono text-xs tabular-nums text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:min-w-0"
+                @click="zoomLevel = zoomLevel === 'fit' ? 'actual' : 'fit'"
+              >
+                {{ zoomLevel === 'fit' ? 'Fit' : '100%' }}
+              </button>
+            </div>
+
+            <div
+              class="suite-checker-backdrop flex min-h-64 flex-1 items-center justify-center overflow-auto p-4"
+            >
+              <canvas
+                ref="previewCanvasRef"
+                role="img"
+                :aria-label="`Stitched preview canvas (${layoutPlan.width} by ${layoutPlan.height} pixels)`"
+                class="rounded border border-border/60 bg-transparent shadow-xs"
+                :class="
+                  zoomLevel === 'fit' ? 'max-h-[58dvh] max-w-full object-contain' : 'max-w-none'
+                "
+              />
+            </div>
           </div>
 
-          <div
-            class="suite-checker-backdrop flex min-h-64 flex-1 items-center justify-center overflow-auto p-4"
+          <StitchImageStrip
+            :items
+            :mode
+            :active-seam-index
+            :disabled="processing"
+            @move="handleMoveItem"
+            @rotate="handleRotateItem"
+            @remove="handleRemoveItem"
+            @select-seam="activeSeamIndex = $event"
+          />
+
+          <ActionExportBar
+            :share-file="lastExportedFile"
+            clear-label="Reset"
+            :disabled="processing"
+            @clear="handleWipe"
           >
-            <canvas
-              ref="previewCanvasRef"
-              role="img"
-              :aria-label="`Stitched preview canvas (${layoutPlan.width} by ${layoutPlan.height} pixels)`"
-              class="rounded border border-border/60 bg-transparent shadow-xs"
-              :class="
-                zoomLevel === 'fit' ? 'max-h-[58dvh] max-w-full object-contain' : 'max-w-none'
-              "
-            />
-          </div>
+            <SuiteButton
+              variant="primary"
+              shortcut="⌘S"
+              :disabled="processing || blockedByGuardrail"
+              @click="handleExport"
+            >
+              {{ primaryExportLabel }}
+            </SuiteButton>
+            <SuiteButton
+              variant="outline"
+              shortcut="⌘C"
+              :disabled="processing || blockedByGuardrail"
+              @click="handleCopyImage"
+            >
+              <span :class="copiedImage ? 'text-success' : ''">
+                {{ copiedImage ? 'Copied ✓' : 'Copy image' }}
+              </span>
+            </SuiteButton>
+          </ActionExportBar>
         </div>
 
-        <StitchImageStrip
-          :items
+        <!-- Collapsible Inspector / Mobile Bottom Sheet -->
+        <StitchInspector
+          :mobile-open="mobileInspectorOpen"
           :mode
+          :grid-columns
+          :id-sheet-paper
+          :id-sheet-sizing
+          :gap-px
+          :margin-px
+          :background
+          :export-format
+          :jpeg-quality
+          :pdf-page-size
+          :image-count="items.length"
           :active-seam-index
+          :active-seam
+          :max-seam-overlap-px
+          :detecting-overlap
           :disabled="processing"
-          @move="handleMoveItem"
-          @rotate="handleRotateItem"
-          @remove="handleRemoveItem"
-          @select-seam="activeSeamIndex = $event"
+          @update:mobile-open="mobileInspectorOpen = $event"
+          @update:mode="handleModeChange"
+          @update:grid-columns="gridColumns = $event"
+          @update:id-sheet-paper="handleIdPaperChange"
+          @update:id-sheet-sizing="idSheetSizing = $event"
+          @update:gap-px="gapPx = $event"
+          @update:margin-px="marginPx = $event"
+          @update:background="background = $event"
+          @update:export-format="handleExportFormatChange"
+          @update:jpeg-quality="jpegQuality = $event"
+          @update:pdf-page-size="pdfPageSize = $event"
+          @update-seam="handleUpdateSeam"
+          @auto-detect-overlap="handleAutoDetectOverlap"
+          @reset-seam="handleResetSeam"
+          @add-files="handleFilesPicked"
         />
       </div>
-
-      <!-- Collapsible Inspector / Mobile Bottom Sheet -->
-      <StitchInspector
-        :mobile-open="mobileInspectorOpen"
-        :mode
-        :grid-columns
-        :id-sheet-paper
-        :id-sheet-sizing
-        :gap-px
-        :margin-px
-        :background
-        :export-format
-        :jpeg-quality
-        :pdf-page-size
-        :image-count="items.length"
-        :active-seam-index
-        :active-seam
-        :max-seam-overlap-px
-        :detecting-overlap
-        :disabled="processing"
-        @update:mobile-open="mobileInspectorOpen = $event"
-        @update:mode="handleModeChange"
-        @update:grid-columns="gridColumns = $event"
-        @update:id-sheet-paper="handleIdPaperChange"
-        @update:id-sheet-sizing="idSheetSizing = $event"
-        @update:gap-px="gapPx = $event"
-        @update:margin-px="marginPx = $event"
-        @update:background="background = $event"
-        @update:export-format="handleExportFormatChange"
-        @update:jpeg-quality="jpegQuality = $event"
-        @update:pdf-page-size="pdfPageSize = $event"
-        @update-seam="handleUpdateSeam"
-        @auto-detect-overlap="handleAutoDetectOverlap"
-        @reset-seam="handleResetSeam"
-        @add-files="handleFilesPicked"
-      />
     </div>
 
-    <!-- Pinned Bottom Action / Export Bar -->
-    <div
-      class="sticky bottom-0 -mx-4 border-t border-border bg-surface/95 px-4 py-2.5 backdrop-blur-xs md:static md:mx-0 md:rounded-lg md:border md:bg-surface md:px-3.5"
-    >
-      <ActionExportBar
-        :share-file="lastExportedFile"
-        clear-label="Wipe"
-        :disabled="processing"
-        @clear="handleWipe"
-      >
-        <SuiteButton
-          variant="primary"
-          shortcut="⌘S"
-          :disabled="processing || blockedByGuardrail"
-          @click="handleExport"
-        >
-          {{ primaryExportLabel }}
-        </SuiteButton>
-        <SuiteButton
-          variant="outline"
-          shortcut="⌘C"
-          :disabled="processing || blockedByGuardrail"
-          @click="handleCopyImage"
-        >
-          <span :class="copiedImage ? 'text-success' : ''">
-            {{ copiedImage ? 'Copied ✓' : 'Copy image' }}
-          </span>
-        </SuiteButton>
-      </ActionExportBar>
-    </div>
-
-    <SuiteToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
   </section>
 </template>

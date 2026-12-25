@@ -100,9 +100,9 @@ export function useSignWorkbench() {
   const errorCode = ref('SIGN_ERROR');
   const showDiagnostics = ref(false);
   const toastMessage = ref('');
+  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
 
   const exportedUrl = ref('');
-  const exportedName = ref('');
   const exportedFile = shallowRef<File | null>(null);
 
   let activeAbort: AbortController | null = null;
@@ -191,7 +191,6 @@ export function useSignWorkbench() {
       session.urls.revoke(exportedUrl.value);
       exportedUrl.value = '';
     }
-    exportedName.value = '';
     exportedFile.value = null;
   }
 
@@ -360,6 +359,7 @@ export function useSignWorkbench() {
     sessionAssets.value = [...sessionAssets.value, entry];
     placeSessionAssetOnCurrentPage(entry);
     mobileInspectorOpen.value = false;
+    toastTone.value = 'success';
     toastMessage.value = `${payload.label} placed on page ${currentPageIndex.value + 1}.`;
   }
 
@@ -381,6 +381,7 @@ export function useSignWorkbench() {
     sessionAssets.value = [...sessionAssets.value, entry];
     placeSessionAssetOnCurrentPage(entry);
     mobileInspectorOpen.value = false;
+    toastTone.value = 'success';
     toastMessage.value = `Placed "${payload.text}" on page ${currentPageIndex.value + 1}.`;
   }
 
@@ -499,11 +500,11 @@ export function useSignWorkbench() {
       const outBlob = new Blob([toExactArrayBuffer(outBytes)], { type: 'application/pdf' });
       const url = session.urls.create(outBlob);
       exportedUrl.value = url;
-      exportedName.value = outName;
       exportedFile.value = new File([outBlob], outName, { type: 'application/pdf' });
 
       triggerBrowserDownload(url, outName);
       session.markClean();
+      toastTone.value = 'success';
       toastMessage.value = `Downloaded ${outName} (${formatByteSize(outBytes.byteLength)})`;
     } catch (error: unknown) {
       if (!isExportAborted(signal)) {
@@ -524,6 +525,7 @@ export function useSignWorkbench() {
     activeAbort?.abort();
     processing.value = false;
     processingProgress.value = null;
+    toastTone.value = 'default';
     toastMessage.value = 'Export cancelled.';
   }
 
@@ -707,8 +709,7 @@ export function useSignWorkbench() {
     errorCode,
     showDiagnostics,
     toastMessage,
-    exportedUrl,
-    exportedName,
+    toastTone,
     exportedFile,
     hasDocument,
     currentPageStamps,

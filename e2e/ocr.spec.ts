@@ -35,7 +35,7 @@ async function makeSyntheticTextPng(page: Page, lines: readonly string[]): Promi
 }
 
 test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
-  test('extracts text from synthetic image with pre-download MB cue, paragraph unwrap, .txt download, and Wipe', async ({
+  test('extracts text from synthetic image with pre-download MB cue, paragraph unwrap, .txt download, and Reset', async ({
     page,
     baseURL,
   }) => {
@@ -75,6 +75,10 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
     await expect(textbox).toHaveValue(/RECEIPT\s*4021/i, { timeout: 30_000 });
     await expect(textbox).toHaveValue(/TOTAL\s*142\.50/i);
 
+    // Static Language | English (v1) inspector box removed; Re-run OCR exposed in main action bar
+    await expect(page.getByText('English (v1)')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Re-run OCR' })).toBeVisible();
+
     // Toggle Unwrap paragraphs -> joins lines without losing text
     await page.getByRole('switch', { name: /unwrap paragraphs/i }).click();
     await expect(textbox).toHaveValue(/RECEIPT\s*4021\s+TOTAL\s*142\.50/i);
@@ -88,8 +92,8 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
     expect(txtContent).toMatch(/RECEIPT\s*4021/i);
     expect(txtContent).toMatch(/TOTAL\s*142\.50/i);
 
-    // 1-click Wipe returns cleanly to Stage 1
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // 1-click Reset returns cleanly to Stage 1
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Choose image or PDF', { exact: true })).toBeAttached();
 
     await assertZeroStorageAndNoInlineScripts(page, record);
@@ -118,7 +122,7 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
 
     await expect(page.getByText('Optional heavy offline tools')).toBeVisible();
     const heavyWarmupBtn = page.getByRole('button', {
-      name: /download image & pdf ocr \(\d+\.\d{2} mb\)/i,
+      name: /save image & pdf ocr offline \(\d+\.\d{2} mb\)/i,
     });
     await expect(heavyWarmupBtn).toBeVisible();
 
@@ -143,8 +147,10 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
     await page.getByRole('button', { name: /download all tools for offline use/i }).click();
     await expect(page.getByText('Optional heavy offline tools')).toBeVisible({ timeout: 30_000 });
 
-    await page.getByRole('button', { name: /download image & pdf ocr \(\d+\.\d{2} mb\)/i }).click();
-    await expect(page.getByRole('status', { name: 'Image & PDF OCR cached offline' })).toBeVisible({
+    await page
+      .getByRole('button', { name: /save image & pdf ocr offline \(\d+\.\d{2} mb\)/i })
+      .click();
+    await expect(page.getByRole('status', { name: 'Image & PDF OCR offline ready' })).toBeVisible({
       timeout: 30_000,
     });
 
@@ -163,8 +169,8 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
     const textbox = page.getByRole('textbox', { name: 'Extracted text' });
     await expect(textbox).toHaveValue(/OFFLINE\s*OCR\s*2026/i, { timeout: 30_000 });
 
-    // Wipe and test scanned PDF page OCR completely offline
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // Reset and test scanned PDF page OCR completely offline
+    await page.getByRole('button', { name: 'Reset' }).click();
     const pdfBuf = makeFixturePdf('SCANNED PDF 9001');
     await page.getByLabel('Choose image or PDF', { exact: true }).setInputFiles({
       name: 'scanned-letter.pdf',

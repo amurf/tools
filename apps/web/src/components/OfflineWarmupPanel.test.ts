@@ -158,14 +158,18 @@ describe('OfflineWarmupPanel', () => {
     expect(screen.getByText('Text Extractor (OCR)')).toBeTruthy();
 
     // Opt in to Background Remover only
-    await user.click(
-      screen.getByRole('button', { name: /download background remover \(14\.50 MB\)/i }),
-    );
+    const bgBtn = screen.getByRole('button', {
+      name: /save background remover offline \(14\.50 MB\)/i,
+    });
+    expect(bgBtn.textContent.trim()).toBe('Save offline');
+    expect(bgBtn.className).toContain('min-h-11');
+    expect(bgBtn.className).toContain('md:min-h-7');
+    expect(bgBtn.className).not.toContain('suite-touch-target');
+    await user.click(bgBtn);
 
     await waitFor(() => {
-      expect(
-        screen.getByRole('status', { name: /background remover cached offline/i }),
-      ).toBeTruthy();
+      const status = screen.getByRole('status', { name: /background remover offline ready/i });
+      expect(status.textContent.trim()).toBe('Offline ready');
     });
     expect(fetchedUrls).toContain('/bg');
     expect(fetchedUrls).toContain('/assets/u2netp-int8.onnx');
@@ -224,14 +228,14 @@ describe('OfflineWarmupPanel', () => {
 
     render(OfflineWarmupPanel);
 
-    // Already-cached Background Remover should immediately show cached offline on mount
+    // Already-cached Background Remover should immediately show Offline ready on mount
     await waitFor(() => {
       expect(
-        screen.getByRole('status', { name: /background remover cached offline/i }),
+        screen.getByRole('status', { name: /background remover offline ready/i }),
       ).toBeTruthy();
     });
     expect(
-      screen.queryByRole('status', { name: /text extractor \(ocr\) cached offline/i }),
+      screen.queryByRole('status', { name: /text extractor \(ocr\) offline ready/i }),
     ).toBeNull();
 
     // Clicking Download all heavy shows bulk progress + Cancel all, then caches the remaining heavy tool
@@ -255,7 +259,7 @@ describe('OfflineWarmupPanel', () => {
     releaseOcrAsset();
     await waitFor(() => {
       expect(
-        screen.getByRole('status', { name: /text extractor \(ocr\) cached offline/i }),
+        screen.getByRole('status', { name: /text extractor \(ocr\) offline ready/i }),
       ).toBeTruthy();
     });
   });
@@ -294,6 +298,12 @@ describe('OfflineWarmupPanel', () => {
     render(OfflineWarmupPanel);
 
     const cancelBtn = await screen.findByRole('button', { name: /cancel/i });
+    expect(cancelBtn.className).toContain('min-h-11');
+    expect(cancelBtn.className).toContain('md:min-h-7');
+    expect(cancelBtn.className).not.toContain('suite-touch-target');
+    // Batch progress count renders with tabular-nums
+    const countEl = screen.getByText(/\d+\/(?:\d+|…)/);
+    expect(countEl.className).toContain('tabular-nums');
     await user.click(cancelBtn);
 
     await waitFor(() => {
@@ -336,21 +346,71 @@ describe('OfflineWarmupPanel', () => {
     };
     const { fetchedUrls } = stubBrowserCacheAndFetch(manifest);
 
-    render(OfflineWarmupPanel, { props: { autoStart: false } });
+    const view = render(OfflineWarmupPanel, { props: { autoStart: false } });
 
     const lockBtn = await screen.findByRole('button', {
-      name: /download secret locker \(120\.0 KB\)/i,
+      name: /save secret locker offline \(120\.0 KB\)/i,
     });
+    expect(lockBtn.textContent.trim()).toBe('Save offline');
     expect(fetchedUrls).toEqual(['/offline-assets.json']);
+
+    // Root container flattens nested card borders (no boxed `rounded-md border` wrapper)
+    const rootEl = view.container.firstElementChild;
+    expect(rootEl?.className).toContain('border-t');
+    expect(rootEl?.className).not.toMatch(/(?:^|\s)border(?:\s|$)/);
+
+    const downloadAllBtn = screen.getByRole('button', { name: /download all standard/i });
+    expect(downloadAllBtn.className).toContain('min-h-11');
+    expect(downloadAllBtn.className).toContain('md:min-h-8');
+    expect(downloadAllBtn.className).not.toContain('suite-touch-target');
 
     await user.click(lockBtn);
 
     await waitFor(() => {
-      expect(screen.getByRole('status', { name: /secret locker cached offline/i })).toBeTruthy();
+      const status = screen.getByRole('status', { name: /secret locker offline ready/i });
+      expect(status.textContent.trim()).toBe('Offline ready');
     });
     expect(fetchedUrls).toContain('/lock');
     expect(fetchedUrls).toContain('/assets/tool-lock-1.js');
     expect(fetchedUrls).not.toContain('/pdf');
     expect(fetchedUrls).not.toContain('/assets/tool-pdf-1.js');
+  });
+
+  it('gives the individual-tools disclosure button a >= 44px mobile touch target and crisp desktop height', async () => {
+    const user = userEvent.setup();
+    const manifest: OfflineAssetsManifest = {
+      version: 2,
+      heavyThresholdBytes: 2 * 1024 * 1024,
+      standard: {
+        routes: ['/lock'],
+        assets: [{ url: '/assets/tool-lock-1.js', bytes: 120 * 1024 }],
+        totalBytes: 120 * 1024,
+        tools: [
+          {
+            toolId: 'lock',
+            name: 'Secret Locker',
+            route: '/lock',
+            assets: [{ url: '/assets/tool-lock-1.js', bytes: 120 * 1024 }],
+            binaryBytes: 0,
+            totalBytes: 120 * 1024,
+          },
+        ],
+      },
+      heavy: [],
+    };
+    stubBrowserCacheAndFetch(manifest);
+
+    render(OfflineWarmupPanel, { props: { autoStart: true } });
+
+    const toggleBtn = await screen.findByRole('button', {
+      name: /show individual standard tools \(1\)/i,
+    });
+    expect(toggleBtn.className).toContain('min-h-11');
+    expect(toggleBtn.className).toContain('md:min-h-7');
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+
+    await user.click(toggleBtn);
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Secret Locker')).toBeTruthy();
   });
 });

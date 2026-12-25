@@ -10,7 +10,7 @@ import {
 } from './helpers/privacy.ts';
 
 test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
-  test('builds an invoice with logo, exports clean vector PDF and .invoice.json, reloads and re-imports template, and wipes cleanly', async ({
+  test('builds an invoice with logo, exports clean vector PDF and .invoice.json, reloads and re-imports template, and resets cleanly', async ({
     page,
     baseURL,
   }) => {
@@ -55,9 +55,9 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     await page.getByLabel('Client name').fill('Pacific Retail Group');
     await page.getByLabel('Reference / PO number').fill('PO-7742');
 
-    await page.getByLabel('Line item description').fill('Frontend audit');
-    await page.getByLabel('Line item quantity').fill('2.5');
-    await page.getByLabel('Line item unit price').fill('120.00');
+    await page.getByLabel('Description').fill('Frontend audit');
+    await page.getByLabel('Qty').fill('2.5');
+    await page.getByLabel('Unit price').fill('120.00');
     await page.getByLabel('Tax rate (%)').fill('10');
     await page.getByLabel('Payment details').fill('BSB 062-000 Acc 1234 5678');
 
@@ -80,10 +80,10 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     expect(pdfReadable).not.toContain('pdf-lib');
     expect(pdfReadable).not.toContain('/Metadata');
 
-    // Save .invoice.json template
+    // Export .invoice.json template
     const [jsonDownload] = await Promise.all([
       page.waitForEvent('download'),
-      page.getByRole('button', { name: /save \.invoice\.json/i }).click(),
+      page.getByRole('button', { name: /export \.invoice\.json/i }).click(),
     ]);
     expect(jsonDownload.suggestedFilename()).toBe('tax-invoice-INV-2026-101.invoice.json');
     const templateBuffer = await readDownloadBuffer(jsonDownload);
@@ -97,7 +97,7 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     await page.reload({ waitUntil: 'networkidle' });
     await expect(page.getByLabel('Business / sender name')).toHaveValue('');
 
-    await page.getByLabel('Import .invoice.json template').setInputFiles({
+    await page.getByLabel('Import .invoice.json', { exact: true }).setInputFiles({
       name: 'tax-invoice-INV-2026-101.invoice.json',
       mimeType: 'application/json',
       buffer: templateBuffer,
@@ -107,8 +107,8 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     await expect(page.getByLabel('Client name')).toHaveValue('Pacific Retail Group');
     await expect(page.getByText('$330.00').first()).toBeVisible();
 
-    // 1-Click Wipe zeroes fields cleanly
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // 1-Click Reset zeroes fields cleanly
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Business / sender name')).toHaveValue('');
     await expect(page.getByLabel('Client name')).toHaveValue('');
 
@@ -137,19 +137,19 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
       page.getByRole('button', { name: /download pdf/i }).click(),
     ]);
     await readDownloadBuffer(warmupDownload);
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    await page.getByRole('button', { name: 'Reset' }).click();
 
     // Enter Airplane Mode (offline)
     await setOfflineMode(context, page, true);
-    await expect(page.getByRole('status').first()).toContainText('Offline · Ready');
+    await expect(page.getByRole('status').first()).toContainText('Offline ready');
 
     await page.getByRole('radio', { name: 'Receipt' }).click();
     await page.getByLabel('Receipt #').fill('REC-OFFLINE-1');
     await page.getByLabel('Business / sender name').fill('Offline Tutor');
     await page.getByLabel('Client name').fill('Student Name');
-    await page.getByLabel('Line item description').fill('Math tutoring');
-    await page.getByLabel('Line item quantity').fill('2');
-    await page.getByLabel('Line item unit price').fill('45.50');
+    await page.getByLabel('Description').fill('Math tutoring');
+    await page.getByLabel('Qty').fill('2');
+    await page.getByLabel('Unit price').fill('45.50');
 
     await expect(page.getByText('$91.00').first()).toBeVisible();
 
@@ -161,7 +161,7 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     const offlinePdf = await readDownloadBuffer(offlineDownload);
     expect(offlinePdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
 
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    await page.getByRole('button', { name: 'Reset' }).click();
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);
   });

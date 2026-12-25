@@ -1,10 +1,11 @@
-import { computed, nextTick, ref, shallowRef, useId, watch, type Ref, type ShallowRef } from 'vue';
+import { computed, ref, shallowRef, useId, watch, type Ref } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
   getToolById,
   rotateClockwise90,
+  triggerBrowserDownload,
   type GuardrailWarning,
   type QuarterTurnDegrees,
 } from '@suite/core';
@@ -83,14 +84,12 @@ const FILTER_LABELS: Readonly<Record<ScanFilterMode, string>> = {
 
 export function useScanWorkbench(refs?: {
   readonly quadCanvasRef?: Ref<ScanQuadCanvasHandle | null>;
-  readonly downloadAnchorRef?: ShallowRef<HTMLAnchorElement | null>;
 }) {
   const tool = getToolById('scan');
   const session = useToolSession();
   const stageCameraInputId = useId();
   const stageCameraInputRef = ref<HTMLInputElement | null>(null);
   const quadCanvasRef = refs?.quadCanvasRef ?? ref<ScanQuadCanvasHandle | null>(null);
-  const downloadAnchorRef = refs?.downloadAnchorRef ?? shallowRef<HTMLAnchorElement | null>(null);
 
   const pages = ref<ScanSessionPage[]>([]);
   const activePageId = ref('');
@@ -113,7 +112,6 @@ export function useScanWorkbench(refs?: {
   const statusLabel = ref('Processing locally…');
 
   const exportedUrl = ref('');
-  const exportedName = ref('');
   const exportedFile = shallowRef<File | null>(null);
 
   const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
@@ -122,6 +120,7 @@ export function useScanWorkbench(refs?: {
   const errorCode = ref<ScanEngineErrorCode | ''>('');
   const showDiagnostics = ref(false);
   const toastMessage = ref('');
+  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
 
   let nextPageSeq = 1;
   let cancelExportFlag = false;
@@ -187,12 +186,19 @@ export function useScanWorkbench(refs?: {
     }
   }
 
+  function showToast(
+    message: string,
+    tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
+  ): void {
+    toastTone.value = tone;
+    toastMessage.value = message;
+  }
+
   function clearExportArtifact(): void {
     if (exportedUrl.value) {
       session.urls.revoke(exportedUrl.value);
       exportedUrl.value = '';
     }
-    exportedName.value = '';
     exportedFile.value = null;
   }
 
@@ -425,7 +431,7 @@ export function useScanWorkbench(refs?: {
     page.quad = suggestDocumentQuad(page.srcRgba, page.srcWidth, page.srcHeight);
     session.markDirty();
     clearExportArtifact();
-    toastMessage.value = 'Suggested document corners';
+    showToast('Suggested document corners');
     if (viewMode.value === 'preview') {
       schedulePreviewRender();
     }
@@ -627,17 +633,19 @@ export function useScanWorkbench(refs?: {
             });
 
       clearExportArtifact();
-      exportedUrl.value = session.urls.create(result.blob);
-      exportedName.value = result.filename;
+      const url = session.urls.create(result.blob);
+      exportedUrl.value = url;
       exportedFile.value = new File([result.blob], result.filename, { type: result.mime });
       session.markClean();
 
-      await nextTick();
-      downloadAnchorRef.value?.click();
-      toastMessage.value = `Exported ${result.filename} (${formatByteSize(result.bytes.byteLength)})`;
+      triggerBrowserDownload(url, result.filename);
+      showToast(
+        `Exported ${result.filename} (${formatByteSize(result.bytes.byteLength)})`,
+        'success',
+      );
     } catch (error: unknown) {
       if (error instanceof ScanEngineError && error.code === 'CANCELLED') {
-        toastMessage.value = 'Export cancelled';
+        showToast('Export cancelled', 'warning');
         return;
       }
       const code = error instanceof ScanEngineError ? error.code : 'EXPORT_FAILED';
@@ -657,13 +665,12 @@ export function useScanWorkbench(refs?: {
     previewUrl.value = '';
     previewDimensions.value = '';
     exportedUrl.value = '';
-    exportedName.value = '';
     exportedFile.value = null;
     guardrailWarnings.value = [];
     guardrailAccepted.value = false;
     clearError();
     session.reset();
-    toastMessage.value = 'Session cleared';
+    showToast('Session cleared');
   }
 
   watch([filterMode, pagePreset, contrast], () => {
@@ -794,8 +801,6 @@ export function useScanWorkbench(refs?: {
     processing,
     processingProgress,
     statusLabel,
-    exportedUrl,
-    exportedName,
     exportedFile,
     guardrailWarnings,
     guardrailAccepted,
@@ -803,6 +808,7 @@ export function useScanWorkbench(refs?: {
     errorCode,
     showDiagnostics,
     toastMessage,
+    toastTone,
     activeIndex,
     activePage,
     totalInputBytes,

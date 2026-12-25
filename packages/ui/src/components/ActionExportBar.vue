@@ -14,6 +14,7 @@ const {
   clearLabel = 'Clear',
   showClear = true,
   disabled = false,
+  framed = true,
 } = defineProps<{
   copyText?: string;
   copyLabel?: string;
@@ -25,6 +26,7 @@ const {
   clearLabel?: string;
   showClear?: boolean;
   disabled?: boolean;
+  framed?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -83,7 +85,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-2">
+  <div
+    class="flex flex-wrap items-center gap-2"
+    :class="
+      framed
+        ? 'sticky bottom-0 z-20 -mx-5 border-t border-border-strong bg-surface px-5 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5'
+        : ''
+    "
+  >
     <SuiteButton v-if="copyText" variant="primary" :disabled shortcut="⌘C" @click="handleCopy">
       <span :class="copied ? 'text-success' : ''">
         {{ copied ? 'Copied ✓' : copyLabel }}
@@ -91,22 +100,32 @@ onBeforeUnmount(() => {
     </SuiteButton>
 
     <a
-      v-if="downloadUrl && downloadName"
+      v-if="downloadUrl && downloadName && downloadVariant === 'primary'"
       :href="downloadUrl"
       :download="downloadName"
       :aria-disabled="disabled ? 'true' : undefined"
       :tabindex="disabled ? -1 : undefined"
-      class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-3.5 py-1.5 text-xs font-medium md:min-h-8"
-      :class="[
-        downloadVariant === 'outline'
-          ? 'border-border bg-surface text-ink'
-          : 'border-transparent bg-accent text-accent-ink',
+      class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-transparent bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-ink md:min-h-8"
+      :class="disabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-accent-hover'"
+      @click="disabled ? $event.preventDefault() : emit('downloaded')"
+    >
+      {{ downloadLabel }}
+    </a>
+
+    <slot />
+
+    <a
+      v-if="downloadUrl && downloadName && downloadVariant === 'outline'"
+      :href="downloadUrl"
+      :download="downloadName"
+      :aria-disabled="disabled ? 'true' : undefined"
+      :tabindex="disabled ? -1 : undefined"
+      class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-ink md:min-h-8"
+      :class="
         disabled
           ? 'cursor-not-allowed opacity-50'
-          : downloadVariant === 'outline'
-            ? 'hover:border-border-strong hover:bg-surface-subtle'
-            : 'hover:bg-accent-hover',
-      ]"
+          : 'hover:border-border-strong hover:bg-surface-subtle'
+      "
       @click="disabled ? $event.preventDefault() : emit('downloaded')"
     >
       {{ downloadLabel }}
@@ -115,8 +134,6 @@ onBeforeUnmount(() => {
     <SuiteButton v-if="canShareFile" variant="outline" :disabled @click="handleShare">
       Share
     </SuiteButton>
-
-    <slot />
 
     <SuiteButton v-if="showClear" variant="ghost" :disabled class="ml-auto" @click="emit('clear')">
       {{ clearLabel }}

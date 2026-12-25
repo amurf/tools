@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue';
+import { useId } from 'vue';
 import {
+  InspectorDisclosure,
   SegmentedControl,
   SuiteButton,
   SuiteInput,
@@ -69,7 +70,6 @@ const emit = defineEmits<{
 }>();
 
 const presetSelectId = useId();
-const showAdvanced = ref(false);
 
 const unitOptions: readonly SegmentedOption[] = [
   { value: 'mm', label: 'mm' },
@@ -146,7 +146,7 @@ function onSheetFormatChange(value: string): void {
 </script>
 
 <template>
-  <div class="space-y-3 py-3 first:pt-1">
+  <div class="space-y-3">
     <div class="space-y-1.5">
       <label :for="presetSelectId" class="block text-[11px] font-medium text-ink-secondary">
         Country / document
@@ -155,7 +155,7 @@ function onSheetFormatChange(value: string): void {
         :id="presetSelectId"
         :value="presetId"
         :disabled
-        class="min-h-11 w-full rounded-md border border-border bg-canvas px-2.5 text-xs text-ink focus:border-border-strong disabled:opacity-50 md:min-h-8"
+        class="min-h-11 w-full rounded-md border border-border bg-canvas px-2.5 text-sm text-ink focus:border-border-strong disabled:opacity-50 md:min-h-8 md:text-xs"
         @change="onPresetChange"
       >
         <option v-for="preset in PASSPORT_PRESETS" :key="preset.id" :value="preset.id">
@@ -174,7 +174,6 @@ function onSheetFormatChange(value: string): void {
           :model-value="customSpec.unit"
           :options="unitOptions"
           label="Custom dimension units"
-          compact
           @update:model-value="onCustomUnitChange"
         />
       </div>
@@ -199,7 +198,7 @@ function onSheetFormatChange(value: string): void {
     </div>
   </div>
 
-  <div class="space-y-3 py-3">
+  <div class="space-y-3">
     <SuiteSlider
       :model-value="Math.round(framing.zoom * 100)"
       label="Zoom"
@@ -242,13 +241,12 @@ function onSheetFormatChange(value: string): void {
     />
   </div>
 
-  <div v-if="mode === 'single'" class="space-y-2 py-3">
+  <div v-if="mode === 'single'" class="space-y-2">
     <span class="block text-[11px] font-medium text-ink-secondary">Portal size limit</span>
     <SegmentedControl
       :model-value="String(portalTargetKb ?? 0)"
       :options="portalTargetOptions"
       label="Portal file size limit"
-      compact
       @update:model-value="onPortalTargetChange"
     />
     <p class="text-[11px] leading-relaxed text-ink-muted">
@@ -260,14 +258,13 @@ function onSheetFormatChange(value: string): void {
     </p>
   </div>
 
-  <div v-else class="space-y-3 py-3">
+  <div v-else class="space-y-3">
     <div class="space-y-1.5">
       <span class="block text-[11px] font-medium text-ink-secondary">Print paper</span>
       <SegmentedControl
         :model-value="sheetId"
         :options="sheetOptions"
         label="Print sheet paper size"
-        compact
         @update:model-value="onSheetChange"
       />
     </div>
@@ -278,7 +275,6 @@ function onSheetFormatChange(value: string): void {
         :model-value="sheetFormat"
         :options="sheetFormatOptions"
         label="Print sheet export format"
-        compact
         @update:model-value="onSheetFormatChange"
       />
     </div>
@@ -304,75 +300,64 @@ function onSheetFormatChange(value: string): void {
     </p>
   </div>
 
-  <div class="py-3">
-    <button
-      type="button"
-      class="flex min-h-9 w-full items-center justify-between text-left text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer md:min-h-7"
-      :aria-expanded="showAdvanced"
-      @click="showAdvanced = !showAdvanced"
+  <InspectorDisclosure
+    label="Advanced (Lighting & wall)"
+    :summary="hasLightingAdjustments(lighting) ? 'active' : ''"
+  >
+    <SuiteSlider
+      :model-value="lighting.brightness"
+      label="Brightness"
+      :min="-25"
+      :max="25"
+      :step="1"
+      :value-label="`${lighting.brightness > 0 ? '+' : ''}${lighting.brightness}`"
+      :disabled
+      @update:model-value="(val) => emit('update:lighting', { ...lighting, brightness: val })"
+    />
+    <SuiteSlider
+      :model-value="lighting.contrast"
+      label="Contrast"
+      :min="-25"
+      :max="25"
+      :step="1"
+      :value-label="`${lighting.contrast > 0 ? '+' : ''}${lighting.contrast}`"
+      :disabled
+      @update:model-value="(val) => emit('update:lighting', { ...lighting, contrast: val })"
+    />
+    <SuiteSlider
+      :model-value="lighting.warmth"
+      label="Warmth"
+      :min="-25"
+      :max="25"
+      :step="1"
+      :value-label="`${lighting.warmth > 0 ? '+' : ''}${lighting.warmth}`"
+      :disabled
+      @update:model-value="(val) => emit('update:lighting', { ...lighting, warmth: val })"
+    />
+    <SuiteSlider
+      :model-value="lighting.edgeLift"
+      label="Edge wall lift"
+      :min="0"
+      :max="30"
+      :step="1"
+      :value-label="`${lighting.edgeLift}%`"
+      :disabled
+      @update:model-value="(val) => emit('update:lighting', { ...lighting, edgeLift: val })"
+    />
+
+    <SuiteButton
+      v-if="hasLightingAdjustments(lighting)"
+      variant="ghost"
+      compact
+      class="w-full"
+      @click="emit('resetLighting')"
     >
-      <span>
-        Advanced (Lighting &amp; wall){{ hasLightingAdjustments(lighting) ? ' · active' : '' }}
-      </span>
-      <span aria-hidden="true">{{ showAdvanced ? '▾' : '▸' }}</span>
-    </button>
+      Reset lighting
+    </SuiteButton>
 
-    <div v-if="showAdvanced" class="mt-3 space-y-3">
-      <SuiteSlider
-        :model-value="lighting.brightness"
-        label="Brightness"
-        :min="-25"
-        :max="25"
-        :step="1"
-        :value-label="`${lighting.brightness > 0 ? '+' : ''}${lighting.brightness}`"
-        :disabled
-        @update:model-value="(val) => emit('update:lighting', { ...lighting, brightness: val })"
-      />
-      <SuiteSlider
-        :model-value="lighting.contrast"
-        label="Contrast"
-        :min="-25"
-        :max="25"
-        :step="1"
-        :value-label="`${lighting.contrast > 0 ? '+' : ''}${lighting.contrast}`"
-        :disabled
-        @update:model-value="(val) => emit('update:lighting', { ...lighting, contrast: val })"
-      />
-      <SuiteSlider
-        :model-value="lighting.warmth"
-        label="Warmth"
-        :min="-25"
-        :max="25"
-        :step="1"
-        :value-label="`${lighting.warmth > 0 ? '+' : ''}${lighting.warmth}`"
-        :disabled
-        @update:model-value="(val) => emit('update:lighting', { ...lighting, warmth: val })"
-      />
-      <SuiteSlider
-        :model-value="lighting.edgeLift"
-        label="Edge wall lift"
-        :min="0"
-        :max="30"
-        :step="1"
-        :value-label="`${lighting.edgeLift}%`"
-        :disabled
-        @update:model-value="(val) => emit('update:lighting', { ...lighting, edgeLift: val })"
-      />
-
-      <SuiteButton
-        v-if="hasLightingAdjustments(lighting)"
-        variant="ghost"
-        compact
-        class="w-full"
-        @click="emit('resetLighting')"
-      >
-        Reset lighting
-      </SuiteButton>
-
-      <p class="text-[11px] leading-relaxed text-ink-muted">
-        Subtle tonal cleanup only — passport agencies prohibit heavy airbrushing or altering facial
-        features.
-      </p>
-    </div>
-  </div>
+    <p class="text-[11px] leading-relaxed text-ink-muted">
+      Subtle tonal cleanup only — passport agencies prohibit heavy airbrushing or altering facial
+      features.
+    </p>
+  </InspectorDisclosure>
 </template>

@@ -36,17 +36,20 @@ export {
   SUITE_SPONSORS_URL,
   SUITE_TAGLINE,
   SUITE_TOOLS,
-  SUITE_TOOL_CATEGORIES,
   SUITE_VERSION,
   getRouteTitle,
   getToolById,
-  groupToolsByCategory,
-  type ToolCategoryGroup,
   type ToolCategoryId,
-  type ToolCategoryMeta,
   type ToolId,
   type ToolMeta,
 } from './tools.ts';
+
+export {
+  SUITE_TOOL_CATEGORIES,
+  groupToolsByCategory,
+  type ToolCategoryGroup,
+  type ToolCategoryMeta,
+} from './tool-categories.ts';
 
 export {
   buildDiagnosticsReport,

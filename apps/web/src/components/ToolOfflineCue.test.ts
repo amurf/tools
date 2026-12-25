@@ -113,7 +113,8 @@ describe('ToolOfflineCue', () => {
     await user.click(saveBtn);
 
     await waitFor(() => {
-      expect(screen.getByText('Offline ready')).toBeTruthy();
+      const badge = screen.getByLabelText(/pdf organizer & redactor offline ready/i);
+      expect(badge.textContent.trim()).toBe('Offline ready');
     });
     expect(fetchedUrls).toContain('/pdf');
     expect(fetchedUrls).toContain('/assets/tool-pdf-1.js');
@@ -131,7 +132,8 @@ describe('ToolOfflineCue', () => {
     render(ToolOfflineCue, { props: { toolId: 'lock' } });
 
     await waitFor(() => {
-      expect(screen.getByText('Offline ready')).toBeTruthy();
+      const badge = screen.getByLabelText(/secret locker offline ready/i);
+      expect(badge.textContent.trim()).toBe('Offline ready');
     });
   });
 });
