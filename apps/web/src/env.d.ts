@@ -6,3 +6,9 @@ declare module '*.vue' {
   const component: DefineComponent<Record<string, unknown>, Record<string, unknown>, unknown>;
   export default component;
 }
+
+declare module '@suite/ui/diagnostics' {
+  import type { Component } from 'vue';
+  const DiagnosticsBanner: Component;
+  export default DiagnosticsBanner;
+}

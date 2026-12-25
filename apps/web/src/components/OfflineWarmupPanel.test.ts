@@ -12,12 +12,16 @@ function requestKey(req: RequestInfo | URL): string {
 function stubBrowserCacheAndFetch(
   manifest: OfflineAssetsManifest,
   initialAssets: Readonly<Record<string, Response>> = {},
+  initialPages: Readonly<Record<string, Response>> = {},
 ): {
   readonly fetchedUrls: string[];
 } {
   const stores = new Map<string, Map<string, Response>>();
   if (Object.keys(initialAssets).length > 0) {
     stores.set('suite-lazy-assets', new Map(Object.entries(initialAssets)));
+  }
+  if (Object.keys(initialPages).length > 0) {
+    stores.set('suite-tool-pages', new Map(Object.entries(initialPages)));
   }
   const fetchedUrls: string[] = [];
 
@@ -36,7 +40,7 @@ function stubBrowserCacheAndFetch(
         add: async () => {},
         addAll: async () => {},
         delete: async () => true,
-        keys: async () => [],
+        keys: async () => [...store.keys()].map((url) => new Request(`http://localhost${url}`)),
         matchAll: async () => [],
       };
     },
@@ -79,6 +83,7 @@ describe('OfflineWarmupPanel', () => {
         routes: ['/pdf', '/compress', '/edit', '/lock'],
         assets: [{ url: '/assets/tool-pdf-1.js', bytes: 100_000 }],
         totalBytes: 100_000,
+        tools: [],
       },
       heavy: [],
     };
@@ -103,6 +108,7 @@ describe('OfflineWarmupPanel', () => {
         routes: ['/pdf', '/compress', '/edit', '/lock'],
         assets: [{ url: '/assets/tool-pdf-1.js', bytes: 100_000 }],
         totalBytes: 100_000,
+        tools: [],
       },
       heavy: [
         {
@@ -175,6 +181,7 @@ describe('OfflineWarmupPanel', () => {
         routes: ['/pdf'],
         assets: [{ url: '/assets/tool-pdf-1.js', bytes: 100_000 }],
         totalBytes: 100_000,
+        tools: [],
       },
       heavy: [
         {
@@ -202,12 +209,18 @@ describe('OfflineWarmupPanel', () => {
       ],
     };
 
-    stubBrowserCacheAndFetch(manifest, {
-      '/assets/ort-wasm-simd.wasm': new Response(new Uint8Array([0x00, 0x61, 0x73, 0x6d]), {
-        status: 200,
-      }),
-      '/assets/u2netp-int8.onnx': new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
-    });
+    stubBrowserCacheAndFetch(
+      manifest,
+      {
+        '/assets/ort-wasm-simd.wasm': new Response(new Uint8Array([0x00, 0x61, 0x73, 0x6d]), {
+          status: 200,
+        }),
+        '/assets/u2netp-int8.onnx': new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
+      },
+      {
+        '/bg': new Response('<html>bg</html>', { status: 200 }),
+      },
+    );
 
     render(OfflineWarmupPanel);
 
@@ -239,6 +252,7 @@ describe('OfflineWarmupPanel', () => {
         routes: ['/pdf'],
         assets: [{ url: '/assets/tool-pdf-1.js', bytes: 100_000 }],
         totalBytes: 100_000,
+        tools: [],
       },
       heavy: [],
     };
@@ -268,5 +282,58 @@ describe('OfflineWarmupPanel', () => {
     await waitFor(() => {
       expect(screen.getByText(/offline download cancelled/i)).toBeTruthy();
     });
+  });
+
+  it('supports picking and downloading individual standard tools when autoStart is false', async () => {
+    const user = userEvent.setup();
+    const manifest: OfflineAssetsManifest = {
+      version: 2,
+      heavyThresholdBytes: 2 * 1024 * 1024,
+      standard: {
+        routes: ['/pdf', '/lock'],
+        assets: [
+          { url: '/assets/tool-pdf-1.js', bytes: 200 * 1024 },
+          { url: '/assets/tool-lock-1.js', bytes: 120 * 1024 },
+        ],
+        totalBytes: 320 * 1024,
+        tools: [
+          {
+            toolId: 'pdf',
+            name: 'PDF Organizer & Redactor',
+            route: '/pdf',
+            assets: [{ url: '/assets/tool-pdf-1.js', bytes: 200 * 1024 }],
+            binaryBytes: 0,
+            totalBytes: 200 * 1024,
+          },
+          {
+            toolId: 'lock',
+            name: 'Secret Locker',
+            route: '/lock',
+            assets: [{ url: '/assets/tool-lock-1.js', bytes: 120 * 1024 }],
+            binaryBytes: 0,
+            totalBytes: 120 * 1024,
+          },
+        ],
+      },
+      heavy: [],
+    };
+    const { fetchedUrls } = stubBrowserCacheAndFetch(manifest);
+
+    render(OfflineWarmupPanel, { props: { autoStart: false } });
+
+    const lockBtn = await screen.findByRole('button', {
+      name: /download secret locker \(120\.0 KB\)/i,
+    });
+    expect(fetchedUrls).toEqual(['/offline-assets.json']);
+
+    await user.click(lockBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: /secret locker cached offline/i })).toBeTruthy();
+    });
+    expect(fetchedUrls).toContain('/lock');
+    expect(fetchedUrls).toContain('/assets/tool-lock-1.js');
+    expect(fetchedUrls).not.toContain('/pdf');
+    expect(fetchedUrls).not.toContain('/assets/tool-pdf-1.js');
   });
 });

@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
+  fetchOfflineAssetsManifest,
+  isToolCachedOffline,
   parseOfflineAssetsManifest,
   warmUpAllHeavyTools,
   warmUpHeavyTool,
   warmUpStandardTools,
+  warmUpTool,
   type OfflineAssetsManifest,
 } from './offline-warmup.ts';
 
@@ -72,6 +75,24 @@ const SAMPLE_MANIFEST: OfflineAssetsManifest = {
       { url: '/assets/mozjpeg-1.wasm', bytes: 250_000 },
     ],
     totalBytes: 270_000,
+    tools: [
+      {
+        toolId: 'pdf',
+        name: 'PDF Organizer & Redactor',
+        route: '/pdf',
+        assets: [{ url: '/assets/tool-pdf-1.js', bytes: 20_000 }],
+        binaryBytes: 0,
+        totalBytes: 20_000,
+      },
+      {
+        toolId: 'compress',
+        name: 'Image Compress & Convert',
+        route: '/compress',
+        assets: [{ url: '/assets/mozjpeg-1.wasm', bytes: 250_000 }],
+        binaryBytes: 250_000,
+        totalBytes: 250_000,
+      },
+    ],
   },
   heavy: [
     {
@@ -124,7 +145,7 @@ describe('two-tier offline-warmup', () => {
     expect(result.standardToolCount).toBe(2);
     expect(result.cachedCount).toBe(4);
     expect(result.totalBytes).toBe(270_000);
-    expect([...pages.keys()]).toEqual(['/pdf', '/compress']);
+    expect([...pages.keys()]).toEqual(['/offline-assets.json', '/pdf', '/compress']);
     expect([...assets.keys()]).toEqual(['/assets/tool-pdf-1.js', '/assets/mozjpeg-1.wasm']);
     expect(fetchedUrls).not.toContain('/bg');
     expect(fetchedUrls).not.toContain('/assets/u2netp-int8.onnx');
@@ -274,5 +295,55 @@ describe('two-tier offline-warmup', () => {
       }),
     ).rejects.toThrow(/corrupted|empty/i);
     expect(corruptCaches.assets.has('/assets/mozjpeg-1.wasm')).toBe(false);
+  });
+
+  it('warms a single Standard Tool and detects cached status accurately', async () => {
+    const { cacheStorage, pages, assets } = createMockCaches();
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      return new Response(makeAssetBytes(url), { status: 200 });
+    });
+
+    const pdfTool = SAMPLE_MANIFEST.standard.tools[0];
+    const compressTool = SAMPLE_MANIFEST.standard.tools[1];
+    expect(pdfTool).toBeDefined();
+    expect(compressTool).toBeDefined();
+    if (!pdfTool || !compressTool) return;
+
+    expect(await isToolCachedOffline(pdfTool, { cacheStorage })).toBe(false);
+
+    const result = await warmUpTool(pdfTool, { cacheStorage, fetchImpl });
+    expect(result.cachedCount).toBe(2);
+    expect(result.totalBytes).toBe(20_000);
+    expect(pages.has('/pdf')).toBe(true);
+    expect(assets.has('/assets/tool-pdf-1.js')).toBe(true);
+    expect(pages.has('/compress')).toBe(false);
+    expect(assets.has('/assets/mozjpeg-1.wasm')).toBe(false);
+
+    expect(await isToolCachedOffline(pdfTool, { cacheStorage })).toBe(true);
+    expect(await isToolCachedOffline(compressTool, { cacheStorage })).toBe(false);
+  });
+
+  it('caches /offline-assets.json on online fetch and reads it from Cache Storage when offline without calling fetch', async () => {
+    const { cacheStorage } = createMockCaches();
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      return new Response(JSON.stringify(SAMPLE_MANIFEST), { status: 200 });
+    });
+
+    const onlineLoaded = await fetchOfflineAssetsManifest({
+      cacheStorage,
+      fetchImpl,
+      isOffline: () => false,
+    });
+    expect(onlineLoaded).toEqual(SAMPLE_MANIFEST);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    const offlineLoaded = await fetchOfflineAssetsManifest({
+      cacheStorage,
+      fetchImpl,
+      isOffline: () => true,
+    });
+    expect(offlineLoaded).toEqual(SAMPLE_MANIFEST);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });

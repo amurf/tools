@@ -1,5 +1,14 @@
-import { computed, inject, ref, type ComputedRef, type InjectionKey } from 'vue';
+import {
+  computed,
+  inject,
+  ref,
+  shallowRef,
+  type ComputedRef,
+  type InjectionKey,
+  type ShallowRef,
+} from 'vue';
 import type { ShellStatus } from '@suite/ui';
+import type * as OfflineUiModule from './offline-ui.ts';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
@@ -9,6 +18,8 @@ export interface BeforeInstallPromptEvent extends Event {
 export interface PwaState {
   readonly status: ComputedRef<ShellStatus>;
   readonly canInstall: ComputedRef<boolean>;
+  readonly offlineUi: ShallowRef<typeof OfflineUiModule | null>;
+  readonly loadOfflineUi: () => Promise<typeof OfflineUiModule | null>;
   readonly reloadForUpdate: () => Promise<void>;
   readonly promptInstall: () => Promise<void>;
   readonly start: () => void;
@@ -17,12 +28,7 @@ export interface PwaState {
 export const PWA_STATE_KEY: InjectionKey<PwaState> = Symbol('suite-pwa-state');
 
 function isBeforeInstallPromptEvent(event: Event): event is BeforeInstallPromptEvent {
-  return (
-    'prompt' in event &&
-    typeof event.prompt === 'function' &&
-    'userChoice' in event &&
-    event.userChoice instanceof Promise
-  );
+  return 'prompt' in event && typeof event.prompt === 'function' && 'userChoice' in event;
 }
 
 /**
@@ -33,19 +39,29 @@ export function createPwaState(): PwaState {
   const isSwReady = ref(false);
   const needRefresh = ref(false);
   const deferredInstallPrompt = ref<BeforeInstallPromptEvent | null>(null);
+  const offlineUi = shallowRef<typeof OfflineUiModule | null>(null);
 
   let updateServiceWorkerFn: ((reloadPage?: boolean) => Promise<void>) | null = null;
   let started = false;
 
-  const status = computed<ShellStatus>(() => {
-    if (needRefresh.value) {
-      return 'update-available';
+  async function loadOfflineUi(): Promise<typeof OfflineUiModule | null> {
+    if (!offlineUi.value) {
+      try {
+        offlineUi.value = await import('./offline-ui.ts');
+      } catch {
+        return null;
+      }
     }
-    if (!isOnline.value && isSwReady.value) {
-      return 'offline-ready';
-    }
-    return 'idle';
-  });
+    return offlineUi.value;
+  }
+
+  const status = computed<ShellStatus>(() =>
+    needRefresh.value
+      ? 'update-available'
+      : !isOnline.value && isSwReady.value
+        ? 'offline-ready'
+        : 'idle',
+  );
 
   const canInstall = computed(() => deferredInstallPrompt.value !== null);
 
@@ -59,37 +75,26 @@ export function createPwaState(): PwaState {
 
   async function promptInstall(): Promise<void> {
     const promptEvent = deferredInstallPrompt.value;
-    if (!promptEvent) {
-      return;
-    }
+    if (!promptEvent) return;
     await promptEvent.prompt();
     await promptEvent.userChoice;
     deferredInstallPrompt.value = null;
   }
 
   function start(): void {
-    if (started || typeof window === 'undefined') {
-      return;
-    }
+    if (started || typeof window === 'undefined') return;
     started = true;
 
     isOnline.value = navigator.onLine;
-
-    window.addEventListener('online', () => {
-      isOnline.value = true;
-    });
-
-    window.addEventListener('offline', () => {
-      isOnline.value = false;
-    });
-
+    const setOnline = (): void => {
+      isOnline.value = navigator.onLine;
+    };
+    window.addEventListener('online', setOnline);
+    window.addEventListener('offline', setOnline);
     window.addEventListener('beforeinstallprompt', (event) => {
       event.preventDefault();
-      if (isBeforeInstallPromptEvent(event)) {
-        deferredInstallPrompt.value = event;
-      }
+      if (isBeforeInstallPromptEvent(event)) deferredInstallPrompt.value = event;
     });
-
     window.addEventListener('appinstalled', () => {
       deferredInstallPrompt.value = null;
     });
@@ -98,14 +103,13 @@ export function createPwaState(): PwaState {
       void navigator.serviceWorker.ready.then(() => {
         isSwReady.value = true;
       });
-
       void import('virtual:pwa-register').then(({ registerSW }) => {
         updateServiceWorkerFn = registerSW({
           immediate: true,
-          onNeedRefresh() {
+          onNeedRefresh: () => {
             needRefresh.value = true;
           },
-          onOfflineReady() {
+          onOfflineReady: () => {
             isSwReady.value = true;
           },
         });
@@ -116,6 +120,8 @@ export function createPwaState(): PwaState {
   return {
     status,
     canInstall,
+    offlineUi,
+    loadOfflineUi,
     reloadForUpdate,
     promptInstall,
     start,
@@ -125,7 +131,7 @@ export function createPwaState(): PwaState {
 export function usePwaState(): PwaState {
   const state = inject(PWA_STATE_KEY);
   if (!state) {
-    throw new Error('usePwaState() called without PWA_STATE_KEY provided on the Vue app.');
+    throw new Error('Missing PWA_STATE_KEY');
   }
   return state;
 }

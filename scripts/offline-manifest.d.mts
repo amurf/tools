@@ -11,19 +11,22 @@ export interface OfflineAssetEntry {
   readonly bytes: number;
 }
 
-export interface StandardOfflineTier {
-  readonly routes: readonly string[];
-  readonly assets: readonly OfflineAssetEntry[];
-  readonly totalBytes: number;
-}
-
-export interface HeavyToolOfflineEntry {
+export interface ToolOfflineEntry {
   readonly toolId: string;
   readonly name: string;
   readonly route: string;
   readonly assets: readonly OfflineAssetEntry[];
   readonly binaryBytes: number;
   readonly totalBytes: number;
+}
+
+export type HeavyToolOfflineEntry = ToolOfflineEntry;
+
+export interface StandardOfflineTier {
+  readonly routes: readonly string[];
+  readonly assets: readonly OfflineAssetEntry[];
+  readonly totalBytes: number;
+  readonly tools: readonly ToolOfflineEntry[];
 }
 
 export interface TwoTierOfflineManifest {

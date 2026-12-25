@@ -1,23 +1,34 @@
-import { HEAVY_ASSET_CACHE_NAME, cacheValidatedAsset } from '@suite/core';
+import {
+  HEAVY_ASSET_CACHE_NAME,
+  HeavyAssetLoadError,
+  cacheValidatedAsset,
+  isHeavyAssetSetCached,
+} from '@suite/core';
+
+export const TOOL_PAGES_CACHE_NAME = 'suite-tool-pages';
+export const OFFLINE_MANIFEST_URL = '/offline-assets.json';
 
 export interface OfflineAssetEntry {
   readonly url: string;
   readonly bytes: number;
 }
 
-export interface StandardOfflineTier {
-  readonly routes: readonly string[];
-  readonly assets: readonly OfflineAssetEntry[];
-  readonly totalBytes: number;
-}
-
-export interface HeavyToolOfflineEntry {
+export interface ToolOfflineEntry {
   readonly toolId: string;
   readonly name: string;
   readonly route: string;
   readonly assets: readonly OfflineAssetEntry[];
   readonly binaryBytes: number;
   readonly totalBytes: number;
+}
+
+export type HeavyToolOfflineEntry = ToolOfflineEntry;
+
+export interface StandardOfflineTier {
+  readonly routes: readonly string[];
+  readonly assets: readonly OfflineAssetEntry[];
+  readonly totalBytes: number;
+  readonly tools: readonly ToolOfflineEntry[];
 }
 
 export interface OfflineAssetsManifest {
@@ -52,10 +63,12 @@ export interface StandardWarmupResult {
   readonly manifest: OfflineAssetsManifest;
 }
 
-export interface HeavyWarmupResult {
+export interface ToolWarmupResult {
   readonly cachedCount: number;
   readonly totalBytes: number;
 }
+
+export type HeavyWarmupResult = ToolWarmupResult;
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
@@ -84,14 +97,14 @@ function parseAssetEntries(raw: unknown): readonly OfflineAssetEntry[] {
   return entries;
 }
 
-function parseHeavyEntries(raw: unknown): readonly HeavyToolOfflineEntry[] {
+function parseToolEntries(raw: unknown, label: string): readonly ToolOfflineEntry[] {
   if (!Array.isArray(raw)) {
-    throw new Error('Malformed offline asset manifest: heavy must be an array.');
+    throw new Error(`Malformed offline asset manifest: ${label} must be an array.`);
   }
-  const entries: HeavyToolOfflineEntry[] = [];
+  const entries: ToolOfflineEntry[] = [];
   for (const item of raw) {
     if (typeof item !== 'object' || item === null) {
-      throw new Error('Malformed heavy offline tool entry.');
+      throw new Error(`Malformed ${label} offline tool entry.`);
     }
     const toolId: unknown = Reflect.get(item, 'toolId');
     const name: unknown = Reflect.get(item, 'name');
@@ -106,7 +119,7 @@ function parseHeavyEntries(raw: unknown): readonly HeavyToolOfflineEntry[] {
       !isNonNegativeNumber(binaryBytes) ||
       !isNonNegativeNumber(totalBytes)
     ) {
-      throw new Error('Malformed heavy offline tool entry.');
+      throw new Error(`Malformed ${label} offline tool entry.`);
     }
     entries.push({
       toolId,
@@ -139,6 +152,7 @@ export function parseOfflineAssetsManifest(raw: unknown): OfflineAssetsManifest 
   const routes: unknown = Reflect.get(standardRaw, 'routes');
   const assets: unknown = Reflect.get(standardRaw, 'assets');
   const totalBytes: unknown = Reflect.get(standardRaw, 'totalBytes');
+  const toolsRaw: unknown = Reflect.get(standardRaw, 'tools');
   if (!isStringArray(routes) || !isNonNegativeNumber(totalBytes)) {
     throw new Error('Malformed offline asset manifest standard tier.');
   }
@@ -150,26 +164,183 @@ export function parseOfflineAssetsManifest(raw: unknown): OfflineAssetsManifest 
       routes,
       assets: parseAssetEntries(assets),
       totalBytes,
+      tools: toolsRaw === undefined ? [] : parseToolEntries(toolsRaw, 'standard.tools'),
     },
-    heavy: parseHeavyEntries(heavyRaw),
+    heavy: parseToolEntries(heavyRaw, 'heavy'),
   };
+}
+
+function defaultIsOffline(): boolean {
+  return typeof navigator !== 'undefined' && !navigator.onLine;
+}
+
+function resolveOptionalCaches(override?: CacheStorage): CacheStorage | null {
+  if (override) return override;
+  return typeof caches !== 'undefined' ? caches : null;
+}
+
+async function readCachedManifest(
+  cacheStorage: CacheStorage | null,
+): Promise<OfflineAssetsManifest | null> {
+  if (!cacheStorage) return null;
+  try {
+    const pagesCache = await cacheStorage.open(TOOL_PAGES_CACHE_NAME);
+    const cached = await pagesCache.match(OFFLINE_MANIFEST_URL);
+    if (!cached || !cached.ok) return null;
+    return parseOfflineAssetsManifest(await cached.json());
+  } catch {
+    return null;
+  }
+}
+
+async function storeCachedManifest(
+  cacheStorage: CacheStorage | null,
+  manifest: OfflineAssetsManifest,
+): Promise<void> {
+  if (!cacheStorage) return;
+  try {
+    const pagesCache = await cacheStorage.open(TOOL_PAGES_CACHE_NAME);
+    await pagesCache.put(
+      OFFLINE_MANIFEST_URL,
+      new Response(JSON.stringify(manifest), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+  } catch {
+    // Ignore Cache Storage errors in restricted browsing contexts.
+  }
 }
 
 export async function fetchOfflineAssetsManifest(
   options: {
     readonly signal?: AbortSignal;
     readonly fetchImpl?: typeof fetch;
+    readonly cacheStorage?: CacheStorage;
+    readonly isOffline?: () => boolean;
   } = {},
 ): Promise<OfflineAssetsManifest> {
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const manifestResp = await fetchImpl('/offline-assets.json', {
-    cache: 'no-cache',
-    signal: options.signal,
-  });
-  if (!manifestResp.ok) {
-    throw new Error('Could not load offline asset list.');
+  const cacheStorage = resolveOptionalCaches(options.cacheStorage);
+  const isOffline = options.isOffline ?? defaultIsOffline;
+
+  if (isOffline()) {
+    const cached = await readCachedManifest(cacheStorage);
+    if (cached) return cached;
+    throw new HeavyAssetLoadError(
+      'OFFLINE_UNCACHED',
+      'Offline asset list is not cached yet. Connect online once.',
+    );
   }
-  return parseOfflineAssetsManifest(await manifestResp.json());
+
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  try {
+    const manifestResp = await fetchImpl(OFFLINE_MANIFEST_URL, {
+      cache: 'no-cache',
+      signal: options.signal,
+    });
+    if (!manifestResp.ok) {
+      throw new Error('Could not load offline asset list.');
+    }
+    const manifest = parseOfflineAssetsManifest(await manifestResp.json());
+    await storeCachedManifest(cacheStorage, manifest);
+    return manifest;
+  } catch (error: unknown) {
+    if (options.signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+      throw error;
+    }
+    const cached = await readCachedManifest(cacheStorage);
+    if (cached) return cached;
+    throw error;
+  }
+}
+
+export function getAllManifestTools(manifest: OfflineAssetsManifest): readonly ToolOfflineEntry[] {
+  return [...manifest.standard.tools, ...manifest.heavy];
+}
+
+export function findManifestToolById(
+  manifest: OfflineAssetsManifest,
+  toolId: string,
+): ToolOfflineEntry | null {
+  const normalized = toolId.replace(/^\/+|\/+$/g, '');
+  return (
+    manifest.standard.tools.find((entry) => entry.toolId === normalized) ??
+    manifest.heavy.find((entry) => entry.toolId === normalized) ??
+    null
+  );
+}
+
+function toPathname(rawUrl: string): string {
+  if (rawUrl.startsWith('/')) {
+    return rawUrl.split(/[?#]/, 1)[0] ?? rawUrl;
+  }
+  try {
+    return new URL(rawUrl).pathname;
+  } catch {
+    return rawUrl;
+  }
+}
+
+/**
+ * Fast batch cache check for all manifest tools using two `cache.keys()` calls
+ * instead of hundreds of individual `cache.match()` IPC round-trips.
+ */
+export async function getCachedToolIds(
+  tools: readonly ToolOfflineEntry[],
+  options: {
+    readonly cacheStorage?: CacheStorage;
+  } = {},
+): Promise<ReadonlySet<string>> {
+  const cachedIds = new Set<string>();
+  if (tools.length === 0) return cachedIds;
+  const cacheStorage = resolveOptionalCaches(options.cacheStorage);
+  if (!cacheStorage) return cachedIds;
+
+  try {
+    const [pagesCache, assetsCache] = await Promise.all([
+      cacheStorage.open(TOOL_PAGES_CACHE_NAME),
+      cacheStorage.open(HEAVY_ASSET_CACHE_NAME),
+    ]);
+    const [pageKeys, assetKeys] = await Promise.all([pagesCache.keys(), assetsCache.keys()]);
+    const cachedPages = new Set(pageKeys.map((req) => toPathname(req.url)));
+    const cachedAssets = new Set(assetKeys.map((req) => toPathname(req.url)));
+
+    for (const tool of tools) {
+      if (!cachedPages.has(tool.route)) continue;
+      if (tool.assets.every((asset) => cachedAssets.has(asset.url))) {
+        cachedIds.add(tool.toolId);
+      }
+    }
+  } catch {
+    // Ignore Cache Storage errors in restricted contexts or during page teardown.
+  }
+
+  return cachedIds;
+}
+
+/**
+ * Checks whether a Tool's HTML route and all of its lazy assets are present in Cache Storage.
+ */
+export async function isToolCachedOffline(
+  tool: ToolOfflineEntry,
+  options: {
+    readonly cacheStorage?: CacheStorage;
+    readonly requireRoute?: boolean;
+  } = {},
+): Promise<boolean> {
+  const cacheStorage = resolveOptionalCaches(options.cacheStorage);
+  if (!cacheStorage) return false;
+
+  try {
+    if (options.requireRoute !== false) {
+      const pagesCache = await cacheStorage.open(TOOL_PAGES_CACHE_NAME);
+      const pageHit = await pagesCache.match(tool.route);
+      if (!pageHit || !pageHit.ok) return false;
+    }
+    return await isHeavyAssetSetCached(tool.assets, { cacheStorage });
+  } catch {
+    return false;
+  }
 }
 
 interface CacheQueueItem {
@@ -240,10 +411,11 @@ export async function warmUpStandardTools(
     (await fetchOfflineAssetsManifest({
       signal: options.signal,
       fetchImpl: options.fetchImpl,
+      cacheStorage,
     }));
 
   const [pagesCache, assetsCache] = await Promise.all([
-    cacheStorage.open('suite-tool-pages'),
+    cacheStorage.open(TOOL_PAGES_CACHE_NAME),
     cacheStorage.open(HEAVY_ASSET_CACHE_NAME),
   ]);
 
@@ -272,15 +444,15 @@ export async function warmUpStandardTools(
 }
 
 /**
- * Fetches and populates Cache Storage for a single explicitly opted-in Heavy Asset Tool.
+ * Fetches and populates Cache Storage for a single Tool (Standard or Heavy).
  */
-export async function warmUpHeavyTool(
-  tool: HeavyToolOfflineEntry,
+export async function warmUpTool(
+  tool: ToolOfflineEntry,
   options: WarmupOptions = {},
-): Promise<HeavyWarmupResult> {
+): Promise<ToolWarmupResult> {
   const cacheStorage = resolveCaches(options.cacheStorage);
   const [pagesCache, assetsCache] = await Promise.all([
-    cacheStorage.open('suite-tool-pages'),
+    cacheStorage.open(TOOL_PAGES_CACHE_NAME),
     cacheStorage.open(HEAVY_ASSET_CACHE_NAME),
   ]);
 
@@ -299,6 +471,16 @@ export async function warmUpHeavyTool(
 }
 
 /**
+ * Fetches and populates Cache Storage for a single explicitly opted-in Heavy Asset Tool.
+ */
+export async function warmUpHeavyTool(
+  tool: HeavyToolOfflineEntry,
+  options: WarmupOptions = {},
+): Promise<HeavyWarmupResult> {
+  return warmUpTool(tool, options);
+}
+
+/**
  * Fetches and populates Cache Storage for all explicitly opted-in Heavy Asset Tools.
  */
 export async function warmUpAllHeavyTools(
@@ -307,7 +489,7 @@ export async function warmUpAllHeavyTools(
 ): Promise<HeavyWarmupResult> {
   const cacheStorage = resolveCaches(options.cacheStorage);
   const [pagesCache, assetsCache] = await Promise.all([
-    cacheStorage.open('suite-tool-pages'),
+    cacheStorage.open(TOOL_PAGES_CACHE_NAME),
     cacheStorage.open(HEAVY_ASSET_CACHE_NAME),
   ]);
 

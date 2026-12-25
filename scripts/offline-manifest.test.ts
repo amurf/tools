@@ -112,6 +112,19 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
     );
     expect(manifest.standard.assets.map((a) => a.url)).not.toContain('/assets/u2netp-int8.onnx');
     expect(manifest.standard.assets.map((a) => a.url)).not.toContain('/assets/tool-bg-222.js');
+    expect(manifest.standard.tools).toHaveLength(1);
+    const compressEntry = manifest.standard.tools[0];
+    expect(compressEntry.toolId).toBe('compress');
+    expect(compressEntry.route).toBe('/compress');
+    expect(compressEntry.binaryBytes).toBe(mozjpegBytes);
+    expect(compressEntry.assets.map((a) => a.url)).toEqual(
+      expect.arrayContaining([
+        '/assets/mozjpeg-111.wasm',
+        '/assets/compress.worker-111.js',
+        '/assets/tool-image-compress-111.js',
+        '/assets/workbench-BBB.css',
+      ]),
+    );
 
     expect(manifest.heavy).toHaveLength(1);
     const bgEntry = manifest.heavy[0];
@@ -181,6 +194,19 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
           { url: '/assets/eng_fast.traineddata', bytes: trainedBytes },
         ],
         totalBytes: wasmBytes + trainedBytes,
+        tools: [
+          {
+            toolId: 'ocr',
+            name: 'OCR',
+            route: '/ocr',
+            assets: [
+              { url: '/assets/tesseract-lstm.wasm', bytes: wasmBytes },
+              { url: '/assets/eng_fast.traineddata', bytes: trainedBytes },
+            ],
+            binaryBytes: wasmBytes + trainedBytes,
+            totalBytes: wasmBytes + trainedBytes,
+          },
+        ],
       },
       heavy: [],
     };
