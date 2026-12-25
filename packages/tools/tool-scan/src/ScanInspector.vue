@@ -1,6 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import { InspectorPanel, SegmentedControl, SuiteSlider, type SegmentedOption } from '@suite/ui';
+import {
+  InspectorDisclosure,
+  InspectorPanel,
+  SegmentedControl,
+  SuiteSlider,
+  type SegmentedOption,
+} from '@suite/ui';
 import type {
   ScanExportFormat,
   ScanFilterMode,
@@ -37,8 +42,6 @@ const emit = defineEmits<{
   'update:contrast': [value: number];
   'update:jpegQuality': [value: number];
 }>();
-
-const showAdvanced = ref(false);
 
 const filterOptions: readonly { readonly value: ScanFilterMode; readonly label: string }[] = [
   { value: 'bw', label: 'Document B&W' },
@@ -87,123 +90,107 @@ function onSelectPdfSize(value: string): void {
     collapsible
     @update:mobile-open="emit('update:mobileOpen', $event)"
   >
-    <div class="space-y-4">
-      <!-- Primary 1: Scan cleanup filter preset -->
+    <!-- Primary 1: Scan cleanup filter preset -->
+    <div>
+      <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Scan filter</p>
+      <div role="radiogroup" aria-label="Scan filter" class="grid grid-cols-2 gap-1.5">
+        <button
+          v-for="opt in filterOptions"
+          :key="opt.value"
+          type="button"
+          role="radio"
+          :aria-checked="filterMode === opt.value"
+          :disabled
+          class="min-h-11 rounded-md border px-2 py-1.5 text-center text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 md:min-h-8"
+          :class="
+            filterMode === opt.value
+              ? 'border-accent bg-accent text-accent-ink'
+              : 'border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink'
+          "
+          @click="emit('update:filterMode', opt.value)"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Primary 2: Output format -->
+    <div>
+      <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Export format</p>
+      <SegmentedControl
+        :model-value="exportFormat"
+        :options="exportFormatOptions"
+        label="Export format"
+        @update:model-value="onSelectFormat"
+      />
+    </div>
+
+    <!-- Progressive disclosure: Advanced settings (collapsed by default per DESIGN.md) -->
+    <InspectorDisclosure label="Advanced" summary="Page ratio, contrast">
+      <!-- Page aspect preset -->
       <div>
-        <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Scan filter</p>
-        <div role="radiogroup" aria-label="Scan filter" class="grid grid-cols-2 gap-1.5">
+        <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Page ratio</p>
+        <div role="radiogroup" aria-label="Page ratio preset" class="grid grid-cols-2 gap-1.5">
           <button
-            v-for="opt in filterOptions"
-            :key="opt.value"
+            v-for="preset in aspectPresetOptions"
+            :key="preset.value"
             type="button"
             role="radio"
-            :aria-checked="filterMode === opt.value"
+            :aria-checked="pagePreset === preset.value"
             :disabled
             class="min-h-11 rounded-md border px-2 py-1.5 text-center text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 md:min-h-8"
             :class="
-              filterMode === opt.value
+              pagePreset === preset.value
                 ? 'border-accent bg-accent text-accent-ink'
                 : 'border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink'
             "
-            @click="emit('update:filterMode', opt.value)"
+            @click="emit('update:pagePreset', preset.value)"
           >
-            {{ opt.label }}
+            {{ preset.label }}
           </button>
         </div>
       </div>
 
-      <!-- Primary 2: Output format -->
-      <div>
-        <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Export format</p>
+      <!-- PDF paper size -->
+      <div v-if="exportFormat === 'pdf'">
+        <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">PDF page size</p>
         <SegmentedControl
-          :model-value="exportFormat"
-          :options="exportFormatOptions"
-          label="Export format"
-          @update:model-value="onSelectFormat"
+          :model-value="pdfPageSize"
+          :options="pdfPageSizeOptions"
+          label="PDF page size"
+          @update:model-value="onSelectPdfSize"
         />
       </div>
 
-      <!-- Progressive disclosure: Advanced settings (collapsed by default per DESIGN.md) -->
-      <div class="border-t border-border pt-3">
-        <button
-          type="button"
-          :aria-expanded="showAdvanced"
-          class="flex min-h-9 w-full items-center justify-between text-left text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer md:min-h-7"
-          @click="showAdvanced = !showAdvanced"
-        >
-          <span>Advanced (page ratio, contrast)</span>
-          <span class="font-mono text-[11px] text-ink-muted" aria-hidden="true">
-            {{ showAdvanced ? '▾' : '▸' }}
-          </span>
-        </button>
+      <!-- Filter strength / contrast -->
+      <SuiteSlider
+        v-if="filterMode !== 'original'"
+        :model-value="contrast"
+        label="Filter strength"
+        :min="10"
+        :max="90"
+        :step="5"
+        :value-label="`${contrast}%`"
+        :disabled
+        @update:model-value="emit('update:contrast', $event)"
+      />
 
-        <div v-if="showAdvanced" class="mt-3 space-y-4">
-          <!-- Page aspect preset -->
-          <div>
-            <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Page ratio</p>
-            <div role="radiogroup" aria-label="Page ratio preset" class="grid grid-cols-2 gap-1.5">
-              <button
-                v-for="preset in aspectPresetOptions"
-                :key="preset.value"
-                type="button"
-                role="radio"
-                :aria-checked="pagePreset === preset.value"
-                :disabled
-                class="min-h-10 rounded-md border px-2 py-1 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 md:min-h-7"
-                :class="
-                  pagePreset === preset.value
-                    ? 'border-accent bg-surface-subtle text-ink'
-                    : 'border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink'
-                "
-                @click="emit('update:pagePreset', preset.value)"
-              >
-                {{ preset.label }}
-              </button>
-            </div>
-          </div>
+      <!-- JPEG quality (applies to PDF and JPEG exports) -->
+      <SuiteSlider
+        v-if="exportFormat !== 'png'"
+        :model-value="jpegQuality"
+        label="JPEG quality"
+        :min="60"
+        :max="96"
+        :step="2"
+        :value-label="`${jpegQuality}%`"
+        :disabled
+        @update:model-value="emit('update:jpegQuality', $event)"
+      />
+    </InspectorDisclosure>
 
-          <!-- PDF paper size -->
-          <div v-if="exportFormat === 'pdf'">
-            <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">PDF page size</p>
-            <SegmentedControl
-              :model-value="pdfPageSize"
-              :options="pdfPageSizeOptions"
-              label="PDF page size"
-              @update:model-value="onSelectPdfSize"
-            />
-          </div>
-
-          <!-- Filter strength / contrast -->
-          <SuiteSlider
-            v-if="filterMode !== 'original'"
-            :model-value="contrast"
-            label="Filter strength"
-            :min="10"
-            :max="90"
-            :step="5"
-            :value-label="`${contrast}%`"
-            :disabled
-            @update:model-value="emit('update:contrast', $event)"
-          />
-
-          <!-- JPEG quality (applies to PDF and JPEG exports) -->
-          <SuiteSlider
-            v-if="exportFormat !== 'png'"
-            :model-value="jpegQuality"
-            label="JPEG quality"
-            :min="60"
-            :max="96"
-            :step="2"
-            :value-label="`${jpegQuality}%`"
-            :disabled
-            @update:model-value="emit('update:jpegQuality', $event)"
-          />
-        </div>
-      </div>
-
-      <p class="text-[11px] leading-relaxed text-ink-muted">
-        Camera EXIF/GPS and PDF Info/XMP metadata are stripped automatically on export.
-      </p>
-    </div>
+    <p class="text-[11px] leading-relaxed text-ink-muted">
+      Camera EXIF/GPS and PDF Info/XMP metadata are stripped automatically on export.
+    </p>
   </InspectorPanel>
 </template>

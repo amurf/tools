@@ -115,13 +115,22 @@ describe('PassportWorkbench', () => {
     });
     await fireEvent.change(fileInput, { target: { files: [file] } });
 
-    // Stage 2: active US 2x2 in preset by default
+    // Stage 2: active US 2x2 in preset by default (via WorkbenchHeader without literal `|` divider)
     await waitFor(() => {
       expect(screen.getByText(/US 2×2 in · 600×600 px · 300 DPI/)).toBeTruthy();
     });
+    expect(screen.queryByText('|')).toBeNull();
     expect(createUrlSpy).toHaveBeenCalled();
     // Temporary ObjectURL from image load is revoked immediately after decoding
     expect(revokeUrlSpy).toHaveBeenCalledWith('blob:passport-test-1');
+
+    // Inspector SegmentedControl spans 100% width (not compact)
+    const portalGroup = screen.getByRole('radiogroup', { name: 'Portal file size limit' });
+    expect(portalGroup.className).toContain('w-full');
+
+    // White photo canvas uses semantic bg-paper token
+    const canvas = screen.getByRole('img', { name: /passport photo framing canvas/i });
+    expect(canvas.className).toContain('bg-paper');
 
     // Switch country preset to UK / EU / Schengen (35x45 mm -> 413x531 px)
     const presetSelect = screen.getByLabelText('Country / document');
@@ -130,24 +139,34 @@ describe('PassportWorkbench', () => {
 
     // Switch to Print Sheet mode and verify 8x layout on 10x15 cm
     await user.click(screen.getByRole('radio', { name: 'Print Sheet' }));
+    expect(screen.getByRole('radiogroup', { name: 'Print sheet paper size' }).className).toContain(
+      'w-full',
+    );
+    expect(
+      screen.getByRole('radiogroup', { name: 'Print sheet export format' }).className,
+    ).toContain('w-full');
     await user.click(screen.getByRole('radio', { name: '10×15' }));
     expect(screen.getByText(/8× photos on 10×15 cm/)).toBeTruthy();
 
-    // Progressive disclosure: Advanced lighting collapsed by default, opens on click
+    // Progressive disclosure via InspectorDisclosure: collapsed by default, opens on click with aria-controls
     const advancedBtn = screen.getByRole('button', { name: /Advanced \(Lighting & wall\)/i });
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(advancedBtn.getAttribute('aria-controls')).toBeTruthy();
     await user.click(advancedBtn);
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText(/prohibit heavy airbrushing/i)).toBeTruthy();
 
-    // 1-Click Wipe clears portrait and returns to Stage 1 intake
-    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    // 1-Click Reset clears portrait and returns to Stage 1 intake (single toast)
+    expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     await waitFor(() => {
       expect(screen.getByText('Drop a portrait photo here')).toBeTruthy();
     });
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByText('Photo cleared from memory.')).toBeTruthy();
   });
 
-  it('exposes direct download link after export, resets comparingOriginal on window blur, and keeps tempUrl alive when falling back to img', async () => {
+  it('enforces 1-click export without redundant download link, resets comparingOriginal on window blur, and keeps tempUrl alive when falling back to img', async () => {
     const user = userEvent.setup();
     let seq = 0;
     vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:passport-fix-${++seq}`);
@@ -171,14 +190,18 @@ describe('PassportWorkbench', () => {
     });
     expect(revokeUrlSpy).not.toHaveBeenCalledWith('blob:passport-fix-1');
 
-    // Wipe revokes the fallback tempUrl cleanly
-    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    // Reset revokes the fallback tempUrl cleanly
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(revokeUrlSpy).toHaveBeenCalledWith('blob:passport-fix-1');
     firstRender.unmount();
 
-    // 2. With 2D canvas context available: export exposes direct download link on ActionExportBar,
-    // and window blur resets comparingOriginal
+    // 2. With 2D canvas context available: 1-click export triggers download without rendering
+    // a redundant secondary download link, and window blur resets comparingOriginal
     stubCanvas2d();
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
     render(PassportWorkbench);
     const input2 = screen.getByLabelText('Choose photo');
     await fireEvent.change(input2, { target: { files: [file] } });
@@ -192,6 +215,9 @@ describe('PassportWorkbench', () => {
     const brightnessSlider = screen.getByLabelText('Brightness');
     await fireEvent.input(brightnessSlider, { target: { value: '15' } });
 
+    const compareBtn = screen.getByRole('button', { name: /Hold to compare/i });
+    expect(compareBtn.className).toContain('min-h-11');
+
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Showing original' })).toBeTruthy();
@@ -201,13 +227,13 @@ describe('PassportWorkbench', () => {
       expect(screen.getByRole('button', { name: /Hold to compare/i })).toBeTruthy();
     });
 
-    // Export exposes direct download link on ActionExportBar
+    // Export triggers browser download and does NOT expose a redundant post-export download link
     await user.click(screen.getByRole('button', { name: /Export JPEG/i }));
     await waitFor(() => {
-      const link = screen.getByRole('link', { name: /Download passport-us-passport-300dpi\.jpg/i });
-      expect(link.getAttribute('download')).toBe('passport-us-passport-300dpi.jpg');
-      expect(link.getAttribute('href')).toBeTruthy();
+      expect(screen.getByText(/Exported US 2×2 in JPEG/i)).toBeTruthy();
     });
+    expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('link', { name: /Download passport-/i })).toBeNull();
   });
 
   it('updates sourceNaturalWidth/Height to clamped dimensions on mobile so DPI readout is honest', async () => {
