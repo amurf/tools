@@ -45,6 +45,8 @@ export default defineConfig({
       'no-unused-vars': 'error',
       'unicorn/no-empty-file': 'error',
       'suite/no-banned-test-imports': 'error',
+      'suite/no-non-legacy-pdfjs': 'error',
+      'suite/no-shell-hoisted-vue-imports': 'error',
 
       // Strict Vue 3.5+ <script setup> conventions
       'vue/define-props-declaration': ['error', 'type-based'],
@@ -142,11 +144,19 @@ export default defineConfig({
         files: ['scripts/**/*.ts', 'e2e/**/*.ts', '*.config.{ts,mjs}', 'apps/web/vite.config.ts'],
         env: { node: true },
       },
-      // Accessible Playwright queries only (no raw CSS .locator() calls)
+      // Accessible Playwright queries only (no raw CSS .locator() calls) & no MediaRecorder (unsupported in Linux WebKit CI)
       {
         files: ['e2e/**/*.ts'],
         rules: {
           'suite/no-raw-playwright-locator': 'error',
+          'no-restricted-globals': [
+            'error',
+            {
+              name: 'MediaRecorder',
+              message:
+                'Linux WebKit CI does not support MediaRecorder; use pre-encoded media fixtures in e2e/fixtures/ instead.',
+            },
+          ],
         },
       },
       // Worker.postMessage & ServiceWorker.postMessage take Transferable[], not targetOrigin

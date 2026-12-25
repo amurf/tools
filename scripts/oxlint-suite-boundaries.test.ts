@@ -121,3 +121,53 @@ ruleTester.run('no-static-engine-import', plugin.rules['no-static-engine-import'
     },
   ],
 });
+
+ruleTester.run('no-non-legacy-pdfjs', plugin.rules['no-non-legacy-pdfjs'], {
+  valid: [
+    "import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';",
+    {
+      code: "import type * as PdfJsNs from 'pdfjs-dist/legacy/build/pdf.mjs';",
+      filename: 'pdfjs-runner.ts',
+    },
+    "export const loadPdf = () => import('pdfjs-dist/legacy/build/pdf.mjs');",
+    "export const loadWorker = () => import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url');",
+  ],
+  invalid: [
+    {
+      code: "import { getDocument } from 'pdfjs-dist';",
+      errors: [{ messageId: 'nonLegacyPdfjs' }],
+    },
+    {
+      code: "export const loadPdf = () => import('pdfjs-dist');",
+      errors: [{ messageId: 'nonLegacyPdfjs' }],
+    },
+    {
+      code: "export const loadWorker = () => import('pdfjs-dist/build/pdf.worker.min.mjs?url');",
+      errors: [{ messageId: 'nonLegacyPdfjs' }],
+    },
+  ],
+});
+
+ruleTester.run('no-shell-hoisted-vue-imports', plugin.rules['no-shell-hoisted-vue-imports'], {
+  valid: [
+    "import { computed, ref, shallowRef } from 'vue';",
+    {
+      code: "import type { TeleportProps } from 'vue';",
+      filename: 'component.ts',
+    },
+  ],
+  invalid: [
+    {
+      code: "import { reactive } from 'vue';",
+      errors: [{ messageId: 'shellHoistedVueImport' }],
+    },
+    {
+      code: "import { Teleport, ref } from 'vue';",
+      errors: [{ messageId: 'shellHoistedVueImport' }],
+    },
+    {
+      code: "import { defineAsyncComponent } from 'vue';",
+      errors: [{ messageId: 'shellHoistedVueImport' }],
+    },
+  ],
+});

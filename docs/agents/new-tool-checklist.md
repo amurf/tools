@@ -16,10 +16,10 @@ Every new **Tool** must satisfy [docs/SPEC.md](../SPEC.md) §1.2 and these stand
 
 When scaffolding a **Tool**, wire all of these without breaking unidirectional boundaries (`packages/tools/*` imports only `@suite/ui`, `@suite/core`, and dynamically imported `packages/engines/*` — never sibling tools):
 
-1. `packages/tools/tool-<id>` (lazy-imported workbench + unit tests) and, where shared across 2+ **Tools**, a lazy **Engine** in `packages/engines/*`.
+1. `packages/tools/tool-<id>` (`<Tool>ToolPage.vue`, `<Tool>Workbench.vue` `<= 520` lines, `use<Tool>Workbench.ts` composable, and unit tests) and, where shared across 2+ **Tools**, a lazy **Engine** in `packages/engines/*`.
 2. `@suite/core` (`SUITE_ROUTES`, `SUITE_TOOLS` with **Tool Category** assignment — keeping index-only copy/icons out of `app.js`).
 3. `apps/web` (lazy route entry + two-tier `offline-assets.json` classification if shipping on-demand engines/WASM/**Heavy Assets**).
-4. `scripts/check-bundle-budget.mjs` (`expectedToolPrefixByPage`) and [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md) if introducing a `> 200 KB` raw lazy runtime.
+4. [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md) if introducing a `> 200 KB` raw lazy runtime (`scripts/check-bundle-budget.mjs` derives `expectedToolPrefixByPage` automatically from `routes.ts` and `SUITE_TOOLS`).
 
 ## GitHub Issue Template (Tool Proposals)
 
