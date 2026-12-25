@@ -268,10 +268,11 @@ onBeforeUnmount(() => {
         <button
           v-if="heavyTools.length > 1 && !allHeavyReady && bulkHeavyState !== 'running'"
           type="button"
+          :aria-label="`Download all heavy (${formatByteSize(heavyTotalBytes)})`"
           class="suite-touch-target inline-flex items-center justify-center rounded border border-border-strong px-2.5 text-xs font-medium text-ink hover:bg-surface-subtle cursor-pointer"
           @click="runAllHeavyWarmup"
         >
-          Download all heavy ({{ formatByteSize(heavyTotalBytes) }})
+          Download all heavy
         </button>
         <div v-else-if="bulkHeavyState === 'running'" class="flex items-center gap-2 text-xs">
           <span class="font-mono tabular-nums text-ink-secondary">
@@ -305,9 +306,10 @@ onBeforeUnmount(() => {
             <span
               v-if="getHeavyState(tool.toolId).state === 'ready'"
               role="status"
+              :aria-label="`${tool.name} cached offline`"
               class="font-medium text-success"
             >
-              {{ tool.name }} cached offline
+              Cached offline
             </span>
             <template v-else-if="getHeavyState(tool.toolId).state === 'running'">
               <span class="font-mono tabular-nums text-ink-secondary">
@@ -324,14 +326,20 @@ onBeforeUnmount(() => {
             <button
               v-else
               type="button"
+              :aria-label="
+                getHeavyState(tool.toolId).state === 'error' ||
+                getHeavyState(tool.toolId).state === 'cancelled'
+                  ? `Retry ${tool.name}`
+                  : `Download ${tool.name} (${formatByteSize(tool.totalBytes)})`
+              "
               class="suite-touch-target inline-flex items-center justify-center rounded border border-border-strong px-2.5 text-xs font-medium text-ink hover:bg-surface-subtle cursor-pointer"
               @click="runHeavyToolWarmup(tool)"
             >
               {{
                 getHeavyState(tool.toolId).state === 'error' ||
                 getHeavyState(tool.toolId).state === 'cancelled'
-                  ? `Retry ${tool.name}`
-                  : `Download ${tool.name} (${formatByteSize(tool.totalBytes)})`
+                  ? 'Retry'
+                  : 'Download'
               }}
             </button>
           </div>

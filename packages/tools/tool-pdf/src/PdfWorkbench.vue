@@ -104,7 +104,6 @@ const statusLabel = ref('Working locally…');
 const exportedUrl = ref('');
 const exportedName = ref('');
 const exportedFile = shallowRef<File | null>(null);
-const exportSummary = ref('');
 const exportedKind = ref<'merged' | 'subset' | 'split' | null>(null);
 
 const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
@@ -142,7 +141,6 @@ function clearExport(): void {
   }
   exportedName.value = '';
   exportedFile.value = null;
-  exportSummary.value = '';
   exportedKind.value = null;
 }
 
@@ -572,7 +570,6 @@ async function handleExportMergedPdf(subset?: readonly PageDisplayItem[]): Promi
     exportedName.value = filename;
     exportedKind.value = subset && subset.length > 0 ? 'subset' : 'merged';
     exportedFile.value = new File([blob], filename, { type: 'application/pdf' });
-    exportSummary.value = `Ready: ${filename} (${targetPages.length} ${targetPages.length === 1 ? 'page' : 'pages'}, ${formatByteSize(blob.size)})${hasFlattening ? ' · Flattened & text destroyed' : ''}${stripMetadata.value ? ' · Info & XMP stripped' : ''}.`;
     triggerBrowserDownload(url, filename);
     lastFailedAction = null;
     session.markClean();
@@ -622,7 +619,6 @@ async function handleExportSplitZip(): Promise<void> {
     exportedName.value = filename;
     exportedKind.value = 'split';
     exportedFile.value = new File([blob], filename, { type: 'application/zip' });
-    exportSummary.value = `Ready: ${filename} (${filenames.length} PDF files, ${formatByteSize(blob.size)}).`;
     triggerBrowserDownload(url, filename);
     lastFailedAction = null;
     session.markClean();
@@ -1088,6 +1084,7 @@ useKeyboardShortcuts(() => [
             :download-url="exportedUrl"
             :download-name="exportedName"
             download-label="Download last export"
+            download-variant="outline"
             :share-file="exportedFile"
             clear-label="Reset"
             :disabled="processing"

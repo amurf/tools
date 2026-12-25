@@ -888,7 +888,7 @@ useKeyboardShortcuts(() => [
         {{ tool.name }}
       </h1>
       <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Redact, annotate, crop, inspect EXIF metadata, and losslessly strip photo metadata.
+        Redact, annotate, crop, inspect, and losslessly strip photo EXIF metadata.
       </p>
     </header>
 
@@ -1283,7 +1283,7 @@ useKeyboardShortcuts(() => [
             </span>
           </button>
 
-          <p v-if="!showExif" class="mt-1 text-[11px] text-ink-muted">
+          <p v-if="!showExif && hasVisualEdits" class="mt-1 text-[11px] text-ink-muted">
             Stripped automatically on export.
           </p>
 

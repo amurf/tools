@@ -157,7 +157,9 @@ describe('OfflineWarmupPanel', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/background remover cached offline/i)).toBeTruthy();
+      expect(
+        screen.getByRole('status', { name: /background remover cached offline/i }),
+      ).toBeTruthy();
     });
     expect(fetchedUrls).toContain('/bg');
     expect(fetchedUrls).toContain('/assets/u2netp-int8.onnx');
@@ -211,14 +213,20 @@ describe('OfflineWarmupPanel', () => {
 
     // Already-cached Background Remover should immediately show cached offline on mount
     await waitFor(() => {
-      expect(screen.getByText(/background remover cached offline/i)).toBeTruthy();
+      expect(
+        screen.getByRole('status', { name: /background remover cached offline/i }),
+      ).toBeTruthy();
     });
-    expect(screen.queryByText(/text extractor \(ocr\) cached offline/i)).toBeNull();
+    expect(
+      screen.queryByRole('status', { name: /text extractor \(ocr\) cached offline/i }),
+    ).toBeNull();
 
     // Clicking Download all heavy caches the remaining heavy tool
     await user.click(screen.getByRole('button', { name: /download all heavy/i }));
     await waitFor(() => {
-      expect(screen.getByText(/text extractor \(ocr\) cached offline/i)).toBeTruthy();
+      expect(
+        screen.getByRole('status', { name: /text extractor \(ocr\) cached offline/i }),
+      ).toBeTruthy();
     });
   });
 

@@ -15,7 +15,6 @@ import {
   type PassportPresetId,
   type PhysicalUnit,
   type PrintSheetId,
-  type ResolvedPhotoDimensions,
 } from './passport-presets.ts';
 import {
   hasLightingAdjustments,
@@ -26,7 +25,6 @@ import {
 const {
   presetId,
   customSpec,
-  dims,
   framing,
   lighting,
   mode,
@@ -41,7 +39,6 @@ const {
 } = defineProps<{
   presetId: PassportPresetId;
   customSpec: CustomPhotoSpec;
-  dims: ResolvedPhotoDimensions;
   framing: PassportFramingState;
   lighting: PassportLightingState;
   mode: 'single' | 'sheet';
@@ -165,9 +162,6 @@ function onSheetFormatChange(value: string): void {
           {{ preset.label }}
         </option>
       </select>
-      <p class="font-mono text-[11px] tabular-nums text-ink-muted">
-        {{ dims.widthPx }}×{{ dims.heightPx }} px · 300 DPI
-      </p>
     </div>
 
     <div

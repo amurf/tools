@@ -9,6 +9,7 @@ const {
   downloadUrl = '',
   downloadName = '',
   downloadLabel = 'Download',
+  downloadVariant = 'primary',
   shareFile = null,
   clearLabel = 'Clear',
   showClear = true,
@@ -19,6 +20,7 @@ const {
   downloadUrl?: string;
   downloadName?: string;
   downloadLabel?: string;
+  downloadVariant?: 'primary' | 'outline';
   shareFile?: File | null;
   clearLabel?: string;
   showClear?: boolean;
@@ -94,8 +96,17 @@ onBeforeUnmount(() => {
       :download="downloadName"
       :aria-disabled="disabled ? 'true' : undefined"
       :tabindex="disabled ? -1 : undefined"
-      class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-transparent bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-ink md:min-h-8"
-      :class="disabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-accent-hover'"
+      class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-3.5 py-1.5 text-xs font-medium md:min-h-8"
+      :class="[
+        downloadVariant === 'outline'
+          ? 'border-border bg-surface text-ink'
+          : 'border-transparent bg-accent text-accent-ink',
+        disabled
+          ? 'cursor-not-allowed opacity-50'
+          : downloadVariant === 'outline'
+            ? 'hover:border-border-strong hover:bg-surface-subtle'
+            : 'hover:bg-accent-hover',
+      ]"
       @click="disabled ? $event.preventDefault() : emit('downloaded')"
     >
       {{ downloadLabel }}

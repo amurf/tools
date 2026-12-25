@@ -111,4 +111,23 @@ describe('FileDropzone', () => {
     expect(view.emitted().files).toHaveLength(1);
     expect(view.emitted().files?.[0]).toEqual([[file]]);
   });
+
+  it('supports custom or empty footnote so tools never duplicate the local-privacy cue', async () => {
+    const view = render(FileDropzone, {
+      props: { title: 'Drop image' },
+    });
+    expect(screen.getByText('Stays on your device · Zero uploads')).toBeTruthy();
+
+    await view.rerender({
+      title: 'Drop image',
+      footnote: 'Stays on your device · Zero uploads · Zero EXIF',
+    });
+    expect(screen.getByText('Stays on your device · Zero uploads · Zero EXIF')).toBeTruthy();
+
+    await view.rerender({
+      title: 'Drop image',
+      footnote: '',
+    });
+    expect(screen.queryByText(/Stays on your device/i)).toBeNull();
+  });
 });

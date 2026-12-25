@@ -12,6 +12,7 @@ const {
   compact = false,
   disabled = false,
   buttonLabel = 'Choose file',
+  footnote = 'Stays on your device · Zero uploads',
 } = defineProps<{
   title?: string;
   description?: string;
@@ -22,6 +23,7 @@ const {
   compact?: boolean;
   disabled?: boolean;
   buttonLabel?: string;
+  footnote?: string;
 }>();
 
 const emit = defineEmits<{
@@ -225,8 +227,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <p v-if="!compact" class="mt-3 text-center text-[11px] text-ink-muted">
-      Stays on your device · Zero uploads
+    <p v-if="!compact && footnote" class="mt-3 text-center text-[11px] text-ink-muted">
+      {{ footnote }}
     </p>
 
     <!-- Full-window drag-over veil -->

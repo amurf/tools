@@ -44,11 +44,9 @@ function handleInputFiles(event: Event): void {
 <template>
   <section aria-label="Scanned pages" class="rounded-lg border border-border bg-surface p-3">
     <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5">
         <span class="text-xs font-medium text-ink">Pages</span>
-        <span class="font-mono text-[11px] tabular-nums text-ink-muted">
-          {{ pages.length }} {{ pages.length === 1 ? 'page' : 'pages' }}
-        </span>
+        <span class="font-mono text-[11px] tabular-nums text-ink-muted">({{ pages.length }})</span>
       </div>
 
       <div class="flex items-center gap-1.5">

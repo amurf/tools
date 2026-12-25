@@ -194,7 +194,7 @@ function handleFormatSelect(next: string): void {
 
   <div class="py-2.5">
     <FileDropzone
-      title="Replace image"
+      title="Try another image"
       accept="image/jpeg,image/png,image/webp"
       compact
       button-label="Replace image"
