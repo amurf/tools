@@ -38,22 +38,62 @@ describe('GifWorkbench', () => {
     expect(screen.getByRole('radio', { name: 'Animated GIF' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'Frame Grab' })).toBeTruthy();
 
+    // Source/output preview switcher is hidden until a result exists
+    expect(screen.queryByRole('radiogroup', { name: 'Preview view' })).toBeNull();
+
+    // Inspector SegmentedControl bars span full width (no compact inline-flex)
+    for (const label of ['Target GIF width in pixels', 'GIF frame rate']) {
+      const group = screen.getByRole('radiogroup', { name: label });
+      expect(group.className).toContain('grid');
+      expect(group.className).not.toContain('inline-flex');
+    }
+
+    // Shortcuts popover uses canonical ⌘/Ctrl + S notation
+    await user.click(screen.getByRole('button', { name: /keyboard shortcuts/i }));
+    expect(screen.getByText('⌘/Ctrl + S')).toBeTruthy();
+    await user.keyboard('{Escape}');
+
     // Progressive disclosure: Advanced controls start collapsed
     const advancedToggle = screen.getByRole('button', { name: /Advanced/i });
     expect(advancedToggle.getAttribute('aria-expanded')).toBe('false');
     await user.click(advancedToggle);
     expect(advancedToggle.getAttribute('aria-expanded')).toBe('true');
+    for (const label of ['GIF color palette size', 'GIF playback speed']) {
+      const group = screen.getByRole('radiogroup', { name: label });
+      expect(group.className).toContain('grid');
+      expect(group.className).not.toContain('inline-flex');
+    }
     expect(screen.getByRole('radio', { name: '128' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: '2×' })).toBeTruthy();
 
-    // Switch to Frame Grab mode
+    // Switch to Frame Grab (Current frame) mode — trim & loop controls are hidden
     await user.click(screen.getByRole('radio', { name: 'Frame Grab' }));
     expect(screen.getByRole('button', { name: /Grab Frame \(\.png\)/i })).toBeTruthy();
+    for (const label of ['Still frame capture mode', 'Still frame image format']) {
+      const group = screen.getByRole('radiogroup', { name: label });
+      expect(group.className).toContain('grid');
+      expect(group.className).not.toContain('inline-flex');
+    }
+    expect(screen.queryByLabelText('Trim start')).toBeNull();
+    expect(screen.queryByLabelText('Trim end')).toBeNull();
+    expect(screen.queryByText(/Clip duration/i)).toBeNull();
+    expect(screen.queryByRole('switch', { name: /Loop trimmed range/i })).toBeNull();
+
+    // Switch to Multi-frame — trim & loop controls reappear and multi-frame bar spans full width
     await user.click(screen.getByRole('radio', { name: 'Multi-frame' }));
     expect(screen.getByRole('button', { name: /Extract \d+ Frames \(\.zip\)/i })).toBeTruthy();
+    const multiGroup = screen.getByRole('radiogroup', {
+      name: 'Number of still frames to extract',
+    });
+    expect(multiGroup.className).toContain('grid');
+    expect(multiGroup.className).not.toContain('inline-flex');
+    expect(screen.getByLabelText('Trim start')).toBeTruthy();
+    expect(screen.getByLabelText('Trim end')).toBeTruthy();
+    expect(screen.getByText(/Clip duration/i)).toBeTruthy();
+    expect(screen.getByRole('switch', { name: /Loop trimmed range/i })).toBeTruthy();
 
-    // Wipe revokes ObjectURL and returns to Stage 1
-    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    // Reset revokes ObjectURL and returns to Stage 1
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(createSpy).toHaveBeenCalledTimes(1);
     expect(revokeSpy).toHaveBeenCalledWith('blob:mock-video-1');
     expect(screen.getByText(/Drop a video clip here/i)).toBeTruthy();
@@ -185,5 +225,109 @@ describe('GifWorkbench', () => {
     expect(screen.getByLabelText('Source video preview')).toBe(video);
     expect(video.closest('.hidden')).not.toBeNull();
     expect(mountedSpy).not.toHaveBeenCalledWith(null);
+  });
+
+  it('omits noisy toasts when Set In or Set Out is clicked', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-trim-toast');
+
+    render(GifWorkbench, {
+      props: {
+        loadMetadata: async () => ({ duration: 8.0, width: 1280, height: 720 }),
+      },
+    });
+
+    const fileInput = screen.getByLabelText('Choose video', { exact: true });
+    await user.upload(
+      fileInput,
+      new File([new Uint8Array([0, 0, 0, 24])], 'clip.mp4', { type: 'video/mp4' }),
+    );
+    await screen.findByText(/1280×720/);
+
+    await user.click(screen.getByRole('button', { name: /Set In/i }));
+    await user.click(screen.getByRole('button', { name: /Set Out/i }));
+
+    expect(screen.queryByText(/Trim start set/i)).toBeNull();
+    expect(screen.queryByText(/Trim end set/i)).toBeNull();
+  });
+
+  it('renders 4-column desktop multi-frame grid with hover-reveal mobile-safe Save buttons and hides switcher when no result exists', async () => {
+    const user = userEvent.setup();
+    const downloadSpy = vi.fn();
+
+    const emptyView = render(GifStage, {
+      props: {
+        videoUrl: 'blob:video-empty',
+        duration: 5,
+        currentTime: 0,
+        isPlaying: false,
+        mode: 'gif',
+        frameScope: 'single',
+        trimStart: 0,
+        trimEnd: 5,
+        loopPreview: true,
+      },
+    });
+
+    expect(screen.queryByRole('radiogroup', { name: 'Preview view' })).toBeNull();
+    // SuiteSlider uses min-h-11 mobile target
+    expect(screen.getByLabelText('Playhead').className).toContain('min-h-11');
+    expect(screen.getByLabelText('Trim start').className).toContain('min-h-11');
+    expect(screen.getByLabelText('Trim end').className).toContain('min-h-11');
+    emptyView.unmount();
+
+    render(GifStage, {
+      props: {
+        videoUrl: 'blob:video-multi',
+        duration: 5,
+        currentTime: 1,
+        isPlaying: false,
+        mode: 'frame',
+        frameScope: 'multi',
+        trimStart: 0,
+        trimEnd: 5,
+        loopPreview: true,
+        stillOutputs: [
+          {
+            url: 'blob:f1',
+            filename: 'f1.png',
+            bytes: 1024,
+            width: 320,
+            height: 180,
+            timestampSeconds: 0,
+            mime: 'image/png',
+          },
+          {
+            url: 'blob:f2',
+            filename: 'f2.png',
+            bytes: 2048,
+            width: 320,
+            height: 180,
+            timestampSeconds: 2.5,
+            mime: 'image/png',
+          },
+        ],
+        onDownloadStill: downloadSpy,
+      },
+    });
+
+    await user.click(screen.getByRole('radio', { name: 'Captured (2)' }));
+    const list = screen.getByRole('list');
+    expect(list.className).toContain('lg:grid-cols-4');
+
+    const saveButtons = screen.getAllByRole('button', { name: 'Save' });
+    expect(saveButtons).toHaveLength(2);
+    const firstSave = saveButtons[0];
+    expect(firstSave).toBeTruthy();
+    expect(firstSave?.className).toContain('min-h-11');
+    expect(firstSave?.className).toContain('md:opacity-0');
+    expect(firstSave?.className).toContain('md:group-hover:opacity-100');
+    expect(firstSave?.className).toContain('md:group-focus-within:opacity-100');
+
+    if (firstSave) {
+      await user.click(firstSave);
+    }
+    expect(downloadSpy).toHaveBeenCalledTimes(1);
   });
 });

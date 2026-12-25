@@ -3,6 +3,7 @@ import {
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
+  getToolById,
   toExactArrayBuffer,
   triggerBrowserDownload,
   type DiagnosticsInput,
@@ -84,6 +85,7 @@ export function useGifWorkbench(
   loadMetadata: VideoMetadataLoader = loadVideoMetadata,
   stageRef: ShallowRef<GifStageHandle | null> = shallowRef<GifStageHandle | null>(null),
 ) {
+  const tool = getToolById('gif');
   const session = useToolSession();
   const device = detectDeviceProfile();
   const gifRunner = session.manageWorker(createGifEncoderRunner());
@@ -132,6 +134,7 @@ export function useGifWorkbench(
   let lastFramesZipUrl = '';
 
   const hasVideo = computed(() => videoFile.value !== null && videoMeta.value !== null);
+  const usesTrimRange = computed(() => mode.value === 'gif' || frameScope.value === 'multi');
 
   const outputDims = computed(() => {
     if (!videoMeta.value) return { width: targetWidth.value, height: targetWidth.value };
@@ -368,7 +371,12 @@ export function useGifWorkbench(
     const video = videoElementRef.value;
     if (!video || !isPlaying.value) return;
 
-    if (loopPreview.value && trimEnd.value > trimStart.value && timeSeconds >= trimEnd.value) {
+    if (
+      usesTrimRange.value &&
+      loopPreview.value &&
+      trimEnd.value > trimStart.value &&
+      timeSeconds >= trimEnd.value
+    ) {
       video.currentTime = trimStart.value;
     }
   }
@@ -378,6 +386,7 @@ export function useGifWorkbench(
     if (!video || busy.value) return;
     if (video.paused) {
       if (
+        usesTrimRange.value &&
         loopPreview.value &&
         trimEnd.value > trimStart.value &&
         (video.currentTime < trimStart.value || video.currentTime >= trimEnd.value)
@@ -428,12 +437,10 @@ export function useGifWorkbench(
 
   function setInAtCurrent(): void {
     updateTrimStart(currentTime.value);
-    showToast(`Trim start set to ${formatTimestamp(trimStart.value)}`);
   }
 
   function setOutAtCurrent(): void {
     updateTrimEnd(currentTime.value);
-    showToast(`Trim end set to ${formatTimestamp(trimEnd.value)}`);
   }
 
   async function prepareExtractionVideo(signal: AbortSignal): Promise<HTMLVideoElement> {
@@ -741,7 +748,7 @@ export function useGifWorkbench(
 
   function handleWipe(): void {
     cleanupAllState();
-    showToast('Wiped video and cleared memory');
+    showToast('Reset workspace and cleared memory');
   }
 
   const shortcuts = computed<readonly ShortcutDefinition[]>(() => [
@@ -760,7 +767,7 @@ export function useGifWorkbench(
       label: 'Set Trim In',
       match: (e) => e.key.toLowerCase() === 'i' && !e.metaKey && !e.ctrlKey && !e.altKey,
       handler: () => {
-        if (hasVideo.value && mode.value === 'gif') setInAtCurrent();
+        if (hasVideo.value && usesTrimRange.value) setInAtCurrent();
       },
     },
     {
@@ -769,7 +776,7 @@ export function useGifWorkbench(
       label: 'Set Trim Out',
       match: (e) => e.key.toLowerCase() === 'o' && !e.metaKey && !e.ctrlKey && !e.altKey,
       handler: () => {
-        if (hasVideo.value && mode.value === 'gif') setOutAtCurrent();
+        if (hasVideo.value && usesTrimRange.value) setOutAtCurrent();
       },
     },
     {
@@ -805,7 +812,7 @@ export function useGifWorkbench(
     },
     {
       id: 'export',
-      keys: '⌘S',
+      keys: '⌘/Ctrl + S',
       label: 'Export GIF or frame',
       allowInInput: true,
       match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
@@ -853,6 +860,7 @@ export function useGifWorkbench(
   useKeyboardShortcuts(() => shortcuts.value);
 
   return {
+    tool,
     modeOptions: GIF_MODE_OPTIONS,
     shortcuts,
     videoUrl,
