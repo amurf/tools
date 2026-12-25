@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, useId, watch } from 'vue';
-import { SuiteButton, SuiteInput } from '@suite/ui';
+import { SuiteButton, SuiteInput, SuiteTextarea } from '@suite/ui';
 import ResumeCredentialsSection from './ResumeCredentialsSection.vue';
 import ResumeExperienceSection from './ResumeExperienceSection.vue';
 import ResumeOptionalSections from './ResumeOptionalSections.vue';
@@ -26,7 +26,6 @@ const emit = defineEmits<{
 }>();
 
 const idPrefix = useId();
-const fullNameInputRef = ref<InstanceType<typeof SuiteInput> | null>(null);
 const optionalOpen = ref<Record<'projects' | 'certifications', boolean>>({
   projects: doc.projects.length > 0,
   certifications: doc.certifications.length > 0,
@@ -49,12 +48,6 @@ watch(
     }
   },
 );
-
-function focusFullName(): void {
-  fullNameInputRef.value?.focus();
-}
-
-defineExpose({ focusFullName });
 
 function updateBasics(patch: Partial<ResumeDocument['basics']>): void {
   emit('update', {
@@ -90,16 +83,6 @@ function moveSection(index: number, delta: -1 | 1): void {
   emit('update', { ...doc, sectionOrder: copy });
 }
 
-function toggleSectionVisibility(key: ResumeSectionKey): void {
-  emit('update', {
-    ...doc,
-    sectionVisibility: {
-      ...doc.sectionVisibility,
-      [key]: !doc.sectionVisibility[key],
-    },
-  });
-}
-
 function isSectionExpanded(key: ResumeSectionKey): boolean {
   if (key === 'projects') {
     return optionalOpen.value.projects;
@@ -117,10 +100,8 @@ function toggleOptionalSection(key: 'projects' | 'certifications'): void {
   };
 }
 
-function onSummaryInput(event: Event): void {
-  if (event.target instanceof HTMLTextAreaElement) {
-    emit('update', { ...doc, summary: event.target.value });
-  }
+function updateSummary(value: string): void {
+  emit('update', { ...doc, summary: value });
 }
 
 function updateExperience(next: ResumeExperienceItem[]): void {
@@ -164,7 +145,6 @@ function updateCertifications(next: ResumeCertificationItem[]): void {
 
       <div class="grid gap-2.5 sm:grid-cols-2">
         <SuiteInput
-          ref="fullNameInputRef"
           :model-value="doc.basics.fullName"
           label="Full name"
           placeholder="Jordan Ellis"
@@ -245,6 +225,12 @@ function updateCertifications(next: ResumeCertificationItem[]): void {
           <h2 :id="`${idPrefix}-sec-${sectionKey}`" class="text-xs font-medium text-ink">
             {{ RESUME_SECTION_LABELS[sectionKey] }}
           </h2>
+          <span
+            v-if="!doc.sectionVisibility[sectionKey]"
+            class="font-mono text-[11px] text-ink-muted"
+          >
+            Hidden
+          </span>
           <button
             v-if="sectionKey === 'projects' || sectionKey === 'certifications'"
             type="button"
@@ -275,36 +261,17 @@ function updateCertifications(next: ResumeCertificationItem[]): void {
           >
             ↓
           </SuiteButton>
-          <SuiteButton
-            variant="outline"
-            compact
-            :aria-label="
-              doc.sectionVisibility[sectionKey]
-                ? `Hide ${RESUME_SECTION_LABELS[sectionKey]}`
-                : `Show ${RESUME_SECTION_LABELS[sectionKey]}`
-            "
-            @click="toggleSectionVisibility(sectionKey)"
-          >
-            {{ doc.sectionVisibility[sectionKey] ? 'Shown' : 'Hidden' }}
-          </SuiteButton>
         </div>
       </div>
 
       <!-- SUMMARY -->
       <div v-if="sectionKey === 'summary' && doc.sectionVisibility.summary" class="mt-3">
-        <label
-          :for="`${idPrefix}-summary`"
-          class="mb-1 block text-xs font-medium text-ink-secondary"
-        >
-          Summary text
-        </label>
-        <textarea
-          :id="`${idPrefix}-summary`"
-          :value="doc.summary"
-          rows="3"
+        <SuiteTextarea
+          :model-value="doc.summary"
+          label="Summary text"
+          :rows="3"
           placeholder="Concise 2–3 sentence summary of your impact, domain focus, and core strengths…"
-          class="w-full rounded-md border border-border bg-surface px-3 py-2 text-xs leading-relaxed text-ink outline-none focus:border-border-strong"
-          @input="onSummaryInput"
+          @update:model-value="updateSummary"
         />
       </div>
 

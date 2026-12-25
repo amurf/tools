@@ -18,35 +18,61 @@ function getInputValue(label: string): string {
 }
 
 describe('ResumeWorkbench UI', () => {
-  it('opens onto structured editor + live preview with Load sample, live editing, and 1-click Wipe', async () => {
+  it('opens onto structured editor + live preview with header import, blank-state Load sample, live editing, and 1-click Reset', async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Resume / CV Builder' })).toBeTruthy();
+    const header = screen.getByRole('banner');
+    expect(
+      within(header).getByRole('heading', { level: 1, name: 'Resume / CV Builder' }),
+    ).toBeTruthy();
+    expect(within(header).getByLabelText('Import .resume.json', { exact: true })).toBeTruthy();
+    expect(within(header).getByRole('radiogroup', { name: 'Workspace view' })).toBeTruthy();
     expect(screen.getByText(/Stays on your device/i)).toBeTruthy();
 
-    // Load sample in 1 click
+    // Redundant Start blank button and duplicate card-header Shown/Hidden buttons are gone
+    expect(screen.queryByRole('button', { name: 'Start blank' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Shown' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Hidden' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
+
+    // Load sample appears in blank state, populates editor, and disappears once content exists
     await user.click(screen.getByRole('button', { name: 'Load sample' }));
+    expect(screen.queryByRole('button', { name: 'Load sample' })).toBeNull();
+
     const nameInput = screen.getByLabelText<HTMLInputElement>('Full name');
     expect(nameInput.value).toBe('Jordan Ellis');
 
-    // Live preview reflects sample content
+    // Success toast uses success tone
+    const loadToast = screen.getByRole('status');
+    expect(loadToast.textContent).toMatch(/Sample resume loaded/i);
+    expect(loadToast.querySelector('.bg-success')).toBeTruthy();
+
+    // Live preview reflects sample content on bg-paper white sheet
     const preview = screen.getByRole('region', { name: 'Live resume preview' });
     expect(within(preview).getByText('Jordan Ellis')).toBeTruthy();
     expect(within(preview).getByText('Cascadia Cloud Systems')).toBeTruthy();
+    const pageSheet = within(preview).getByRole('article', { name: /Resume page 1/i });
+    expect(pageSheet.className).toContain('bg-paper');
+    expect(pageSheet.className).toContain('aspect-[8.5/11]');
 
     // Edit full name live
     await user.clear(nameInput);
     await user.type(nameInput, 'Casey Rivera');
     expect(within(preview).getByText('Casey Rivera')).toBeTruthy();
 
-    // 1-click Wipe clears all personal fields
-    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    // 1-click Reset clears all personal fields, restores blank-state Load sample, and uses neutral toast tone
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(getInputValue('Full name')).toBe('');
     expect(within(preview).queryByText('Casey Rivera')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load sample' })).toBeTruthy();
+
+    const resetToast = screen.getByRole('status');
+    expect(resetToast.textContent).toMatch(/reset/i);
+    expect(resetToast.querySelector('.bg-success')).toBeNull();
   });
 
-  it('switches templates, page sizes, spacing density, and warns calmly on non-Latin glyphs', async () => {
+  it('switches templates, page sizes, spacing density, uses mobile-safe inputs, and warns calmly on non-Latin glyphs', async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
@@ -59,9 +85,19 @@ describe('ResumeWorkbench UI', () => {
     await user.click(within(spacingGroup).getByRole('radio', { name: 'Compact' }));
 
     expect(screen.getByText(/Minimal · A4/i)).toBeTruthy();
+    const preview = screen.getByRole('region', { name: 'Live resume preview' });
+    const pageSheet = within(preview).getByRole('article', { name: /Resume page 1/i });
+    expect(pageSheet.className).toContain('aspect-[210/297]');
+
+    // Summary textarea and Experience/Project bullet inputs use mobile-safe typography (>= 14px / text-sm)
+    const summaryInput = screen.getByLabelText('Summary text');
+    expect(summaryInput.className).toContain('text-sm');
+    const expBullet = screen.getByLabelText('Experience 1 bullet 1');
+    expect(expBullet.className).toContain('text-sm');
+    const projBullet = screen.getByLabelText('Project 1 bullet 1');
+    expect(projBullet.className).toContain('text-sm');
 
     // Enter non-Latin characters -> calm inline WinAnsi glyph warning appears
-    const summaryInput = screen.getByLabelText('Summary text');
     await user.type(summaryInput, ' 東京 office');
     expect(screen.getByText(/standard PDF-14 fonts/i)).toBeTruthy();
   });
