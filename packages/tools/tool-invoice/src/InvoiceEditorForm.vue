@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
-import { SegmentedControl, SuiteButton, SuiteInput, type SegmentedOption } from '@suite/ui';
+import {
+  SegmentedControl,
+  SuiteButton,
+  SuiteInput,
+  SuiteTextarea,
+  type SegmentedOption,
+} from '@suite/ui';
 import { formatCents, type InvoiceTotals } from './invoice-math.ts';
 import type { InvoiceDraft, InvoiceLineItem, InvoiceMode } from './invoice-schema.ts';
 
@@ -30,10 +36,6 @@ const emit = defineEmits<{
 
 const idPrefix = useId();
 const logoInputId = `${idPrefix}-logo`;
-const fromAddressId = `${idPrefix}-from-addr`;
-const toAddressId = `${idPrefix}-to-addr`;
-const paymentId = `${idPrefix}-payment`;
-const notesId = `${idPrefix}-notes`;
 
 const modeOptions: readonly SegmentedOption[] = [
   { value: 'invoice', label: 'Invoice' },
@@ -80,12 +82,6 @@ function updateLineItem<K extends keyof InvoiceLineItem>(
     idx === index ? { ...item, [key]: value } : item,
   );
   emit('update:draft', { ...draft, lineItems: nextItems });
-}
-
-function onTextareaInput(event: Event, apply: (value: string) => void): void {
-  if (event.target instanceof HTMLTextAreaElement) {
-    apply(event.target.value);
-  }
 }
 
 function onLineInput(
@@ -225,20 +221,14 @@ function onLogoChange(event: Event): void {
             @update:model-value="(val) => updateFrom('email', val)"
           />
         </div>
-        <div class="space-y-1.5">
-          <label :for="fromAddressId" class="block text-xs font-medium text-ink">
-            Sender address
-          </label>
-          <textarea
-            :id="fromAddressId"
-            :value="draft.from.address"
-            rows="2"
-            placeholder="Street, city, postal code"
-            :disabled
-            class="min-h-16 w-full rounded-md border border-border bg-canvas px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-border-strong disabled:opacity-50 md:text-xs"
-            @input="(e) => onTextareaInput(e, (val) => updateFrom('address', val))"
-          />
-        </div>
+        <SuiteTextarea
+          :model-value="draft.from.address"
+          label="Sender address"
+          :rows="2"
+          placeholder="Street, city, postal code"
+          :disabled
+          @update:model-value="(val) => updateFrom('address', val)"
+        />
       </section>
 
       <section class="space-y-3 rounded-lg border border-border bg-surface p-4">
@@ -258,20 +248,14 @@ function onLogoChange(event: Event): void {
           :disabled
           @update:model-value="(val) => updateBillTo('reference', val)"
         />
-        <div class="space-y-1.5">
-          <label :for="toAddressId" class="block text-xs font-medium text-ink">
-            Client address
-          </label>
-          <textarea
-            :id="toAddressId"
-            :value="draft.billTo.address"
-            rows="3"
-            placeholder="Client street, city, postal code"
-            :disabled
-            class="min-h-20 w-full rounded-md border border-border bg-canvas px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-border-strong disabled:opacity-50 md:text-xs"
-            @input="(e) => onTextareaInput(e, (val) => updateBillTo('address', val))"
-          />
-        </div>
+        <SuiteTextarea
+          :model-value="draft.billTo.address"
+          label="Client address"
+          :rows="3"
+          placeholder="Client street, city, postal code"
+          :disabled
+          @update:model-value="(val) => updateBillTo('address', val)"
+        />
       </section>
     </div>
 
@@ -301,7 +285,7 @@ function onLogoChange(event: Event): void {
                 :for="`${idPrefix}-desc-${item.id}`"
                 class="mb-1 block text-[11px] font-medium text-ink-secondary"
               >
-                Line item description
+                Description
               </label>
               <input
                 :id="`${idPrefix}-desc-${item.id}`"
@@ -320,7 +304,7 @@ function onLogoChange(event: Event): void {
                   :for="`${idPrefix}-qty-${item.id}`"
                   class="mb-1 block text-[11px] font-medium text-ink-secondary"
                 >
-                  Line item quantity
+                  Qty
                 </label>
                 <input
                   :id="`${idPrefix}-qty-${item.id}`"
@@ -339,7 +323,7 @@ function onLogoChange(event: Event): void {
                   :for="`${idPrefix}-price-${item.id}`"
                   class="mb-1 block text-[11px] font-medium text-ink-secondary"
                 >
-                  Line item unit price
+                  Unit price
                 </label>
                 <input
                   :id="`${idPrefix}-price-${item.id}`"
@@ -358,7 +342,7 @@ function onLogoChange(event: Event): void {
                   :for="`${idPrefix}-tax-${item.id}`"
                   class="mb-1 block text-[11px] font-medium text-ink-secondary"
                 >
-                  Line item tax %
+                  Tax %
                 </label>
                 <input
                   :id="`${idPrefix}-tax-${item.id}`"
@@ -426,29 +410,26 @@ function onLogoChange(event: Event): void {
 
     <!-- Payment Details & Notes -->
     <div class="grid gap-4 sm:grid-cols-2">
-      <section class="space-y-1.5 rounded-lg border border-border bg-surface p-4">
-        <label :for="paymentId" class="block text-xs font-medium text-ink">Payment details</label>
-        <textarea
-          :id="paymentId"
-          :value="draft.paymentDetails"
-          rows="3"
+      <section class="rounded-lg border border-border bg-surface p-4">
+        <SuiteTextarea
+          :model-value="draft.paymentDetails"
+          label="Payment details"
+          :rows="3"
+          monospace
           placeholder="Bank name, BSB / Account, IBAN / BIC, or ACH routing"
           :disabled
-          class="min-h-20 w-full rounded-md border border-border bg-canvas px-3 py-2 font-mono text-sm text-ink placeholder:text-ink-muted focus:border-border-strong disabled:opacity-50 md:text-xs"
-          @input="(e) => onTextareaInput(e, (val) => updateField('paymentDetails', val))"
+          @update:model-value="(val) => updateField('paymentDetails', val)"
         />
       </section>
 
-      <section class="space-y-1.5 rounded-lg border border-border bg-surface p-4">
-        <label :for="notesId" class="block text-xs font-medium text-ink">Notes</label>
-        <textarea
-          :id="notesId"
-          :value="draft.notes"
-          rows="3"
+      <section class="rounded-lg border border-border bg-surface p-4">
+        <SuiteTextarea
+          :model-value="draft.notes"
+          label="Notes"
+          :rows="3"
           placeholder="Thank you for your business."
           :disabled
-          class="min-h-20 w-full rounded-md border border-border bg-canvas px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-border-strong disabled:opacity-50 md:text-xs"
-          @input="(e) => onTextareaInput(e, (val) => updateField('notes', val))"
+          @update:model-value="(val) => updateField('notes', val)"
         />
       </section>
     </div>

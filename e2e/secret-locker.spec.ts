@@ -35,6 +35,7 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
 
     const encryptedOutput = page.getByLabel('Encrypted secret output');
     await expect(encryptedOutput).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('AES-256-GCM')).toHaveCount(0);
     const shareUrl = (await encryptedOutput.textContent())?.trim() ?? '';
     expect(shareUrl).toContain('/lock#');
 
@@ -139,6 +140,9 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
       buffer: encBuffer,
     });
 
+    // Auto-opening a .enc file hides the Text | File (.enc) format toggle
+    await expect(page.getByRole('radiogroup', { name: 'Secret Locker format' })).toHaveCount(0);
+
     const unlockPassphrase = page.getByLabel('Passphrase', { exact: true });
     await expect(unlockPassphrase).toBeFocused({ timeout: 5000 });
     await unlockPassphrase.fill('vault-file-pass-42');
@@ -150,8 +154,9 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     const restoredBuffer = await readDownloadBuffer(restoredDownload);
     expect(restoredBuffer.equals(originalContent)).toBe(true);
 
-    // Clear / Wipe revokes ObjectURLs and resets file state
+    // Clear / Wipe revokes ObjectURLs, resets file state, and restores the format toggle
     await page.getByRole('button', { name: 'Clear / Wipe' }).click();
+    await expect(page.getByRole('radiogroup', { name: 'Secret Locker format' })).toBeVisible();
     await expect(
       page.getByText(/drop an encrypted \.enc file|drop any local file to encrypt/i),
     ).toBeVisible();

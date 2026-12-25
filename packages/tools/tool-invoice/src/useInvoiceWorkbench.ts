@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -38,7 +38,8 @@ import {
 
 export const INVOICE_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: '⌘/Ctrl + ↵', label: 'Add line item' },
-  { keys: '⌘/Ctrl + S', label: 'Export PDF' },
+  { keys: '⌘/Ctrl + S', label: 'Download PDF' },
+  { keys: '⌘/Ctrl + Shift + S', label: 'Export .invoice.json' },
   { keys: 'Esc', label: 'Close panel / blur field' },
   { keys: '?', label: 'Toggle shortcuts' },
 ];
@@ -79,8 +80,10 @@ export function useInvoiceWorkbench() {
   const mobileInspectorOpen = ref(false);
   const showShortcuts = ref(false);
   const isDraggingJson = ref(false);
+  const customCurrencyOpen = ref(false);
 
   const exporting = ref(false);
+  const guardrailAccepted = ref(false);
   const lastExportedFile = shallowRef<File | null>(null);
   const errorMessage = ref('');
   const errorCode = ref('INVOICE_ERROR');
@@ -109,6 +112,19 @@ export function useInvoiceWorkbench() {
     }),
   );
 
+  const needsGuardrailOverride = computed(
+    () => guardrailResult.value.hasSoftWarning && !guardrailAccepted.value,
+  );
+
+  watch(
+    () => guardrailResult.value.softWarnings.map((warning) => warning.code).join(','),
+    (next, prev) => {
+      if (next !== prev) {
+        guardrailAccepted.value = false;
+      }
+    },
+  );
+
   const headerSummary = computed(() => {
     const modeLabel = INVOICE_MODE_LABELS[draft.value.mode];
     const count = draft.value.lineItems.length;
@@ -121,12 +137,20 @@ export function useInvoiceWorkbench() {
     logoAsset.value ? `${logoAsset.value.width}×${logoAsset.value.height} PNG · EXIF stripped` : '',
   );
 
-  const selectedCurrencyPreset = computed(() => {
-    const match = INVOICE_CURRENCY_PRESETS.find(
-      (preset) => preset.code === draft.value.currencyCode,
-    );
-    return match ? match.code : 'CUSTOM';
-  });
+  const matchedCurrencyPreset = computed(() =>
+    INVOICE_CURRENCY_PRESETS.find(
+      (preset) =>
+        preset.code === draft.value.currencyCode && preset.symbol === draft.value.currencySymbol,
+    ),
+  );
+
+  const isCustomCurrency = computed(
+    () => customCurrencyOpen.value || matchedCurrencyPreset.value === undefined,
+  );
+
+  const selectedCurrencyPreset = computed(() =>
+    isCustomCurrency.value ? 'CUSTOM' : (matchedCurrencyPreset.value?.code ?? 'CUSTOM'),
+  );
 
   function showToast(
     message: string,
@@ -163,8 +187,13 @@ export function useInvoiceWorkbench() {
   function onCurrencyPresetChange(event: Event): void {
     if (!(event.target instanceof HTMLSelectElement)) return;
     const selectedCode = event.target.value;
+    if (selectedCode === 'CUSTOM') {
+      customCurrencyOpen.value = true;
+      return;
+    }
     const preset = INVOICE_CURRENCY_PRESETS.find((entry) => entry.code === selectedCode);
     if (preset) {
+      customCurrencyOpen.value = false;
       updateDraft({
         ...draft.value,
         currencyCode: preset.code,
@@ -221,6 +250,7 @@ export function useInvoiceWorkbench() {
 
   async function handleLogoUpload(file: File): Promise<void> {
     errorMessage.value = '';
+    guardrailAccepted.value = false;
     logoRawBytes.value = file.size;
     try {
       const processed = await processLogoImage(file);
@@ -251,7 +281,7 @@ export function useInvoiceWorkbench() {
   }
 
   async function handleDownloadPdf(): Promise<void> {
-    if (exporting.value) return;
+    if (exporting.value || needsGuardrailOverride.value) return;
     exporting.value = true;
     errorMessage.value = '';
     showDiagnostics.value = false;
@@ -276,7 +306,7 @@ export function useInvoiceWorkbench() {
     }
   }
 
-  function handleSaveTemplate(): void {
+  function handleExportJson(): void {
     errorMessage.value = '';
     const json = serializeInvoiceTemplate(draft.value, {
       includeLineItems: includeItemsInTemplate.value,
@@ -285,7 +315,7 @@ export function useInvoiceWorkbench() {
     const blob = new Blob([json], { type: 'application/json' });
     triggerBlobDownload(blob, filename);
     session.markClean();
-    showToast(`Saved ${filename}`, 'success');
+    showToast(`Exported ${filename}`, 'success');
   }
 
   async function importTemplateFile(file: File): Promise<void> {
@@ -301,6 +331,8 @@ export function useInvoiceWorkbench() {
 
       const hydratedItems =
         parsed.draft.lineItems.length > 0 ? parsed.draft.lineItems : [createEmptyLineItem()];
+      guardrailAccepted.value = false;
+      customCurrencyOpen.value = false;
       draft.value = { ...parsed.draft, lineItems: hydratedItems };
       session.markDirty();
       showToast('Template imported locally', 'success');
@@ -337,16 +369,18 @@ export function useInvoiceWorkbench() {
     }
   }
 
-  function wipeSession(): void {
+  function resetSession(): void {
     clearLogo();
     lastExportUrl = '';
     draft.value = createDefaultInvoiceDraft();
+    guardrailAccepted.value = false;
+    customCurrencyOpen.value = false;
     lastExportedFile.value = null;
     errorMessage.value = '';
     showDiagnostics.value = false;
     session.urls.revokeAll();
     session.markClean();
-    showToast('All invoice fields wiped from memory', 'default');
+    showToast('Invoice fields reset', 'default');
   }
 
   useWindowFileIntake({
@@ -368,11 +402,21 @@ export function useInvoiceWorkbench() {
       handler: () => addLineItem(),
     },
     {
+      id: 'export-json',
+      keys: '⌘/Ctrl + Shift + S',
+      label: 'Export .invoice.json',
+      allowInInput: true,
+      match: (e) => isPrimaryModifier(e) && e.shiftKey && e.key.toLowerCase() === 's',
+      handler: () => {
+        handleExportJson();
+      },
+    },
+    {
       id: 'export-pdf',
       keys: '⌘/Ctrl + S',
-      label: 'Export PDF',
+      label: 'Download PDF',
       allowInInput: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
+      match: (e) => isPrimaryModifier(e) && !e.shiftKey && e.key.toLowerCase() === 's',
       handler: () => {
         void handleDownloadPdf();
       },
@@ -414,6 +458,8 @@ export function useInvoiceWorkbench() {
     showShortcuts,
     isDraggingJson,
     exporting,
+    guardrailAccepted,
+    needsGuardrailOverride,
     lastExportedFile,
     errorMessage,
     errorCode,
@@ -425,6 +471,7 @@ export function useInvoiceWorkbench() {
     guardrailResult,
     headerSummary,
     logoInfo,
+    isCustomCurrency,
     selectedCurrencyPreset,
     updateDraft,
     setPageSize,
@@ -438,9 +485,9 @@ export function useInvoiceWorkbench() {
     clearLogo,
     handleLogoUpload,
     handleDownloadPdf,
-    handleSaveTemplate,
+    handleExportJson,
     onImportInputChange,
     onWorkbenchDrop,
-    wipeSession,
+    resetSession,
   };
 }

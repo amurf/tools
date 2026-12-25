@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/vue';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { serializeInvoiceTemplate, createDefaultInvoiceDraft } from './invoice-schema.ts';
@@ -13,22 +13,25 @@ describe('InvoiceWorkbench component integration', () => {
     const user = userEvent.setup();
     render(InvoiceWorkbench);
 
+    const header = screen.getByRole('banner');
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Invoice & Receipt Generator' }),
+      within(header).getByRole('heading', { level: 1, name: 'Invoice & Receipt Generator' }),
     ).toBeTruthy();
+    expect(within(header).getByLabelText('Import .invoice.json')).toBeTruthy();
+    expect(within(header).getByRole('radiogroup', { name: 'Workspace view' })).toBeTruthy();
     expect(screen.getByText(/Stays on your device/i)).toBeTruthy();
 
     // Switch document mode to Receipt -> shows PAID badge
     await user.click(screen.getByRole('radio', { name: 'Receipt' }));
     expect(screen.getByText('PAID')).toBeTruthy();
 
-    // Fill sender, client, and first line item (0.10 + 0.20 classic float test)
+    // Fill sender, client, and first line item using concise row labels
     await user.type(screen.getByLabelText('Business / sender name'), 'Studio Alpha');
     await user.type(screen.getByLabelText('Client name'), 'Beta Corp');
 
-    const [descInput] = screen.getAllByLabelText('Line item description');
-    const [qtyInput] = screen.getAllByLabelText('Line item quantity');
-    const [priceInput] = screen.getAllByLabelText('Line item unit price');
+    const [descInput] = screen.getAllByLabelText('Description');
+    const [qtyInput] = screen.getAllByLabelText('Qty');
+    const [priceInput] = screen.getAllByLabelText('Unit price');
     if (!descInput || !qtyInput || !priceInput) {
       throw new Error('Expected initial line item inputs');
     }
@@ -39,19 +42,24 @@ describe('InvoiceWorkbench component integration', () => {
 
     // Duplicate row -> 2 rows * $59.97 = $119.94
     await user.click(screen.getByRole('button', { name: 'Duplicate item 1' }));
-    expect(screen.getAllByLabelText('Line item description')).toHaveLength(2);
+    expect(screen.getAllByLabelText('Description')).toHaveLength(2);
     expect(screen.getAllByText('$119.94').length).toBeGreaterThanOrEqual(1);
 
     // Add a new item and remove it
     await user.click(screen.getByRole('button', { name: /add line item/i }));
-    expect(screen.getAllByLabelText('Line item description')).toHaveLength(3);
+    expect(screen.getAllByLabelText('Description')).toHaveLength(3);
     await user.click(screen.getByRole('button', { name: 'Remove item 3' }));
-    expect(screen.getAllByLabelText('Line item description')).toHaveLength(2);
+    expect(screen.getAllByLabelText('Description')).toHaveLength(2);
 
-    // Wipe zeroes fields cleanly
-    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    // Action bar exposes Export .invoice.json and Reset (never Wipe or duplicate Save .invoice.json)
+    expect(screen.getByRole('button', { name: /Export \.invoice\.json/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Save \.invoice\.json/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
+
+    // Reset zeroes fields cleanly
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.getByLabelText<HTMLInputElement>('Business / sender name').value).toBe('');
-    expect(screen.getAllByLabelText('Line item description')).toHaveLength(1);
+    expect(screen.getAllByLabelText('Description')).toHaveLength(1);
   });
 
   it('imports a valid .invoice.json template, rejects malformed JSON cleanly, and warns on non-WinAnsi glyphs', async () => {
@@ -60,7 +68,7 @@ describe('InvoiceWorkbench component integration', () => {
 
     // Reject malformed JSON cleanly
     const badFile = new File(['{bad-json'], 'broken.invoice.json', { type: 'application/json' });
-    await user.upload(screen.getByLabelText('Import .invoice.json template'), badFile);
+    await user.upload(screen.getByLabelText('Import .invoice.json'), badFile);
     expect((await screen.findByRole('alert')).textContent).toMatch(/not valid JSON/i);
 
     // Import valid schemaVersion: 1 template
@@ -77,7 +85,7 @@ describe('InvoiceWorkbench component integration', () => {
       globalTaxRate: '10',
     });
     const goodFile = new File([json], 'monthly.invoice.json', { type: 'application/json' });
-    await user.upload(screen.getByLabelText('Import .invoice.json template'), goodFile);
+    await user.upload(screen.getByLabelText('Import .invoice.json'), goodFile);
 
     await waitFor(() => {
       expect(screen.getByLabelText<HTMLInputElement>('Business / sender name').value).toBe(
@@ -89,5 +97,81 @@ describe('InvoiceWorkbench component integration', () => {
     // Typing non-WinAnsi character displays calm inline glyph warning
     await user.type(screen.getByLabelText('Notes'), ' 東京');
     expect(screen.getByText(/standard PDF fonts/i)).toBeTruthy();
+  });
+
+  it('displays soft guardrail warnings for >100 line items with a working Continue anyway override', async () => {
+    const user = userEvent.setup();
+    render(InvoiceWorkbench);
+
+    const base = createDefaultInvoiceDraft('2026-08-01');
+    const manyItems = Array.from({ length: 101 }, (_, idx) => ({
+      id: `item-${idx}`,
+      description: `Task ${idx + 1}`,
+      quantity: '1',
+      unitPrice: '10.00',
+      taxRate: '',
+    }));
+    const largeJson = serializeInvoiceTemplate({
+      ...base,
+      lineItems: manyItems,
+    });
+    const largeFile = new File([largeJson], 'large.invoice.json', { type: 'application/json' });
+    await user.upload(screen.getByLabelText('Import .invoice.json'), largeFile);
+
+    // Soft guardrail warning appears and gates PDF export until override is accepted
+    expect(await screen.findByText(/Over 100 line items/i)).toBeTruthy();
+    const downloadButton = screen.getByRole('button', { name: /Download PDF/i });
+    expect(downloadButton.hasAttribute('disabled')).toBe(true);
+
+    // Clicking "Continue anyway" dismisses the soft warning and re-enables PDF export
+    await user.click(screen.getByRole('button', { name: 'Continue anyway' }));
+    expect(screen.queryByText(/Over 100 line items/i)).toBeNull();
+    expect(downloadButton.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('hides custom currency inputs unless Custom is selected, uses full-width inspector bars, and renders a WYSIWYG white-paper A4/Letter preview', async () => {
+    const user = userEvent.setup();
+    render(InvoiceWorkbench);
+
+    // Custom currency symbol/ISO fields are hidden when a standard preset is active
+    expect(screen.queryByLabelText('Symbol')).toBeNull();
+    expect(screen.queryByLabelText('ISO code')).toBeNull();
+
+    // Selecting Custom reveals Symbol and ISO code inputs
+    const presetSelect = screen.getByLabelText<HTMLSelectElement>('Currency preset');
+    await user.selectOptions(presetSelect, 'CUSTOM');
+    const symbolInput = screen.getByLabelText<HTMLInputElement>('Symbol');
+    const isoInput = screen.getByLabelText<HTMLInputElement>('ISO code');
+    await user.clear(symbolInput);
+    await user.type(symbolInput, 'CHF ');
+    await user.clear(isoInput);
+    await user.type(isoInput, 'CHF');
+
+    // Selecting a standard preset hides custom currency fields again
+    await user.selectOptions(presetSelect, 'EUR');
+    expect(screen.queryByLabelText('Symbol')).toBeNull();
+    expect(screen.queryByLabelText('ISO code')).toBeNull();
+
+    // Inspector segmented bars span full width (no compact inline-flex)
+    for (const groupName of ['Page size', 'Tax mode', 'Discount type']) {
+      const group = screen.getByRole('radiogroup', { name: groupName });
+      expect(group.className).toContain('w-full');
+      expect(group.className).not.toContain('inline-flex');
+    }
+
+    // Live print preview uses bg-paper and accurate A4/Letter aspect ratios
+    const preview = screen.getByRole('region', { name: 'Live print preview' });
+    const paperSheet = within(preview).getByRole('article', { name: /Invoice preview sheet/i });
+    expect(paperSheet.className).toContain('bg-paper');
+    expect(paperSheet.className).toContain('aspect-[210/297]');
+
+    await user.click(screen.getByRole('radio', { name: 'US Letter' }));
+    expect(paperSheet.className).toContain('aspect-[8.5/11]');
+
+    // Multi-line fields use mobile-safe typography (>= 14px / text-sm on mobile)
+    for (const label of ['Sender address', 'Client address', 'Payment details', 'Notes']) {
+      const textarea = screen.getByLabelText(label);
+      expect(textarea.className).toContain('text-sm');
+    }
   });
 });
