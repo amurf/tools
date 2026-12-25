@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, shallowRef, useId, watch, type ShallowRef } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from 'vue';
 import {
   copyTextToClipboard,
   detectDeviceProfile,
@@ -78,7 +78,6 @@ export function useOcrWorkbench(
 ) {
   const tool = getToolById('ocr');
   const session = useToolSession();
-  const advancedPanelId = useId();
 
   const heavyAssetDescriptors = getOcrHeavyAssetDescriptors();
   const heavyAssetCtrl = useHeavyAssets(heavyAssetDescriptors, {
@@ -129,6 +128,15 @@ export function useOcrWorkbench(
   const errorCode = ref<OcrErrorCode | ''>('');
   const showDiagnostics = ref(false);
   const toastMessage = ref('');
+  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
+
+  function showToast(
+    message: string,
+    tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
+  ): void {
+    toastTone.value = tone;
+    toastMessage.value = message;
+  }
 
   const ocrRunner = session.manageWorker(createOcrRunner());
   let activeAbort: AbortController | null = null;
@@ -566,25 +574,28 @@ export function useOcrWorkbench(
     ocrRunner.cancel();
     processing.value = false;
     processingProgress.value = null;
-    toastMessage.value = 'OCR cancelled.';
+    showToast('OCR cancelled.', 'default');
   }
 
-  function handleTextEdited(event: Event): void {
-    if (!(event.target instanceof HTMLTextAreaElement)) return;
+  function handleTextEdited(nextText: string): void {
     userEditedText.value = true;
-    extractedText.value = event.target.value;
+    extractedText.value = nextText;
     refreshDownloadArtifact(extractedText.value);
     session.markDirty();
   }
 
   function handleCopied(): void {
     session.markClean();
-    toastMessage.value = 'Extracted text copied to clipboard.';
+    showToast('Extracted text copied to clipboard.', 'success');
+  }
+
+  function handleCopyError(): void {
+    showToast('Copy blocked by browser.', 'warning');
   }
 
   function handleDownloaded(): void {
     session.markClean();
-    toastMessage.value = `Downloaded ${downloadName.value}.`;
+    showToast(`Downloaded ${downloadName.value}.`, 'success');
   }
 
   function handleWipe(): void {
@@ -701,6 +712,7 @@ export function useOcrWorkbench(
         if (!extractedText.value) return;
         void copyTextToClipboard(extractedText.value).then((ok) => {
           if (ok) handleCopied();
+          else handleCopyError();
         });
       },
     },
@@ -735,7 +747,6 @@ export function useOcrWorkbench(
   return {
     tool,
     session,
-    advancedPanelId,
     OCR_TOTAL_DISPLAY_BYTES,
     shortcutsList: OCR_SHORTCUTS,
     mobileTabOptions: OCR_MOBILE_TAB_OPTIONS,
@@ -775,6 +786,7 @@ export function useOcrWorkbench(
     errorCode,
     showDiagnostics,
     toastMessage,
+    toastTone,
     hasActiveFile,
     blockedByGuardrail,
     pageSelectionResult,
@@ -796,6 +808,7 @@ export function useOcrWorkbench(
     handleCancel,
     handleTextEdited,
     handleCopied,
+    handleCopyError,
     handleDownloaded,
     handleWipe,
   };
