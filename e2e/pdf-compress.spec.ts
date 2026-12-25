@@ -131,6 +131,10 @@ test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
     // 3. Switch to Balanced mode, verify page 1 preview frame renders, and verify downloaded Balanced PDF
     await page.getByRole('radio', { name: 'Balanced' }).click();
     await expect(downloadLink).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByRole('button', { name: /advanced/i })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
     await expect(page.getByText('Original (p. 1) / Compressed (p. 1)')).toBeVisible();
     const [balancedDownload] = await Promise.all([
       page.waitForEvent('download'),
