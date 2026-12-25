@@ -93,4 +93,28 @@ describe('HeavyAssetCue', () => {
 
     expect(container.textContent.trim()).toBe('');
   });
+
+  it('supports an outline CTA variant for Stage 1 while defaulting to primary for Stage 2', async () => {
+    const view = render(HeavyAssetCue, {
+      props: {
+        assetLabel: 'English OCR model',
+        totalBytes: 4_200_000,
+        state: 'idle',
+      },
+    });
+
+    const downloadBtn = screen.getByRole('button', { name: /download model/i });
+    expect(downloadBtn.className).toContain('bg-accent');
+
+    await view.rerender({
+      assetLabel: 'English OCR model',
+      totalBytes: 4_200_000,
+      state: 'idle',
+      variant: 'outline',
+    });
+
+    expect(downloadBtn.className).toContain('bg-surface');
+    expect(downloadBtn.className).toContain('border-border');
+    expect(downloadBtn.className).not.toContain('bg-accent');
+  });
 });

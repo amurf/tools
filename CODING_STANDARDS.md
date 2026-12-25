@@ -2,10 +2,6 @@
 
 Judgement-call conventions and non-obvious invariants not already enforced by Oxfmt, Oxlint, `vue-tsc`, or `scripts/check-*.mjs`. Mechanical rules live in [vite.config.ts](vite.config.ts), [tsconfig.base.json](tsconfig.base.json), and `scripts/check-*.mjs`.
 
-## Testing
-
-- Query DOM elements by accessible role, label, or text (`getByRole`, `getByLabelText`, `getByText`) in both unit and Playwright tests.
-
 ## Vue 3.5+ & `vite-ssg`
 
 - Keep runtime state SSR-safe: create reactive singletons inside app-scoped factories (`create*State()`) and share them via typed `InjectionKey` + `provide`/`inject` in `apps/web/src/main.ts` rather than module-level mutable refs.
@@ -16,6 +12,7 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 
 - Scope global `window` `paste` and `keydown` listeners to ignore editable targets (`input`, `textarea`, `select`, `contentEditable`).
 - Register ephemeral Web Workers with `session.manageWorker(runner)` and call `session.reset()` on Wipe/Reset (canceling without disposing) while reserving `session.dispose()` / `session.onDispose()` for terminal unmount/route-leave.
+- Guard multi-step async workflows that `await` before calling `WorkerRunner.run()` with a monotonic sequence token (or `AbortSignal`) checked after every `await` so early Cancel never spawns a stale worker.
 - Map caught errors to fixed, actionable user-facing messages before passing them to `DiagnosticsBanner` (keep raw `err.message`, filenames, and user content out of diagnostics).
 - Keep media and Cache Storage lifecycles cross-browser safe: resolve `<video>` metadata on `loadedmetadata` with a timeout, verify WebCodecs `canDecode()` before transcoding, and strip `Content-Encoding` + validate content-type/magic bytes before `cache.put()`.
 

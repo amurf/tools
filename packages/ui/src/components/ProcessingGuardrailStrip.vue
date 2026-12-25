@@ -40,7 +40,7 @@ const emit = defineEmits<{
       <div class="min-w-0 flex-1 space-y-1.5">
         <div class="flex items-center justify-between gap-2 text-xs">
           <span class="font-medium text-ink">{{ statusLabel }}</span>
-          <span v-if="progress !== null" class="font-mono text-ink-secondary">
+          <span v-if="progress !== null" class="font-mono text-ink-secondary tabular-nums">
             {{ Math.round(progress) }}%
           </span>
         </div>

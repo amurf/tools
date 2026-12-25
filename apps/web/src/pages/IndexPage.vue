@@ -71,11 +71,9 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
 import { useId } from 'vue';
 import { RouterLink } from 'vue-router';
 import { SUITE_NAME, SUITE_TAGLINE, groupToolsByCategory } from '@suite/core';
-import { usePwaState } from '../pwa.ts';
 
 const categoryGroups = groupToolsByCategory();
 const headingIdPrefix = useId();
-const { offlineUi } = usePwaState();
 </script>
 
 <template>
@@ -89,7 +87,7 @@ const { offlineUi } = usePwaState();
       </p>
     </header>
 
-    <nav aria-label="Tools" class="space-y-6">
+    <nav aria-label="Tools" class="flex flex-col gap-6">
       <section
         v-for="group in categoryGroups"
         :key="group.category.id"
@@ -103,14 +101,10 @@ const { offlineUi } = usePwaState();
         </h2>
 
         <ul class="grid gap-3 sm:grid-cols-2">
-          <li
-            v-for="tool in group.tools"
-            :key="tool.id"
-            class="group flex flex-col rounded-lg border border-border bg-surface hover:border-border-strong"
-          >
+          <li v-for="tool in group.tools" :key="tool.id" class="flex">
             <RouterLink
               :to="tool.route"
-              class="suite-touch-target flex flex-1 flex-col justify-between gap-4 rounded-lg p-4"
+              class="suite-touch-target group flex flex-1 flex-col justify-between gap-4 rounded-lg border border-border bg-surface p-4 hover:border-border-strong"
             >
               <div class="flex items-center justify-between gap-2">
                 <span
@@ -143,8 +137,6 @@ const { offlineUi } = usePwaState();
                 </p>
               </div>
             </RouterLink>
-
-            <component :is="offlineUi.IndexCardOfflineAction" v-if="offlineUi" :tool />
           </li>
         </ul>
       </section>

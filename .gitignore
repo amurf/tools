@@ -9,6 +9,6 @@ test-results/
 .env
 .env.*
 !.env.example
-apps/web/public/assets/
+apps/web/public/assets
 *.log
 .DS_Store

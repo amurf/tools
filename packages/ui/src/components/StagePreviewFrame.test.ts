@@ -166,4 +166,26 @@ describe('StagePreviewFrame', () => {
     expect(screen.getByText('PNG · 150 DPI')).toBeTruthy();
     expect(screen.queryByText(/Page 1 \/ PNG/)).toBeNull();
   });
+
+  it('applies 44 px mobile touch targets to Split, Hold, and Fit controls and tabular-nums to numeric readouts', () => {
+    render(StagePreviewFrame, {
+      props: {
+        originalUrl: 'blob:orig-1',
+        processedUrl: 'blob:proc-1',
+        compareEnabled: true,
+      },
+    });
+
+    const splitBtn = screen.getByRole('button', { name: 'Split' });
+    const holdBtn = screen.getByRole('button', { name: 'Hold (Space)' });
+    const fitBtn = screen.getByRole('button', { name: 'Fit' });
+    const splitPct = screen.getByText('50%');
+
+    for (const btn of [splitBtn, holdBtn, fitBtn]) {
+      expect(btn.className).toContain('min-h-11');
+      expect(btn.className).toContain('md:min-h-7');
+    }
+    expect(fitBtn.className).toContain('tabular-nums');
+    expect(splitPct.className).toContain('tabular-nums');
+  });
 });

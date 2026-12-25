@@ -25,7 +25,7 @@ onMounted(() => {
 
     <span
       v-if="progress.state === 'ready'"
-      :aria-label="`${entry.name} available offline`"
+      :aria-label="`${entry.name} offline ready`"
       class="inline-flex min-h-11 items-center gap-1 px-1 text-success"
     >
       Offline ready

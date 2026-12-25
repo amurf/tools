@@ -82,7 +82,7 @@ function onInputTargetValue(event: Event): string {
       class="space-y-2.5 rounded-md border border-border bg-surface-subtle/50 p-3"
     >
       <div class="flex items-center justify-between gap-2">
-        <span class="font-mono text-[11px] text-ink-muted">Role {{ idx + 1 }}</span>
+        <span class="font-mono text-[11px] text-ink-muted tabular-nums">Role {{ idx + 1 }}</span>
         <div class="flex items-center gap-1">
           <SuiteButton
             variant="ghost"
@@ -152,7 +152,7 @@ function onInputTargetValue(event: Event): string {
             :value="bullet"
             :aria-label="`Experience ${idx + 1} bullet ${bIdx + 1}`"
             placeholder="Quantified achievement or impact…"
-            class="suite-touch-target min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 text-xs text-ink outline-none focus:border-border-strong md:min-h-8"
+            class="min-h-11 min-w-0 flex-1 rounded-md border border-border bg-canvas px-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-border-strong md:min-h-8 md:text-xs"
             @input="updateExpBullet(item, bIdx, onInputTargetValue($event))"
           />
           <SuiteButton

@@ -33,10 +33,12 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     // Stage 2 active workbench with inspected native resolution
     await expect(page.getByText(/160×120 · \d+\.\d{2}s/)).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel('Source video preview')).toBeVisible();
+    await expect(page.getByRole('radiogroup', { name: 'Preview view' })).toHaveCount(0);
 
-    // Shortcuts popover: `?` opens, `Esc` closes
+    // Shortcuts popover: `?` opens with canonical ⌘/Ctrl + S notation, `Esc` closes
     await page.keyboard.type('?');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toBeVisible();
+    await expect(page.getByText('⌘/Ctrl + S')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
@@ -52,10 +54,13 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     expect(gifBytes.subarray(0, 6).toString('ascii')).toBe('GIF89a');
     expect(gifBytes[gifBytes.length - 1]).toBe(0x3b);
     expect(gifBytes.toString('latin1')).toContain('NETSCAPE2.0');
+    await expect(page.getByRole('radiogroup', { name: 'Preview view' })).toBeVisible();
     await expect(page.getByRole('img', { name: 'Encoded animated GIF preview' })).toBeVisible();
 
-    // Switch to Frame Grab mode and capture a zero-EXIF PNG still frame
+    // Switch to Frame Grab (Current frame) mode — trim/loop controls stay hidden
     await page.getByRole('radio', { name: 'Frame Grab' }).click();
+    await expect(page.getByLabel('Trim start', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: /Loop trimmed range/i })).toHaveCount(0);
     const [pngDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /Grab Frame \(\.png\)/i }).click(),
@@ -69,8 +74,9 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     expect(pngBytes.toString('latin1')).not.toContain('Exif');
     await expect(page.getByRole('img', { name: 'Captured still frame preview' })).toBeVisible();
 
-    // Switch to Multi-frame and extract 3 frames into a ZIP archive
+    // Switch to Multi-frame — trim controls reappear and extract 3 frames into a ZIP archive
     await page.getByRole('radio', { name: 'Multi-frame' }).click();
+    await expect(page.getByLabel('Trim start', { exact: true })).toBeVisible();
     await page.getByRole('radio', { name: '3', exact: true }).click();
     const [zipDownload] = await Promise.all([
       page.waitForEvent('download'),
@@ -82,8 +88,8 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     const zipEntries = zipBytes.toString('latin1').match(/synthetic-clip-frame-\d+\.\d{2}s\.png/g);
     expect(new Set(zipEntries).size).toBe(3);
 
-    // 1-Click Wipe clears state and returns to Stage 1
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // 1-Click Reset clears state and returns to Stage 1
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a video clip here')).toBeVisible();
 
     await assertZeroStorageAndNoInlineScripts(page, record);
@@ -125,7 +131,7 @@ test.describe('Video to GIF & Frames (/gif)', () => {
       page.waitForEvent('download'),
       page.getByRole('button', { name: /Export GIF \(\.gif\)/i }).click(),
     ]);
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a video clip here')).toBeVisible();
 
     // Enter Airplane Mode (offline) and hard-reload /gif from Service Worker Cache Storage

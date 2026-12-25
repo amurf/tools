@@ -103,4 +103,27 @@ describe('InspectorPanel', () => {
     await fireEvent.touchEnd(heading, { changedTouches: [{ clientY: 220 }] });
     expect(view.emitted()['update:mobileOpen']).toEqual([[false]]);
   });
+
+  it('uses clean vertical space-y-4 spacing without divide-y on desktop and mobile slot containers', () => {
+    stubMatchMedia(true);
+    const desktopView = render(InspectorPanel, {
+      props: { title: 'Controls' },
+      slots: { default: '<p>Quality section</p>' },
+    });
+
+    const desktopSlotWrap = screen.getByText('Quality section').parentElement;
+    expect(desktopSlotWrap?.className).toContain('space-y-4');
+    expect(desktopSlotWrap?.className).not.toContain('divide-y');
+    desktopView.unmount();
+
+    stubMatchMedia(false);
+    render(InspectorPanel, {
+      props: { title: 'Controls', mobileOpen: true },
+      slots: { default: '<p>Mobile quality section</p>' },
+    });
+
+    const mobileSlotWrap = screen.getByText('Mobile quality section').parentElement;
+    expect(mobileSlotWrap?.className).toContain('space-y-4');
+    expect(mobileSlotWrap?.className).not.toContain('divide-y');
+  });
 });

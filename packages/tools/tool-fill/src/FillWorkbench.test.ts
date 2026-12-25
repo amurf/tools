@@ -1,7 +1,21 @@
+import type * as CoreNs from '@suite/core';
 import type * as PdfEngineNs from '@suite/engine-pdf';
-import { cleanup, render, screen, waitFor } from '@testing-library/vue';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+
+vi.mock('@suite/core', async () => {
+  const actual = await vi.importActual<typeof CoreNs>('@suite/core');
+  return {
+    ...actual,
+    loadHtmlImage: vi.fn(async () => {
+      const img = document.createElement('img');
+      Object.defineProperty(img, 'naturalWidth', { value: 600, configurable: true });
+      Object.defineProperty(img, 'naturalHeight', { value: 800, configurable: true });
+      return img;
+    }),
+  };
+});
 
 vi.mock('@suite/engine-pdf', async () => {
   const actual = await vi.importActual<typeof PdfEngineNs>('@suite/engine-pdf');
@@ -21,6 +35,7 @@ import { defineComponent } from 'vue';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 async function makeFormPdfFile(options: {
@@ -39,6 +54,10 @@ async function makeFormPdfFile(options: {
     const form = doc.getForm();
     const textField = form.createTextField('applicant_name');
     textField.addToPage(page, { x: 40, y: 680, width: 220, height: 28 });
+
+    const notesField = form.createTextField('notes');
+    notesField.enableMultiline();
+    notesField.addToPage(page, { x: 40, y: 460, width: 220, height: 60 });
 
     const agreeBox = form.createCheckBox('agree_terms');
     agreeBox.addToPage(page, { x: 40, y: 620, width: 18, height: 18 });
@@ -81,12 +100,28 @@ async function makeFormPdfFile(options: {
   return new File([ab], options.name, { type: 'application/pdf' });
 }
 
+function mockCanvasRect(canvas: HTMLElement): void {
+  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 600,
+    bottom: 800,
+    width: 600,
+    height: 800,
+    toJSON: () => ({}),
+  });
+}
+
 describe('FillWorkbench component integration', () => {
-  it('renders Stage 1 intake and reports encrypted PDFs cleanly', async () => {
+  it('renders Stage 1 intake with uppercase PDF format cue and reports encrypted PDFs cleanly', async () => {
     const user = userEvent.setup();
     render(FillWorkbench);
 
     expect(screen.getByText('Drop a PDF form to fill')).toBeTruthy();
+    expect(screen.getByText('PDF')).toBeTruthy();
+    expect(screen.queryByText('.pdf')).toBeNull();
     expect(screen.getByText(/stays on your device/i)).toBeTruthy();
 
     const encrypted = await makeFormPdfFile({ name: 'secret.pdf', encrypted: true });
@@ -96,7 +131,7 @@ describe('FillWorkbench component integration', () => {
     expect(alert.textContent).toMatch(/password-protected or encrypted/i);
   });
 
-  it('reports XFA-only dynamic forms honestly while allowing flat overlay', async () => {
+  it('reports XFA-only dynamic forms honestly and exposes 4 grouped canvas modes without duplicate inspector quick-place buttons', async () => {
     const user = userEvent.setup();
     render(FillWorkbench);
 
@@ -106,10 +141,36 @@ describe('FillWorkbench component integration', () => {
     await waitFor(() => {
       expect(screen.getByText(/dynamic xfa-only form detected/i)).toBeTruthy();
     });
-    expect(screen.getByRole('button', { name: /\+ text box/i })).toBeTruthy();
+
+    // Grouped 4-mode canvas toolbar: Select | Text | Mark | Sign
+    const modeGroup = screen.getByRole('radiogroup', { name: 'Placement tool mode' });
+    const modeRadios = within(modeGroup).getAllByRole('radio');
+    expect(modeRadios.map((el) => el.textContent.trim())).toEqual([
+      'Select',
+      'Text',
+      'Mark',
+      'Sign',
+    ]);
+
+    // Mark sub-tools are hidden until Mark is active
+    expect(screen.queryByRole('group', { name: 'Mark type' })).toBeNull();
+    await user.click(within(modeGroup).getByRole('radio', { name: 'Mark' }));
+    const markSubGroup = screen.getByRole('group', { name: 'Mark type' });
+    expect(within(markSubGroup).getByRole('button', { name: /✓/ })).toBeTruthy();
+    expect(within(markSubGroup).getByRole('button', { name: /✗/ })).toBeTruthy();
+    expect(within(markSubGroup).getByRole('button', { name: /•/ })).toBeTruthy();
+    expect(within(markSubGroup).getByRole('button', { name: 'Date' })).toBeTruthy();
+
+    // No duplicate quick-place buttons in inspector
+    const inspector = screen.getByRole('complementary', { name: /form & annotations/i });
+    expect(within(inspector).queryByRole('button', { name: /\+ text box/i })).toBeNull();
+    expect(within(inspector).queryByRole('button', { name: /\+ today's date/i })).toBeNull();
+    expect(within(inspector).queryByRole('button', { name: /✓ check/i })).toBeNull();
+    expect(within(inspector).queryByRole('button', { name: /✗ cross/i })).toBeNull();
+    expect(within(inspector).queryByRole('button', { name: /• bullet/i })).toBeNull();
   });
 
-  it('edits AcroForm fields, warns on /Sig, adds & undoes flat annotations, and clears values on Wipe', async () => {
+  it('edits AcroForm fields, warns on /Sig, places & undoes annotations via grouped toolbar, and clears values on Reset', async () => {
     const user = userEvent.setup();
     render(FillWorkbench);
 
@@ -120,17 +181,32 @@ describe('FillWorkbench component integration', () => {
     });
     await user.upload(screen.getByLabelText('Choose PDF'), formFile);
 
-    await waitFor(() => {
-      expect(screen.getByText(/w9\.pdf/i)).toBeTruthy();
-    });
+    const pageCanvas = await screen.findByRole('img', { name: /pdf page 1 form canvas/i });
+    expect(pageCanvas.className).toContain('bg-paper');
+    mockCanvasRect(pageCanvas);
+
+    // Header has Undo/Redo shortcut badges
+    const undoBtn = screen.getByRole('button', { name: /undo/i });
+    const redoBtn = screen.getByRole('button', { name: /redo/i });
+    expect(undoBtn.textContent).toContain('⌘Z');
+    expect(redoBtn.textContent).toContain('⇧⌘Z');
 
     // Existing /Sig warning displayed
     expect(screen.getByText(/existing digital signature detected/i)).toBeTruthy();
 
-    // Edit AcroForm text field, checkbox, and dropdown
+    // Inspector segmented bar is full-width (no compact inline-flex)
+    const sectionGroup = screen.getByRole('radiogroup', { name: 'Form inspector sections' });
+    expect(sectionGroup.className).toContain('w-full');
+
+    // Edit AcroForm single-line, multiline (SuiteTextarea), checkbox, and dropdown
     const nameInput = screen.getByLabelText<HTMLInputElement>('applicant_name');
     await user.type(nameInput, 'Samira Patel');
     expect(nameInput.value).toBe('Samira Patel');
+
+    const notesInput = screen.getByLabelText<HTMLTextAreaElement>('notes');
+    expect(notesInput.className).toContain('text-sm');
+    await user.type(notesInput, 'Line 1');
+    expect(notesInput.value).toBe('Line 1');
 
     const agreeSwitch = screen.getByRole('switch', { name: 'agree_terms' });
     await user.click(agreeSwitch);
@@ -140,28 +216,51 @@ describe('FillWorkbench component integration', () => {
     await user.selectOptions(stateSelect, 'NY');
     expect(stateSelect.value).toBe('NY');
 
-    // Switch to Annotate tab, place a flat text box and checkmark
-    await user.click(screen.getByRole('radio', { name: 'Annotate' }));
-    await user.click(screen.getByRole('button', { name: /\+ text box/i }));
-    await user.type(screen.getByLabelText('Annotation text'), 'Flat Note');
-    await user.click(screen.getByRole('button', { name: /✓ check/i }));
+    // Place a flat text box via Text toolbar mode + canvas click
+    const modeGroup = screen.getByRole('radiogroup', { name: 'Placement tool mode' });
+    await user.click(within(modeGroup).getByRole('radio', { name: 'Text' }));
+    await fireEvent.pointerDown(pageCanvas, { clientX: 300, clientY: 200, pointerId: 1 });
+
+    const annotationText = await screen.findByLabelText<HTMLTextAreaElement>('Annotation text');
+    expect(annotationText.className).toContain('text-sm');
+    await user.type(annotationText, 'Flat Note');
+
+    // Place a checkmark via Mark toolbar mode -> ✓ sub-tool + canvas click
+    await user.click(within(modeGroup).getByRole('radio', { name: 'Mark' }));
+    await fireEvent.pointerDown(pageCanvas, { clientX: 360, clientY: 320, pointerId: 1 });
 
     await waitFor(() => {
       expect(screen.getByText(/2 stamps/i)).toBeTruthy();
     });
 
     // Undo / Redo works on annotations
-    await user.click(screen.getByRole('button', { name: /undo/i }));
+    await user.click(undoBtn);
     await waitFor(() => {
       expect(screen.getByText(/1 stamp\b/i)).toBeTruthy();
     });
-    await user.click(screen.getByRole('button', { name: /redo/i }));
+    await user.click(redoBtn);
     await waitFor(() => {
       expect(screen.getByText(/2 stamps/i)).toBeTruthy();
     });
 
-    // Wipe returns cleanly to Stage 1 and clears all entered form values
-    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    // Sign tab aligns visually with /sign (bg-paper canvas, full-width segmented bars, Place before Clear)
+    await user.click(within(sectionGroup).getByRole('radio', { name: 'Sign' }));
+    const drawPad = screen.getByRole('img', { name: 'Signature drawing pad' });
+    expect(drawPad.className).toContain('bg-paper');
+    const placeSigBtn = screen.getByRole('button', { name: 'Place signature' });
+    const clearSigBtn = screen.getByRole('button', { name: 'Clear' });
+    expect(
+      placeSigBtn.compareDocumentPosition(clearSigBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Advanced disclosure toggles form flattening switch
+    await user.click(screen.getByRole('button', { name: /advanced/i }));
+    expect(screen.getByRole('switch', { name: /flatten form fields/i })).toBeTruthy();
+
+    // No redundant Download last export button, and Reset clears everything back to Stage 1
+    expect(screen.queryByText(/download last export/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     await waitFor(() => {
       expect(screen.getByText('Drop a PDF form to fill')).toBeTruthy();
     });
@@ -192,7 +291,8 @@ describe('FillWorkbench component integration', () => {
       throw new Error('Expected workbench composable instance');
     }
 
-    activeWb.handleQuickAddText();
+    activeWb.setToolMode('text');
+    activeWb.handleCanvasPlaceAtPoint({ x: 0.35, y: 0.35 });
     const ann = activeWb.annotations.value[0];
     if (!ann) {
       throw new Error('Expected added text annotation');

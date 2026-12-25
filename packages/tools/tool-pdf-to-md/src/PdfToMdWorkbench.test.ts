@@ -102,5 +102,105 @@ describe('PdfToMdWorkbench', () => {
     await user.click(screen.getByRole('radio', { name: 'Preview' }));
     expect(screen.getByText('Custom Edited Title')).toBeTruthy();
     expect(screen.getByText('Updated paragraph body.')).toBeTruthy();
+
+    // Native outline download link renders via ActionExportBar and clear button is labeled "Reset"
+    expect(screen.getByRole('link', { name: 'Download report.md' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reset' })).toBeTruthy();
+
+    // Advanced options use InspectorDisclosure collapsed by default
+    const advancedBtn = screen.getByRole('button', { name: /advanced/i });
+    expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
+    await user.click(advancedBtn);
+    expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('switch', { name: /yaml frontmatter/i })).toBeTruthy();
+  });
+
+  it('shows honest scanned PDF notice without duplicate Choose another PDF button and resets via Reset', async () => {
+    const user = userEvent.setup();
+
+    inspectMock.mockResolvedValueOnce(1);
+    extractMock.mockResolvedValueOnce({
+      totalPages: 1,
+      isScannedOrEmpty: true,
+      pages: [{ pageNumber: 1, width: 612, height: 792, spans: [] }],
+    });
+
+    render(PdfToMdWorkbench);
+    const pdfFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'scan.pdf', {
+      type: 'application/pdf',
+    });
+    await fireEvent.change(screen.getByLabelText('Choose PDF'), { target: { files: [pdfFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/no selectable text detected in this pdf/i)).toBeTruthy();
+    });
+
+    // Must not duplicate Reset with a "Choose another PDF" button
+    expect(screen.queryByRole('button', { name: /choose another pdf/i })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByLabelText('Choose PDF')).toBeTruthy();
+  });
+
+  it('shows a warning toast when keyboard Cmd/Ctrl+C clipboard copy fails', async () => {
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn(async () => {
+          throw new DOMException('Denied', 'NotAllowedError');
+        }),
+      },
+    });
+
+    try {
+      inspectMock.mockResolvedValueOnce(1);
+      extractMock.mockResolvedValueOnce({
+        totalPages: 1,
+        isScannedOrEmpty: false,
+        pages: [
+          {
+            pageNumber: 1,
+            width: 612,
+            height: 792,
+            spans: [
+              {
+                str: 'Copyable Heading',
+                x: 72,
+                y: 720,
+                width: 140,
+                height: 20,
+                fontSize: 20,
+                fontName: 'Helvetica-Bold',
+                hasEOL: true,
+              },
+            ],
+          },
+        ],
+      });
+
+      render(PdfToMdWorkbench);
+      const pdfFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'copy-fail.pdf', {
+        type: 'application/pdf',
+      });
+      await fireEvent.change(screen.getByLabelText('Choose PDF'), {
+        target: { files: [pdfFile] },
+      });
+
+      await screen.findByLabelText('Converted Markdown');
+
+      await fireEvent.keyDown(window, { key: 'c', metaKey: true });
+
+      const statusEl = await screen.findByRole('status');
+      expect(statusEl.textContent).toMatch(/could not access clipboard/i);
+      expect(statusEl.className).toContain('border-warning');
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(navigator, 'clipboard', origClipboard);
+      } else {
+        Reflect.deleteProperty(navigator, 'clipboard');
+      }
+    }
   });
 });

@@ -298,17 +298,18 @@ describe('VideoWorkbench', () => {
       expect(input.disabled).toBe(false);
     });
 
-    // Inspect failure surfaces real errorMessage visibly in an alert
+    // Stage 1 displays uppercase format list
+    expect(screen.getByText('MP4 · MOV · M4V · WEBM · MKV')).toBeTruthy();
+
+    // Inspect failure surfaces error message visibly in a single DiagnosticsBanner alert (no duplicate red alert box)
     const badFile = new File([new Uint8Array(10)], 'audio-only.mp4', { type: 'video/mp4' });
     Object.defineProperty(input, 'files', { value: [badFile], configurable: true });
     await fireEvent.change(input);
 
     await waitFor(() => {
-      expect(
-        screen
-          .getAllByRole('alert')
-          .some((el) => el.textContent.includes('No video track found in this file.')),
-      ).toBe(true);
+      const alerts = screen.getAllByRole('alert');
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]?.textContent).toContain('No video track found in this file.');
     });
 
     // Load a valid video and export when audio track is dropped despite not being muted
@@ -342,5 +343,72 @@ describe('VideoWorkbench', () => {
     });
     // Old exported URL was cleanly revoked on replacement
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:video-audit-2');
+  });
+
+  it('supports collapsible desktop inspector, clean container copy without backticks, custom playhead scrub without native controls, and single DiagnosticsBanner on transcode failure', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:video-ui-1');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    const mockEngine: VideoEngine = {
+      inspectVideo: vi.fn(async () => makeSampleMetadata({ duration: 15 })),
+      transcodeVideo: vi.fn(async () => {
+        throw new VideoEngineError('TRANSCODE_FAILED', 'Unable to encode this video track.');
+      }),
+      cancel: vi.fn(),
+      dispose: vi.fn(),
+    };
+
+    await renderWorkbench({
+      detectCapabilities: async () => makeSupportedCaps(),
+      createEngine: () => mockEngine,
+    });
+
+    const input = await screen.findByLabelText('Choose video');
+    const sampleFile = new File([new Uint8Array(1000)], 'clip.mp4', { type: 'video/mp4' });
+    Object.defineProperty(input, 'files', { value: [sampleFile], configurable: true });
+    await fireEvent.change(input);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Export MP4/i })).toBeTruthy();
+    });
+
+    // Video preview omits native browser controls and exposes custom Playhead scrub slider
+    const videoEl = screen.getByLabelText('Source video preview');
+    expect(videoEl.tagName).toBe('VIDEO');
+    expect(videoEl.hasAttribute('controls')).toBe(false);
+
+    const playheadSlider = screen.getByLabelText<HTMLInputElement>('Playhead');
+    await fireEvent.update(playheadSlider, '4.5');
+    await fireEvent.click(screen.getByRole('button', { name: /Set In/i }));
+    expect(screen.getByLabelText<HTMLInputElement>('Trim start').value).toBe('4.5');
+
+    // Stage 2 uses WorkbenchHeader (no literal '|' divider)
+    expect(screen.queryByText('|')).toBeNull();
+
+    // Desktop InspectorPanel collapses and expands cleanly
+    const collapseBtn = screen.getByRole('button', { name: 'Collapse Export settings' });
+    await fireEvent.click(collapseBtn);
+    const expandBtn = screen.getByRole('button', { name: 'Expand Export settings' });
+    await fireEvent.click(expandBtn);
+
+    // InspectorDisclosure reveals container copy without literal Markdown backticks
+    const advancedBtn = screen.getByRole('button', { name: /Advanced/i });
+    expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
+    await fireEvent.click(advancedBtn);
+    expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
+    const containerNote = screen.getByText(/strips GPS coordinates/i);
+    expect(containerNote.textContent).not.toContain('`');
+
+    // Transcode failure renders a single DiagnosticsBanner alert without a duplicate standalone alert box
+    await fireEvent.click(screen.getByRole('button', { name: /Export MP4/i }));
+    await waitFor(() => {
+      const alerts = screen.getAllByRole('alert');
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]?.textContent).toContain('Unable to encode this video track.');
+    });
+
+    // Dismissing DiagnosticsBanner clears the error completely
+    await fireEvent.click(screen.getByRole('button', { name: 'Close diagnostics' }));
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
   });
 });

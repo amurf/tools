@@ -228,9 +228,16 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       mimeType: 'application/pdf',
       buffer: pdfBuf,
     });
-    const fillTextBtn = page.getByRole('button', { name: '+ Text box' });
-    await expect(fillTextBtn).toBeVisible({ timeout: 20_000 });
-    await fillTextBtn.click();
+    const fillCanvas = page.getByRole('img', { name: /pdf page 1 form canvas/i });
+    await expect(fillCanvas).toBeVisible({ timeout: 20_000 });
+    await page
+      .getByRole('radiogroup', { name: 'Placement tool mode' })
+      .getByRole('radio', { name: 'Text' })
+      .click();
+    const fillBox = await fillCanvas.boundingBox();
+    expect(fillBox).not.toBeNull();
+    if (!fillBox) throw new Error('Expected PDF form canvas box');
+    await page.mouse.click(fillBox.x + fillBox.width * 0.5, fillBox.y + fillBox.height * 0.35);
     const [fillDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /export flattened pdf/i }).click(),
@@ -241,7 +248,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     await page.goto('/invoice', { waitUntil: 'load' });
     await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Business / sender name').fill('Airplane Studio');
-    await page.getByLabel('Line item unit price').fill('50.00');
+    await page.getByLabel('Unit price').fill('50.00');
     const [invoiceDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /download pdf/i }).click(),
@@ -355,7 +362,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
 
-  test('downloads individual tools from Home (/), Tool footer, and /about and runs them in Airplane Mode', async ({
+  test('downloads individual tools from /about and Tool footer and runs them in Airplane Mode', async ({
     context,
     page,
     baseURL,
@@ -371,31 +378,35 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     });
     await page.reload({ waitUntil: 'networkidle' });
 
-    // 1. Download Secret Locker individually from its Home card
-    const saveLockBtn = page.getByRole('button', { name: /save secret locker offline/i });
-    await expect(saveLockBtn).toBeVisible();
-    await saveLockBtn.click();
-    await expect(page.getByLabel(/secret locker available offline/i)).toBeVisible({
-      timeout: 20_000,
-    });
+    // 1. Home index renders clean hairline cards with zero per-card offline download buttons
+    await expect(page.getByRole('navigation', { name: 'Tools' }).getByRole('button')).toHaveCount(
+      0,
+    );
 
-    // Confirm another tool was NOT cached by downloading only Secret Locker
-    const pdfCardSaveBtn = page.getByRole('button', {
-      name: /save pdf organizer & redactor offline/i,
-    });
-    await expect(pdfCardSaveBtn).toBeVisible();
-
-    // 2. Navigate to /about and pick one individual standard tool (/invoice) without downloading all
+    // 2. Navigate to /about and pick individual standard tools (/lock and /invoice) without downloading all
     await page.getByRole('link', { name: 'About' }).click();
     await expect(page).toHaveURL(/\/about$/);
     await page.getByRole('button', { name: /choose individual tools/i }).click();
-    const downloadInvoiceBtn = page.getByRole('button', {
-      name: /download invoice & receipt generator/i,
+
+    const saveLockBtn = page.getByRole('button', { name: /save secret locker offline/i });
+    await expect(saveLockBtn).toBeVisible();
+    await saveLockBtn.click();
+    await expect(page.getByRole('status', { name: /secret locker offline ready/i })).toBeVisible({
+      timeout: 20_000,
     });
-    await expect(downloadInvoiceBtn).toBeVisible();
-    await downloadInvoiceBtn.click();
+
+    // Confirm another tool was NOT cached by saving only Secret Locker
     await expect(
-      page.getByRole('status', { name: /invoice & receipt generator cached offline/i }),
+      page.getByRole('button', { name: /save pdf organizer & redactor offline/i }),
+    ).toBeVisible();
+
+    const saveInvoiceBtn = page.getByRole('button', {
+      name: /save invoice & receipt generator offline/i,
+    });
+    await expect(saveInvoiceBtn).toBeVisible();
+    await saveInvoiceBtn.click();
+    await expect(
+      page.getByRole('status', { name: /invoice & receipt generator offline ready/i }),
     ).toBeVisible({ timeout: 20_000 });
 
     // 3. Open /edit online and save it offline via the quiet Tool footer cue
@@ -405,7 +416,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     });
     await expect(footerSaveBtn).toBeVisible();
     await footerSaveBtn.click();
-    await expect(page.getByLabel(/image editor & redactor available offline/i)).toBeVisible({
+    await expect(page.getByLabel(/image editor & redactor offline ready/i)).toBeVisible({
       timeout: 20_000,
     });
 
@@ -431,7 +442,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     // /lock works offline (never visited /lock while online!) and shows Offline ready in footer
     await page.goto('/lock', { waitUntil: 'load' });
     await expect(page.getByLabel('Secret text')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByLabel(/secret locker available offline/i)).toBeVisible();
+    await expect(page.getByLabel(/secret locker offline ready/i)).toBeVisible();
     await page.getByLabel('Secret text').fill('Single-tool offline secret');
     await page.getByLabel('Passphrase', { exact: true }).fill('solo-pass');
     await page.getByRole('button', { name: 'Lock secret' }).click();
@@ -442,7 +453,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     // /invoice exports a PDF offline (verifies lazy @suite/engine-pdf chunk was cached by /about picker)
     await page.goto('/invoice', { waitUntil: 'load' });
     await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByLabel(/invoice & receipt generator available offline/i)).toBeVisible();
+    await expect(page.getByLabel(/invoice & receipt generator offline ready/i)).toBeVisible();
     await page.getByLabel('Business / sender name').fill('Solo Offline Studio');
     const [soloInvoiceDl] = await Promise.all([
       page.waitForEvent('download'),
@@ -455,7 +466,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     // /edit strips a PNG offline after hard reload (verifies lazy exifr/engine chunks cached by Tool footer)
     await page.goto('/edit', { waitUntil: 'load' });
     await expect(page.getByLabel('Choose image', { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByLabel(/image editor & redactor available offline/i)).toBeVisible();
+    await expect(page.getByLabel(/image editor & redactor offline ready/i)).toBeVisible();
     await page.getByLabel('Choose image', { exact: true }).setInputFiles({
       name: 'solo-edit.png',
       mimeType: 'image/png',
@@ -468,11 +479,12 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
     ]);
 
-    // Home page offline still shows Offline ready badges for saved tools without console errors
+    // Home page loads cleanly offline with zero per-card offline controls
     await page.goto('/', { waitUntil: 'load' });
-    await expect(page.getByLabel(/secret locker available offline/i)).toBeVisible();
-    await expect(page.getByLabel(/invoice & receipt generator available offline/i)).toBeVisible();
-    await expect(page.getByLabel(/image editor & redactor available offline/i)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Suite' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Tools' }).getByRole('button')).toHaveCount(
+      0,
+    );
 
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);

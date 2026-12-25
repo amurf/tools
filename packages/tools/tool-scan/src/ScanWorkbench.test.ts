@@ -106,6 +106,7 @@ describe('ScanWorkbench', () => {
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
   });
 
   it('exposes gallery picker and mobile camera capture trigger in Stage 1, handles multi-page workflow, filters, export, and 1-click Reset', async () => {
@@ -116,10 +117,12 @@ describe('ScanWorkbench', () => {
       screen.getByRole('heading', { level: 1, name: 'Document & Receipt Scanner' }),
     ).toBeTruthy();
 
-    // Direct camera input has capture="environment" without getUserMedia
+    // Direct camera input has capture="environment" without getUserMedia, and desktop hides the mobile-only trigger
     const cameraInput = screen.getByLabelText('Scan with camera');
     expect(cameraInput.getAttribute('capture')).toBe('environment');
     expect(cameraInput.getAttribute('accept')).toBe('image/*');
+    const cameraBtn = screen.getByRole('button', { name: 'Scan with camera' });
+    expect(cameraBtn.parentElement?.className).toContain('md:hidden');
 
     // Upload 2 synthetic photos via dropzone file input
     const photoInput = screen.getByLabelText('Choose photos');
@@ -130,29 +133,48 @@ describe('ScanWorkbench', () => {
     await waitFor(() => {
       expect(screen.getByText(/2 pages · Document B&W/i)).toBeTruthy();
     });
+    // WorkbenchHeader renders metadata in secondary ink (not muted ink)
+    expect(screen.getByText(/2 pages · Document B&W/i).className).toContain('text-ink-secondary');
     expect(screen.getByRole('img', { name: /perspective corner editor for page 1/i })).toBeTruthy();
 
     // Switch filter mode to Clean Grayscale
-    await user.click(screen.getByRole('radio', { name: 'Clean Grayscale' }));
+    const grayscaleRadio = screen.getByRole('radio', { name: 'Clean Grayscale' });
+    await user.click(grayscaleRadio);
     expect(screen.getByText(/2 pages · Clean Grayscale/i)).toBeTruthy();
+    expect(grayscaleRadio.className).toContain('bg-accent');
 
-    // Progressive disclosure: Advanced starts collapsed and reveals page ratios on click
+    // Progressive disclosure via InspectorDisclosure: Advanced starts collapsed and reveals page ratios on click
     const advancedBtn = screen.getByRole('button', { name: /advanced/i });
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(advancedBtn.getAttribute('aria-controls')).toBeTruthy();
     await user.click(advancedBtn);
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('radio', { name: 'Receipt' })).toBeTruthy();
+
+    // Page ratio radio buttons share active bg-accent styling and >= 44px mobile touch targets
+    const receiptRadio = screen.getByRole('radio', { name: 'Receipt' });
+    expect(receiptRadio.className).toContain('min-h-11');
+    await user.click(receiptRadio);
+    expect(receiptRadio.className).toContain('bg-accent');
     expect(screen.getByRole('radio', { name: 'ID Card' })).toBeTruthy();
 
-    // Trigger 1-click multi-page PDF export
+    // Mobile >= 44px touch targets on page-strip action buttons
+    const removePage2Btn = screen.getByRole('button', { name: 'Remove page 2' });
+    expect(removePage2Btn.className).toContain('min-h-11');
+
+    // Trigger 1-click multi-page PDF export (no redundant secondary download link)
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
     await user.click(screen.getByRole('button', { name: /export pdf \(2\)/i }));
     await waitFor(() => {
       expect(exportPdfMock).toHaveBeenCalledTimes(1);
     });
     expect(workerProcessMock).toHaveBeenCalledTimes(2);
+    expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('link', { name: /Download scanned-document\.pdf/i })).toBeNull();
 
     // Remove page 2 -> queue drops to 1 page
-    await user.click(screen.getByRole('button', { name: 'Remove page 2' }));
+    await user.click(removePage2Btn);
     expect(screen.getByText(/1 page · Clean Grayscale/i)).toBeTruthy();
 
     // 1-click Reset cancels ephemeral worker (staying reusable) and returns to Stage 1; unmount disposes it
@@ -165,8 +187,11 @@ describe('ScanWorkbench', () => {
     expect(workerDisposeMock).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps new workerRunner alive after Reset so subsequent preview/export succeeds, exposes direct download link, broadens accept, and aborts multi-photo intake on Cancel', async () => {
+  it('keeps new workerRunner alive after Reset so subsequent preview/export succeeds, enforces strict 1-click export, uses warning tone on cancel, broadens accept, and aborts multi-photo intake on Cancel', async () => {
     const user = userEvent.setup();
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
     render(ScanWorkbench);
 
     const photoInput = screen.getByLabelText('Choose photos');
@@ -196,14 +221,24 @@ describe('ScanWorkbench', () => {
       expect(workerProcessMock).toHaveBeenCalledTimes(1);
     });
 
-    // Export PDF and verify ActionExportBar exposes direct Download link for Safari fallback
+    // Export PDF triggers 1-click download without rendering a redundant secondary Download link
     await user.click(screen.getByRole('button', { name: /export pdf \(1\)/i }));
     await waitFor(() => {
       expect(exportPdfMock).toHaveBeenCalledTimes(1);
     });
-    const downloadLink = screen.getByRole('link', { name: /Download scanned-document\.pdf/i });
-    expect(downloadLink.getAttribute('download')).toBe('scanned-document.pdf');
-    expect(downloadLink.getAttribute('href')).toBeTruthy();
+    expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('link', { name: /Download scanned-document\.pdf/i })).toBeNull();
+
+    // Cancelling export shows warning-tone toast (not green success)
+    const { ScanEngineError } = await import('./scan-engine.ts');
+    workerProcessMock.mockRejectedValueOnce(
+      new ScanEngineError('CANCELLED', 'Export cancelled by user.'),
+    );
+    await user.click(screen.getByRole('button', { name: /export pdf \(1\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Export cancelled')).toBeTruthy();
+    });
+    expect(screen.getByRole('status').className).toContain('border-warning/60');
 
     // Test cancelling multi-photo intake mid-loop resets processing and stops remaining files
     let resolveFirstDecode!: (

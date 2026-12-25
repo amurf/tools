@@ -10,6 +10,7 @@
   --color-canvas: var(--suite-canvas);
   --color-surface: var(--suite-surface);
   --color-surface-subtle: var(--suite-surface-subtle);
+  --color-paper: var(--suite-paper);
   --color-border: var(--suite-border);
   --color-border-strong: var(--suite-border-strong);
   --color-ink: var(--suite-ink);
@@ -21,6 +22,11 @@
   --color-success: var(--suite-success);
   --color-warning: var(--suite-warning);
   --color-danger: var(--suite-danger);
+}
+
+:root {
+  --suite-paper: #ffffff;
+  --color-paper: var(--suite-paper);
 }
 
 @layer base {

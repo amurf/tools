@@ -70,10 +70,26 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
+    const requestedPaths: string[] = [];
+    page.on('request', (req) => {
+      try {
+        requestedPaths.push(new URL(req.url()).pathname);
+      } catch {
+        // Ignore non-URL requests
+      }
+    });
+
     await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { level: 1, name: SUITE_NAME })).toBeVisible();
     await expect(page.getByRole('status')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
+
+    // Home index must have zero per-card offline controls and zero eager offline UI / workbench CSS
+    await expect(page.getByRole('navigation', { name: 'Tools' }).getByRole('button')).toHaveCount(
+      0,
+    );
+    expect(requestedPaths.some((p) => p === '/offline-assets.json')).toBe(false);
+    expect(requestedPaths.some((p) => /\/assets\/workbench-.*\.css$/i.test(p))).toBe(false);
 
     // Renders all canonical Tool Category headings with zero search chrome
     for (const category of SUITE_TOOL_CATEGORIES) {
@@ -112,6 +128,13 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       'href',
       SUITE_SPONSORS_URL,
     );
+
+    // Primary Shell button uses crisp desktop height (<= 36px) on desktop viewport
+    const desktopWarmupBox = await page
+      .getByRole('button', { name: /download all tools for offline use/i })
+      .boundingBox();
+    expect(desktopWarmupBox).not.toBeNull();
+    expect(desktopWarmupBox?.height).toBeLessThanOrEqual(36);
 
     // Install button is hidden unless beforeinstallprompt fires
     const installButton = page.getByRole('button', { name: /Install Suite/i });
@@ -177,6 +200,12 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const darkBg = await darkPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(darkBg).toBe('rgb(14, 15, 17)');
 
+    const mobileWarmupBox = await darkPage
+      .getByRole('button', { name: /download all tools for offline use/i })
+      .boundingBox();
+    expect(mobileWarmupBox).not.toBeNull();
+    expect(mobileWarmupBox?.height).toBeGreaterThanOrEqual(44);
+
     const repoLink = darkPage.getByRole('link', { name: /View repository on GitHub/i });
     const repoLinkBox = await repoLink.boundingBox();
     expect(repoLinkBox).not.toBeNull();
@@ -192,7 +221,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await darkCtx.close();
   });
 
-  test('registers Service Worker, shows Offline · Ready when offline, and navigates / <-> /about in Airplane Mode', async ({
+  test('registers Service Worker, shows Offline ready when offline, and navigates / <-> /about in Airplane Mode', async ({
     context,
     page,
     baseURL,
@@ -224,7 +253,10 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await setOfflineMode(context, page, true);
 
     await expect(offlinePill).toBeVisible();
-    await expect(offlinePill).toContainText('Offline · Ready');
+    await expect(offlinePill).toContainText('Offline ready');
+    const pillBox = await offlinePill.boundingBox();
+    expect(pillBox).not.toBeNull();
+    expect(pillBox?.height).toBeLessThanOrEqual(32);
 
     // Client-side SPA navigation / -> /about while offline
     await page.getByRole('link', { name: 'About' }).click();

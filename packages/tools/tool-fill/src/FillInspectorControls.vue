@@ -2,18 +2,19 @@
 import { computed, useId } from 'vue';
 import type { RenderedSignatureAsset, SignatureInkColor } from '@suite/engine-pdf';
 import {
+  InspectorDisclosure,
   SegmentedControl,
   SuiteButton,
   SuiteInput,
   SuiteSlider,
   SuiteSwitch,
+  SuiteTextarea,
   type SegmentedOption,
 } from '@suite/ui';
 import type {
   AcroFormFieldDescriptor,
   FillAnnotation,
   FillFontWeight,
-  FillMarkSymbol,
   FormFieldValues,
 } from './fill-engine.ts';
 import FillSignaturePanel from './FillSignaturePanel.vue';
@@ -60,9 +61,6 @@ const emit = defineEmits<{
   'update:defaultFontWeight': [weight: FillFontWeight];
   focusField: [fieldName: string];
   updateFieldValue: [payload: { readonly name: string; readonly value: string | boolean }];
-  quickAddText: [];
-  quickAddMark: [symbol: FillMarkSymbol];
-  quickAddDate: [];
   updateAnnotationText: [text: string];
   updateAnnotationFontSize: [size: number];
   updateAnnotationInk: [color: SignatureInkColor];
@@ -159,22 +157,15 @@ function readBooleanValue(name: string): boolean {
   return fieldValues[name] === true;
 }
 
+function handleMultilineFieldInput(field: AcroFormFieldDescriptor, value: string): void {
+  const next = field.kind === 'text' && field.maxLength ? value.slice(0, field.maxLength) : value;
+  emit('updateFieldValue', { name: field.name, value: next });
+}
+
 function onNativeSelectChange(name: string, event: Event): void {
   const target = event.target as HTMLSelectElement | null;
   if (!target) return;
   emit('updateFieldValue', { name, value: target.value });
-}
-
-function onNativeTextareaInput(name: string, event: Event): void {
-  const target = event.target as HTMLTextAreaElement | null;
-  if (!target) return;
-  emit('updateFieldValue', { name, value: target.value });
-}
-
-function onSelectedAnnotationTextareaInput(event: Event): void {
-  const target = event.target as HTMLTextAreaElement | null;
-  if (!target) return;
-  emit('updateAnnotationText', target.value);
 }
 </script>
 
@@ -184,7 +175,6 @@ function onSelectedAnnotationTextareaInput(event: Event): void {
       :model-value="activeTab"
       :options="tabOptions"
       label="Form inspector sections"
-      compact
       @update:model-value="setTab"
     />
 
@@ -216,26 +206,18 @@ function onSelectedAnnotationTextareaInput(event: Event): void {
               : 'border-border bg-surface'
           "
         >
-          <div v-if="field.kind === 'text' && field.multiline" class="space-y-1.5">
-            <label
-              :for="`${idPrefix}-f-${idx}`"
-              class="block text-xs font-medium text-ink-secondary"
-            >
-              {{ field.name }}
-            </label>
-            <textarea
-              :id="`${idPrefix}-f-${idx}`"
-              rows="3"
-              :value="readStringValue(field.name)"
-              :maxlength="field.maxLength ?? undefined"
+          <div
+            v-if="field.kind === 'text' && field.multiline"
+            @focusin="emit('focusField', field.name)"
+          >
+            <SuiteTextarea
+              :model-value="readStringValue(field.name)"
+              :label="field.name"
+              :rows="3"
               :disabled="disabled || field.readOnly"
-              class="w-full rounded-md border border-border bg-surface px-2.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:border-border-strong focus:outline-none disabled:opacity-50"
-              @focus="emit('focusField', field.name)"
-              @input="onNativeTextareaInput(field.name, $event)"
+              :hint="field.maxLength ? `Max ${field.maxLength} chars` : ''"
+              @update:model-value="handleMultilineFieldInput(field, $event)"
             />
-            <p v-if="field.maxLength" class="font-mono text-[10px] text-ink-muted tabular-nums">
-              Max {{ field.maxLength }} chars
-            </p>
           </div>
 
           <div
@@ -274,7 +256,7 @@ function onSelectedAnnotationTextareaInput(event: Event): void {
                 role="radio"
                 :aria-checked="readStringValue(field.name) === opt"
                 :disabled="disabled || field.readOnly"
-                class="suite-touch-target rounded-md border px-2.5 py-1 text-xs font-medium transition-colors md:min-h-7"
+                class="suite-touch-target cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium transition-colors md:min-h-7"
                 :class="
                   readStringValue(field.name) === opt
                     ? 'border-ink bg-ink text-canvas'
@@ -304,7 +286,7 @@ function onSelectedAnnotationTextareaInput(event: Event): void {
               :id="`${idPrefix}-f-${idx}`"
               :value="readStringValue(field.name)"
               :disabled="disabled || field.readOnly"
-              class="suite-touch-target w-full rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-ink focus:border-border-strong focus:outline-none disabled:opacity-50 md:min-h-8"
+              class="min-h-11 w-full rounded-md border border-border bg-canvas px-2.5 py-1.5 text-sm text-ink focus:border-border-strong focus:outline-none disabled:opacity-50 md:min-h-8 md:text-xs"
               @focus="emit('focusField', field.name)"
               @change="onNativeSelectChange(field.name, $event)"
             >
@@ -320,28 +302,9 @@ function onSelectedAnnotationTextareaInput(event: Event): void {
 
     <!-- Tab 2: Flat-PDF Free-Placement Annotations -->
     <div v-else-if="activeTab === 'annotate'" class="space-y-3">
-      <div class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-muted">Quick place on page</span>
-        <div class="grid grid-cols-2 gap-1.5">
-          <SuiteButton variant="outline" compact :disabled @click="emit('quickAddText')">
-            + Text box
-          </SuiteButton>
-          <SuiteButton variant="outline" compact :disabled @click="emit('quickAddDate')">
-            + Today's date
-          </SuiteButton>
-        </div>
-        <div class="grid grid-cols-3 gap-1.5">
-          <SuiteButton variant="outline" compact :disabled @click="emit('quickAddMark', 'check')">
-            ✓ Check
-          </SuiteButton>
-          <SuiteButton variant="outline" compact :disabled @click="emit('quickAddMark', 'cross')">
-            ✗ Cross
-          </SuiteButton>
-          <SuiteButton variant="outline" compact :disabled @click="emit('quickAddMark', 'bullet')">
-            • Bullet
-          </SuiteButton>
-        </div>
-      </div>
+      <p v-if="!selectedAnnotation" class="text-[11px] leading-relaxed text-ink-muted">
+        Choose Text or Mark in the toolbar, then click anywhere on the page to place an annotation.
+      </p>
 
       <!-- Selected annotation editor -->
       <div
@@ -365,30 +328,19 @@ function onSelectedAnnotationTextareaInput(event: Event): void {
           </SuiteButton>
         </div>
 
-        <div
+        <SuiteTextarea
           v-if="selectedAnnotation.kind === 'text' || selectedAnnotation.kind === 'date'"
-          class="space-y-1.5"
-        >
-          <label
-            :for="`${idPrefix}-ann-text`"
-            class="block text-[11px] font-medium text-ink-secondary"
-          >
-            Annotation text
-          </label>
-          <textarea
-            :id="`${idPrefix}-ann-text`"
-            rows="2"
-            :value="selectedAnnotation.text"
-            placeholder="Type text to stamp on PDF…"
-            :disabled
-            class="w-full rounded-md border border-border bg-surface px-2.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:border-border-strong focus:outline-none"
-            @input="onSelectedAnnotationTextareaInput"
-          />
-        </div>
+          :model-value="selectedAnnotation.text"
+          label="Annotation text"
+          :rows="2"
+          placeholder="Type text to stamp on PDF…"
+          :disabled
+          @update:model-value="emit('updateAnnotationText', $event)"
+        />
       </div>
 
       <!-- Styling defaults / active annotation style -->
-      <div class="space-y-2.5">
+      <div class="space-y-3">
         <SuiteSlider
           :model-value="activeFontSize"
           label="Font size"
@@ -401,30 +353,28 @@ function onSelectedAnnotationTextareaInput(event: Event): void {
         />
 
         <div class="space-y-1.5">
-          <span class="block text-[11px] font-medium text-ink-muted">Ink color</span>
+          <span class="block text-[11px] font-medium text-ink-secondary">Ink color</span>
           <SegmentedControl
             :model-value="activeInkColor"
             :options="inkOptions"
             label="Annotation ink color"
-            compact
             @update:model-value="handleInkChange"
           />
         </div>
 
         <div class="space-y-1.5">
-          <span class="block text-[11px] font-medium text-ink-muted">Font weight</span>
+          <span class="block text-[11px] font-medium text-ink-secondary">Font weight</span>
           <SegmentedControl
             :model-value="activeFontWeight"
             :options="weightOptions"
             label="Font weight"
-            compact
             @update:model-value="handleWeightChange"
           />
         </div>
       </div>
     </div>
 
-    <!-- Tab 3: Shared Draw / Type Signature -->
+    <!-- Tab 3: Draw / Type Signature -->
     <FillSignaturePanel
       v-else
       :disabled
@@ -433,33 +383,26 @@ function onSelectedAnnotationTextareaInput(event: Event): void {
     />
 
     <!-- Progressive Disclosure: Export & Privacy Options -->
-    <div class="border-t border-border pt-3">
-      <button
-        type="button"
-        class="flex w-full items-center justify-between text-left text-xs font-medium text-ink-secondary hover:text-ink"
-        :aria-expanded="showAdvanced"
-        @click="emit('update:showAdvanced', !showAdvanced)"
-      >
-        <span>Advanced ({{ flattenForm ? 'Flattened' : 'Editable' }})</span>
-        <span class="font-mono text-[11px] text-ink-muted">{{ showAdvanced ? '▾' : '▸' }}</span>
-      </button>
-
-      <div v-if="showAdvanced" class="mt-3 space-y-3">
-        <SuiteSwitch
-          :model-value="flattenForm"
-          label="Flatten form fields"
-          description="Bakes filled values into the page so recipients cannot alter them."
-          :disabled
-          @update:model-value="emit('update:flattenForm', $event)"
-        />
-        <SuiteSwitch
-          :model-value="stripMetadata"
-          label="Strip PDF metadata"
-          description="Removes Info dictionary and XMP metadata on export."
-          :disabled
-          @update:model-value="emit('update:stripMetadata', $event)"
-        />
-      </div>
-    </div>
+    <InspectorDisclosure
+      :model-value="showAdvanced"
+      label="Advanced"
+      :summary="flattenForm ? 'Flattened' : 'Editable'"
+      @update:model-value="emit('update:showAdvanced', $event)"
+    >
+      <SuiteSwitch
+        :model-value="flattenForm"
+        label="Flatten form fields"
+        description="Bakes filled values into the page so recipients cannot alter them."
+        :disabled
+        @update:model-value="emit('update:flattenForm', $event)"
+      />
+      <SuiteSwitch
+        :model-value="stripMetadata"
+        label="Strip PDF metadata"
+        description="Removes Info dictionary and XMP metadata on export."
+        :disabled
+        @update:model-value="emit('update:stripMetadata', $event)"
+      />
+    </InspectorDisclosure>
   </div>
 </template>
