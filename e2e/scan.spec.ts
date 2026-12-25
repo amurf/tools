@@ -70,8 +70,9 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
       page.getByRole('heading', { level: 1, name: 'Document & Receipt Scanner' }),
     ).toBeVisible();
 
-    // Verify mobile camera capture trigger exists without getUserMedia
+    // Verify mobile camera capture trigger exists without getUserMedia and stays hidden on desktop
     await expect(page.getByLabel('Scan with camera')).toHaveAttribute('capture', 'environment');
+    await expect(page.getByRole('button', { name: 'Scan with camera' })).toBeHidden();
 
     const photo1 = await makeSyntheticDocumentPhoto(page, 'receipt');
     const photo2 = await makeSyntheticDocumentPhoto(page, 'letter');
@@ -141,6 +142,10 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
     expect(pdfLatin1).not.toContain('/Info ');
     // Two embedded JPEG page streams (one per scanned page)
     expect(pdfLatin1.match(/\/DCTDecode/g)?.length).toBe(2);
+    // Strict 1-click export: no redundant post-export download link in ActionExportBar
+    await expect(page.getByRole('link', { name: /Download scanned-document\.pdf/i })).toHaveCount(
+      0,
+    );
 
     // Return to Corners view, switch filter to Clean Grayscale, format to JPEG, remove page 2, and export clean single JPEG
     await page.getByRole('radio', { name: 'Corners' }).click();

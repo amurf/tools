@@ -95,6 +95,7 @@ export function useStitchWorkbench(
   const errorCode = ref('STITCH_EXPORT_FAILED');
   const showDiagnostics = ref(false);
   const toastMessage = ref('');
+  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
   const copiedImage = ref(false);
   const lastExportedFile = shallowRef<File | null>(null);
   const lastExportedUrl = ref('');
@@ -156,6 +157,14 @@ export function useStitchWorkbench(
     if (exportFormat.value === 'jpeg') return 'Export JPEG';
     return 'Export PNG';
   });
+
+  function showToast(
+    message: string,
+    tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
+  ): void {
+    toastTone.value = tone;
+    toastMessage.value = message;
+  }
 
   function syncSeamTrimsLength(): void {
     const needed = Math.max(0, items.value.length - 1);
@@ -401,10 +410,15 @@ export function useStitchWorkbench(
         const scaleToOutput = targetW / Math.max(1, upperStrip.width);
         const overlapOutputPx = Math.round(detected.overlapPx * scaleToOutput);
         handleUpdateSeam({ overlapPx: overlapOutputPx });
-        toastMessage.value = `Detected ${overlapOutputPx} px scroll overlap on seam ${idx + 1}–${idx + 2}.`;
+        showToast(
+          `Detected ${overlapOutputPx} px scroll overlap on seam ${idx + 1}–${idx + 2}.`,
+          'success',
+        );
       } else {
-        toastMessage.value =
-          'No matching scroll overlap detected — adjust manually with the slider.';
+        showToast(
+          'No matching scroll overlap detected — adjust manually with the slider.',
+          'warning',
+        );
       }
     } catch {
       errorCode.value = 'OVERLAP_DETECT_FAILED';
@@ -462,7 +476,10 @@ export function useStitchWorkbench(
         lastExportedFile.value = new File([blob], filename, { type: 'application/pdf' });
         triggerBrowserDownload(url, filename);
         session.markClean();
-        toastMessage.value = `Downloaded ${filename} (${formatByteSize(blob.size)}, metadata stripped).`;
+        showToast(
+          `Downloaded ${filename} (${formatByteSize(blob.size)}, metadata stripped).`,
+          'success',
+        );
       } else {
         const exported = await exportStitchedImage(
           items.value,
@@ -480,7 +497,10 @@ export function useStitchWorkbench(
         lastExportedFile.value = new File([exported.blob], filename, { type: exported.mime });
         triggerBrowserDownload(url, filename);
         session.markClean();
-        toastMessage.value = `Downloaded ${filename} (${exported.width}×${exported.height} px, ${formatByteSize(exported.blob.size)}).`;
+        showToast(
+          `Downloaded ${filename} (${exported.width}×${exported.height} px, ${formatByteSize(exported.blob.size)}).`,
+          'success',
+        );
       }
     } catch {
       errorCode.value = exportFormat.value === 'pdf' ? 'PDF_EXPORT_FAILED' : 'IMAGE_EXPORT_FAILED';
@@ -498,7 +518,7 @@ export function useStitchWorkbench(
       typeof navigator.clipboard.write !== 'function' ||
       typeof ClipboardItem === 'undefined'
     ) {
-      toastMessage.value = 'Image clipboard copy is unavailable in this browser — use Export PNG.';
+      showToast('Image clipboard copy is unavailable in this browser — use Export PNG.', 'warning');
       return;
     }
     try {
@@ -514,13 +534,13 @@ export function useStitchWorkbench(
       ).then((exported) => exported.blob);
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
       copiedImage.value = true;
-      toastMessage.value = 'Copied stitched PNG to clipboard.';
+      showToast('Copied stitched PNG to clipboard.', 'success');
       if (copiedResetTimer !== null) clearTimeout(copiedResetTimer);
       copiedResetTimer = setTimeout(() => {
         copiedImage.value = false;
       }, 1800);
     } catch {
-      toastMessage.value = 'Could not copy image to clipboard — use Export PNG.';
+      showToast('Could not copy image to clipboard — use Export PNG.', 'danger');
     }
   }
 
@@ -627,7 +647,7 @@ export function useStitchWorkbench(
     },
     {
       id: 'save-export',
-      keys: '⌘S',
+      keys: '⌘/Ctrl + S',
       label: 'Export stitched file',
       allowInInput: true,
       match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
@@ -637,7 +657,7 @@ export function useStitchWorkbench(
     },
     {
       id: 'copy-image',
-      keys: '⌘C',
+      keys: '⌘/Ctrl + C',
       label: 'Copy image to clipboard',
       requireEmptySelection: true,
       match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 'c',
@@ -691,6 +711,7 @@ export function useStitchWorkbench(
     errorCode,
     showDiagnostics,
     toastMessage,
+    toastTone,
     copiedImage,
     lastExportedFile,
     totalInputBytes,

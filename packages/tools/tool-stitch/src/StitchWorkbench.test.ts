@@ -78,7 +78,7 @@ function stubBrowserImageAndCanvas() {
 }
 
 describe('StitchWorkbench', () => {
-  it('renders Stage 1 intake dropzone, enters Stage 2 on image selection, switches modes, and wipes cleanly', async () => {
+  it('renders Stage 1 intake dropzone, enters Stage 2 on image selection, consolidates Advanced disclosure, switches modes, and resets cleanly', async () => {
     stubBrowserImageAndCanvas();
     const user = userEvent.setup();
 
@@ -100,6 +100,28 @@ describe('StitchWorkbench', () => {
     // Vertical stitch of two 400x600 images -> 400x1200 px
     expect(screen.getByText(/400×1200 px/)).toBeTruthy();
 
+    // Preview zoom toggle meets >= 44px mobile touch target
+    const zoomBtn = screen.getByRole('button', { name: 'Fit' });
+    expect(zoomBtn.className).toContain('min-h-11');
+
+    // Per-card action group hides at rest on desktop until hover/focus
+    const rotateBtn = screen.getByRole('button', { name: 'Rotate shot-1.png 90 degrees' });
+    expect(rotateBtn.parentElement?.className).toContain('md:opacity-0');
+    expect(rotateBtn.parentElement?.className).toContain('md:group-hover:opacity-100');
+    expect(rotateBtn.parentElement?.className).toContain('md:group-focus-within:opacity-100');
+
+    // Single consolidated Advanced InspectorDisclosure (not two separate Advanced buttons)
+    expect(screen.getAllByRole('button', { name: /^Advanced/i })).toHaveLength(1);
+    const advancedBtn = screen.getByRole('button', { name: /^Advanced/i });
+    expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(advancedBtn.getAttribute('aria-controls')).toBeTruthy();
+    await user.click(advancedBtn);
+    expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByLabelText('Top trim (status bar)')).toBeTruthy();
+    expect(screen.getByLabelText('Bottom trim (footer)')).toBeTruthy();
+    expect(screen.getByLabelText('Outer margin')).toBeTruthy();
+    expect(screen.getByRole('radiogroup', { name: 'Background fill' })).toBeTruthy();
+
     // Switch layout mode to ID Sheet -> updates output to A4 @ 300 DPI (2480x3508 px)
     await user.click(screen.getByRole('radio', { name: 'ID Sheet' }));
     await waitFor(() => {
@@ -112,8 +134,9 @@ describe('StitchWorkbench', () => {
       expect(screen.getByText(/800×600 px/)).toBeTruthy();
     });
 
-    // Click Wipe -> returns to Stage 1 and revokes ObjectURLs
-    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    // Click Reset -> returns to Stage 1 and revokes ObjectURLs
+    expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     await waitFor(() => {
       expect(screen.getByLabelText('Choose images')).toBeTruthy();
     });
@@ -204,11 +227,13 @@ describe('StitchWorkbench', () => {
       '.jpg,.jpeg,.png,.webp,image/*',
     );
 
-    // First auto-detect overlap succeeds
+    // First auto-detect overlap succeeds (and reveals mobile-safe Reset seam button)
     await user.click(screen.getByRole('button', { name: /Auto-detect overlap/i }));
     await waitFor(() => {
       expect(screen.getByText(/Detected \d+ px scroll overlap/i)).toBeTruthy();
     });
+    const resetSeamBtn = screen.getByRole('button', { name: 'Reset seam' });
+    expect(resetSeamBtn.className).toContain('min-h-11');
 
     // Copy image passes Promise<Blob> synchronously to ClipboardItem for Safari
     await user.click(screen.getByRole('button', { name: /Copy image/i }));
@@ -216,6 +241,15 @@ describe('StitchWorkbench', () => {
       expect(writeSpy).toHaveBeenCalledTimes(1);
     });
     expect(clipboardPayloads[0]?.['image/png']).toBeInstanceOf(Promise);
+
+    // Clipboard failure shows non-success severity toast tone (not green success)
+    writeSpy.mockRejectedValueOnce(new Error('Clipboard denied'));
+    await user.click(screen.getByRole('button', { name: /(?:Copy image|Copied ✓)/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Could not copy image to clipboard/i)).toBeTruthy();
+    });
+    const failureToast = screen.getByRole('status');
+    expect(failureToast.className).toMatch(/border-(?:warning|danger)\/60/);
 
     // Paste from an editable input should be ignored by onStagePaste (wait across async decode microtasks)
     const inputEl = document.createElement('input');
@@ -234,8 +268,8 @@ describe('StitchWorkbench', () => {
     await nextTick();
     expect(screen.getByText(/2 images ·/)).toBeTruthy();
 
-    // Wipe and reload 2 new images -> second auto-detect overlap MUST succeed (runner not disposed!)
-    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    // Reset and reload 2 new images -> second auto-detect overlap MUST succeed (runner not disposed!)
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
     const fileInput2 = await screen.findByLabelText('Choose images');
     const file3 = new File([new Uint8Array([7, 8, 9])], 'c.png', { type: 'image/png' });
     const file4 = new File([new Uint8Array([10, 11, 12])], 'd.png', { type: 'image/png' });

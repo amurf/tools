@@ -1,13 +1,4 @@
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  type Ref,
-  type ShallowRef,
-} from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, type Ref } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -16,6 +7,7 @@ import {
   loadHtmlImage,
   releaseCanvas,
   rotateClockwise90,
+  triggerBrowserDownload,
   type GuardrailWarning,
 } from '@suite/core';
 import {
@@ -65,12 +57,10 @@ export const PASSPORT_SHORTCUTS: readonly ShortcutDisplayItem[] = [
 
 export function usePassportWorkbench(refs?: {
   readonly stageRef?: Ref<PassportStageHandle | null>;
-  readonly downloadAnchorRef?: ShallowRef<HTMLAnchorElement | null>;
 }) {
   const tool = getToolById('passport');
   const session = useToolSession();
   const stageRef = refs?.stageRef ?? ref<PassportStageHandle | null>(null);
-  const downloadAnchorRef = refs?.downloadAnchorRef ?? shallowRef<HTMLAnchorElement | null>(null);
 
   const sourceFile = shallowRef<File | null>(null);
   const workingSource = shallowRef<
@@ -98,7 +88,6 @@ export function usePassportWorkbench(refs?: {
 
   const exporting = ref(false);
   const lastExportUrl = ref('');
-  const lastExportName = ref('');
   const lastExportFile = shallowRef<File | null>(null);
   const mobileInspectorOpen = ref(false);
   const showShortcuts = ref(false);
@@ -129,6 +118,13 @@ export function usePassportWorkbench(refs?: {
     () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
   );
 
+  const headerMeta = computed(() => {
+    const base = `${activePreset.value.shortLabel} · ${activeDims.value.widthPx}×${activeDims.value.heightPx} px · 300 DPI`;
+    return mode.value === 'sheet'
+      ? `${base} · ${sheetLayout.value.count}× on ${activeSheet.value.label}`
+      : base;
+  });
+
   const exportButtonLabel = computed(() => {
     if (exporting.value) return 'Exporting…';
     if (mode.value === 'single') {
@@ -155,7 +151,6 @@ export function usePassportWorkbench(refs?: {
       session.urls.revoke(lastExportUrl.value);
       lastExportUrl.value = '';
     }
-    lastExportName.value = '';
     lastExportFile.value = null;
   }
 
@@ -316,16 +311,6 @@ export function usePassportWorkbench(refs?: {
     return `passport-${slug}-sheet-${sheetId.value}-300dpi.${ext}`;
   }
 
-  async function triggerDownload(url: string, filename: string): Promise<void> {
-    await nextTick();
-    const anchor = downloadAnchorRef.value;
-    if (anchor) {
-      anchor.href = url;
-      anchor.download = filename;
-      anchor.click();
-    }
-  }
-
   async function handleExport(): Promise<void> {
     const source = workingSource.value;
     if (!source || exporting.value || blockedByGuardrail.value) return;
@@ -367,10 +352,9 @@ export function usePassportWorkbench(refs?: {
       revokeLastExport();
       const url = session.urls.create(artifact.blob);
       lastExportUrl.value = url;
-      lastExportName.value = filename;
       lastExportFile.value = new File([artifact.blob], filename, { type: artifact.mime });
 
-      await triggerDownload(url, filename);
+      triggerBrowserDownload(url, filename);
       session.markClean();
 
       const sizeLabel = formatByteSize(artifact.bytes.byteLength);
@@ -590,8 +574,6 @@ export function usePassportWorkbench(refs?: {
     showCropMarks,
     includeGap,
     exporting,
-    lastExportUrl,
-    lastExportName,
     lastExportFile,
     mobileInspectorOpen,
     showShortcuts,
@@ -607,6 +589,7 @@ export function usePassportWorkbench(refs?: {
     sheetLayout,
     dpiStatus,
     blockedByGuardrail,
+    headerMeta,
     exportButtonLabel,
     handleFiles,
     handlePresetChange,
