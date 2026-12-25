@@ -104,6 +104,10 @@ test.describe('Image Compress & Convert (/compress)', () => {
       height: 80,
     });
 
+    // Reset returns cleanly to Stage 1
+    await page.getByRole('button', { name: 'Reset' }).click();
+    await expect(page.getByText('Drop images to optimize or convert')).toBeVisible();
+
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
 

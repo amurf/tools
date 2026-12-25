@@ -132,6 +132,32 @@ describe('CompressWorkbench batch resilience and preset concurrency', () => {
       });
       expect(maxConcurrentWorkers).toBe(1);
       expect(screen.queryByText(/Offline unavailable codecs/i)).toBeNull();
+
+      // WorkbenchHeader border + ShortcutsPopover with ⌘/Ctrl notation
+      const heading = screen.getByRole('heading', { level: 1, name: 'Image Compress & Convert' });
+      const header = heading.closest('header');
+      expect(header?.className).toContain('border-b');
+
+      // Multi-image strip byte readouts use tabular-nums
+      const batchOption = screen.getByRole('option', { name: /good\.jpg/i });
+      expect(batchOption.innerHTML).toContain('tabular-nums');
+
+      // InspectorDisclosure for Advanced wires aria-controls and reveals resize/quality controls
+      const advancedToggle = screen.getByRole('button', { name: /advanced/i });
+      expect(advancedToggle.getAttribute('aria-expanded')).toBe('false');
+      const controlsId = advancedToggle.getAttribute('aria-controls');
+      expect(controlsId).toBeTruthy();
+      await user.click(advancedToggle);
+      expect(advancedToggle.getAttribute('aria-expanded')).toBe('true');
+      expect(document.getElementById(controlsId ?? '')).toBeTruthy();
+      expect(screen.getByLabelText('Max width')).toBeTruthy();
+
+      // Self-framed ActionExportBar with Reset button (no manual -mx-4 sticky wrapper)
+      const resetBtn = screen.getByRole('button', { name: 'Reset' });
+      const actionBar = resetBtn.parentElement;
+      expect(actionBar?.className).toContain('-mx-5');
+      expect(actionBar?.className).toContain('sticky');
+      expect(actionBar?.parentElement?.className).not.toContain('-mx-4');
     } finally {
       if (origGetContext) {
         Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);

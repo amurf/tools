@@ -529,7 +529,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     },
     {
       id: 'copy-cutout',
-      keys: '⌘C',
+      keys: '⌘/Ctrl + C',
       label: 'Copy cutout PNG',
       requireEmptySelection: true,
       match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 'c',
@@ -539,7 +539,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     },
     {
       id: 'download-cutout',
-      keys: '⌘S',
+      keys: '⌘/Ctrl + S',
       label: 'Download cutout',
       allowInInput: true,
       match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
