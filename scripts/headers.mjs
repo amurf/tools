@@ -5,6 +5,7 @@ export const REQUIRED_CSP_DIRECTIVES = [
   "default-src 'none'",
   "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self'",
+  "media-src 'self' blob:",
   "font-src 'self'",
   "connect-src 'self'",
   "worker-src 'self'",
@@ -50,6 +51,15 @@ export function parseHeadersFile(content) {
       throw new Error(`Header line found before any path pattern: "${rawLine}"`);
     }
 
+    if (trimmed.startsWith('!')) {
+      const detachName = trimmed.slice(1).trim();
+      if (!detachName || detachName.includes(':') || /\s/.test(detachName)) {
+        throw new Error(`Malformed header detach line: "${rawLine}"`);
+      }
+      current.headers.push([detachName, null]);
+      continue;
+    }
+
     const colonIndex = trimmed.indexOf(':');
     if (colonIndex <= 0) {
       throw new Error(`Malformed header line: "${rawLine}"`);
@@ -79,8 +89,8 @@ function matchesPattern(pattern, pathname) {
 
 /**
  * Computes effective HTTP response headers for a given URL pathname following
- * Cloudflare Pages `_headers` precedence (later matching rules override
- * matching header names case-insensitively).
+ * Cloudflare Pages `_headers` precedence (supporting `! Header-Name` detach
+ * directives and case-insensitive header overrides).
  */
 export function getHeadersForPath(rules, pathname) {
   const byLower = new Map();
@@ -90,7 +100,12 @@ export function getHeadersForPath(rules, pathname) {
       continue;
     }
     for (const [name, value] of rule.headers) {
-      byLower.set(name.toLowerCase(), [name, value]);
+      const key = name.toLowerCase();
+      if (value === null) {
+        byLower.delete(key);
+      } else {
+        byLower.set(key, [name, value]);
+      }
     }
   }
 

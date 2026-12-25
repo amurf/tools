@@ -8,6 +8,7 @@ import {
   getToolById,
   loadHtmlImage,
   toExactArrayBuffer,
+  triggerBrowserDownload,
   type GuardrailWarning,
 } from '@suite/core';
 import {
@@ -121,6 +122,7 @@ const showExif = ref(false);
 
 // Pointer drag state
 let dragStart: NormalizedPoint | null = null;
+let cancelPendingPointerActivation: (() => void) | null = null;
 const draftOp = ref<CanvasOperation | null>(null);
 const draftCropRect = ref<NormalizedRect | null>(null);
 
@@ -144,6 +146,18 @@ const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 
 const editorState = computed(() => history.value.present);
 const hasVisualEdits = computed(() => hasAnyVisualEdits(editorState.value));
+const isSourceJpeg = computed(() => {
+  const file = sourceFile.value;
+  if (!file) return false;
+  return file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name);
+});
+const needsOrientationBake = computed(
+  () =>
+    isSourceJpeg.value &&
+    metadata.value?.orientation !== undefined &&
+    metadata.value.orientation !== null &&
+    metadata.value.orientation !== 1,
+);
 const canUndo = computed(() => history.value.past.length > 0);
 const canRedo = computed(() => history.value.future.length > 0);
 
@@ -218,6 +232,8 @@ function handleRotate90(): void {
   commitState({
     ...editorState.value,
     rotation: rotateClockwise(editorState.value.rotation),
+    flipH: editorState.value.flipV,
+    flipV: editorState.value.flipH,
     operations: remapOperationsForRotate90(editorState.value.operations),
   });
 }
@@ -329,6 +345,7 @@ function buildDraftFromPoints(
 function onStagePointerDown(event: PointerEvent): void {
   if (blockedByGuardrail.value || !sourceImage.value) return;
   if (!canvasActivated.value) {
+    cancelPendingPointerActivation?.();
     const target = event.currentTarget;
     const rect = target instanceof HTMLElement ? target.getBoundingClientRect() : null;
     const initialPt =
@@ -338,17 +355,54 @@ function onStagePointerDown(event: PointerEvent): void {
             y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
           }
         : null;
+    const pointerId = event.pointerId;
+    let pointerReleased = false;
+    let aborted = false;
+
+    const onEarlyRelease = (releaseEvent: PointerEvent): void => {
+      if (releaseEvent.pointerId === pointerId) {
+        pointerReleased = true;
+      }
+    };
+    const cleanupListeners = (): void => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerup', onEarlyRelease);
+        window.removeEventListener('pointercancel', onEarlyRelease);
+      }
+      if (cancelPendingPointerActivation === abortActivation) {
+        cancelPendingPointerActivation = null;
+      }
+    };
+    const abortActivation = (): void => {
+      aborted = true;
+      cleanupListeners();
+    };
+    cancelPendingPointerActivation = abortActivation;
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerup', onEarlyRelease);
+      window.addEventListener('pointercancel', onEarlyRelease);
+    }
+
     canvasActivated.value = true;
     void nextTick().then(() => {
+      cleanupListeners();
+      if (aborted) return;
       redrawCanvas();
       if (!initialPt) return;
       if (activeTool.value === 'text') {
         pendingTextPoint.value = initialPt;
         return;
       }
+      if (pointerReleased) return;
       dragStart = initialPt;
       if (activeTool.value === 'crop') {
         draftCropRect.value = normalizeRectFromPoints(initialPt, initialPt);
+      }
+      try {
+        canvasRef.value?.setPointerCapture(pointerId);
+      } catch {
+        // Synthetic pointer events in tests may not have an active pointerId
       }
     });
     return;
@@ -371,7 +425,11 @@ function onCanvasPointerDown(event: PointerEvent): void {
   if (activeTool.value === 'crop') {
     draftCropRect.value = normalizeRectFromPoints(pt, pt);
   }
-  canvasRef.value?.setPointerCapture(event.pointerId);
+  try {
+    canvasRef.value?.setPointerCapture(event.pointerId);
+  } catch {
+    // Synthetic pointer events in tests may not have an active pointerId
+  }
 }
 
 function onCanvasPointerMove(event: PointerEvent): void {
@@ -433,14 +491,16 @@ async function handleFilesPicked(files: File[]): Promise<void> {
   if (!file) return;
 
   handleReset();
-  sourceFile.value = file;
-  previewUrl.value = session.urls.create(file);
+  const nextPreviewUrl = session.urls.create(file);
 
-  const img = await loadHtmlImage(previewUrl.value);
+  const img = await loadHtmlImage(nextPreviewUrl);
   if (!img || img.naturalWidth === 0) {
+    session.urls.revoke(nextPreviewUrl);
     errorMessage.value = 'Could not decode image file.';
     return;
   }
+  sourceFile.value = file;
+  previewUrl.value = nextPreviewUrl;
   sourceImage.value = img;
   naturalWidth.value = img.naturalWidth;
   naturalHeight.value = img.naturalHeight;
@@ -464,7 +524,7 @@ async function handleFilesPicked(files: File[]): Promise<void> {
   try {
     metadata.value = await inspectImageMetadata(file);
   } catch {
-    metadata.value = { hasMetadata: false, hasGps: false, entries: [] };
+    metadata.value = { hasMetadata: false, hasGps: false, orientation: null, entries: [] };
   } finally {
     inspecting.value = false;
   }
@@ -533,15 +593,6 @@ function setThickness(next: string): void {
   }
 }
 
-function triggerBrowserDownload(url: string, filename: string): void {
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-}
-
 async function handleExport(): Promise<void> {
   const file = sourceFile.value;
   if (!file || blockedByGuardrail.value) return;
@@ -552,7 +603,40 @@ async function handleExport(): Promise<void> {
 
   try {
     if (!hasVisualEdits.value && losslessBypassAllowed.value) {
-      // Zero visual edits (<= 50 MB): bypass Canvas completely and run lossless binary metadata stripper!
+      let currentMeta = metadata.value;
+      if (isSourceJpeg.value && (inspecting.value || currentMeta === null)) {
+        currentMeta = await inspectImageMetadata(file).catch(() => ({
+          hasMetadata: false,
+          hasGps: false,
+          orientation: null,
+          entries: [],
+        }));
+        metadata.value = currentMeta;
+      }
+
+      const orientationNeedsBake =
+        isSourceJpeg.value &&
+        currentMeta?.orientation !== undefined &&
+        currentMeta.orientation !== null &&
+        currentMeta.orientation !== 1;
+
+      if (orientationNeedsBake) {
+        // Portrait/rotated EXIF Orientation on JPEG: bake upright pixels via Canvas re-encode
+        // so stripping APP1 never rotates the photo sideways.
+        const blob = await renderCanvasToBlob('jpeg');
+        const outName = buildOutputFilename(file.name, 'jpg');
+        const url = session.urls.create(blob);
+        exportedUrl.value = url;
+        exportedName.value = outName;
+        exportedFile.value = new File([blob], outName, { type: 'image/jpeg' });
+        exportSummary.value = `Baked EXIF orientation upright and stripped all metadata (${canvasWidth.value}×${canvasHeight.value} px, ${formatByteSize(blob.size)}).`;
+        triggerBrowserDownload(url, outName);
+        session.markClean();
+        toastMessage.value = `Downloaded ${outName} (orientation baked upright & metadata stripped).`;
+        return;
+      }
+
+      // Zero visual edits (<= 50 MB) and upright pixels: bypass Canvas and strip metadata losslessly!
       const raw = new Uint8Array(await file.arrayBuffer());
       const stripped = stripImageMetadataLossless(raw);
       const mime = file.type || 'application/octet-stream';
@@ -592,20 +676,20 @@ async function handleExport(): Promise<void> {
 
 async function handleCopyImage(): Promise<void> {
   if (!sourceImage.value || blockedByGuardrail.value) return;
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard ||
+    typeof navigator.clipboard.write !== 'function' ||
+    typeof ClipboardItem === 'undefined'
+  ) {
+    toastMessage.value = 'Image clipboard copy is not supported in this browser; use Download.';
+    return;
+  }
   try {
-    const pngBlob = await renderCanvasToBlob('png');
-    if (
-      typeof navigator !== 'undefined' &&
-      navigator.clipboard &&
-      typeof navigator.clipboard.write === 'function' &&
-      typeof ClipboardItem !== 'undefined'
-    ) {
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
-      session.markClean();
-      toastMessage.value = 'Image copied to clipboard.';
-    } else {
-      toastMessage.value = 'Image clipboard copy is not supported in this browser; use Download.';
-    }
+    const pngBlobPromise = renderCanvasToBlob('png');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlobPromise })]);
+    session.markClean();
+    toastMessage.value = 'Image copied to clipboard.';
   } catch {
     toastMessage.value = 'Clipboard copy blocked by browser; use Download.';
   }
@@ -618,6 +702,8 @@ function setExportFormat(next: string): void {
 }
 
 function handleReset(): void {
+  cancelPendingPointerActivation?.();
+  dragStart = null;
   clearExport();
   if (previewUrl.value) {
     session.urls.revoke(previewUrl.value);
@@ -662,6 +748,7 @@ watch([editorState, canvasActivated], () => {
 });
 
 onBeforeUnmount(() => {
+  cancelPendingPointerActivation?.();
   const canvas = canvasRef.value;
   if (canvas) {
     canvas.width = 0;
@@ -801,18 +888,22 @@ useKeyboardShortcuts(() => [
         {{ tool.name }}
       </h1>
       <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        {{ tool.summary }}
+        Redact, annotate, crop, inspect EXIF metadata, and losslessly strip photo metadata.
       </p>
     </header>
 
     <FileDropzone
       title="Drop, pick, or paste (⌘/Ctrl+V) an image"
       formats="PNG · JPEG · WebP"
-      accept="image/png,image/jpeg,image/webp"
+      accept=".jpg,.jpeg,.png,.webp,image/*"
       enable-paste
       button-label="Choose image"
       @files="handleFilesPicked"
     />
+
+    <p v-if="errorMessage" role="alert" class="mt-3 text-xs text-danger">
+      {{ errorMessage }}
+    </p>
   </section>
 
   <!-- STAGE 2: Live single-image editor workbench -->
@@ -1043,6 +1134,7 @@ useKeyboardShortcuts(() => [
             @pointerdown="onCanvasPointerDown"
             @pointermove="onCanvasPointerMove"
             @pointerup="onCanvasPointerUp"
+            @pointercancel="onCanvasPointerUp"
           />
           <img
             v-else
@@ -1053,6 +1145,7 @@ useKeyboardShortcuts(() => [
             @pointerdown="onStagePointerDown"
             @pointermove="onCanvasPointerMove"
             @pointerup="onCanvasPointerUp"
+            @pointercancel="onCanvasPointerUp"
           />
         </div>
 
@@ -1152,6 +1245,10 @@ useKeyboardShortcuts(() => [
               @update:model-value="setExportFormat"
             />
           </template>
+          <p v-else-if="needsOrientationBake" class="text-xs leading-relaxed text-ink-secondary">
+            Photo uses EXIF orientation — export will bake pixels upright while stripping all
+            metadata so it never turns sideways.
+          </p>
           <p v-else class="text-xs leading-relaxed text-ink-secondary">
             Zero visual edits — export removes EXIF/XMP/PNG metadata losslessly without re-encoding.
           </p>

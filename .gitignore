@@ -5,5 +5,10 @@ dist/
 playwright-report/
 test-results/
 .scratch/
+.cache/
+.env
+.env.*
+!.env.example
+apps/web/public/assets/
 *.log
 .DS_Store

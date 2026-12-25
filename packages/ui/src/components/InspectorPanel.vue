@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 
 const {
   title = 'Controls',
@@ -15,10 +15,16 @@ const emit = defineEmits<{
   'update:mobileOpen': [open: boolean];
 }>();
 
+const SWIPE_IGNORE_SELECTOR = 'input, textarea, select, button, [role="slider"]';
+
 const sheetHeadingId = useId();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const collapsed = ref(false);
+// Default to desktop during SSR so SSR HTML renders the desktop inspector cleanly once.
+const isDesktop = ref(true);
+let mediaQuery: MediaQueryList | null = null;
 let touchStartY = 0;
+let trackSwipe = false;
 
 function closeMobileSheet(): void {
   emit('update:mobileOpen', false);
@@ -36,23 +42,44 @@ function onDialogClick(event: MouseEvent): void {
 }
 
 function onTouchStart(event: TouchEvent): void {
+  const target = event.target;
+  const dialog = dialogRef.value;
+  if (
+    (target instanceof Element && target.closest(SWIPE_IGNORE_SELECTOR) !== null) ||
+    (dialog && dialog.scrollTop > 0)
+  ) {
+    trackSwipe = false;
+    return;
+  }
+  trackSwipe = true;
   touchStartY = event.touches[0]?.clientY ?? 0;
 }
 
 function onTouchEnd(event: TouchEvent): void {
+  if (!trackSwipe) return;
+  trackSwipe = false;
+  const dialog = dialogRef.value;
+  if (dialog && dialog.scrollTop > 0) return;
   const endY = event.changedTouches[0]?.clientY ?? 0;
   if (endY - touchStartY > 60) {
     closeMobileSheet();
   }
 }
 
+function onMediaChange(event: MediaQueryListEvent): void {
+  isDesktop.value = event.matches;
+  if (event.matches && mobileOpen) {
+    closeMobileSheet();
+  }
+}
+
 watch(
-  () => mobileOpen,
-  async (open) => {
+  [() => mobileOpen, isDesktop],
+  async ([open, desktop]) => {
     await nextTick();
     const dialog = dialogRef.value;
     if (!dialog) return;
-    if (open) {
+    if (open && !desktop) {
       if (!dialog.open && typeof dialog.showModal === 'function') {
         dialog.showModal();
       }
@@ -63,7 +90,17 @@ watch(
   { immediate: true },
 );
 
+onMounted(() => {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    mediaQuery = window.matchMedia('(min-width: 768px)');
+    isDesktop.value = mediaQuery.matches;
+    mediaQuery.addEventListener('change', onMediaChange);
+  }
+});
+
 onBeforeUnmount(() => {
+  mediaQuery?.removeEventListener('change', onMediaChange);
+  mediaQuery = null;
   const dialog = dialogRef.value;
   if (dialog?.open && typeof dialog.close === 'function') {
     dialog.close();
@@ -72,8 +109,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- Desktop 268px hairline collapsible side inspector -->
+  <!-- Desktop 268px hairline collapsible side inspector (single-mount slot; collapsed via CSS hidden) -->
   <aside
+    v-if="isDesktop"
     :aria-label="title"
     class="hidden shrink-0 flex-col rounded-lg border border-border bg-surface md:flex"
     :class="collapsed ? 'w-11 items-center p-2' : 'w-[268px] p-3.5'"
@@ -96,14 +134,17 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-if="!collapsed" class="mt-2 flex-1 divide-y divide-border overflow-y-auto">
+    <div
+      class="mt-2 flex-1 divide-y divide-border overflow-y-auto"
+      :class="collapsed ? 'hidden' : ''"
+    >
       <slot />
     </div>
   </aside>
 
   <!-- Mobile swipe-dismissible bottom sheet via native modal <dialog> (focus trap, inert backdrop, Esc) -->
   <dialog
-    v-if="mobileOpen"
+    v-else-if="mobileOpen"
     ref="dialogRef"
     :aria-labelledby="sheetHeadingId"
     class="fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none max-h-[82dvh] overflow-y-auto rounded-t-2xl border-t border-border-strong bg-surface p-0 text-ink backdrop:bg-canvas/70 md:hidden"

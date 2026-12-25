@@ -4,6 +4,19 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 
+export const MAX_TOOL_SFC_LINES = 520;
+
+/**
+ * Grandfathered line ceilings for pre-Wave-#47 tool workbenches so they cannot grow
+ * while all new and modularized tool SFCs stay within MAX_TOOL_SFC_LINES.
+ */
+const LEGACY_TOOL_SFC_LINE_CAPS = {
+  'packages/tools/tool-image-compress/src/CompressWorkbench.vue': 805,
+  'packages/tools/tool-secret-locker/src/LockWorkbench.vue': 891,
+  'packages/tools/tool-pdf/src/PdfWorkbench.vue': 1201,
+  'packages/tools/tool-image-edit/src/EditWorkbench.vue': 1321,
+};
+
 const FORBIDDEN_TEMPLATE_PATTERNS = [
   {
     name: 'v-html',
@@ -32,6 +45,8 @@ function kebabToCamel(name) {
 }
 
 const SAME_NAME_VBIND_REGEX = /(?:^|[\s<]):([a-z][a-zA-Z0-9-]*)="([a-zA-Z_$][a-zA-Z0-9_$]*)"/g;
+const NATIVE_VMODEL_TAG_REGEX =
+  /<(input|textarea|select)\b[^>]*\bv-model(?:[:.][a-zA-Z0-9_-]+)?(?:\s*=|[\s/>])/gis;
 
 export function extractTemplateBlock(sfcSource) {
   const startMatch = /<template\b[^>]*>/i.exec(sfcSource);
@@ -41,11 +56,31 @@ export function extractTemplateBlock(sfcSource) {
   return sfcSource.slice(startMatch.index + startMatch[0].length, endIndex);
 }
 
-export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
-  const template = extractTemplateBlock(sfcSource);
-  if (!template) return [];
+function lineNumberAt(text, offset) {
+  let line = 1;
+  for (let i = 0; i < offset; i++) {
+    if (text.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
 
+export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
   const violations = [];
+  const normalizedLabel = fileLabel.replace(/\\/g, '/');
+
+  if (normalizedLabel.startsWith('packages/tools/')) {
+    const lineCount = sfcSource.replace(/\r?\n$/, '').split(/\r?\n/).length;
+    const cap = LEGACY_TOOL_SFC_LINE_CAPS[normalizedLabel] ?? MAX_TOOL_SFC_LINES;
+    if (lineCount > cap) {
+      violations.push(
+        `${fileLabel}: SFC has ${lineCount} lines (max ${cap}) — extract logic into a use*Workbench.ts composable or focused child component.`,
+      );
+    }
+  }
+
+  const template = extractTemplateBlock(sfcSource);
+  if (!template) return violations;
+
   const lines = template.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -66,6 +101,15 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
       }
     }
   }
+
+  for (const match of template.matchAll(NATIVE_VMODEL_TAG_REGEX)) {
+    const tag = match[1].toLowerCase();
+    const lineNum = lineNumberAt(template, match.index ?? 0);
+    violations.push(
+      `${fileLabel} (template line ${lineNum}): forbidden native <${tag} v-model> — hoists Vue's vModel* helper into root Shell app.js; use :value + @input/@change or a @suite/ui control.`,
+    );
+  }
+
   return violations;
 }
 

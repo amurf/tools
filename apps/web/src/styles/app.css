@@ -7,7 +7,8 @@
 @import 'tailwindcss/theme';
 @import 'tailwindcss/utilities' source(none);
 @source "../App.vue";
-@source "../pages";
+@source "../pages/IndexPage.vue";
+@source "../pages/AboutPage.vue";
 @source "../../../../packages/ui/src/components/QuietFooter.vue";
 @source "../../../../packages/ui/src/components/ShellLayout.vue";
 @source "../../../../packages/ui/src/components/StatusPill.vue";

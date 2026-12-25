@@ -2,12 +2,16 @@ export {
   copyTextToClipboard,
   formatByteSize,
   loadHtmlImage,
+  releaseCanvas,
   rotateClockwise90,
   rotateNormalizedBox90,
   toExactArrayBuffer,
+  triggerBrowserDownload,
   type NormalizedBox,
   type QuarterTurnDegrees,
 } from './bytes.ts';
+
+export { parsePageRange, type PageRangeResult, type ParsePageRangeOptions } from './page-range.ts';
 
 export {
   SUITE_NAME,
@@ -19,9 +23,14 @@ export {
   SUITE_VERSION,
   getRouteTitle,
   getToolById,
+  type ToolCategoryGroup,
+  type ToolCategoryId,
+  type ToolCategoryMeta,
   type ToolId,
   type ToolMeta,
 } from './tools.ts';
+
+export { SUITE_TOOL_CATEGORIES, groupToolsByCategory } from './tool-categories.ts';
 
 export {
   buildDiagnosticsReport,
@@ -74,3 +83,25 @@ export {
   type ToolCleanupControllerOptions,
   type UrlApiLike,
 } from './object-url-registry.ts';
+
+export {
+  HEAVY_ASSET_CACHE_NAME,
+  HEAVY_ASSET_MAX_SINGLE_BYTES,
+  HEAVY_ASSET_THRESHOLD_BYTES,
+  HeavyAssetLoadError,
+  createCacheableAssetResponse,
+  ensureHeavyAssetsCached,
+  getHeavyAssetsTotalBytes,
+  hasValidWasmMagic,
+  isHeavyAssetSetCached,
+  isHtmlContentType,
+  isValidHeavyAssetPayload,
+  isWasmAssetUrl,
+  type EnsureHeavyAssetsOptions,
+  type EnsureHeavyAssetsResult,
+  type HeavyAssetCacheCheckOptions,
+  type HeavyAssetDescriptor,
+  type HeavyAssetLoadErrorCode,
+  type HeavyAssetLoadState,
+  type HeavyAssetProgress,
+} from './heavy-assets.ts';

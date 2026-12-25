@@ -92,8 +92,11 @@ onBeforeUnmount(() => {
       v-if="downloadUrl && downloadName"
       :href="downloadUrl"
       :download="downloadName"
-      class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-transparent bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-ink hover:bg-accent-hover md:min-h-8"
-      @click="emit('downloaded')"
+      :aria-disabled="disabled ? 'true' : undefined"
+      :tabindex="disabled ? -1 : undefined"
+      class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-transparent bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-ink md:min-h-8"
+      :class="disabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-accent-hover'"
+      @click="disabled ? $event.preventDefault() : emit('downloaded')"
     >
       {{ downloadLabel }}
     </a>

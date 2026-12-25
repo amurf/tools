@@ -8,6 +8,7 @@ import {
   getToolById,
   loadHtmlImage,
   toExactArrayBuffer,
+  triggerBrowserDownload,
   type GuardrailWarning,
 } from '@suite/core';
 import {
@@ -96,15 +97,6 @@ function setPdfMode(next: string): void {
   redactMode.value = next === 'redact';
 }
 
-function triggerBrowserDownload(url: string, filename: string): void {
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-}
-
 const processing = ref(false);
 const processingProgress = ref<number | null>(null);
 const statusLabel = ref('Working locally…');
@@ -113,6 +105,7 @@ const exportedUrl = ref('');
 const exportedName = ref('');
 const exportedFile = shallowRef<File | null>(null);
 const exportSummary = ref('');
+const exportedKind = ref<'merged' | 'subset' | 'split' | null>(null);
 
 const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
 const guardrailAccepted = ref(false);
@@ -150,6 +143,7 @@ function clearExport(): void {
   exportedName.value = '';
   exportedFile.value = null;
   exportSummary.value = '';
+  exportedKind.value = null;
 }
 
 function releaseRedactCanvas(): void {
@@ -348,6 +342,7 @@ async function handleFilesPicked(files: File[]): Promise<void> {
 
   const hadPagesBefore = pages.value.length > 0;
   let addedImage = false;
+  let addedPageCount = 0;
   const newPdfTasks: {
     readonly sourceId: string;
     readonly bytes: Uint8Array;
@@ -373,11 +368,11 @@ async function handleFilesPicked(files: File[]): Promise<void> {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const sourceId = `src-${++idSeq}`;
       const kind = isPdf ? 'pdf' : isPng ? 'png' : 'jpeg';
-      sources.set(sourceId, { id: sourceId, name: file.name, kind, bytes });
-      totalInputBytes.value += file.size;
 
       if (isPdf) {
         const count = await getPdfPageCount(bytes);
+        sources.set(sourceId, { id: sourceId, name: file.name, kind, bytes });
+        totalInputBytes.value += file.size;
         const pageIds = new Map<number, string>();
         for (let idx = 0; idx < count; idx++) {
           const pageId = `pg-${++idSeq}`;
@@ -394,8 +389,11 @@ async function handleFilesPicked(files: File[]): Promise<void> {
             thumbnailUrl: '',
           });
         }
+        addedPageCount += count;
         newPdfTasks.push({ sourceId, bytes, pageIds });
       } else {
+        sources.set(sourceId, { id: sourceId, name: file.name, kind, bytes });
+        totalInputBytes.value += file.size;
         addedImage = true;
         const thumbBlob = await renderImageThumbnail(file);
         const thumbUrl = thumbBlob ? session.urls.create(thumbBlob) : '';
@@ -410,11 +408,18 @@ async function handleFilesPicked(files: File[]): Promise<void> {
           redactions: [],
           thumbnailUrl: thumbUrl,
         });
+        addedPageCount += 1;
       }
     }
 
+    if (addedPageCount === 0 && !cancelFlag) {
+      errorMessage.value = 'Unsupported file type. Choose PDF, JPEG, or PNG files.';
+      lastFailedAction = null;
+      return;
+    }
+
     evaluateCurrentGuardrails();
-    if (hadPagesBefore || files.length > 1 || addedImage) {
+    if (addedPageCount > 0 && (hadPagesBefore || files.length > 1 || addedImage)) {
       session.markDirty();
     }
 
@@ -440,10 +445,16 @@ async function handleFilesPicked(files: File[]): Promise<void> {
       );
     }
     lastFailedAction = null;
-  } catch {
-    errorMessage.value =
-      'Could not load PDF pages (if offline, download all tools in About while online).';
-    showDiagnostics.value = true;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : '';
+    if (/encrypt|password/i.test(msg)) {
+      errorMessage.value = msg;
+      lastFailedAction = null;
+    } else {
+      errorMessage.value =
+        'Could not load PDF pages (if offline, download all tools in About while online).';
+      showDiagnostics.value = true;
+    }
   } finally {
     processing.value = false;
     processingProgress.value = null;
@@ -559,6 +570,7 @@ async function handleExportMergedPdf(subset?: readonly PageDisplayItem[]): Promi
     const url = session.urls.create(blob);
     exportedUrl.value = url;
     exportedName.value = filename;
+    exportedKind.value = subset && subset.length > 0 ? 'subset' : 'merged';
     exportedFile.value = new File([blob], filename, { type: 'application/pdf' });
     exportSummary.value = `Ready: ${filename} (${targetPages.length} ${targetPages.length === 1 ? 'page' : 'pages'}, ${formatByteSize(blob.size)})${hasFlattening ? ' · Flattened & text destroyed' : ''}${stripMetadata.value ? ' · Info & XMP stripped' : ''}.`;
     triggerBrowserDownload(url, filename);
@@ -608,6 +620,7 @@ async function handleExportSplitZip(): Promise<void> {
     const url = session.urls.create(blob);
     exportedUrl.value = url;
     exportedName.value = filename;
+    exportedKind.value = 'split';
     exportedFile.value = new File([blob], filename, { type: 'application/zip' });
     exportSummary.value = `Ready: ${filename} (${filenames.length} PDF files, ${formatByteSize(blob.size)}).`;
     triggerBrowserDownload(url, filename);
@@ -668,8 +681,12 @@ function handleClearAll(): void {
   session.markClean();
 }
 
-watch([redactMode, activeIndex], () => {
+watch([redactMode, () => activePage.value?.id ?? null], () => {
   void loadRedactPreview();
+});
+
+watch([stripMetadata, flattenAllPages], () => {
+  clearExport();
 });
 
 onBeforeUnmount(() => {
@@ -738,7 +755,7 @@ useKeyboardShortcuts(() => [
     allowInInput: true,
     match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
     handler: () => {
-      if (exportedUrl.value && downloadAnchorRef.value) {
+      if (exportedUrl.value && exportedKind.value === 'merged' && downloadAnchorRef.value) {
         downloadAnchorRef.value.click();
       } else {
         void handleExportMergedPdf();
@@ -772,18 +789,26 @@ useKeyboardShortcuts(() => [
         {{ tool.name }}
       </h1>
       <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        {{ tool.summary }}
+        Merge, reorder, rotate, split, strip metadata, and permanently rasterize-redact PDFs.
       </p>
     </header>
 
     <FileDropzone
       title="Drop PDFs or images to organize or redact"
       formats="PDF · JPEG · PNG"
-      accept="application/pdf,image/jpeg,image/png"
+      accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
       multiple
       button-label="Choose PDFs or images"
       @files="handleFilesPicked"
     />
+
+    <p
+      v-if="errorMessage"
+      role="alert"
+      class="mt-3 w-full rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-center text-xs font-medium text-danger"
+    >
+      {{ errorMessage }}
+    </p>
   </section>
 
   <!-- STAGE 2: Visual Thumbnail Grid / Interactive Redact Stage + Inspector -->
@@ -933,6 +958,7 @@ useKeyboardShortcuts(() => [
               @pointerdown="onRedactPointerDown"
               @pointermove="onRedactPointerMove"
               @pointerup="onRedactPointerUp"
+              @pointercancel="onRedactPointerUp"
             />
           </div>
 
@@ -1059,6 +1085,9 @@ useKeyboardShortcuts(() => [
           class="sticky bottom-0 z-20 -mx-4 border-t border-border-strong bg-surface px-4 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5"
         >
           <ActionExportBar
+            :download-url="exportedUrl"
+            :download-name="exportedName"
+            download-label="Download last export"
             :share-file="exportedFile"
             clear-label="Reset"
             :disabled="processing"
@@ -1153,7 +1182,7 @@ useKeyboardShortcuts(() => [
         <div class="py-2.5">
           <FileDropzone
             title="Append PDFs or images"
-            accept="application/pdf,image/jpeg,image/png"
+            accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
             multiple
             compact
             button-label="Add files"

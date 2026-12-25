@@ -2,6 +2,8 @@ import { definePlugin, defineRule } from 'vite-plus/lint/plugins';
 
 const TOOL_SPECIFIER_REGEX =
   /^(?:@suite\/tool-|(?:\.\.\/)+(?:packages\/)?(?:tools|tool-[^/]+)(?:\/|$))/;
+const ENGINE_SPECIFIER_REGEX =
+  /^(?:@suite\/engine-|(?:\.\.\/)+(?:packages\/)?(?:engines|engine-[^/]+)(?:\/|$))/;
 
 function isInsideFunction(node) {
   let cursor = node.parent;
@@ -16,6 +18,24 @@ function isInsideFunction(node) {
     cursor = cursor.parent;
   }
   return false;
+}
+
+function isTypeOnlyImport(node) {
+  if (node.importKind === 'type') return true;
+  return (
+    Array.isArray(node.specifiers) &&
+    node.specifiers.length > 0 &&
+    node.specifiers.every((spec) => spec.type === 'ImportSpecifier' && spec.importKind === 'type')
+  );
+}
+
+function isTypeOnlyExport(node) {
+  if (node.exportKind === 'type') return true;
+  return (
+    Array.isArray(node.specifiers) &&
+    node.specifiers.length > 0 &&
+    node.specifiers.every((spec) => spec.type === 'ExportSpecifier' && spec.exportKind === 'type')
+  );
 }
 
 const noStaticToolImport = defineRule({
@@ -106,11 +126,125 @@ const noRawPlaywrightLocator = defineRule({
   },
 });
 
+const noStaticEngineImport = defineRule({
+  meta: {
+    type: 'problem',
+    messages: {
+      staticEngineImport:
+        'Tool packages must import Engine packages lazily via dynamic import() (import type is allowed).',
+      eagerDynamicEngineImport:
+        'Engine dynamic import() must be deferred inside a function so heavy runtimes stay out of initial Tool chunks.',
+    },
+  },
+  create(context) {
+    return {
+      ImportDeclaration(node) {
+        const value = node.source?.value;
+        if (
+          typeof value === 'string' &&
+          ENGINE_SPECIFIER_REGEX.test(value) &&
+          !isTypeOnlyImport(node)
+        ) {
+          context.report({ node: node.source, messageId: 'staticEngineImport' });
+        }
+      },
+      ExportNamedDeclaration(node) {
+        const value = node.source?.value;
+        if (
+          typeof value === 'string' &&
+          ENGINE_SPECIFIER_REGEX.test(value) &&
+          !isTypeOnlyExport(node)
+        ) {
+          context.report({ node: node.source, messageId: 'staticEngineImport' });
+        }
+      },
+      ExportAllDeclaration(node) {
+        const value = node.source?.value;
+        if (
+          typeof value === 'string' &&
+          ENGINE_SPECIFIER_REGEX.test(value) &&
+          node.exportKind !== 'type'
+        ) {
+          context.report({ node: node.source, messageId: 'staticEngineImport' });
+        }
+      },
+      ImportExpression(node) {
+        const value = node.source?.value;
+        if (
+          typeof value === 'string' &&
+          ENGINE_SPECIFIER_REGEX.test(value) &&
+          !isInsideFunction(node)
+        ) {
+          context.report({ node: node.source, messageId: 'eagerDynamicEngineImport' });
+        }
+      },
+    };
+  },
+});
+
+const NON_LEGACY_PDFJS_REGEX = /^pdfjs-dist(?:\/build\/.*)?$/;
+const SHELL_HOISTED_VUE_IMPORTS = new Set(['reactive', 'Teleport', 'defineAsyncComponent']);
+
+const noNonLegacyPdfjs = defineRule({
+  meta: {
+    type: 'problem',
+    messages: {
+      nonLegacyPdfjs:
+        'Import pdfjs-dist from "pdfjs-dist/legacy/build/pdf.mjs" (or "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url") for Node 24 and Safari 17/18 compatibility.',
+    },
+  },
+  create(context) {
+    function checkSource(node) {
+      const value = node.source?.value;
+      if (typeof value === 'string' && NON_LEGACY_PDFJS_REGEX.test(value)) {
+        context.report({ node: node.source, messageId: 'nonLegacyPdfjs' });
+      }
+    }
+    return {
+      ImportDeclaration: checkSource,
+      ExportNamedDeclaration: checkSource,
+      ExportAllDeclaration: checkSource,
+      ImportExpression: checkSource,
+    };
+  },
+});
+
+const noShellHoistedVueImports = defineRule({
+  meta: {
+    type: 'problem',
+    messages: {
+      shellHoistedVueImport:
+        'Avoid importing "{{name}}" from "vue" — Rolldown hoists it into the root Shell app.js chunk (ADR-0001). Use ref/shallowRef or standard conditional rendering instead.',
+    },
+  },
+  create(context) {
+    return {
+      ImportDeclaration(node) {
+        if (node.source?.value !== 'vue' || node.importKind === 'type') return;
+        for (const spec of node.specifiers ?? []) {
+          if (spec.type !== 'ImportSpecifier' || spec.importKind === 'type') continue;
+          const importedName = spec.imported?.name;
+          if (typeof importedName === 'string' && SHELL_HOISTED_VUE_IMPORTS.has(importedName)) {
+            context.report({
+              node: spec,
+              messageId: 'shellHoistedVueImport',
+              data: { name: importedName },
+            });
+          }
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: 'suite' },
   rules: {
     'no-static-tool-import': noStaticToolImport,
+    'no-static-engine-import': noStaticEngineImport,
     'no-banned-test-imports': noBannedTestImports,
     'no-raw-playwright-locator': noRawPlaywrightLocator,
+    'no-non-legacy-pdfjs': noNonLegacyPdfjs,
+    'no-shell-hoisted-vue-imports': noShellHoistedVueImports,
   },
 });
