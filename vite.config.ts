@@ -1,6 +1,8 @@
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite-plus';
 
+const DOM_PACKAGE_TEST_GLOBS = ['packages/ui/**/*.test.ts', 'packages/tools/**/*Workbench.test.ts'];
+
 export default defineConfig({
   plugins: [vue()],
   staged: {
@@ -335,7 +337,24 @@ export default defineConfig({
     ],
   },
   test: {
-    environment: 'happy-dom',
-    include: ['packages/**/*.test.ts', 'apps/**/*.test.ts', 'scripts/**/*.test.ts'],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'dom',
+          environment: 'happy-dom',
+          include: ['apps/**/*.test.ts', ...DOM_PACKAGE_TEST_GLOBS],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'node',
+          environment: 'node',
+          include: ['packages/**/*.test.ts', 'scripts/**/*.test.ts'],
+          exclude: ['**/node_modules/**', '**/dist/**', ...DOM_PACKAGE_TEST_GLOBS],
+        },
+      },
+    ],
   },
 });

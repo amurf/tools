@@ -4,32 +4,49 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Isolate no-op PR label events so adding unrelated labels (or labeling a fork PR)
+  # never cancels an active CI run or preview deploy on the PR.
+  group: >-
+    ${{
+      github.event_name == 'pull_request' &&
+      github.event.action == 'labeled' &&
+      (github.event.label.name != 'preview' || github.event.pull_request.head.repo.full_name != github.repository)
+      && format('{0}-noop-{1}', github.workflow, github.run_id)
+      || format('{0}-{1}', github.workflow, github.ref)
+    }}
+  cancel-in-progress: >-
+    ${{
+      github.event_name == 'pull_request' && (
+        github.event.action != 'labeled' ||
+        (github.event.label.name == 'preview' && github.event.pull_request.head.repo.full_name == github.repository)
+      )
+    }}
 
 permissions:
   contents: read
 
+env:
+  WRANGLER_VERSION: 4.177.0
+
 jobs:
-  verify:
+  checks:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action != 'labeled' ||
+      (
+        github.event.label.name == 'preview' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.8.1
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-workspace
 
       - name: Format & lint checks (Oxfmt + type-aware Oxlint)
         run: pnpm check
@@ -49,8 +66,23 @@ jobs:
       - name: License gate
         run: pnpm check:licenses
 
+  build:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action != 'labeled' ||
+      (
+        github.event.label.name == 'preview' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-workspace
+
       - name: Cache heavy model assets
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .cache/heavy-assets
           key: ${{ runner.os }}-heavy-assets-${{ hashFiles('scripts/heavy-assets.manifest.json') }}
@@ -61,44 +93,99 @@ jobs:
       - name: Bundle budget & zero inline script gate
         run: pnpm check:bundle
 
-      - name: Install Playwright Chromium & WebKit
-        run: pnpm exec playwright install --with-deps chromium webkit
-
-      - name: Playwright privacy, header & offline E2E gate
-        run: pnpm test:e2e
-
       - name: Upload verified static build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-dist
           path: apps/web/dist
           retention-days: 1
           if-no-files-found: error
 
+  e2e:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Download verified static build
+        uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: apps/web/dist
+
+      - name: Resolve Playwright & OS versions
+        id: playwright-meta
+        run: |
+          echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "os_release=$(. /etc/os-release && echo "${ID}-${VERSION_ID}")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright ${{ matrix.browser }} browser
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ steps.playwright-meta.outputs.os_release }}-playwright-${{ matrix.browser }}-${{ steps.playwright-meta.outputs.version }}
+
+      - name: Install Playwright ${{ matrix.browser }} OS dependencies (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps ${{ matrix.browser }}
+
+      - name: Install Playwright ${{ matrix.browser }} browser & OS dependencies (cache miss)
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Playwright privacy, header & offline E2E gate (${{ matrix.browser }})
+        run: pnpm exec playwright test --project=${{ matrix.browser }}
+
+      - name: Upload Playwright report on failure
+        if: ${{ !cancelled() && failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-${{ matrix.browser }}
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
   deploy:
-    needs: verify
+    needs: [checks, build, e2e]
     if: >-
       vars.CLOUDFLARE_PAGES_PROJECT != '' && (
         (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
         github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        (
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          contains(github.event.pull_request.labels.*.name, 'preview')
+        )
       )
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       deployments: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
 
+      # Pre-install pinned Wrangler globally so wrangler-action detects it without
+      # invoking `npm install` against the pnpm workspace root package.json.
       - name: Install Wrangler
-        run: npm install -g wrangler
+        run: npm install -g "wrangler@${WRANGLER_VERSION}"
 
       - name: Download verified static build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: web-dist
           path: apps/web/dist
@@ -111,4 +198,22 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           gitHubToken: ${{ secrets.GITHUB_TOKEN }}
           packageManager: npm
+          wranglerVersion: ${{ env.WRANGLER_VERSION }}
           command: pages deploy apps/web/dist --project-name="${{ vars.CLOUDFLARE_PAGES_PROJECT }}" --branch="${{ github.head_ref || github.ref_name }}" --commit-dirty=true
+
+      - name: Publish deployment URL to job summary
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.deployment-url }}
+          ALIAS_URL: ${{ steps.deploy.outputs.pages-deployment-alias-url }}
+          DEPLOY_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          {
+            echo "### Cloudflare Pages Deployment"
+            echo "- **Branch:** \`${DEPLOY_BRANCH}\`"
+            if [ -n "${ALIAS_URL}" ]; then
+              echo "- **Alias URL:** ${ALIAS_URL}"
+            fi
+            if [ -n "${DEPLOY_URL}" ]; then
+              echo "- **Deployment URL:** ${DEPLOY_URL}"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

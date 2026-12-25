@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import type { WorkerErrorEventLike, WorkerLike, WorkerMessageEventLike } from '@suite/core';
 import { describe, expect, it } from 'vite-plus/test';
 import {
