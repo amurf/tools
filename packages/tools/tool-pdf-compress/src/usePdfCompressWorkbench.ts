@@ -99,6 +99,15 @@ export function usePdfCompressWorkbench() {
   const wasmUnavailableOffline = ref<boolean>(false);
   const showDiagnostics = ref<boolean>(false);
   const toastMessage = ref<string>('');
+  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
+
+  function showToast(
+    message: string,
+    tone: 'default' | 'success' | 'warning' | 'danger' = 'success',
+  ): void {
+    toastTone.value = tone;
+    toastMessage.value = message;
+  }
 
   let itemSeq = 0;
   let activeAbort: AbortController | null = null;
@@ -490,7 +499,7 @@ export function usePdfCompressWorkbench() {
     cleanupWorkersAndTimers();
     processing.value = false;
     processingProgress.value = null;
-    toastMessage.value = 'Compression cancelled';
+    showToast('Compression cancelled', 'default');
   }
 
   function acceptGuardrailOverride(): void {
@@ -511,7 +520,7 @@ export function usePdfCompressWorkbench() {
       const url = session.urls.create(zipBlob);
       triggerBrowserDownload(url, 'compressed-pdfs.zip');
       session.markClean();
-      toastMessage.value = `Downloaded ${entries.length} PDFs (.zip)`;
+      showToast(`Downloaded ${entries.length} PDFs (.zip)`, 'success');
     } catch {
       errorCode.value = 'PROCESSING_FAILED';
       errorMessage.value = 'Could not package compressed PDFs into a ZIP archive.';
@@ -522,7 +531,12 @@ export function usePdfCompressWorkbench() {
 
   function markExportDownloaded(): void {
     session.markClean();
-    toastMessage.value = 'Compressed PDF downloaded';
+    showToast('Compressed PDF downloaded', 'success');
+  }
+
+  function markExportShared(): void {
+    session.markClean();
+    showToast('Compressed PDF shared', 'success');
   }
 
   function triggerPrimaryExport(): void {
@@ -662,6 +676,7 @@ export function usePdfCompressWorkbench() {
     wasmUnavailableOffline,
     showDiagnostics,
     toastMessage,
+    toastTone,
     activeItem,
     completedItems,
     totalOriginalBytes,
@@ -683,6 +698,7 @@ export function usePdfCompressWorkbench() {
     acceptGuardrailOverride,
     downloadBatchZip,
     markExportDownloaded,
+    markExportShared,
     resetAll,
   };
 }
