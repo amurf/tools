@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import '@suite/ui/styles/workbench.css';
-import { shallowRef } from 'vue';
 import { formatByteSize } from '@suite/core';
 import {
   ActionExportBar,
@@ -8,15 +7,13 @@ import {
   FileDropzone,
   ProcessingGuardrailStrip,
   SegmentedControl,
-  ShortcutsPopover,
   StagePreviewFrame,
   SuiteButton,
   SuiteToast,
+  WorkbenchHeader,
 } from '@suite/ui';
 import PdfToImageInspector from './PdfToImageInspector.vue';
 import { usePdfToImageWorkbench } from './usePdfToImageWorkbench.ts';
-
-const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 
 const {
   tool,
@@ -39,8 +36,6 @@ const {
   processing,
   processingProgress,
   statusLabel,
-  exportedUrl,
-  exportedName,
   exportedFile,
   guardrailWarnings,
   guardrailAccepted,
@@ -48,6 +43,7 @@ const {
   errorCode,
   showDiagnostics,
   toastMessage,
+  toastTone,
   selectedPageNumbers,
   activePage,
   activeDimensions,
@@ -67,7 +63,7 @@ const {
   handleCancel,
   handleRetryFailedAction,
   handleWipe,
-} = usePdfToImageWorkbench(downloadAnchorRef);
+} = usePdfToImageWorkbench();
 </script>
 
 <template>
@@ -113,19 +109,18 @@ const {
 
   <!-- STAGE 2: Page Selection Grid / Single-Page Preview + Output Inspector -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <header class="flex items-start justify-between gap-3 sm:items-center">
-      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-        <h1 class="shrink-0 text-sm font-medium tracking-tight text-ink">
-          {{ tool.name }}
-        </h1>
-        <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
-        <p class="w-full truncate font-mono text-xs text-ink-secondary tabular-nums sm:w-auto">
-          {{ pages.length }} {{ pages.length === 1 ? 'page' : 'pages' }} ·
-          {{ formatByteSize(inputBytes) }} · {{ selectedPageNumbers.length }} selected
-        </p>
-      </div>
+    <WorkbenchHeader
+      v-model:shortcuts-open="showShortcuts"
+      :title="tool.name"
+      :shortcuts="shortcutsList"
+      @open-settings="mobileInspectorOpen = true"
+    >
+      <template #meta>
+        {{ pages.length }} {{ pages.length === 1 ? 'page' : 'pages' }} ·
+        {{ formatByteSize(inputBytes) }} · {{ selectedPageNumbers.length }} selected
+      </template>
 
-      <div class="flex shrink-0 items-center gap-1.5">
+      <template #actions>
         <SegmentedControl
           :model-value="viewMode"
           :options="viewModeOptions"
@@ -133,22 +128,8 @@ const {
           compact
           @update:model-value="setViewMode"
         />
-        <SuiteButton
-          variant="outline"
-          compact
-          class="md:hidden"
-          @click="mobileInspectorOpen = true"
-        >
-          Settings
-        </SuiteButton>
-        <ShortcutsPopover
-          :open="showShortcuts"
-          :shortcuts="shortcutsList"
-          @toggle="showShortcuts = !showShortcuts"
-          @close="showShortcuts = false"
-        />
-      </div>
-    </header>
+      </template>
+    </WorkbenchHeader>
 
     <ProcessingGuardrailStrip
       :active="processing"
@@ -269,7 +250,7 @@ const {
           >
             <div class="mb-1.5 flex items-center justify-between gap-1 text-xs">
               <label
-                class="suite-touch-target inline-flex items-center gap-1.5 font-mono text-ink tabular-nums cursor-pointer md:min-h-7"
+                class="suite-touch-target inline-flex items-center gap-1.5 font-mono text-ink tabular-nums cursor-pointer md:min-h-7 md:min-w-0"
               >
                 <input
                   type="checkbox"
@@ -322,40 +303,22 @@ const {
         </ul>
 
         <!-- Pinned mobile bottom bar / crisp desktop action bar -->
-        <div
-          class="sticky bottom-0 z-20 -mx-4 border-t border-border-strong bg-surface px-4 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5"
+        <ActionExportBar
+          framed
+          :share-file="exportedFile"
+          clear-label="Reset"
+          :disabled="processing"
+          @clear="handleWipe"
         >
-          <ActionExportBar
-            :download-url="exportedUrl"
-            :download-name="exportedName"
-            download-label="Download last export"
-            download-variant="outline"
-            :share-file="exportedFile"
-            clear-label="Wipe"
-            :disabled="processing"
-            @clear="handleWipe"
+          <SuiteButton
+            variant="primary"
+            :disabled="processing || blockedByGuardrail || selectedPageNumbers.length === 0"
+            shortcut="⌘S"
+            @click="handleExport"
           >
-            <SuiteButton
-              variant="primary"
-              :disabled="processing || blockedByGuardrail || selectedPageNumbers.length === 0"
-              shortcut="⌘S"
-              @click="handleExport"
-            >
-              {{ exportButtonLabel }}
-            </SuiteButton>
-          </ActionExportBar>
-          <a
-            v-if="exportedUrl"
-            ref="downloadAnchorRef"
-            :href="exportedUrl"
-            :download="exportedName"
-            class="sr-only"
-            tabindex="-1"
-            aria-hidden="true"
-          >
-            Hidden image download
-          </a>
-        </div>
+            {{ exportButtonLabel }}
+          </SuiteButton>
+        </ActionExportBar>
       </div>
 
       <!-- Desktop 268px Inspector / Mobile Bottom Sheet -->
@@ -379,6 +342,6 @@ const {
       />
     </div>
 
-    <SuiteToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
   </section>
 </template>
