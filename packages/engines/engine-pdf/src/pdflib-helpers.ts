@@ -16,6 +16,18 @@ import { normalizeWinAnsiText } from './winansi.ts';
 
 export type PdfLibModule = typeof PdfLibNs;
 
+export class PdfEncryptedError extends Error {
+  readonly code = 'PDF_ENCRYPTED' as const;
+
+  constructor(
+    message = 'This PDF is password-protected or encrypted. Remove encryption before opening it locally.',
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'PdfEncryptedError';
+  }
+}
+
 export interface PdfSignatureDetectionResult {
   readonly hasSignatures: boolean;
   readonly signatureCount: number;
@@ -51,6 +63,29 @@ export interface StampTextResult {
  */
 export async function loadPdfLib(): Promise<PdfLibModule> {
   return import('@cantoo/pdf-lib');
+}
+
+/**
+ * Loads a PDF via `@cantoo/pdf-lib` with encryption checks enabled, throwing `PdfEncryptedError`
+ * if the document is encrypted or carries a trailer `/Encrypt` dictionary.
+ */
+export async function loadUnencryptedPdfDocument(bytes: Uint8Array): Promise<PdfLibDocument> {
+  const { PDFDocument } = await loadPdfLib();
+  let doc: PdfLibDocument;
+  try {
+    doc = await PDFDocument.load(bytes, { ignoreEncryption: false, updateMetadata: false });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (/encrypt|password/i.test(msg)) {
+      throw new PdfEncryptedError(undefined, { cause: error });
+    }
+    throw error;
+  }
+
+  if (doc.isEncrypted || doc.context.trailerInfo.Encrypt !== undefined) {
+    throw new PdfEncryptedError();
+  }
+  return doc;
 }
 
 function isPdfRef(value: unknown): value is PdfLibRef {

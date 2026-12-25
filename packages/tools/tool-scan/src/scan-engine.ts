@@ -214,19 +214,8 @@ export async function encodeRgbaToCleanImage(
   quality: number,
 ): Promise<EncodedImageResult> {
   try {
-    const { encodeRgbaWithNativeCanvas, stripJpegMetadata, stripPngMetadata } =
-      await import('@suite/engine-image');
-    const encoded = await encodeRgbaWithNativeCanvas(rgba, width, height, format, quality);
-    const cleanBytes =
-      format === 'jpeg' ? stripJpegMetadata(encoded.bytes) : stripPngMetadata(encoded.bytes);
-    if (cleanBytes.length !== encoded.bytes.length) {
-      return {
-        ...encoded,
-        bytes: cleanBytes,
-        blob: new Blob([toExactArrayBuffer(cleanBytes)], { type: encoded.mime }),
-      };
-    }
-    return encoded;
+    const { encodeRgbaWithNativeCanvas } = await import('@suite/engine-image');
+    return await encodeRgbaWithNativeCanvas(rgba, width, height, format, quality);
   } catch (error: unknown) {
     throw new ScanEngineError(
       'EXPORT_FAILED',

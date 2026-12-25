@@ -59,7 +59,10 @@ function stubCacheStorage(preCachedUrls: readonly string[] = []): {
 } {
   const store = new Map<string, Response>();
   for (const url of preCachedUrls) {
-    store.set(url, new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+    const body = url.endsWith('.wasm')
+      ? new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])
+      : new Uint8Array([1, 2, 3]);
+    store.set(url, new Response(body, { status: 200 }));
   }
   const deleteMock = vi.fn(async (req: RequestInfo | URL) => {
     const key = typeof req === 'string' ? req : req instanceof URL ? req.href : req.url;

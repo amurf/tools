@@ -445,7 +445,10 @@ export async function captureStillFrame(
   try {
     canvas.drawVideo(video, width, height);
     const blob = await canvas.toBlob(mime, quality);
-    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const rawBytes = new Uint8Array(await blob.arrayBuffer());
+    const { stripJpegMetadata, stripPngMetadata } = await import('@suite/engine-image');
+    const bytes =
+      options.format === 'jpeg' ? stripJpegMetadata(rawBytes) : stripPngMetadata(rawBytes);
     return {
       timestampSeconds: video.currentTime,
       width,

@@ -5,6 +5,7 @@ import {
   clampCanvasDimensions,
   computeAspectFitDimensions,
   createImageCodecRunner,
+  encodeCanvasToCleanImage,
   hasWebpSignature,
   imageFormatToExtension,
   imageFormatToMime,
@@ -72,6 +73,14 @@ const VALID_WEBP_BYTES = new Uint8Array([
 const PNG_HEADER_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
 ]);
+
+function makePngChunk(type: string, data: Uint8Array): Uint8Array {
+  const chunk = new Uint8Array(12 + data.byteLength);
+  new DataView(chunk.buffer).setUint32(0, data.byteLength, false);
+  for (let i = 0; i < 4; i += 1) chunk[4 + i] = type.charCodeAt(i);
+  chunk.set(data, 8);
+  return chunk;
+}
 
 describe('engine-image canvas clamping & format utilities', () => {
   it('clamps oversized mobile dimensions to 4096px max edge and <= 16 MP while preserving aspect ratio', () => {
@@ -225,5 +234,104 @@ describe('engine-image ephemeral codec worker adapter', () => {
         allowNativeFallback: true,
       }),
     ).rejects.toMatchObject({ code: 'WASM_UNAVAILABLE' });
+  });
+
+  it('classifies WORKER_BUSY and online runtime encoder errors as ENCODE_FAILED rather than WASM_UNAVAILABLE', async () => {
+    const busyRunner = createImageCodecRunner({
+      createWorker: () => new MockCodecWorker(() => {}),
+    });
+    const rgba = new Uint8ClampedArray(4 * 4 * 4).fill(200);
+    const first = busyRunner.encode({
+      rgba,
+      width: 4,
+      height: 4,
+      format: 'jpeg',
+      quality: 80,
+    });
+
+    await expect(
+      busyRunner.encode({
+        rgba,
+        width: 4,
+        height: 4,
+        format: 'jpeg',
+        quality: 80,
+      }),
+    ).rejects.toMatchObject({
+      name: 'ImageEngineError',
+      code: 'ENCODE_FAILED',
+    });
+
+    busyRunner.cancel();
+    await expect(first).rejects.toMatchObject({ code: 'CANCELLED' });
+    busyRunner.dispose();
+
+    const runtimeErrRunner = createImageCodecRunner({
+      createWorker: () =>
+        new MockCodecWorker((worker) => {
+          queueMicrotask(() => {
+            worker.emitMessage({
+              type: 'error',
+              message: 'MozJPEG encoder returned empty output.',
+            });
+          });
+        }),
+    });
+
+    await expect(
+      runtimeErrRunner.encode({
+        rgba,
+        width: 4,
+        height: 4,
+        format: 'webp',
+        quality: 80,
+        allowNativeFallback: true,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof ImageEngineError &&
+        err.code === 'ENCODE_FAILED' &&
+        !err.message.includes('MozJPEG'),
+    );
+    runtimeErrRunner.dispose();
+  });
+
+  it('encodeCanvasToCleanImage strips Safari-injected PNG eXIf chunks and optionally releases canvas', async () => {
+    const enc = new TextEncoder();
+    const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const ihdr = makePngChunk('IHDR', new Uint8Array(13));
+    const exif = makePngChunk('eXIf', enc.encode('MM\0*SAFARI_EXIF'));
+    const idat = makePngChunk('IDAT', new Uint8Array([0x78, 0x9c, 0x01]));
+    const iend = makePngChunk('IEND', new Uint8Array(0));
+    const dirtyPng = new Uint8Array(
+      sig.byteLength + ihdr.byteLength + exif.byteLength + idat.byteLength + iend.byteLength,
+    );
+    let offset = 0;
+    for (const part of [sig, ihdr, exif, idat, iend]) {
+      dirtyPng.set(part, offset);
+      offset += part.byteLength;
+    }
+
+    const fakeCanvas = {
+      width: 64,
+      height: 32,
+      toBlob(cb: BlobCallback, type?: string) {
+        cb(new Blob([dirtyPng], { type: type ?? 'image/png' }));
+      },
+    };
+
+    const encoded = await encodeCanvasToCleanImage(fakeCanvas, {
+      format: 'png',
+      releaseAfter: true,
+    });
+
+    expect(encoded.width).toBe(64);
+    expect(encoded.height).toBe(32);
+    expect(encoded.mime).toBe('image/png');
+    expect(fakeCanvas.width).toBe(0);
+    expect(fakeCanvas.height).toBe(0);
+    const ascii = new TextDecoder('latin1').decode(encoded.bytes);
+    expect(ascii).not.toContain('eXIf');
+    expect(ascii).not.toContain('SAFARI_EXIF');
   });
 });

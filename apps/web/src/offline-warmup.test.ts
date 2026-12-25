@@ -56,6 +56,12 @@ function createMockCaches(): {
   return { cacheStorage, pages, assets };
 }
 
+const VALID_WASM_BYTES = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+
+function makeAssetBytes(url: string): Uint8Array<ArrayBuffer> {
+  return url.endsWith('.wasm') ? new Uint8Array(VALID_WASM_BYTES) : new Uint8Array([1, 2, 3]);
+}
+
 const SAMPLE_MANIFEST: OfflineAssetsManifest = {
   version: 2,
   heavyThresholdBytes: 2 * 1024 * 1024,
@@ -110,7 +116,7 @@ describe('two-tier offline-warmup', () => {
       if (url === '/offline-assets.json') {
         return new Response(JSON.stringify(SAMPLE_MANIFEST), { status: 200 });
       }
-      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+      return new Response(makeAssetBytes(url), { status: 200 });
     });
 
     const result = await warmUpStandardTools({ cacheStorage, fetchImpl });
@@ -127,9 +133,10 @@ describe('two-tier offline-warmup', () => {
 
   it('warms a single opted-in Heavy Asset Tool and all Heavy Tools on explicit request', async () => {
     const { cacheStorage, pages, assets } = createMockCaches();
-    const fetchImpl = vi.fn<typeof fetch>(
-      async () => new Response(new Uint8Array([9, 8, 7]), { status: 200 }),
-    );
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      return new Response(makeAssetBytes(url), { status: 200 });
+    });
 
     const bgTool = SAMPLE_MANIFEST.heavy[0];
     expect(bgTool).toBeDefined();
@@ -179,7 +186,7 @@ describe('two-tier offline-warmup', () => {
           headers: { 'Content-Type': 'text/html' },
         });
       }
-      return new Response(new Uint8Array([1, 2, 3]), {
+      return new Response(makeAssetBytes(url), {
         status: 200,
         headers: { 'Content-Type': 'application/octet-stream' },
       });
@@ -219,5 +226,53 @@ describe('two-tier offline-warmup', () => {
       warmUpStandardTools({ cacheStorage, fetchImpl, manifest: SAMPLE_MANIFEST }),
     ).rejects.toThrow(/html/i);
     expect(assets.size).toBe(0);
+  });
+
+  it('strips Content-Encoding headers and rejects corrupt .wasm magic during warm-up', async () => {
+    const { cacheStorage, assets } = createMockCaches();
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      if (url.startsWith('/assets/')) {
+        return new Response(makeAssetBytes(url), {
+          status: 200,
+          headers: {
+            'Content-Type': url.endsWith('.wasm') ? 'application/wasm' : 'text/javascript',
+            'Content-Encoding': 'br',
+            'Content-Length': '4',
+          },
+        });
+      }
+      return new Response('<html>ok</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    });
+
+    await warmUpStandardTools({ cacheStorage, fetchImpl, manifest: SAMPLE_MANIFEST });
+    const cachedWasm = assets.get('/assets/mozjpeg-1.wasm');
+    expect(cachedWasm).toBeDefined();
+    expect(cachedWasm?.headers.has('content-encoding')).toBe(false);
+    expect(cachedWasm?.headers.has('content-length')).toBe(false);
+
+    const corruptCaches = createMockCaches();
+    const corruptFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      if (url.endsWith('.wasm')) {
+        return new Response(new Uint8Array([0xff, 0xff, 0xff, 0xff]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/wasm' },
+        });
+      }
+      return new Response('ok', { status: 200 });
+    });
+
+    await expect(
+      warmUpStandardTools({
+        cacheStorage: corruptCaches.cacheStorage,
+        fetchImpl: corruptFetch,
+        manifest: SAMPLE_MANIFEST,
+      }),
+    ).rejects.toThrow(/corrupted|empty/i);
+    expect(corruptCaches.assets.has('/assets/mozjpeg-1.wasm')).toBe(false);
   });
 });

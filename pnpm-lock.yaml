@@ -204,6 +204,9 @@ importers:
       '@suite/core':
         specifier: workspace:*
         version: link:../../core
+      '@suite/engine-image':
+        specifier: workspace:*
+        version: link:../../engines/engine-image
       '@suite/ui':
         specifier: workspace:*
         version: link:../../ui
@@ -219,18 +222,12 @@ importers:
 
   packages/tools/tool-image-compress:
     dependencies:
-      '@jsquash/jpeg':
-        specifier: ^1.6.0
-        version: 1.6.0
-      '@jsquash/oxipng':
-        specifier: ^2.3.0
-        version: 2.3.0
-      '@jsquash/webp':
-        specifier: ^1.5.0
-        version: 1.5.0
       '@suite/core':
         specifier: workspace:*
         version: link:../../core
+      '@suite/engine-image':
+        specifier: workspace:*
+        version: link:../../engines/engine-image
       '@suite/ui':
         specifier: workspace:*
         version: link:../../ui
@@ -246,6 +243,9 @@ importers:
       '@suite/core':
         specifier: workspace:*
         version: link:../../core
+      '@suite/engine-image':
+        specifier: workspace:*
+        version: link:../../engines/engine-image
       '@suite/ui':
         specifier: workspace:*
         version: link:../../ui
@@ -313,9 +313,6 @@ importers:
 
   packages/tools/tool-pdf:
     dependencies:
-      '@cantoo/pdf-lib':
-        specifier: ^2.11.1
-        version: 2.11.1(html-entities@2.6.1)
       '@suite/core':
         specifier: workspace:*
         version: link:../../core
@@ -328,9 +325,6 @@ importers:
       client-zip:
         specifier: ^2.6.0
         version: 2.6.0
-      pdfjs-dist:
-        specifier: ^6.5.438
-        version: 6.5.438
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)

@@ -113,7 +113,7 @@ describe('ScanWorkbench', () => {
 
   it('exposes gallery picker and mobile camera capture trigger in Stage 1, handles multi-page workflow, filters, export, and 1-click Reset', async () => {
     const user = userEvent.setup();
-    render(ScanWorkbench);
+    const view = render(ScanWorkbench);
 
     expect(
       screen.getByRole('heading', { level: 1, name: 'Document & Receipt Scanner' }),
@@ -158,10 +158,14 @@ describe('ScanWorkbench', () => {
     await user.click(screen.getByRole('button', { name: 'Remove page 2' }));
     expect(screen.getByText(/1 page · Clean Grayscale/i)).toBeTruthy();
 
-    // 1-click Reset disposes ephemeral worker and returns to Stage 1
+    // 1-click Reset cancels ephemeral worker (staying reusable) and returns to Stage 1; unmount disposes it
     await user.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(workerDisposeMock).toHaveBeenCalled();
+    expect(workerCancelMock).toHaveBeenCalled();
+    expect(workerDisposeMock).not.toHaveBeenCalled();
     expect(screen.getByText('Drop document or receipt photos')).toBeTruthy();
+
+    view.unmount();
+    expect(workerDisposeMock).toHaveBeenCalledTimes(1);
   });
 
   it('keeps new workerRunner alive after Reset so subsequent preview/export succeeds, exposes direct download link, broadens accept, and aborts multi-photo intake on Cancel', async () => {

@@ -55,7 +55,10 @@ function stubBrowserCacheAndFetch(
       if (url === '/offline-assets.json') {
         return new Response(JSON.stringify(manifest), { status: 200 });
       }
-      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
+      const body = url.endsWith('.wasm')
+        ? new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])
+        : new Uint8Array([1, 2, 3]);
+      return new Response(body, { status: 200 });
     }),
   );
 
@@ -216,6 +219,46 @@ describe('OfflineWarmupPanel', () => {
     await user.click(screen.getByRole('button', { name: /download all heavy/i }));
     await waitFor(() => {
       expect(screen.getByText(/text extractor \(ocr\) cached offline/i)).toBeTruthy();
+    });
+  });
+
+  it('shows cancelled state instead of error when standard warm-up is aborted mid-asset', async () => {
+    const user = userEvent.setup();
+    const manifest: OfflineAssetsManifest = {
+      version: 2,
+      heavyThresholdBytes: 2 * 1024 * 1024,
+      standard: {
+        routes: ['/pdf'],
+        assets: [{ url: '/assets/tool-pdf-1.js', bytes: 100_000 }],
+        totalBytes: 100_000,
+      },
+      heavy: [],
+    };
+    stubBrowserCacheAndFetch(manifest);
+
+    // Override fetch so /assets/tool-pdf-1.js hangs until aborted
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = requestKey(input);
+        if (url === '/offline-assets.json') {
+          return new Response(JSON.stringify(manifest), { status: 200 });
+        }
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+      }),
+    );
+
+    render(OfflineWarmupPanel);
+
+    const cancelBtn = await screen.findByRole('button', { name: /cancel/i });
+    await user.click(cancelBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/offline download cancelled/i)).toBeTruthy();
     });
   });
 });

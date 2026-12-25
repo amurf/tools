@@ -7,8 +7,9 @@ import {
 } from '@suite/core';
 
 /**
- * Vue composable binding a Tool session's ObjectURL registry, cleanup hooks,
- * and "Discard unsaved changes?" guard to route leave, unmount, and beforeunload.
+ * Vue composable binding a Tool session's ObjectURL registry, managed Workers,
+ * reversible Wipe hooks, terminal disposal hooks, and "Discard unsaved changes?" guard
+ * to route leave, unmount, and beforeunload.
  */
 export function useToolSession(options?: ToolCleanupControllerOptions): ToolCleanupController {
   const controller = createToolCleanupController(options);
@@ -25,7 +26,7 @@ export function useToolSession(options?: ToolCleanupControllerOptions): ToolClea
     if (typeof window !== 'undefined') {
       window.removeEventListener('beforeunload', controller.handleBeforeUnload);
     }
-    controller.cleanup();
+    controller.dispose();
   });
 
   return controller;

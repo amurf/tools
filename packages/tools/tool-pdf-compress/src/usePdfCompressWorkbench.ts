@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -12,6 +12,7 @@ import {
   isPrimaryModifier,
   useKeyboardShortcuts,
   useToolSession,
+  useWindowFileIntake,
   type ShortcutDisplayItem,
 } from '@suite/ui';
 import {
@@ -69,7 +70,7 @@ function isAborted(signal: AbortSignal): boolean {
 export function usePdfCompressWorkbench() {
   const tool = getToolById('pdf-compress');
   const session = useToolSession();
-  const qpdfRunner = createQpdfCompactorRunner();
+  const qpdfRunner = session.manageWorker(createQpdfCompactorRunner());
 
   const defaults = getDefaultModeSettings('lossless');
 
@@ -116,9 +117,8 @@ export function usePdfCompressWorkbench() {
     qpdfRunner.cancel();
   }
 
-  session.onCleanup(() => {
+  session.onDispose(() => {
     cleanupWorkersAndTimers();
-    qpdfRunner.dispose();
   });
 
   const currentSettings = computed<CompressionSettings>(() => ({
@@ -550,7 +550,7 @@ export function usePdfCompressWorkbench() {
     wasmUnavailableOffline.value = false;
     showDiagnostics.value = false;
     mobileInspectorOpen.value = false;
-    session.markClean();
+    session.reset();
   }
 
   useKeyboardShortcuts(() => [
@@ -629,25 +629,12 @@ export function usePdfCompressWorkbench() {
     },
   ]);
 
-  function preventStage2FileDrop(event: DragEvent): void {
-    if (items.value.length === 0) return;
-    event.preventDefault();
-  }
-
-  onMounted(() => {
-    if (typeof window !== 'undefined') {
-      window.addEventListener('dragover', preventStage2FileDrop);
-      window.addEventListener('drop', preventStage2FileDrop);
-    }
+  useWindowFileIntake({
+    preventDropNavigation: () => items.value.length > 0,
   });
 
   onBeforeUnmount(() => {
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('dragover', preventStage2FileDrop);
-      window.removeEventListener('drop', preventStage2FileDrop);
-    }
     cleanupWorkersAndTimers();
-    qpdfRunner.dispose();
   });
 
   return {

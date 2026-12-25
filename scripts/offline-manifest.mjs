@@ -1,8 +1,12 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import {
+  HEAVY_ASSET_MAX_SINGLE_BYTES,
+  HEAVY_ASSET_THRESHOLD_BYTES,
+} from '../packages/core/src/index.ts';
 
-export const HEAVY_ASSET_THRESHOLD_BYTES = 2 * 1024 * 1024; // > 2 MB raw per Tool (ADR-0004)
-export const MAX_SINGLE_ASSET_RAW_BYTES = 15 * 1024 * 1024; // <= 15 MB raw hard ceiling (ADR-0004)
+export { HEAVY_ASSET_THRESHOLD_BYTES };
+export const MAX_SINGLE_ASSET_RAW_BYTES = HEAVY_ASSET_MAX_SINGLE_BYTES;
 
 export const BINARY_MODEL_ASSET_RE = /\.(?:wasm|onnx|traineddata|bin|ort|gz)$/i;
 export const OFFLINE_CACHEABLE_ASSET_RE = /\.(?:m?js|css|wasm|woff2|onnx|traineddata|bin|ort|gz)$/i;
@@ -16,7 +20,7 @@ export function routeToHtmlFile(route) {
   return route === '/' ? 'index.html' : `${route.replace(/^\/+/, '')}.html`;
 }
 
-function listFilesRecursive(dir) {
+export function listFilesRecursive(dir) {
   if (!existsSync(dir)) return [];
   const results = [];
   for (const entry of readdirSync(dir)) {

@@ -1,4 +1,4 @@
-import { isHtmlContentType } from '@suite/core';
+import { HEAVY_ASSET_CACHE_NAME, cacheValidatedAsset } from '@suite/core';
 
 export interface OfflineAssetEntry {
   readonly url: string;
@@ -204,17 +204,11 @@ async function warmCacheQueue(
       }
       await entry.cache.put(entry.url, response.clone());
     } else {
-      const existing = await entry.cache.match(entry.url);
-      if (!existing || isHtmlContentType(existing.headers)) {
-        const response = await fetchImpl(entry.url, { signal: options.signal });
-        if (!response.ok) {
-          throw new Error(`Failed to download ${entry.url}`);
-        }
-        if (isHtmlContentType(response.headers)) {
-          throw new Error(`Unexpected HTML response while caching asset ${entry.url}`);
-        }
-        await entry.cache.put(entry.url, response.clone());
-      }
+      await cacheValidatedAsset(entry.cache, entry.url, {
+        fetchImpl,
+        signal: options.signal,
+        isOffline: () => false,
+      });
     }
     completed += 1;
     completedBytes += entry.bytes;
@@ -250,7 +244,7 @@ export async function warmUpStandardTools(
 
   const [pagesCache, assetsCache] = await Promise.all([
     cacheStorage.open('suite-tool-pages'),
-    cacheStorage.open('suite-lazy-assets'),
+    cacheStorage.open(HEAVY_ASSET_CACHE_NAME),
   ]);
 
   const queue: CacheQueueItem[] = [
@@ -287,7 +281,7 @@ export async function warmUpHeavyTool(
   const cacheStorage = resolveCaches(options.cacheStorage);
   const [pagesCache, assetsCache] = await Promise.all([
     cacheStorage.open('suite-tool-pages'),
-    cacheStorage.open('suite-lazy-assets'),
+    cacheStorage.open(HEAVY_ASSET_CACHE_NAME),
   ]);
 
   const queue: CacheQueueItem[] = [
@@ -314,7 +308,7 @@ export async function warmUpAllHeavyTools(
   const cacheStorage = resolveCaches(options.cacheStorage);
   const [pagesCache, assetsCache] = await Promise.all([
     cacheStorage.open('suite-tool-pages'),
-    cacheStorage.open('suite-lazy-assets'),
+    cacheStorage.open(HEAVY_ASSET_CACHE_NAME),
   ]);
 
   const seenRoutes = new Set<string>();

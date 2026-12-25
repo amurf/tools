@@ -5,6 +5,7 @@ import {
   ensureHeavyAssetsCached,
   getHeavyAssetsTotalBytes,
   isHeavyAssetSetCached,
+  loadCachedAssetBytes,
   type HeavyAssetDescriptor,
   type HeavyAssetProgress,
 } from './heavy-assets.ts';
@@ -379,5 +380,91 @@ describe('heavy-assets core helper', () => {
       (err: unknown) => err instanceof HeavyAssetLoadError && err.code === 'INVALID_ASSET_URL',
     );
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('loadCachedAssetBytes reads valid cache hits, evicts poisoned entries, backfills stripped responses, and rejects traversal URLs', async () => {
+    const { cacheStorage, store } = createMemoryCacheStorage();
+
+    // Reject path traversal and cross-origin URLs before touching network
+    const unusedFetch = vi.fn<typeof fetch>();
+    await expect(
+      loadCachedAssetBytes('/assets/../secret.wasm', { cacheStorage, fetchImpl: unusedFetch }),
+    ).rejects.toMatchObject({ code: 'INVALID_ASSET_URL' });
+    await expect(
+      loadCachedAssetBytes('https://evil.example/model.onnx', {
+        cacheStorage,
+        fetchImpl: unusedFetch,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_ASSET_URL' });
+    expect(unusedFetch).not.toHaveBeenCalled();
+
+    // Seed a corrupt .wasm entry; loader must evict it, fetch fresh, and backfill with stripped headers
+    store.set(
+      '/assets/ort-wasm-simd.wasm',
+      new Response(new Uint8Array([0x3c, 0x21, 0x44, 0x4f]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/wasm' },
+      }),
+    );
+
+    const validWasm = makeValidPayload('/assets/ort-wasm-simd.wasm', 16);
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      return new Response(validWasm, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/wasm',
+          'Content-Encoding': 'br',
+          'Content-Length': '9',
+        },
+      });
+    });
+
+    const loaded = await loadCachedAssetBytes('/assets/ort-wasm-simd.wasm', {
+      label: 'ONNX Runtime WASM',
+      cacheStorage,
+      fetchImpl,
+    });
+
+    expect(loaded).toEqual(validWasm);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const backfilled = store.get('/assets/ort-wasm-simd.wasm');
+    expect(backfilled?.headers.has('content-encoding')).toBe(false);
+    expect(backfilled?.headers.has('content-length')).toBe(false);
+
+    // Subsequent call reads directly from Cache Storage without calling fetch
+    const cachedAgain = await loadCachedAssetBytes('/assets/ort-wasm-simd.wasm', {
+      cacheStorage,
+      fetchImpl,
+    });
+    expect(cachedAgain).toEqual(validWasm);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    // Online fetch failure throws NETWORK_ERROR; offline failure throws OFFLINE_UNCACHED
+    const failingFetch = vi.fn<typeof fetch>(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(
+      loadCachedAssetBytes('/assets/u2netp-int8.onnx', {
+        label: 'segmentation model',
+        cacheStorage,
+        fetchImpl: failingFetch,
+        isOffline: () => false,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof HeavyAssetLoadError && err.code === 'NETWORK_ERROR',
+    );
+    await expect(
+      loadCachedAssetBytes('/assets/u2netp-int8.onnx', {
+        label: 'segmentation model',
+        cacheStorage,
+        fetchImpl: failingFetch,
+        isOffline: () => true,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof HeavyAssetLoadError &&
+        err.code === 'OFFLINE_UNCACHED' &&
+        err.message.includes('OFFLINE_UNCACHED'),
+    );
   });
 });

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import '@suite/ui/styles/workbench.css';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { formatByteSize, isHeavyAssetSetCached } from '@suite/core';
+import { formatByteSize, HeavyAssetLoadError, isHeavyAssetSetCached } from '@suite/core';
 import {
   fetchOfflineAssetsManifest,
   warmUpAllHeavyTools,
@@ -17,6 +17,13 @@ interface HeavyProgressState {
   readonly state: TierState;
   readonly done: number;
   readonly total: number;
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === 'AbortError') ||
+    (error instanceof HeavyAssetLoadError && error.code === 'ABORTED')
+  );
 }
 
 const state = ref<'running' | 'ready' | 'error' | 'cancelled'>('running');
@@ -98,7 +105,7 @@ async function runWarmup(): Promise<void> {
     await inspectPromise;
     state.value = 'ready';
   } catch (error: unknown) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
+    if (isAbortError(error)) {
       state.value = 'cancelled';
     } else {
       state.value = 'error';
@@ -131,7 +138,7 @@ async function runHeavyToolWarmup(tool: HeavyToolOfflineEntry): Promise<void> {
       total: tool.assets.length + 1,
     });
   } catch (error: unknown) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
+    if (isAbortError(error)) {
       setHeavyState(tool.toolId, { state: 'cancelled', done: 0, total: 0 });
     } else {
       setHeavyState(tool.toolId, { state: 'error', done: 0, total: 0 });
@@ -172,7 +179,7 @@ async function runAllHeavyWarmup(): Promise<void> {
     heavyStates.value = nextStates;
     bulkHeavyState.value = 'ready';
   } catch (error: unknown) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
+    if (isAbortError(error)) {
       bulkHeavyState.value = 'cancelled';
     } else {
       bulkHeavyState.value = 'error';

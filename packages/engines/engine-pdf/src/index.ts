@@ -23,19 +23,34 @@ export {
 export {
   PDF_MAX_THUMBNAIL_PIXELS,
   PDF_MOBILE_MAX_RASTER_PIXELS,
+  PdfEngineError,
+  classifyPdfJsError,
   computePdfPreviewScale,
   computePdfRasterScale,
   computePdfThumbnailScale,
   createEphemeralPdfSession,
+  forEachPdfPageRasterized,
+  inspectPdfPageCount,
   loadPdfJs,
+  renderPdfPageToBlob,
+  renderPdfThumbnailsSequential,
   type EphemeralPdfSession,
+  type ForEachPdfPageRasterizedOptions,
+  type PdfEngineErrorCode,
   type PdfJsDocumentLoadingTask,
   type PdfJsModule,
+  type PdfRasterPageLike,
+  type PdfRasterSessionLike,
+  type RenderPdfPageToBlobOptions,
+  type RenderPdfThumbnailsOptions,
+  type RenderedPdfPageBlob,
 } from './pdfjs-runner.ts';
 
 export {
+  PdfEncryptedError,
   detectPdfSignatures,
   loadPdfLib,
+  loadUnencryptedPdfDocument,
   stampImageOnPdfPage,
   stampTextOnPdfPage,
   stripPdfMetadata,
@@ -47,7 +62,6 @@ export {
 } from './pdflib-helpers.ts';
 
 export {
-  PdfEncryptedError,
   SIGNATURE_INK_STYLES,
   TYPED_SIGNATURE_FONT_STACK,
   applyStampsAndExportPdf,

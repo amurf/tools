@@ -6,28 +6,16 @@ import {
   type WorkerLike,
 } from '@suite/core';
 import {
+  ImageEngineError,
   hasWebpSignature,
   imageFormatToMime,
   releaseCanvas,
   type ImageCodecFormat,
+  type ImageEngineErrorCode,
 } from './canvas-clamping.ts';
+import { stripJpegMetadata, stripPngMetadata } from './metadata-strip.ts';
 
-export type ImageEngineErrorCode =
-  | 'DECODE_FAILED'
-  | 'CANVAS_LIMIT_EXCEEDED'
-  | 'WASM_UNAVAILABLE'
-  | 'ENCODE_FAILED'
-  | 'CANCELLED';
-
-export class ImageEngineError extends Error {
-  readonly code: ImageEngineErrorCode;
-
-  constructor(code: ImageEngineErrorCode, message: string) {
-    super(message);
-    this.name = 'ImageEngineError';
-    this.code = code;
-  }
-}
+export { ImageEngineError, type ImageEngineErrorCode };
 
 interface WorkerPayload {
   readonly format: ImageCodecFormat;
@@ -35,6 +23,20 @@ interface WorkerPayload {
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8ClampedArray;
+}
+
+export interface CanvasToBlobLike {
+  width: number;
+  height: number;
+  toBlob(callback: BlobCallback, type?: string, quality?: number): void;
+}
+
+export interface EncodeCanvasToCleanImageOptions {
+  readonly format: 'jpeg' | 'png';
+  /** JPEG quality percentage (1–100). Ignored for PNG. Defaults to 92. */
+  readonly quality?: number;
+  /** Zeroes `canvas.width` and `canvas.height` in `finally` when true. Defaults to false. */
+  readonly releaseAfter?: boolean;
 }
 
 export interface EncodeImageOptions {
@@ -73,9 +75,78 @@ function parseUint8Array(raw: unknown): Uint8Array {
   throw new Error('Image codec worker returned invalid binary output.');
 }
 
+function isLikelyWasmLoadError(message: string): boolean {
+  return /wasm|failed to fetch|dynamically imported|module|network|load|404|503|offline|instantiate/i.test(
+    message,
+  );
+}
+
 /**
- * Native Canvas JPEG/PNG fallback when offline and @jsquash WASM codecs are not yet cached.
- * Never used for WebP because Safari silently falls back to PNG.
+ * Encodes an existing Canvas to a metadata-free PNG or JPEG `Blob` + `Uint8Array`,
+ * unconditionally stripping Safari/WebKit ImageIO `eXIf` / metadata segments before returning.
+ */
+export async function encodeCanvasToCleanImage(
+  canvas: CanvasToBlobLike,
+  options: EncodeCanvasToCleanImageOptions,
+): Promise<EncodedImageResult> {
+  const mime = imageFormatToMime(options.format);
+  const width = canvas.width;
+  const height = canvas.height;
+  const clampedQuality =
+    options.format === 'jpeg'
+      ? Math.max(0.05, Math.min(1, (options.quality ?? 92) / 100))
+      : undefined;
+
+  try {
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (result) => {
+          if (result) resolve(result);
+          else {
+            reject(
+              new ImageEngineError(
+                'ENCODE_FAILED',
+                `Native canvas encoding failed for ${options.format.toUpperCase()}.`,
+              ),
+            );
+          }
+        },
+        mime,
+        clampedQuality,
+      );
+    });
+
+    if (blob.type && blob.type !== mime) {
+      throw new ImageEngineError('ENCODE_FAILED', `Browser failed to emit ${mime}.`);
+    }
+
+    const rawBytes = new Uint8Array(await blob.arrayBuffer());
+    const cleanBytes =
+      options.format === 'png' ? stripPngMetadata(rawBytes) : stripJpegMetadata(rawBytes);
+    const cleanBlob =
+      cleanBytes === rawBytes && blob.type === mime
+        ? blob
+        : new Blob([toExactArrayBuffer(cleanBytes)], { type: mime });
+
+    return {
+      blob: cleanBlob,
+      bytes: cleanBytes,
+      width,
+      height,
+      mime,
+      usedNativeFallback: true,
+    };
+  } finally {
+    if (options.releaseAfter) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+}
+
+/**
+ * Native Canvas JPEG/PNG encoder (with unconditional metadata stripping) used directly or as
+ * an offline fallback when @jsquash WASM codecs are not yet cached. Never used for WebP.
  */
 export async function encodeRgbaWithNativeCanvas(
   rgba: Uint8ClampedArray,
@@ -96,29 +167,7 @@ export async function encodeRgbaWithNativeCanvas(
     clamped.set(rgba);
     const imageData = new ImageData(clamped, width, height);
     ctx.putImageData(imageData, 0, 0);
-    const mime = imageFormatToMime(format);
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => {
-          if (result) resolve(result);
-          else reject(new Error('Native canvas encoding failed.'));
-        },
-        mime,
-        format === 'jpeg' ? quality / 100 : undefined,
-      );
-    });
-    if (blob.type !== mime) {
-      throw new ImageEngineError('ENCODE_FAILED', `Browser failed to emit ${mime}.`);
-    }
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    return {
-      blob,
-      bytes,
-      width,
-      height,
-      mime,
-      usedNativeFallback: true,
-    };
+    return await encodeCanvasToCleanImage(canvas, { format, quality });
   } finally {
     releaseCanvas(canvas);
   }
@@ -178,14 +227,26 @@ export function createImageCodecRunner(
       if (error instanceof ImageEngineError) {
         throw error;
       }
-      if (
-        error instanceof WorkerRunnerError &&
-        (error.code === 'WORKER_CANCELLED' || error.code === 'WORKER_DISPOSED')
-      ) {
-        throw new ImageEngineError('CANCELLED', 'Image encoding cancelled.');
+      if (error instanceof WorkerRunnerError) {
+        if (error.code === 'WORKER_CANCELLED' || error.code === 'WORKER_DISPOSED') {
+          throw new ImageEngineError('CANCELLED', 'Image encoding cancelled.');
+        }
+        if (error.code === 'WORKER_BUSY') {
+          throw new ImageEngineError(
+            'ENCODE_FAILED',
+            'Image encoder is busy with another job. Please retry.',
+          );
+        }
       }
 
-      if (options.allowNativeFallback && (options.format === 'jpeg' || options.format === 'png')) {
+      const rawMessage = error instanceof Error ? error.message : '';
+      const isWasmLoadErr = isLikelyWasmLoadError(rawMessage);
+
+      if (
+        isWasmLoadErr &&
+        options.allowNativeFallback &&
+        (options.format === 'jpeg' || options.format === 'png')
+      ) {
         return encodeRgbaWithNativeCanvas(
           options.rgba,
           options.width,
@@ -195,9 +256,16 @@ export function createImageCodecRunner(
         );
       }
 
+      if (isWasmLoadErr) {
+        throw new ImageEngineError(
+          'WASM_UNAVAILABLE',
+          `Could not load the ${options.format.toUpperCase()} WASM encoder (it may need a one-time download while online).`,
+        );
+      }
+
       throw new ImageEngineError(
-        'WASM_UNAVAILABLE',
-        `Could not load the ${options.format.toUpperCase()} WASM encoder (it may need a one-time download while online).`,
+        'ENCODE_FAILED',
+        `Failed to encode ${options.format.toUpperCase()} image locally.`,
       );
     }
   }

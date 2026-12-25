@@ -8,6 +8,8 @@ import {
   BINARY_MODEL_ASSET_RE,
   MAX_SINGLE_ASSET_RAW_BYTES,
   checkSingleAssetCeiling,
+  listFilesRecursive,
+  routeToHtmlFile,
   verifyTwoTierOfflineManifest,
 } from './offline-manifest.mjs';
 
@@ -35,23 +37,6 @@ function formatKB(bytes) {
 
 function gzipSize(filePath) {
   return gzipSync(readFileSync(filePath), { level: 9 }).length;
-}
-
-function routeToHtmlFile(route) {
-  return route === '/' ? 'index.html' : `${route.replace(/^\/+/, '')}.html`;
-}
-
-function listFilesRecursive(dir) {
-  const results = [];
-  for (const entry of readdirSync(dir)) {
-    const full = path.join(dir, entry);
-    if (statSync(full).isDirectory()) {
-      results.push(...listFilesRecursive(full));
-    } else {
-      results.push(full);
-    }
-  }
-  return results;
 }
 
 function extractHtmlAssetPaths(html) {

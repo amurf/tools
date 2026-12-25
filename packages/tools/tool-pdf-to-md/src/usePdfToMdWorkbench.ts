@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ShallowRef } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from 'vue';
 import {
   copyTextToClipboard,
   detectDeviceProfile,
@@ -11,6 +11,7 @@ import {
   isPrimaryModifier,
   useKeyboardShortcuts,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -506,23 +507,11 @@ export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElem
     },
   );
 
-  function preventStage2FileDrop(event: DragEvent): void {
-    if (!hasActiveFile.value) return;
-    event.preventDefault();
-  }
-
-  onMounted(() => {
-    if (typeof window !== 'undefined') {
-      window.addEventListener('dragover', preventStage2FileDrop);
-      window.addEventListener('drop', preventStage2FileDrop);
-    }
+  useWindowFileIntake({
+    preventDropNavigation: () => hasActiveFile.value,
   });
 
   onBeforeUnmount(() => {
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('dragover', preventStage2FileDrop);
-      window.removeEventListener('drop', preventStage2FileDrop);
-    }
     cancelFlag = true;
     activeAbort?.abort();
     activeAbort = null;

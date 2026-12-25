@@ -8,6 +8,23 @@ import {
 
 export { releaseCanvas };
 
+export type ImageEngineErrorCode =
+  | 'DECODE_FAILED'
+  | 'CANVAS_LIMIT_EXCEEDED'
+  | 'WASM_UNAVAILABLE'
+  | 'ENCODE_FAILED'
+  | 'CANCELLED';
+
+export class ImageEngineError extends Error {
+  readonly code: ImageEngineErrorCode;
+
+  constructor(code: ImageEngineErrorCode, message: string) {
+    super(message);
+    this.name = 'ImageEngineError';
+    this.code = code;
+  }
+}
+
 export type ImageCodecFormat = 'jpeg' | 'png' | 'webp';
 
 export interface CanvasClampOptions {
@@ -167,6 +184,11 @@ export interface DecodeImageToRgbaOptions {
   readonly device?: DeviceProfile;
   /** When true, automatically clamps oversized mobile canvases instead of throwing. Defaults to true. */
   readonly autoClampMobile?: boolean;
+  /**
+   * When true (with `autoClampMobile: false` and `device` provided), rejects images exceeding
+   * the iOS Safari 16 MP Canvas ceiling BEFORE allocating the Canvas backing store.
+   */
+  readonly rejectOverIosCanvasLimit?: boolean;
 }
 
 /**
@@ -181,7 +203,7 @@ export async function decodeImageToRgba(
   try {
     const img = await loadHtmlImage(url);
     if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
-      throw new Error('Could not decode image file.');
+      throw new ImageEngineError('DECODE_FAILED', 'Could not decode image file.');
     }
 
     const fitted = computeAspectFitDimensions(
@@ -192,6 +214,19 @@ export async function decodeImageToRgba(
     );
 
     const shouldClamp = options.autoClampMobile !== false;
+    if (
+      !shouldClamp &&
+      options.rejectOverIosCanvasLimit &&
+      options.device &&
+      (options.device.isIosSafari || options.device.isMobile) &&
+      fitted.width * fitted.height > IOS_MAX_CANVAS_PIXELS
+    ) {
+      throw new ImageEngineError(
+        'CANVAS_LIMIT_EXCEEDED',
+        'Image exceeds iOS Safari 16 MP Canvas limit. Set a max width or height (e.g., 4096 px) to optimize safely.',
+      );
+    }
+
     const clamped =
       shouldClamp && options.device
         ? clampCanvasDimensions(fitted.width, fitted.height, {
@@ -206,7 +241,7 @@ export async function decodeImageToRgba(
     try {
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        throw new Error('Canvas 2D context unavailable.');
+        throw new ImageEngineError('DECODE_FAILED', 'Canvas 2D context unavailable.');
       }
       ctx.drawImage(img, 0, 0, clamped.width, clamped.height);
       const imageData = ctx.getImageData(0, 0, clamped.width, clamped.height);

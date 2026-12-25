@@ -37,6 +37,14 @@ export interface ToolCategoryGroup {
   readonly tools: readonly ToolMeta[];
 }
 
+export const SUITE_TOOL_CATEGORIES: readonly ToolCategoryMeta[] = [
+  { id: 'pdf', label: 'PDF' },
+  { id: 'documents', label: 'Documents & Text' },
+  { id: 'images', label: 'Images & Photos' },
+  { id: 'video', label: 'Video' },
+  { id: 'privacy', label: 'Privacy & Security' },
+] as const;
+
 export const SUITE_NAME = 'Suite';
 export const SUITE_VERSION = '0.1.0';
 export const SUITE_TAGLINE = 'Private, local-only browser tools. Zero uploads, zero accounts.';
@@ -80,6 +88,15 @@ export function getToolById(id: ToolId): ToolMeta {
     throw new Error(`Unknown tool id: ${id}`);
   }
   return found;
+}
+
+export function groupToolsByCategory(
+  tools: readonly ToolMeta[] = SUITE_TOOLS,
+): readonly ToolCategoryGroup[] {
+  return SUITE_TOOL_CATEGORIES.flatMap((category) => {
+    const entries = tools.filter((tool) => tool.category === category.id);
+    return entries.length > 0 ? [{ category, tools: entries }] : [];
+  });
 }
 
 export function getRouteTitle(route: string): string {

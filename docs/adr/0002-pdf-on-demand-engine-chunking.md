@@ -9,4 +9,4 @@ status: accepted
 ## Consequences
 
 - Opening `/pdf` downloads only the lean `/pdf` workbench chunk; `@cantoo/pdf-lib`, `pdfjs-dist`, and `pdf.worker.min.mjs` fetch on first PDF drop/export or during `/about`'s one-click offline warm-up (`offline-assets.json`).
-- Keep `@cantoo/pdf-lib` and `pdfjs-dist` strictly behind dynamic `import()` in `packages/tools/tool-pdf/src/pdf-engine.ts` (type-only `import type` at top level).
+- Keep `@cantoo/pdf-lib` and `pdfjs-dist` strictly behind dynamic `import()` inside `@suite/engine-pdf` (per [ADR-0003](0003-lazy-shared-engine-packages.md)), with `packages/tools/tool-pdf/src/pdf-engine.ts` delegating through dynamic `import('@suite/engine-pdf')` (type-only `import type` at top level).

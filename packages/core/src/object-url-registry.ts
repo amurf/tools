@@ -10,6 +10,11 @@ export interface ObjectUrlRegistry {
   readonly size: () => number;
 }
 
+export interface ManagedWorkerLike {
+  readonly cancel: () => void;
+  readonly dispose: () => void;
+}
+
 export function createObjectUrlRegistry(urlApi: UrlApiLike = URL): ObjectUrlRegistry {
   const activeUrls = new Set<string>();
 
@@ -53,22 +58,31 @@ export interface ToolCleanupController {
   readonly isDirty: () => boolean;
   readonly markDirty: () => void;
   readonly markClean: () => void;
-  readonly onCleanup: (callback: () => void) => () => void;
-  readonly cleanup: () => void;
+  /** Registers an ephemeral Worker handle: `reset()` cancels it, `dispose()` permanently disposes it. */
+  readonly manageWorker: <T extends ManagedWorkerLike>(worker: T) => T;
+  /** Registers a terminal teardown callback invoked once on route-leave or unmount (`dispose()`). */
+  readonly onDispose: (callback: () => void) => () => void;
+  /** Reversible Wipe/Reset: revokes ObjectURLs, cancels managed Workers, marks clean. */
+  readonly reset: () => void;
+  /** Idempotent terminal unmount/route-leave: runs `reset()`, disposes managed Workers, runs `onDispose` hooks once. */
+  readonly dispose: () => void;
   readonly confirmLeave: () => boolean;
   readonly handleBeforeUnload: (event: BeforeUnloadEvent) => void;
 }
 
 /**
- * Tracks a single Tool session's ObjectURLs, cleanup callbacks (e.g., Worker termination),
- * and unexported-edit state so navigation prompts "Discard unsaved changes?" ONLY when dirty.
+ * Tracks a single Tool session's ObjectURLs, managed ephemeral Workers,
+ * terminal disposal hooks, and unexported-edit state so navigation prompts
+ * "Discard unsaved changes?" ONLY when dirty.
  */
 export function createToolCleanupController(
   options: ToolCleanupControllerOptions = {},
 ): ToolCleanupController {
   const urls = createObjectUrlRegistry(options.urlApi);
-  const cleanupCallbacks = new Set<() => void>();
+  const managedWorkers = new Set<ManagedWorkerLike>();
+  const disposeCallbacks = new Set<() => void>();
   let dirty = false;
+  let disposed = false;
 
   const confirmDiscard =
     options.confirmDiscard ??
@@ -79,22 +93,36 @@ export function createToolCleanupController(
       return true;
     });
 
-  function cleanup(): void {
+  function reset(): void {
     urls.revokeAll();
-    for (const callback of cleanupCallbacks) {
-      callback();
+    for (const worker of managedWorkers) {
+      worker.cancel();
     }
     dirty = false;
   }
 
+  function dispose(): void {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    reset();
+    for (const worker of managedWorkers) {
+      worker.dispose();
+    }
+    for (const callback of disposeCallbacks) {
+      callback();
+    }
+  }
+
   function confirmLeave(): boolean {
     if (!dirty) {
-      cleanup();
+      dispose();
       return true;
     }
     const allowed = confirmDiscard(DISCARD_UNSAVED_PROMPT);
     if (allowed) {
-      cleanup();
+      dispose();
     }
     return allowed;
   }
@@ -115,13 +143,18 @@ export function createToolCleanupController(
     markClean() {
       dirty = false;
     },
-    onCleanup(callback: () => void) {
-      cleanupCallbacks.add(callback);
+    manageWorker<T extends ManagedWorkerLike>(worker: T): T {
+      managedWorkers.add(worker);
+      return worker;
+    },
+    onDispose(callback: () => void) {
+      disposeCallbacks.add(callback);
       return () => {
-        cleanupCallbacks.delete(callback);
+        disposeCallbacks.delete(callback);
       };
     },
-    cleanup,
+    reset,
+    dispose,
     confirmLeave,
     handleBeforeUnload,
   };

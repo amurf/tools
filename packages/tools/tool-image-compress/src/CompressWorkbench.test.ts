@@ -1,139 +1,16 @@
-import type { WorkerErrorEventLike, WorkerLike, WorkerMessageEventLike } from '@suite/core';
 import { cleanup, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { createImageCodecRunner, ImageCompressError } from './codec-runner.ts';
 import CompressWorkbench from './CompressWorkbench.vue';
 
-type CombinedListener = (event: WorkerMessageEventLike & WorkerErrorEventLike) => void;
-
-class MockCodecWorker implements WorkerLike {
-  private readonly msgListeners = new Set<CombinedListener>();
-  private readonly errListeners = new Set<CombinedListener>();
-  terminated = false;
-  private readonly onPost?: (worker: MockCodecWorker) => void;
-
-  constructor(onPost?: (worker: MockCodecWorker) => void) {
-    this.onPost = onPost;
-  }
-
-  addEventListener(type: 'message', listener: (event: WorkerMessageEventLike) => void): void;
-  addEventListener(type: 'error', listener: (event: WorkerErrorEventLike) => void): void;
-  addEventListener(type: 'message' | 'error', listener: CombinedListener): void {
-    if (type === 'message') this.msgListeners.add(listener);
-    else this.errListeners.add(listener);
-  }
-
-  removeEventListener(type: 'message', listener: (event: WorkerMessageEventLike) => void): void;
-  removeEventListener(type: 'error', listener: (event: WorkerErrorEventLike) => void): void;
-  removeEventListener(type: 'message' | 'error', listener: CombinedListener): void {
-    if (type === 'message') this.msgListeners.delete(listener);
-    else this.errListeners.delete(listener);
-  }
-
-  postMessage(): void {
-    this.onPost?.(this);
-  }
-
-  terminate(): void {
-    this.terminated = true;
-  }
-
-  emitMessage(data: unknown): void {
-    for (const fn of this.msgListeners) fn({ data });
-  }
-}
+vi.mock('vue-router', () => ({
+  onBeforeRouteLeave: vi.fn(),
+}));
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-
-describe('createImageCodecRunner error classification', () => {
-  it('classifies WORKER_BUSY and online runtime encoder errors as ENCODE_FAILED, never WASM_UNAVAILABLE', async () => {
-    // 1. WORKER_BUSY when a second encode is attempted while first is still running
-    const busyRunner = createImageCodecRunner({
-      createWorker: () => new MockCodecWorker(),
-    });
-    const rgba = new Uint8ClampedArray(4 * 4 * 4).fill(200);
-    const first = busyRunner.encode({
-      rgba,
-      width: 4,
-      height: 4,
-      format: 'jpeg',
-      quality: 80,
-    });
-    await expect(
-      busyRunner.encode({
-        rgba,
-        width: 4,
-        height: 4,
-        format: 'jpeg',
-        quality: 80,
-      }),
-    ).rejects.toSatisfy(
-      (err: unknown) => err instanceof ImageCompressError && err.code === 'ENCODE_FAILED',
-    );
-    busyRunner.cancel();
-    await expect(first).rejects.toSatisfy(
-      (err: unknown) => err instanceof ImageCompressError && err.code === 'CANCELLED',
-    );
-    busyRunner.dispose();
-
-    // 2. Runtime encoder failure while online is ENCODE_FAILED (not WASM_UNAVAILABLE)
-    const runtimeErrRunner = createImageCodecRunner({
-      createWorker: () =>
-        new MockCodecWorker((w) => {
-          queueMicrotask(() => {
-            w.emitMessage({ type: 'error', message: 'MozJPEG encoder returned empty output.' });
-          });
-        }),
-    });
-    await expect(
-      runtimeErrRunner.encode({
-        rgba,
-        width: 4,
-        height: 4,
-        format: 'jpeg',
-        quality: 80,
-        allowNativeFallback: false,
-      }),
-    ).rejects.toSatisfy(
-      (err: unknown) => err instanceof ImageCompressError && err.code === 'ENCODE_FAILED',
-    );
-    runtimeErrRunner.dispose();
-
-    // 3. WASM fetch/load failure maps to WASM_UNAVAILABLE
-    const wasmErrRunner = createImageCodecRunner({
-      createWorker: () =>
-        new MockCodecWorker((w) => {
-          queueMicrotask(() => {
-            w.emitMessage({
-              type: 'error',
-              message: 'Failed to fetch dynamically imported module webp_enc.wasm',
-            });
-          });
-        }),
-    });
-    await expect(
-      wasmErrRunner.encode({
-        rgba,
-        width: 4,
-        height: 4,
-        format: 'webp',
-        quality: 80,
-        allowNativeFallback: false,
-      }),
-    ).rejects.toSatisfy(
-      (err: unknown) => err instanceof ImageCompressError && err.code === 'WASM_UNAVAILABLE',
-    );
-    wasmErrRunner.dispose();
-  });
-});
-
-vi.mock('vue-router', () => ({
-  onBeforeRouteLeave: vi.fn(),
-}));
 
 describe('CompressWorkbench batch resilience and preset concurrency', () => {
   it('broadens accept, isolates per-item decode errors so remaining images succeed, and avoids WORKER_BUSY on rapid preset switches', async () => {

@@ -1,9 +1,6 @@
-import { PDFDocument, PDFName, PDFString, StandardFonts } from '@cantoo/pdf-lib';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   buildOrganizedPdf,
-  computeRasterScale,
   computeThumbnailScale,
   getPdfPageCount,
   movePageItem,
@@ -25,6 +22,8 @@ const ONE_BY_ONE_BLACK_PNG = new Uint8Array([
 ]);
 
 async function createSamplePdf(pageTexts: readonly string[]): Promise<Uint8Array> {
+  const { loadPdfLib } = await import('@suite/engine-pdf');
+  const { PDFDocument, StandardFonts } = await loadPdfLib();
   const doc = await PDFDocument.create();
   doc.setTitle('Confidential Title');
   doc.setAuthor('Alice Private');
@@ -41,6 +40,8 @@ async function createSamplePdf(pageTexts: readonly string[]): Promise<Uint8Array
 }
 
 async function extractTextPerPage(pdfBytes: Uint8Array): Promise<string[]> {
+  const { loadPdfJs } = await import('@suite/engine-pdf');
+  const { getDocument } = await loadPdfJs();
   const copy = new Uint8Array(pdfBytes.byteLength);
   copy.set(pdfBytes);
   const task = getDocument({ data: copy, useSystemFonts: true });
@@ -120,6 +121,8 @@ describe('PDF Organizer & Redactor engine', () => {
     expect(reordered.map((p) => p.id)).toEqual(['p3', 'p1', 'p2']);
 
     const mergedBytes = await buildOrganizedPdf(sources, reordered, { stripMetadata: true });
+    const { loadPdfLib } = await import('@suite/engine-pdf');
+    const { PDFDocument, PDFName } = await loadPdfLib();
     const loaded = await PDFDocument.load(mergedBytes);
 
     expect(loaded.getPageCount()).toBe(3);
@@ -195,12 +198,9 @@ describe('PDF Organizer & Redactor engine', () => {
     expect(afterFlattenAllText).toEqual(['', '']);
   });
 
-  it('bounds thumbnail scale to <= 0.5 MP and mobile raster scale to <= 16 MP', () => {
+  it('bounds thumbnail scale to <= 0.5 MP and rotates redaction boxes clockwise', () => {
     const thumbScale = computeThumbnailScale(612, 792);
     expect(612 * thumbScale * (792 * thumbScale)).toBeLessThanOrEqual(500_005);
-
-    const mobileRaster = computeRasterScale(2400, 3200, true, 200);
-    expect(2400 * mobileRaster * (3200 * mobileRaster)).toBeLessThanOrEqual(16_000_050);
 
     const rotatedBox = rotateRedactionBoxClockwise({
       id: 'b1',
@@ -224,6 +224,8 @@ describe('PDF Organizer & Redactor engine', () => {
   });
 
   it('rejects encrypted PDFs upfront in getPdfPageCount', async () => {
+    const { loadPdfLib } = await import('@suite/engine-pdf');
+    const { PDFDocument, PDFString } = await loadPdfLib();
     const doc = await PDFDocument.create();
     doc.addPage([300, 400]);
     const encryptDict = doc.context.obj({

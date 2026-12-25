@@ -191,7 +191,7 @@ export function usePassportWorkbench(refs?: {
     session.markClean();
   }
 
-  session.onCleanup(() => {
+  session.onDispose(() => {
     revokeLastExport();
     releaseWorkingSource();
   });

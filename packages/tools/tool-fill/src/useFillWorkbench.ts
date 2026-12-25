@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -15,6 +15,7 @@ import {
   isPrimaryModifier,
   useKeyboardShortcuts,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -920,27 +921,11 @@ export function useFillWorkbench() {
     },
   ]);
 
-  function preventStage2FileDrop(event: DragEvent): void {
-    if (!hasDocument.value) return;
-    event.preventDefault();
-  }
-
-  onMounted(() => {
-    if (typeof window !== 'undefined') {
-      window.addEventListener('dragover', preventStage2FileDrop);
-      window.addEventListener('drop', preventStage2FileDrop);
-    }
+  useWindowFileIntake({
+    preventDropNavigation: () => hasDocument.value,
   });
 
-  session.onCleanup(() => {
-    wipeAllState();
-  });
-
-  onBeforeUnmount(() => {
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('dragover', preventStage2FileDrop);
-      window.removeEventListener('drop', preventStage2FileDrop);
-    }
+  session.onDispose(() => {
     wipeAllState();
   });
 

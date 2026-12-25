@@ -28,40 +28,25 @@ import {
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
-import { createImageCodecRunner, decodeImageToRgba, ImageCompressError } from './codec-runner.ts';
+import type { ImageCodecRunner } from '@suite/engine-image';
 import {
   buildCompressedFilename,
+  createPendingCompressItem,
   formatByteSavings,
   makeUniqueZipNames,
   QUALITY_PRESET_VALUES,
   resolveOutputFormat,
+  type CompressQueueItem,
   type OutputFormatChoice,
   type QualityPreset,
 } from './compress-utils.ts';
 
-interface CompressQueueItem {
-  readonly id: string;
-  readonly file: File;
-  readonly originalUrl: string;
-  readonly naturalWidth: number;
-  readonly naturalHeight: number;
-  outputUrl: string;
-  outputBlob: Blob | null;
-  outputFile: File | null;
-  outputName: string;
-  outputBytes: number;
-  outputWidth: number;
-  outputHeight: number;
-  outputMime: string;
-  usedNativeFallback: boolean;
-  status: 'pending' | 'processing' | 'done' | 'error';
-  errorMessage: string;
-}
-
 const tool = getToolById('compress');
 const session = useToolSession();
-const codecRunner = createImageCodecRunner();
-session.onCleanup(() => codecRunner.dispose());
+let codecRunner: ImageCodecRunner | null = null;
+session.onDispose(() => {
+  codecRunner = null;
+});
 
 const formatOptions: readonly SegmentedOption[] = [
   { value: 'keep', label: 'Keep' },
@@ -161,12 +146,16 @@ function setFormatChoice(next: string): void {
   }
 }
 
+function clearQualityTimer(): void {
+  if (qualityDebounceTimer !== null) {
+    clearTimeout(qualityDebounceTimer);
+    qualityDebounceTimer = null;
+  }
+}
+
 function setPreset(next: string): void {
   if (next === 'small' || next === 'balanced' || next === 'high') {
-    if (qualityDebounceTimer !== null) {
-      clearTimeout(qualityDebounceTimer);
-      qualityDebounceTimer = null;
-    }
+    clearQualityTimer();
     quality.value = QUALITY_PRESET_VALUES[next];
   }
 }
@@ -214,25 +203,7 @@ async function handleFilesPicked(files: File[]): Promise<void> {
 
   for (const file of files) {
     const originalUrl = session.urls.create(file);
-    const id = `img-${++itemSeq}`;
-    items.value.push({
-      id,
-      file,
-      originalUrl,
-      naturalWidth: 0,
-      naturalHeight: 0,
-      outputUrl: '',
-      outputBlob: null,
-      outputFile: null,
-      outputName: file.name,
-      outputBytes: 0,
-      outputWidth: 0,
-      outputHeight: 0,
-      outputMime: file.type,
-      usedNativeFallback: false,
-      status: 'pending',
-      errorMessage: '',
-    });
+    items.value.push(createPendingCompressItem(`img-${++itemSeq}`, file, originalUrl));
   }
 
   if (activeIndex.value >= items.value.length) {
@@ -247,14 +218,11 @@ async function handleFilesPicked(files: File[]): Promise<void> {
 async function compressAllItems(): Promise<void> {
   if (items.value.length === 0 || blockedByGuardrail.value) return;
 
-  if (qualityDebounceTimer !== null) {
-    clearTimeout(qualityDebounceTimer);
-    qualityDebounceTimer = null;
-  }
+  clearQualityTimer();
 
   const runId = ++currentRunId;
   cancelRequested = false;
-  codecRunner.cancel();
+  codecRunner?.cancel();
   revokeZipUrl();
   processing.value = true;
   processingProgress.value = 0;
@@ -271,6 +239,13 @@ async function compressAllItems(): Promise<void> {
   let failedCount = 0;
 
   try {
+    const { ImageEngineError, createImageCodecRunner, decodeImageToRgba } =
+      await import('@suite/engine-image');
+    if (cancelRequested || runId !== currentRunId) return;
+    if (!codecRunner) {
+      codecRunner = session.manageWorker(createImageCodecRunner());
+    }
+
     for (let i = 0; i < total; i++) {
       if (cancelRequested || runId !== currentRunId) return;
       const item = items.value[i];
@@ -284,24 +259,26 @@ async function compressAllItems(): Promise<void> {
       const currentFormatLabel = targetFormat.toUpperCase();
 
       try {
-        const decoded = await decodeImageToRgba(item.file, maxWidth, maxHeight, device);
+        const decoded = await decodeImageToRgba(item.file, {
+          maxWidth,
+          maxHeight,
+          device,
+          autoClampMobile: false,
+          rejectOverIosCanvasLimit: true,
+        });
         if (cancelRequested || runId !== currentRunId) return;
 
         const encoded = await codecRunner.encode({
           rgba: decoded.rgba,
-          width: decoded.targetWidth,
-          height: decoded.targetHeight,
+          width: decoded.width,
+          height: decoded.height,
           format: targetFormat,
           quality: quality.value,
           allowNativeFallback: isOffline,
         });
-
         if (cancelRequested || runId !== currentRunId) return;
 
-        if (item.outputUrl) {
-          session.urls.revoke(item.outputUrl);
-        }
-
+        if (item.outputUrl) session.urls.revoke(item.outputUrl);
         const outputName = buildCompressedFilename(item.file.name, targetFormat);
         item.outputUrl = session.urls.create(encoded.blob);
         item.outputBlob = encoded.blob;
@@ -312,29 +289,26 @@ async function compressAllItems(): Promise<void> {
         item.outputHeight = encoded.height;
         item.outputMime = encoded.mime;
         item.usedNativeFallback = encoded.usedNativeFallback;
-        if (encoded.usedNativeFallback) {
-          nativeFallbackNotice.value = true;
-        }
+        if (encoded.usedNativeFallback) nativeFallbackNotice.value = true;
         item.status = 'done';
       } catch (itemError: unknown) {
         if (runId !== currentRunId) return;
-        if (itemError instanceof ImageCompressError) {
-          if (itemError.code === 'CANCELLED') {
-            return;
-          }
+        if (itemError instanceof ImageEngineError) {
+          if (itemError.code === 'CANCELLED') return;
           if (itemError.code === 'CANVAS_LIMIT_EXCEEDED') {
             item.status = 'error';
             item.errorMessage = itemError.message;
             fatalGuardrailMessage.value = itemError.message;
             return;
           }
-          if (itemError.code === 'WASM_UNAVAILABLE') {
-            if (!unavailableOfflineFormats.value.includes(currentFormatLabel)) {
-              unavailableOfflineFormats.value = [
-                ...unavailableOfflineFormats.value,
-                currentFormatLabel,
-              ];
-            }
+          if (
+            itemError.code === 'WASM_UNAVAILABLE' &&
+            !unavailableOfflineFormats.value.includes(currentFormatLabel)
+          ) {
+            unavailableOfflineFormats.value = [
+              ...unavailableOfflineFormats.value,
+              currentFormatLabel,
+            ];
           }
           item.status = 'error';
           item.errorMessage = itemError.message;
@@ -343,10 +317,7 @@ async function compressAllItems(): Promise<void> {
         } else {
           item.status = 'error';
           item.errorMessage = 'Could not decode or optimize this image locally.';
-          errorMessage.value =
-            itemError instanceof Error && itemError.message
-              ? itemError.message
-              : 'Unexpected error optimizing image locally.';
+          errorMessage.value = 'Could not decode or optimize this image locally.';
           errorCode.value = 'COMPRESS_FAILED';
           showDiagnostics.value = true;
         }
@@ -373,13 +344,10 @@ async function compressAllItems(): Promise<void> {
 }
 
 function handleCancel(): void {
-  if (qualityDebounceTimer !== null) {
-    clearTimeout(qualityDebounceTimer);
-    qualityDebounceTimer = null;
-  }
+  clearQualityTimer();
   currentRunId += 1;
   cancelRequested = true;
-  codecRunner.cancel();
+  codecRunner?.cancel();
   processing.value = false;
   processingProgress.value = null;
   toastMessage.value = 'Compression cancelled.';
@@ -391,13 +359,9 @@ function handleAcceptGuardrail(): void {
 }
 
 function handleClearAll(): void {
-  if (qualityDebounceTimer !== null) {
-    clearTimeout(qualityDebounceTimer);
-    qualityDebounceTimer = null;
-  }
+  clearQualityTimer();
   currentRunId += 1;
   cancelRequested = true;
-  codecRunner.cancel();
   processing.value = false;
   processingProgress.value = null;
   revokeAllItems();
@@ -408,8 +372,7 @@ function handleClearAll(): void {
   nativeFallbackNotice.value = false;
   errorMessage.value = '';
   showDiagnostics.value = false;
-  session.urls.revokeAll();
-  session.markClean();
+  session.reset();
 }
 
 async function handleDownloadAllZip(): Promise<void> {
