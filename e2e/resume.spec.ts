@@ -9,7 +9,7 @@ import {
 } from './helpers/privacy.ts';
 
 test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
-  test('edits fields, exports valid ATS-clean PDF + .resume.json, reloads statelessly, re-imports .resume.json, and wipes cleanly', async ({
+  test('edits fields, exports valid ATS-clean PDF + .resume.json, reloads statelessly, re-imports .resume.json, and resets cleanly', async ({
     page,
     baseURL,
   }) => {
@@ -92,8 +92,8 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     );
     await expect(page.getByText(/Minimal · A4/i)).toBeVisible();
 
-    // 1-click Wipe clears all personal fields and preview
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // 1-click Reset clears all personal fields and preview
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Full name', { exact: true })).toHaveValue('');
     await expect(
       page.getByRole('region', { name: 'Live resume preview' }).getByText('Devon Alvarez'),
@@ -124,7 +124,7 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
       page.getByRole('button', { name: 'Download PDF' }).click(),
     ]);
     expect((await readDownloadBuffer(warmupPdf)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    await page.getByRole('button', { name: 'Reset' }).click();
 
     // Switch to Airplane Mode and hard-reload /resume from Cache Storage
     await setOfflineMode(context, page, true);

@@ -139,7 +139,9 @@ function moveSkillGroup(index: number, delta: -1 | 1): void {
       class="space-y-2 rounded-md border border-border bg-surface-subtle/50 p-3"
     >
       <div class="flex items-center justify-between gap-2">
-        <span class="font-mono text-[11px] text-ink-muted">Education {{ idx + 1 }}</span>
+        <span class="font-mono text-[11px] text-ink-muted tabular-nums"
+          >Education {{ idx + 1 }}</span
+        >
         <div class="flex items-center gap-1">
           <SuiteButton
             variant="ghost"
@@ -209,7 +211,7 @@ function moveSkillGroup(index: number, delta: -1 | 1): void {
       class="space-y-2 rounded-md border border-border bg-surface-subtle/50 p-3"
     >
       <div class="flex items-center justify-between gap-2">
-        <span class="font-mono text-[11px] text-ink-muted">Group {{ idx + 1 }}</span>
+        <span class="font-mono text-[11px] text-ink-muted tabular-nums">Group {{ idx + 1 }}</span>
         <div class="flex items-center gap-1">
           <SuiteButton
             variant="ghost"
