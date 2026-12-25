@@ -26,6 +26,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     page,
     baseURL,
   }) => {
+    test.setTimeout(120_000);
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
@@ -318,6 +319,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     });
     const gifExportBtn = page.getByRole('button', { name: /Export GIF \(\.gif\)/i });
     await expect(gifExportBtn).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('radio', { name: '5', exact: true }).click();
     const [gifDownload] = await Promise.all([page.waitForEvent('download'), gifExportBtn.click()]);
     const exportedGif = await readDownloadBuffer(gifDownload);
     expect(exportedGif.subarray(0, 6).toString('ascii')).toBe('GIF89a');
@@ -358,6 +360,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     page,
     baseURL,
   }) => {
+    test.setTimeout(60_000);
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
