@@ -358,7 +358,7 @@ describe('VideoWorkbench', () => {
       dispose: vi.fn(),
     };
 
-    const { container } = await renderWorkbench({
+    await renderWorkbench({
       detectCapabilities: async () => makeSupportedCaps(),
       createEngine: () => mockEngine,
     });
@@ -373,9 +373,9 @@ describe('VideoWorkbench', () => {
     });
 
     // Video preview omits native browser controls and exposes custom Playhead scrub slider
-    const videoEl = container.querySelector('video');
-    expect(videoEl).not.toBeNull();
-    expect(videoEl?.hasAttribute('controls')).toBe(false);
+    const videoEl = screen.getByLabelText('Source video preview');
+    expect(videoEl.tagName).toBe('VIDEO');
+    expect(videoEl.hasAttribute('controls')).toBe(false);
 
     const playheadSlider = screen.getByLabelText<HTMLInputElement>('Playhead');
     await fireEvent.update(playheadSlider, '4.5');

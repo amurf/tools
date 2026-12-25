@@ -142,4 +142,65 @@ describe('PdfToMdWorkbench', () => {
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.getByLabelText('Choose PDF')).toBeTruthy();
   });
+
+  it('shows a warning toast when keyboard Cmd/Ctrl+C clipboard copy fails', async () => {
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: vi.fn(async () => {
+          throw new DOMException('Denied', 'NotAllowedError');
+        }),
+      },
+    });
+
+    try {
+      inspectMock.mockResolvedValueOnce(1);
+      extractMock.mockResolvedValueOnce({
+        totalPages: 1,
+        isScannedOrEmpty: false,
+        pages: [
+          {
+            pageNumber: 1,
+            width: 612,
+            height: 792,
+            spans: [
+              {
+                str: 'Copyable Heading',
+                x: 72,
+                y: 720,
+                width: 140,
+                height: 20,
+                fontSize: 20,
+                fontName: 'Helvetica-Bold',
+                hasEOL: true,
+              },
+            ],
+          },
+        ],
+      });
+
+      render(PdfToMdWorkbench);
+      const pdfFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'copy-fail.pdf', {
+        type: 'application/pdf',
+      });
+      await fireEvent.change(screen.getByLabelText('Choose PDF'), {
+        target: { files: [pdfFile] },
+      });
+
+      await screen.findByLabelText('Converted Markdown');
+
+      await fireEvent.keyDown(window, { key: 'c', metaKey: true });
+
+      const statusEl = await screen.findByRole('status');
+      expect(statusEl.textContent).toMatch(/could not access clipboard/i);
+      expect(statusEl.className).toContain('border-warning');
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(navigator, 'clipboard', origClipboard);
+      } else {
+        Reflect.deleteProperty(navigator, 'clipboard');
+      }
+    }
+  });
 });

@@ -147,17 +147,10 @@ const {
       @override="handleOverrideGuardrail"
     />
 
-    <div
-      v-if="errorMessage"
-      role="alert"
-      class="rounded-lg border border-border-strong bg-surface p-3 text-xs text-danger"
-    >
-      {{ errorMessage }}
-    </div>
-
     <DiagnosticsBanner
       v-if="showDiagnostics"
       variant="error"
+      :description="errorMessage || 'Could not extract PDF text locally.'"
       :input="{
         toolId: 'pdf-to-md',
         errorCode: errorCode || 'LOAD_FAILED',
@@ -165,8 +158,19 @@ const {
         fileMime: 'application/pdf',
         fileSizeBytes: sourceSize,
       }"
-      @dismiss="showDiagnostics = false"
+      @dismiss="
+        showDiagnostics = false;
+        errorMessage = '';
+      "
     />
+
+    <div
+      v-else-if="errorMessage"
+      role="alert"
+      class="rounded-lg border border-border-strong bg-surface p-3 text-xs text-danger"
+    >
+      {{ errorMessage }}
+    </div>
 
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row">
       <!-- Main Markdown Stage + Sticky Export Bar -->

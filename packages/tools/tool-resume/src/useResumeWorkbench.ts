@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -261,8 +261,7 @@ export function useResumeWorkbench() {
     mobileInspectorOpen.value = false;
     lastExportedFile.value = null;
     lastExportUrl = '';
-    session.urls.revokeAll();
-    session.markClean();
+    session.reset();
     showToast('Resume fields reset.', 'default');
   }
 
@@ -270,9 +269,8 @@ export function useResumeWorkbench() {
     preventDropNavigation: () => true,
   });
 
-  onBeforeUnmount(() => {
+  session.onDispose(() => {
     lastExportedFile.value = null;
-    session.urls.revokeAll();
   });
 
   useKeyboardShortcuts(() => [

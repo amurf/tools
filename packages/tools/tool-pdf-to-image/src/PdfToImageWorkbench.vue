@@ -141,8 +141,25 @@ const {
       @override="guardrailAccepted = true"
     />
 
+    <DiagnosticsBanner
+      v-if="showDiagnostics"
+      variant="error"
+      :description="errorMessage || 'PDF to Image conversion failed.'"
+      :input="{
+        toolId: 'pdf-to-image',
+        errorCode: errorCode || 'PDF_TO_IMAGE_FAILED',
+        message: errorMessage,
+        fileMime: 'application/pdf',
+        fileSizeBytes: inputBytes,
+      }"
+      @dismiss="
+        showDiagnostics = false;
+        errorMessage = '';
+      "
+    />
+
     <div
-      v-if="errorMessage"
+      v-else-if="errorMessage"
       role="alert"
       class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
     >
@@ -160,20 +177,6 @@ const {
           Retry
         </SuiteButton>
       </div>
-    </div>
-
-    <div v-if="showDiagnostics">
-      <DiagnosticsBanner
-        variant="error"
-        :input="{
-          toolId: 'pdf-to-image',
-          errorCode: errorCode || 'PDF_TO_IMAGE_FAILED',
-          message: errorMessage,
-          fileMime: 'application/pdf',
-          fileSizeBytes: inputBytes,
-        }"
-        @dismiss="showDiagnostics = false"
-      />
     </div>
 
     <div class="flex flex-1 flex-col gap-4 md:flex-row">

@@ -119,7 +119,7 @@ const {
     <FileDropzone
       title="Drop or paste an image or scanned PDF"
       description="English text (v1)"
-      formats="PNG · JPEG · WEBP · PDF · PASTE ⌘V"
+      formats="PNG · JPEG · WEBP · PDF · PASTE ⌘/Ctrl+V"
       accept="image/png,image/jpeg,image/webp,application/pdf"
       enable-paste
       :disabled="processing"
@@ -192,18 +192,10 @@ const {
       @override="handleOverrideGuardrail"
     />
 
-    <div
-      v-if="errorMessage"
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-surface p-3 text-xs text-danger"
-    >
-      <span>{{ errorMessage }}</span>
-      <SuiteButton variant="outline" compact @click="handleWipe">Choose another file</SuiteButton>
-    </div>
-
     <DiagnosticsBanner
       v-if="showDiagnostics"
       variant="error"
+      :description="errorMessage || 'Local OCR failed to complete.'"
       :input="{
         toolId: 'ocr',
         errorCode: errorCode || 'PROCESSING_FAILED',
@@ -211,8 +203,20 @@ const {
         fileMime: sourceMime || undefined,
         fileSizeBytes: sourceSize,
       }"
-      @dismiss="showDiagnostics = false"
+      @dismiss="
+        showDiagnostics = false;
+        errorMessage = '';
+      "
     />
+
+    <div
+      v-else-if="errorMessage"
+      role="alert"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-surface p-3 text-xs text-danger"
+    >
+      <span>{{ errorMessage }}</span>
+      <SuiteButton variant="outline" compact @click="handleWipe">Choose another file</SuiteButton>
+    </div>
 
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row">
       <!-- Main Stage + Pinned Action Bar -->

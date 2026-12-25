@@ -249,6 +249,18 @@ describe('Vue template CSP/XSS guardrail', () => {
         'packages/tools/tool-fill/src/FillSignaturePanel.vue',
       ),
     ).toHaveLength(1);
+    expect(
+      checkVueTemplateSource(
+        inspectorChildViolating,
+        'packages/tools/tool-fill/src/FillInspectorControls.vue',
+      ),
+    ).toHaveLength(1);
+    expect(
+      checkVueTemplateSource(
+        inspectorChildViolating,
+        'packages/tools/tool-passport/src/PassportInspectorControls.vue',
+      ),
+    ).toHaveLength(1);
 
     const stageChildCompliant = `
       <template>

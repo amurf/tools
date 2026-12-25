@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { HeavyAssetDescriptor } from '@suite/core';
@@ -211,9 +211,9 @@ describe('BgWorkbench', () => {
 
     // Single 4-choice Backdrop SegmentedControl (Transparent | White | Dark | Custom)
     const backdropGroup = screen.getByRole('radiogroup', { name: 'Backdrop' });
-    const backdropRadios = Array.from(backdropGroup.querySelectorAll('[role="radio"]')).map((el) =>
-      el.textContent.trim(),
-    );
+    const backdropRadios = within(backdropGroup)
+      .getAllByRole('radio')
+      .map((el) => el.textContent.trim());
     expect(backdropRadios).toEqual(['Transparent', 'White', 'Dark', 'Custom']);
 
     // Auto-trim margin lives inside collapsed Advanced InspectorDisclosure; irrelevant sliders hidden via v-if

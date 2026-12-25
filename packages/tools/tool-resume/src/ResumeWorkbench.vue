@@ -126,8 +126,25 @@ const {
     </div>
 
     <!-- Import / Export Error Notice -->
+    <DiagnosticsBanner
+      v-if="showDiagnostics"
+      variant="error"
+      :description="exportError || importError || 'Could not generate resume PDF locally.'"
+      :input="{
+        toolId: 'resume',
+        errorCode: 'PDF_EXPORT_FAILED',
+        message: 'Could not generate resume PDF locally.',
+        fileMime: 'application/pdf',
+      }"
+      @dismiss="
+        showDiagnostics = false;
+        exportError = '';
+        importError = '';
+      "
+    />
+
     <div
-      v-if="importError || exportError"
+      v-else-if="importError || exportError"
       role="alert"
       class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-surface p-3 text-xs text-danger"
     >
@@ -143,18 +160,6 @@ const {
         Dismiss
       </SuiteButton>
     </div>
-
-    <DiagnosticsBanner
-      v-if="showDiagnostics"
-      variant="error"
-      :input="{
-        toolId: 'resume',
-        errorCode: 'PDF_EXPORT_FAILED',
-        message: 'Could not generate resume PDF locally.',
-        fileMime: 'application/pdf',
-      }"
-      @dismiss="showDiagnostics = false"
-    />
 
     <!-- Main Workbench: Structured Editor + Live Print Preview + Self-Framed Action Bar | Collapsible Inspector -->
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">

@@ -1,11 +1,28 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import type * as InvoiceLogoModule from './invoice-logo.ts';
 import { serializeInvoiceTemplate, createDefaultInvoiceDraft } from './invoice-schema.ts';
+
+const { processLogoMock } = vi.hoisted(() => ({
+  processLogoMock: vi.fn<typeof InvoiceLogoModule.processLogoImage>(),
+}));
+
+vi.mock('./invoice-logo.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof InvoiceLogoModule>();
+  processLogoMock.mockImplementation(actual.processLogoImage);
+  return {
+    ...actual,
+    processLogoImage: (...args: Parameters<typeof InvoiceLogoModule.processLogoImage>) =>
+      processLogoMock(...args),
+  };
+});
+
 import InvoiceWorkbench from './InvoiceWorkbench.vue';
 
 afterEach(() => {
   cleanup();
+  processLogoMock.mockClear();
 });
 
 describe('InvoiceWorkbench component integration', () => {
@@ -173,5 +190,38 @@ describe('InvoiceWorkbench component integration', () => {
       const textarea = screen.getByLabelText(label);
       expect(textarea.className).toContain('text-sm');
     }
+  });
+
+  it('preserves active logo byte size and guardrail state when a replacement logo upload fails', async () => {
+    const user = userEvent.setup();
+    render(InvoiceWorkbench);
+
+    const largeLogo = new File([new Uint8Array(6 * 1024 * 1024)], 'brand.png', {
+      type: 'image/png',
+    });
+    processLogoMock.mockResolvedValueOnce({
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      mime: 'image/png',
+      width: 320,
+      height: 120,
+    });
+
+    await user.upload(screen.getByLabelText('Upload logo image'), largeLogo);
+
+    expect(await screen.findByAltText('Uploaded sender logo')).toBeTruthy();
+    expect(screen.getByText(/Logo image exceeds 5 MB/i)).toBeTruthy();
+
+    // Now attempt an invalid replacement upload that fails processing
+    const corruptReplacement = new File(['not-an-image'], 'corrupt.png', {
+      type: 'image/png',
+    });
+    processLogoMock.mockRejectedValueOnce(new Error('Logo must be a valid PNG or JPEG image.'));
+
+    await user.upload(screen.getByLabelText('Upload logo image'), corruptReplacement);
+
+    expect(await screen.findByText(/Could not process logo image/i)).toBeTruthy();
+    // Existing logo and its >5 MB guardrail warning must remain intact
+    expect(screen.getByAltText('Uploaded sender logo')).toBeTruthy();
+    expect(screen.getByText(/Logo image exceeds 5 MB/i)).toBeTruthy();
   });
 });

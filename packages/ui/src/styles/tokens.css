@@ -185,6 +185,12 @@
   background-color: var(--suite-accent-hover);
 }
 
+@media (min-width: 48rem) {
+  .suite-btn-primary {
+    min-height: 2rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

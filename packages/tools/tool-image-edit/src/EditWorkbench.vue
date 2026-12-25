@@ -899,7 +899,7 @@ useKeyboardShortcuts(() => [
 
     <FileDropzone
       title="Drop an image to edit or redact"
-      formats="JPEG · PNG · WebP · Paste ⌘/Ctrl+V"
+      formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
       accept=".jpg,.jpeg,.png,.webp,image/*"
       enable-paste
       button-label="Choose image"
@@ -1086,27 +1086,30 @@ useKeyboardShortcuts(() => [
       <SuiteButton variant="ghost" compact @click="pendingTextPoint = null"> Cancel </SuiteButton>
     </form>
 
+    <DiagnosticsBanner
+      v-if="showDiagnostics"
+      variant="error"
+      :description="errorMessage || 'Image export failed.'"
+      :input="{
+        toolId: 'edit',
+        errorCode: 'EDIT_FAILED',
+        message: errorMessage,
+        fileMime: sourceFile.type,
+        fileSizeBytes: sourceFile.size,
+      }"
+      @dismiss="
+        showDiagnostics = false;
+        errorMessage = '';
+      "
+    />
+
     <div
-      v-if="errorMessage"
+      v-else-if="errorMessage"
       role="alert"
       class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
     >
       <p class="font-medium text-danger">{{ errorMessage }}</p>
       <SuiteButton variant="outline" compact @click="handleExport"> Retry </SuiteButton>
-    </div>
-
-    <div v-if="showDiagnostics">
-      <DiagnosticsBanner
-        variant="error"
-        :input="{
-          toolId: 'edit',
-          errorCode: 'EDIT_FAILED',
-          message: errorMessage,
-          fileMime: sourceFile.type,
-          fileSizeBytes: sourceFile.size,
-        }"
-        @dismiss="showDiagnostics = false"
-      />
     </div>
 
     <div class="flex flex-1 flex-col gap-4 md:flex-row">

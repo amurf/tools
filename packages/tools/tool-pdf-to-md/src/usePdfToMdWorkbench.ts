@@ -562,6 +562,7 @@ export function usePdfToMdWorkbench() {
         if (!markdownText.value) return;
         void copyTextToClipboard(markdownText.value).then((ok) => {
           if (ok) handleCopied();
+          else handleCopyError();
         });
       },
     },

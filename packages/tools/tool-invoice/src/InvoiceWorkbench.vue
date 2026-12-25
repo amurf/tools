@@ -127,8 +127,24 @@ const {
       @override="guardrailAccepted = true"
     />
 
+    <DiagnosticsBanner
+      v-if="showDiagnostics"
+      heading="Export error"
+      :description="errorMessage || 'Local invoice PDF export failed.'"
+      :input="{
+        toolId: 'invoice',
+        errorCode,
+        message: 'Local invoice PDF export failed.',
+      }"
+      variant="error"
+      @dismiss="
+        showDiagnostics = false;
+        errorMessage = '';
+      "
+    />
+
     <div
-      v-if="errorMessage"
+      v-else-if="errorMessage"
       role="alert"
       class="rounded-lg border border-danger/40 bg-surface px-4 py-3 text-xs text-danger"
     >
@@ -143,17 +159,6 @@ const {
       Some characters ({{ unsupportedWinAnsiChars.slice(0, 6).join(' ') }}) are outside standard PDF
       fonts and will be normalized on PDF export.
     </div>
-
-    <DiagnosticsBanner
-      v-if="showDiagnostics"
-      :input="{
-        toolId: 'invoice',
-        errorCode,
-        message: 'Local invoice PDF export failed.',
-      }"
-      variant="error"
-      @dismiss="showDiagnostics = false"
-    />
 
     <!-- Main Workbench: Editor + Live Print Preview + Self-Framed Action Bar | Collapsible Inspector -->
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
