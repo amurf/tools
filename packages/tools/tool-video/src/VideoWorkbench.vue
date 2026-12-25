@@ -7,9 +7,9 @@ import {
   FileDropzone,
   ProcessingGuardrailStrip,
   SegmentedControl,
-  ShortcutsPopover,
   SuiteButton,
   SuiteToast,
+  WorkbenchHeader,
 } from '@suite/ui';
 import { createVideoEngine, type VideoEngine } from './video-engine.ts';
 import { detectWebCodecsCapabilities, type WebCodecsCapabilities } from './webcodecs-support.ts';
@@ -71,6 +71,7 @@ const {
   updateTrimEnd,
   handleExport,
   handleCancel,
+  dismissError,
   wipeSession,
   handlePreviewModeChange,
   showToast,
@@ -90,13 +91,13 @@ const {
     <!-- Stage 1: Capability Check / Idle Dropzone -->
     <div
       v-if="!sourceFile"
-      class="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center gap-6 py-8"
+      class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-6 py-8"
     >
-      <header class="space-y-1.5 text-center">
+      <header class="text-center">
         <h1 class="text-xl font-medium tracking-tight text-ink">
           {{ tool.name }}
         </h1>
-        <p class="text-sm text-ink-secondary">
+        <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
           Trim, resize, mute, and compress MP4, MOV, or WebM videos locally with WebCodecs.
         </p>
       </header>
@@ -116,7 +117,7 @@ const {
         <FileDropzone
           title="Drop a video to trim or compress"
           description="Hardware-accelerated local MP4 export — strips GPS and device metadata automatically."
-          formats=".mp4 · .mov · .m4v · .webm · .mkv"
+          formats="MP4 · MOV · M4V · WEBM · MKV"
           accept="video/*,.mp4,.mov,.m4v,.webm,.mkv"
           button-label="Choose video"
           :disabled="processing || !capabilitiesChecked"
@@ -134,16 +135,10 @@ const {
         @cancel="handleCancel"
       />
 
-      <div
-        v-if="errorMessage"
-        role="alert"
-        class="w-full rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-danger"
-      >
-        {{ errorMessage }}
-      </div>
-
       <DiagnosticsBanner
         v-if="showDiagnostics && errorMessage"
+        heading="Could not open video"
+        :description="errorMessage"
         :input="{
           toolId: 'video',
           errorCode: errorCode || 'INVALID_INPUT',
@@ -151,24 +146,21 @@ const {
         }"
         variant="error"
         class="w-full"
-        @dismiss="showDiagnostics = false"
+        @dismiss="dismissError"
       />
     </div>
 
     <!-- Stage 2: Active Trim & Compress Workbench -->
     <div v-else class="flex min-h-0 flex-1 flex-col gap-3">
-      <header
-        class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5"
+      <WorkbenchHeader
+        :title="tool.name"
+        :meta="headerSummary"
+        :shortcuts="shortcutsList"
+        :shortcuts-open="showShortcuts"
+        @open-settings="mobileInspectorOpen = true"
+        @update:shortcuts-open="showShortcuts = $event"
       >
-        <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 class="text-sm font-medium text-ink">{{ tool.name }}</h1>
-          <span aria-hidden="true" class="hidden text-border-strong sm:inline">|</span>
-          <p class="font-mono text-xs text-ink-secondary tabular-nums">
-            {{ headerSummary }}
-          </p>
-        </div>
-
-        <div class="flex items-center gap-1.5">
+        <template #actions>
           <SegmentedControl
             v-if="exportedUrl"
             :model-value="previewSource"
@@ -177,24 +169,8 @@ const {
             compact
             @update:model-value="handlePreviewModeChange"
           />
-
-          <SuiteButton
-            variant="outline"
-            compact
-            class="md:hidden"
-            @click="mobileInspectorOpen = true"
-          >
-            Settings
-          </SuiteButton>
-
-          <ShortcutsPopover
-            :open="showShortcuts"
-            :shortcuts="shortcutsList"
-            @toggle="showShortcuts = !showShortcuts"
-            @close="showShortcuts = false"
-          />
-        </div>
-      </header>
+        </template>
+      </WorkbenchHeader>
 
       <ProcessingGuardrailStrip
         :active="processing"
@@ -208,16 +184,10 @@ const {
         @override="guardrailAccepted = true"
       />
 
-      <div
-        v-if="errorMessage"
-        role="alert"
-        class="rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-danger"
-      >
-        {{ errorMessage }}
-      </div>
-
       <DiagnosticsBanner
         v-if="showDiagnostics && errorMessage"
+        heading="Export error"
+        :description="errorMessage"
         :input="{
           toolId: 'video',
           errorCode: errorCode || 'TRANSCODE_FAILED',
@@ -226,26 +196,53 @@ const {
           fileSizeBytes: sourceFile.size,
         }"
         variant="error"
-        @dismiss="showDiagnostics = false"
+        @dismiss="dismissError"
       />
 
-      <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row">
-        <VideoStage
-          ref="stageRef"
-          :source-url
-          :exported-url
-          :preview-source
-          :duration="metadata?.duration ?? 0"
-          :trim-start
-          :trim-end
-          :loop-trim-range
-          :mute-audio="effectiveMute"
-          :disabled="processing"
-          @update:trim-start="updateTrimStart"
-          @update:trim-end="updateTrimEnd"
-          @set-in="updateTrimStart"
-          @set-out="updateTrimEnd"
-        />
+      <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
+        <div class="flex min-w-0 flex-1 flex-col gap-3">
+          <VideoStage
+            ref="stageRef"
+            :source-url
+            :exported-url
+            :preview-source
+            :duration="metadata?.duration ?? 0"
+            :trim-start
+            :trim-end
+            :loop-trim-range
+            :mute-audio="effectiveMute"
+            :disabled="processing"
+            @update:trim-start="updateTrimStart"
+            @update:trim-end="updateTrimEnd"
+            @set-in="updateTrimStart"
+            @set-out="updateTrimEnd"
+          />
+
+          <ActionExportBar
+            framed
+            :download-url="exportedUrl"
+            :download-name="exportedName"
+            download-label="Download MP4"
+            :share-file="exportedFile"
+            clear-label="Reset"
+            :disabled="processing"
+            @downloaded="showToast('MP4 download started')"
+            @clear="wipeSession"
+          >
+            <SuiteButton
+              v-if="!exportedUrl"
+              variant="primary"
+              shortcut="⌘S"
+              :disabled="!canExport"
+              @click="handleExport"
+            >
+              Export MP4
+            </SuiteButton>
+            <span v-if="savingsReadout" class="font-mono text-xs text-success tabular-nums">
+              {{ savingsReadout }}
+            </span>
+          </ActionExportBar>
+        </div>
 
         <VideoInspector
           :mobile-open="mobileInspectorOpen"
@@ -269,34 +266,6 @@ const {
           @update:loop-trim-range="loopTrimRange = $event"
           @update:custom-bitrate-kbps-text="customBitrateKbpsText = $event"
         />
-      </div>
-
-      <div
-        class="sticky bottom-0 -mx-4 border-t border-border bg-surface/95 px-4 py-2.5 backdrop-blur md:static md:mx-0 md:rounded-lg md:border md:bg-surface md:px-3"
-      >
-        <ActionExportBar
-          :download-url="exportedUrl"
-          :download-name="exportedName"
-          download-label="Download MP4"
-          :share-file="exportedFile"
-          clear-label="Reset"
-          :disabled="processing"
-          @downloaded="showToast('MP4 download started')"
-          @clear="wipeSession"
-        >
-          <SuiteButton
-            v-if="!exportedUrl"
-            variant="primary"
-            shortcut="⌘S"
-            :disabled="!canExport"
-            @click="handleExport"
-          >
-            Export MP4
-          </SuiteButton>
-          <span v-if="savingsReadout" class="font-mono text-xs text-success tabular-nums">
-            {{ savingsReadout }}
-          </span>
-        </ActionExportBar>
       </div>
     </div>
 
