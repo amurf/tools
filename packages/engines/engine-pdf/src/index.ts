@@ -1,0 +1,77 @@
+export {
+  getPageGeometryFromPdfLibPage,
+  getVisualPageSize,
+  normalizedVisualPointToPdf,
+  normalizedVisualRectToPdfPlacement,
+  normalizePdfRotation,
+  pdfPointToNormalizedVisual,
+  viewportPixelPointToPdf,
+  type PdfBox,
+  type PdfPageGeometry,
+  type PdfPoint,
+  type PdfStampPlacement,
+  type ViewportPixelPoint,
+} from './geometry.ts';
+
+export {
+  findUnsupportedWinAnsiChars,
+  isWinAnsiChar,
+  normalizeWinAnsiText,
+  type NormalizeWinAnsiOptions,
+} from './winansi.ts';
+
+export {
+  PDF_MAX_THUMBNAIL_PIXELS,
+  PDF_MOBILE_MAX_RASTER_PIXELS,
+  computePdfPreviewScale,
+  computePdfRasterScale,
+  computePdfThumbnailScale,
+  createEphemeralPdfSession,
+  loadPdfJs,
+  type EphemeralPdfSession,
+  type PdfJsDocumentLoadingTask,
+  type PdfJsModule,
+} from './pdfjs-runner.ts';
+
+export {
+  detectPdfSignatures,
+  loadPdfLib,
+  stampImageOnPdfPage,
+  stampTextOnPdfPage,
+  stripPdfMetadata,
+  type PdfLibModule,
+  type PdfSignatureDetectionResult,
+  type StampImageOptions,
+  type StampTextOptions,
+  type StampTextResult,
+} from './pdflib-helpers.ts';
+
+export {
+  PdfEncryptedError,
+  SIGNATURE_INK_STYLES,
+  TYPED_SIGNATURE_FONT_STACK,
+  applyStampsAndExportPdf,
+  computeInkStrokesBounds,
+  formatStampDate,
+  inspectPdfDocument,
+  paintQuadraticBezierStrokes,
+  reencodeSignatureImageToCleanPng,
+  renderInkSignatureToPng,
+  renderSinglePdfPagePreview,
+  renderTypedSignatureToPng,
+  type ExportStampedPdfOptions,
+  type InkPoint,
+  type InkStroke,
+  type InkStrokeBounds,
+  type PdfDocumentInspection,
+  type PdfFlattenMode,
+  type PdfImageStamp,
+  type PdfPageStamp,
+  type PdfTextStamp,
+  type RasterizedStampedPage,
+  type RenderedSignatureAsset,
+  type SignatureDatePreset,
+  type SignatureInkColor,
+  type SignatureInkStyle,
+  type StampedPageRasterizer,
+} from './signature-stamps.ts';

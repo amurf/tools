@@ -4,10 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   verify:
@@ -21,7 +25,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: pnpm
 
       - name: Install dependencies
@@ -45,6 +49,12 @@ jobs:
       - name: License gate
         run: pnpm check:licenses
 
+      - name: Cache heavy model assets
+        uses: actions/cache@v4
+        with:
+          path: .cache/heavy-assets
+          key: ${{ runner.os }}-heavy-assets-${{ hashFiles('scripts/heavy-assets.manifest.json') }}
+
       - name: Production static build (vite-ssg)
         run: pnpm build
 
@@ -56,3 +66,49 @@ jobs:
 
       - name: Playwright privacy, header & offline E2E gate
         run: pnpm test:e2e
+
+      - name: Upload verified static build
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: verify
+    if: >-
+      vars.CLOUDFLARE_PAGES_PROJECT != '' && (
+        (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+
+      - name: Install Wrangler
+        run: npm install -g wrangler
+
+      - name: Download verified static build
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: apps/web/dist
+
+      - name: Deploy to Cloudflare Pages
+        id: deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+          packageManager: npm
+          command: pages deploy apps/web/dist --project-name="${{ vars.CLOUDFLARE_PAGES_PROJECT }}" --branch="${{ github.head_ref || github.ref_name }}" --commit-dirty=true

@@ -8,6 +8,7 @@ import {
   requireBaseOrigin,
   setOfflineMode,
 } from './helpers/privacy.ts';
+import { makeSyntheticMp4Fixture, probeBrowserWebCodecs } from './helpers/video.ts';
 
 declare global {
   interface Window {
@@ -15,8 +16,8 @@ declare global {
   }
 }
 
-test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', () => {
-  test('warms all 4 tools from /about (without storage.persist) and runs every route offline', async ({
+test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', () => {
+  test('warms all standard tools from /about (without storage.persist) and runs every route offline', async ({
     context,
     page,
     baseURL,
@@ -53,7 +54,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
     await warmupBtn.click();
 
     await expect(
-      page.getByText(/all 4 tools, workers, and wasm modules are cached locally/i),
+      page.getByText(/all \d+ (?:standard )?tools, workers, and wasm modules are cached locally/i),
     ).toBeVisible({ timeout: 30_000 });
 
     expect(await page.evaluate(() => window.suitePersistCalled)).toBe(false);
@@ -73,6 +74,8 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
     });
     const pngBuf = Buffer.from(pngBytes);
     const pdfBuf = makeFixturePdf('Offline Warmup PDF');
+    const videoProbe = await probeBrowserWebCodecs(page);
+    const mp4Buf = videoProbe.supported ? await makeSyntheticMp4Fixture(page, videoProbe) : null;
 
     // Switch to full Airplane Mode (never visited /lock, /compress, /edit, or /pdf yet!)
     await setOfflineMode(context, page, true);
@@ -138,6 +141,200 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All 6 Routes (#13)', 
     ]);
     const exportedPdf = await readDownloadBuffer(pdfDownload);
     expect(exportedPdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Verify `/pdf-compress` offline (qpdf-wasm worker)
+    await page.goto('/pdf-compress', { waitUntil: 'load' });
+    await page.getByLabel('Choose PDFs', { exact: true }).setInputFiles({
+      name: 'offline-compress.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    const compressDownloadLink = page.getByRole('link', { name: 'Download PDF' });
+    await expect(compressDownloadLink).toBeVisible({ timeout: 25_000 });
+    const [compressDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      compressDownloadLink.click(),
+    ]);
+    expect((await readDownloadBuffer(compressDownload)).subarray(0, 5).toString('ascii')).toBe(
+      '%PDF-',
+    );
+
+    // Verify `/pdf-to-image` offline (pdfjs-dist renderer + PNG export)
+    await page.goto('/pdf-to-image', { waitUntil: 'load' });
+    await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
+      name: 'offline-pages.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    await expect(page.getByRole('img', { name: /thumbnail of page 1/i })).toBeVisible({
+      timeout: 20_000,
+    });
+    const [imgDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /export png/i }).click(),
+    ]);
+    expect(imgDownload.suggestedFilename()).toBe('offline-pages-page-01.png');
+    const exportedPng = await readDownloadBuffer(imgDownload);
+    expect(exportedPng.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+    // Verify `/pdf-to-md` offline (pdfjs-dist text extraction + Markdown export)
+    await page.goto('/pdf-to-md', { waitUntil: 'load' });
+    await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
+      name: 'offline-md.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    await expect(page.getByRole('textbox', { name: 'Converted Markdown' })).toHaveValue(
+      /Offline Warmup PDF/,
+      { timeout: 20_000 },
+    );
+
+    // Verify `/sign` offline (signature & date stamping via @suite/engine-pdf)
+    await page.goto('/sign', { waitUntil: 'load' });
+    await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
+      name: 'offline-sign.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    const signDateRadio = page.getByRole('radio', { name: 'Date' });
+    await expect(signDateRadio).toBeVisible({ timeout: 20_000 });
+    await signDateRadio.click();
+    const signDateBtn = page.getByRole('button', { name: 'Place date stamp' });
+    await expect(signDateBtn).toBeVisible({ timeout: 10_000 });
+    await signDateBtn.click();
+    const [signDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /export flattened pdf/i }).click(),
+    ]);
+    expect((await readDownloadBuffer(signDownload)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Verify `/fill` offline (PDF form filling via @suite/engine-pdf)
+    await page.goto('/fill', { waitUntil: 'load' });
+    await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
+      name: 'offline-fill.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfBuf,
+    });
+    const fillTextBtn = page.getByRole('button', { name: '+ Text box' });
+    await expect(fillTextBtn).toBeVisible({ timeout: 20_000 });
+    await fillTextBtn.click();
+    const [fillDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /export flattened pdf/i }).click(),
+    ]);
+    expect((await readDownloadBuffer(fillDownload)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Verify `/invoice` offline (vector PDF export via @suite/engine-pdf)
+    await page.goto('/invoice', { waitUntil: 'load' });
+    await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
+    await page.getByLabel('Business / sender name').fill('Airplane Studio');
+    await page.getByLabel('Line item unit price').fill('50.00');
+    const [invoiceDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /download pdf/i }).click(),
+    ]);
+    const exportedInvoice = await readDownloadBuffer(invoiceDownload);
+    expect(exportedInvoice.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Verify `/resume` offline (@suite/engine-pdf vector PDF export)
+    await page.goto('/resume', { waitUntil: 'load' });
+    await page.getByRole('button', { name: 'Load sample' }).click();
+    const [resumeDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Download PDF' }).click(),
+    ]);
+    expect((await readDownloadBuffer(resumeDownload)).subarray(0, 5).toString('ascii')).toBe(
+      '%PDF-',
+    );
+
+    // Verify `/passport` offline (passport framing + EXIF-free JPEG export)
+    await page.goto('/passport', { waitUntil: 'load' });
+    await page.getByLabel('Choose photo', { exact: true }).setInputFiles({
+      name: 'offline-passport.png',
+      mimeType: 'image/png',
+      buffer: pngBuf,
+    });
+    const passportExportBtn = page.getByRole('button', { name: /Export JPEG \(<= 240 KB\)/i });
+    await expect(passportExportBtn).toBeVisible({ timeout: 15_000 });
+    const [passportDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      passportExportBtn.click(),
+    ]);
+    const passportJpeg = await readDownloadBuffer(passportDownload);
+    expect(passportJpeg[0]).toBe(0xff);
+    expect(passportJpeg[1]).toBe(0xd8);
+
+    // Verify `/stitch` offline (image stitching + PNG export)
+    await page.goto('/stitch', { waitUntil: 'load' });
+    await page.getByLabel('Choose images', { exact: true }).setInputFiles([
+      { name: 'offline-a.png', mimeType: 'image/png', buffer: pngBuf },
+      { name: 'offline-b.png', mimeType: 'image/png', buffer: pngBuf },
+    ]);
+    const stitchExportBtn = page.getByRole('button', { name: 'Export PNG' });
+    await expect(stitchExportBtn).toBeVisible({ timeout: 15_000 });
+    const [stitchDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      stitchExportBtn.click(),
+    ]);
+    const stitchedPng = await readDownloadBuffer(stitchDownload);
+    expect(stitchedPng.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+    // Verify `/scan` offline (perspective dewarp worker + metadata-free PDF export)
+    await page.goto('/scan', { waitUntil: 'load' });
+    await page.getByLabel('Choose photos', { exact: true }).setInputFiles({
+      name: 'offline-scan.png',
+      mimeType: 'image/png',
+      buffer: pngBuf,
+    });
+    const scanExportBtn = page.getByRole('button', { name: /export pdf \(1\)/i });
+    await expect(scanExportBtn).toBeVisible({ timeout: 15_000 });
+    const [scanDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      scanExportBtn.click(),
+    ]);
+    expect((await readDownloadBuffer(scanDownload)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
+
+    // Verify `/gif` offline (GIF encoder worker + frame capture)
+    await page.goto('/gif', { waitUntil: 'load' });
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Video to GIF & Frames' }),
+    ).toBeVisible({ timeout: 10_000 });
+    if (mp4Buf) {
+      await page.getByLabel('Choose video', { exact: true }).setInputFiles({
+        name: 'offline-gif.mp4',
+        mimeType: 'video/mp4',
+        buffer: mp4Buf,
+      });
+      const gifExportBtn = page.getByRole('button', { name: /Export GIF \(\.gif\)/i });
+      await expect(gifExportBtn).toBeVisible({ timeout: 15_000 });
+      const [gifDownload] = await Promise.all([
+        page.waitForEvent('download'),
+        gifExportBtn.click(),
+      ]);
+      const exportedGif = await readDownloadBuffer(gifDownload);
+      expect(exportedGif.subarray(0, 6).toString('ascii')).toBe('GIF89a');
+    }
+
+    // Verify `/video` offline (WebCodecs + lazy mediabunny Worker MP4 export)
+    await page.goto('/video', { waitUntil: 'load' });
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Video Trimmer & Compressor' }),
+    ).toBeVisible({ timeout: 10_000 });
+    if (mp4Buf) {
+      await page.getByLabel('Choose video', { exact: true }).setInputFiles({
+        name: 'offline-video.mp4',
+        mimeType: 'video/mp4',
+        buffer: mp4Buf,
+      });
+      const videoExportBtn = page.getByRole('button', { name: /export mp4/i });
+      await expect(videoExportBtn).toBeVisible({ timeout: 15_000 });
+      const [videoDownload] = await Promise.all([
+        page.waitForEvent('download'),
+        videoExportBtn.click(),
+      ]);
+      const exportedVideo = await readDownloadBuffer(videoDownload);
+      expect(exportedVideo.subarray(4, 8).toString('ascii')).toBe('ftyp');
+    }
 
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);

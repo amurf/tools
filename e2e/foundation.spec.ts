@@ -68,10 +68,34 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('status')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
 
-    // Lists all 4 v1 Tools
+    // Renders all 5 static Tool Category headings with zero search chrome
+    await expect(page.getByRole('heading', { level: 2, name: 'PDF' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Documents & Text' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Images & Photos' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Video' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Privacy & Security' })).toBeVisible();
+    await expect(page.getByRole('searchbox')).toHaveCount(0);
+
+    // Lists all 18 registered Tools
     await expect(page.getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /PDF Size Compressor/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /PDF to Image/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /PDF to Markdown/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /PDF Signer & Date Stamper/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /PDF Form Filler/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Invoice & Receipt Generator/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Resume \/ CV Builder/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Image & PDF OCR/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Image Compress & Convert/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Image Editor & Redactor/i })).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: /Passport & ID Photo Sheet Maker/i }),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: /Screenshot Stitcher & ID Sheet/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Document & Receipt Scanner/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Background Remover/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Video to GIF & Frames/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Video Trimmer & Compressor/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Secret Locker/i })).toBeVisible();
 
     // Navigate to /about via quiet footer cue

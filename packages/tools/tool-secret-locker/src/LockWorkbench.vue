@@ -9,12 +9,14 @@ import {
   getToolById,
   LOCK_FRAGMENT_MAX_BYTES,
   toExactArrayBuffer,
+  triggerBrowserDownload,
   type GuardrailWarning,
 } from '@suite/core';
 import {
   ActionExportBar,
   DiagnosticsBanner,
   FileDropzone,
+  isEditableTarget,
   isPrimaryModifier,
   ProcessingGuardrailStrip,
   SegmentedControl,
@@ -47,15 +49,6 @@ const targetOptions: readonly SegmentedOption[] = [
   { value: 'text', label: 'Text' },
   { value: 'file', label: 'File (.enc)' },
 ];
-
-function triggerBrowserDownload(url: string, filename: string): void {
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-}
 
 const shortcutsList: readonly ShortcutDisplayItem[] = [
   { keys: '⌘/Ctrl + C', label: 'Copy output or secret' },
@@ -179,6 +172,12 @@ function handleFilePicked(files: File[]): void {
     void nextTick().then(() => fileUnlockPassphraseRef.value?.focus());
   } else {
     mode.value = 'lock';
+  }
+}
+
+function onPlaintextInput(event: Event): void {
+  if (event.target instanceof HTMLTextAreaElement) {
+    plaintext.value = event.target.value;
   }
 }
 
@@ -326,12 +325,19 @@ async function handleUnlockFile(): Promise<void> {
   try {
     const rawBytes = new Uint8Array(await file.arrayBuffer());
     const restored = await decryptFileSecret(rawBytes, unlockPassphrase.value, kdfRunner.deriveKey);
-    const blob = new Blob([toExactArrayBuffer(restored.bytes)], { type: restored.mime });
-    const url = session.urls.create(blob);
+    const downloadBlob = new Blob([toExactArrayBuffer(restored.bytes)], {
+      type: 'application/octet-stream',
+    });
+    const shareBlob = new Blob([toExactArrayBuffer(restored.bytes)], {
+      type: restored.mime || 'application/octet-stream',
+    });
+    const url = session.urls.create(downloadBlob);
     decryptedFileUrl.value = url;
     decryptedFileName.value = restored.filename;
     decryptedFileSize.value = restored.bytes.byteLength;
-    decryptedShareFile.value = new File([blob], restored.filename, { type: restored.mime });
+    decryptedShareFile.value = new File([shareBlob], restored.filename, {
+      type: restored.mime || 'application/octet-stream',
+    });
     triggerBrowserDownload(url, restored.filename);
     toastMessage.value = `Downloaded ${restored.filename}.`;
   } catch (error: unknown) {
@@ -473,6 +479,12 @@ function applyHashPayload(): void {
 }
 
 function handleGlobalPaste(event: ClipboardEvent): void {
+  const target = event.target;
+  const isUnlockInput = target instanceof HTMLTextAreaElement && target.id === unlockInputId;
+  if (isEditableTarget(target) && !isUnlockInput) {
+    return;
+  }
+
   const pastedText = event.clipboardData?.getData('text/plain') ?? '';
   if (!pastedText) return;
   const isArmoredOrLink =
@@ -598,10 +610,11 @@ onMounted(() => {
             </div>
             <textarea
               :id="plaintextId"
-              v-model="plaintext"
+              :value="plaintext"
               rows="4"
               placeholder="Paste an API key, recovery code, or note…"
               class="w-full rounded-md border border-border bg-canvas p-3 text-sm text-ink placeholder:text-ink-muted focus:border-border-strong"
+              @input="onPlaintextInput"
             />
             <p v-if="willUseArmoredBlock" class="text-xs text-ink-secondary">
               Over 4 KB — outputs a copyable armored block so messaging apps never truncate it.
@@ -820,7 +833,12 @@ onMounted(() => {
               {{ busy ? 'Working…' : mode === 'lock' ? 'Lock file (.enc)' : 'Unlock file' }}
             </SuiteButton>
             <ActionExportBar
-              v-if="encryptedShareFile || decryptedShareFile"
+              v-if="
+                encryptedFileUrl || decryptedFileUrl || encryptedShareFile || decryptedShareFile
+              "
+              :download-url="mode === 'lock' ? encryptedFileUrl : decryptedFileUrl"
+              :download-name="mode === 'lock' ? encryptedFileName : decryptedFileName"
+              :download-label="mode === 'lock' ? 'Download .enc' : 'Download file'"
               :share-file="mode === 'lock' ? encryptedShareFile : decryptedShareFile"
               :show-clear="false"
             />

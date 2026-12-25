@@ -147,6 +147,7 @@ function listWorkspaceManifestPaths() {
   const roots = [
     path.join(repoRoot, 'apps'),
     path.join(repoRoot, 'packages'),
+    path.join(repoRoot, 'packages', 'engines'),
     path.join(repoRoot, 'packages', 'tools'),
   ];
   const manifests = [];

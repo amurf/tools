@@ -1,11 +1,13 @@
-import { PDFDocument, PDFName, StandardFonts } from '@cantoo/pdf-lib';
+import { PDFDocument, PDFName, PDFString, StandardFonts } from '@cantoo/pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   buildOrganizedPdf,
   computeRasterScale,
   computeThumbnailScale,
+  getPdfPageCount,
   movePageItem,
+  renderPdfPagePreview,
   rotatePageDegrees,
   rotateRedactionBoxClockwise,
   type PageRasterizer,
@@ -214,5 +216,111 @@ describe('PDF Organizer & Redactor engine', () => {
       width: 0.25,
       height: 0.5,
     });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects encrypted PDFs upfront in getPdfPageCount', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([300, 400]);
+    const encryptDict = doc.context.obj({
+      Filter: 'Standard',
+      V: 1,
+      R: 2,
+      O: PDFString.of('0123456789abcdef0123456789abcdef'),
+      U: PDFString.of('0123456789abcdef0123456789abcdef'),
+      P: -4,
+    });
+    doc.context.trailerInfo.Encrypt = doc.context.register(encryptDict);
+    const encryptedBytes = await doc.save();
+
+    await expect(getPdfPageCount(encryptedBytes)).rejects.toThrow(/encrypt|password/i);
+  });
+
+  it('renders rotated non-PDF image previews via offscreen canvas with swapped 90° dimensions and immediate canvas release', async () => {
+    const drawImage = vi.fn();
+    const rotate = vi.fn();
+    const translate = vi.fn();
+    const save = vi.fn();
+    const restore = vi.fn();
+    let recordedWidth = 0;
+    let recordedHeight = 0;
+    const observedCanvases: HTMLCanvasElement[] = [];
+
+    const origGetContext = Object.getOwnPropertyDescriptor(
+      HTMLCanvasElement.prototype,
+      'getContext',
+    );
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value() {
+        if (this instanceof HTMLCanvasElement) {
+          observedCanvases.push(this);
+        }
+        return { save, restore, translate, rotate, drawImage };
+      },
+    });
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
+      this: HTMLCanvasElement,
+      cb: BlobCallback,
+      mime?: string,
+    ) {
+      recordedWidth = this.width;
+      recordedHeight = this.height;
+      cb(new Blob([ONE_BY_ONE_BLACK_PNG], { type: mime ?? 'image/png' }));
+    });
+
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:rotated-img-preview');
+
+    class MockImage extends EventTarget {
+      naturalWidth = 800;
+      naturalHeight = 400;
+      set src(_val: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event('load')));
+      }
+    }
+    vi.stubGlobal('Image', MockImage);
+
+    const asset: PdfSourceAsset = {
+      id: 'img-1',
+      name: 'receipt.png',
+      kind: 'png',
+      bytes: ONE_BY_ONE_BLACK_PNG,
+    };
+    const pageItem: PdfPageItem = {
+      id: 'pg-1',
+      sourceId: 'img-1',
+      sourceName: 'receipt.png',
+      sourceKind: 'png',
+      sourcePageIndex: 0,
+      rotation: 90,
+      selected: false,
+      redactions: [],
+    };
+
+    try {
+      const previewBlob = await renderPdfPagePreview(asset, pageItem);
+      expect(previewBlob).toBeInstanceOf(Blob);
+      // 800x400 rotated 90° clockwise becomes 400x800
+      expect(recordedWidth).toBe(400);
+      expect(recordedHeight).toBe(800);
+      expect(rotate).toHaveBeenCalledWith(Math.PI / 2);
+      expect(drawImage).toHaveBeenCalledTimes(1);
+      // Canvas memory released immediately after toBlob
+      const usedCanvas = observedCanvases[0];
+      expect(usedCanvas).toBeDefined();
+      expect(usedCanvas?.width).toBe(0);
+      expect(usedCanvas?.height).toBe(0);
+      expect(revokeSpy).toHaveBeenCalledWith('blob:rotated-img-preview');
+    } finally {
+      if (origGetContext) {
+        Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+      }
+    }
   });
 });
