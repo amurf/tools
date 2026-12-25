@@ -208,6 +208,21 @@ describe('createVideoEngine', () => {
     expect(err.code).toBe('INVALID_INPUT');
     expect(workers[0]?.terminated).toBe(true);
 
-    engine.dispose();
+    // dispose() immediately terminates an active in-flight worker and rejects pending work as CANCELLED
+    const disposeWorkers: MockVideoWorker[] = [];
+    const disposeEngine = createVideoEngine({
+      createWorker: () => {
+        const w = new MockVideoWorker(() => {});
+        disposeWorkers.push(w);
+        return w;
+      },
+    });
+    const pendingDispose = disposeEngine.inspectVideo(file);
+    disposeEngine.dispose();
+    await expect(pendingDispose).rejects.toMatchObject({
+      name: 'VideoEngineError',
+      code: 'CANCELLED',
+    });
+    expect(disposeWorkers[0]?.terminated).toBe(true);
   });
 });

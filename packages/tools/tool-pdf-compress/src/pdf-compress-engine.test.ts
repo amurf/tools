@@ -317,23 +317,15 @@ describe('pdf-compress-engine', () => {
 
   it('(c) triggers the honest already-optimal guard instead of inflating an already-minimal PDF', async () => {
     const bloated = await makeBloatedSyntheticPdf();
-    const alreadyCompact = await runRealQpdfInNode(bloated);
-
     const result = await compressPdfDocument(
-      alreadyCompact,
+      bloated,
       { ...getDefaultModeSettings('lossless'), stripMetadata: false },
-      {
-        compactPdf: async (bytes) => {
-          const slightlyLarger = new Uint8Array(bytes.byteLength + 256);
-          slightlyLarger.set(bytes);
-          return slightlyLarger;
-        },
-      },
+      { compactPdf: inflatingCompactor },
     );
 
     expect(result.telemetry.wasAlreadyOptimal).toBe(true);
     expect(result.telemetry.keptOriginal).toBe(true);
-    expect(result.outputBytes.byteLength).toBe(alreadyCompact.byteLength);
+    expect(result.outputBytes.byteLength).toBe(bloated.byteLength);
   });
 
   it('(c2) strips Info/XMP metadata even on an already-optimal PDF when stripMetadata is enabled', async () => {
@@ -392,7 +384,7 @@ describe('pdf-compress-engine', () => {
     const signedPdf = await makeSignedSyntheticPdf();
     const signedInspection = await inspectPdfForCompression(signedPdf);
     expect(signedInspection.hasSignatures).toBe(true);
-    expect(signedInspection.signatureCount).toBeGreaterThanOrEqual(1);
+    expect(signedInspection.signatureCount).toBe(1);
 
     // Encrypted PDF rejection
     const encryptedPdf = makeEncryptedMarkerPdf();

@@ -8,6 +8,12 @@ import {
   setOfflineMode,
 } from './helpers/privacy.ts';
 
+declare global {
+  interface Window {
+    suiteCopiedMd?: string;
+  }
+}
+
 function buildRawPdfFromPageStreams(pageStreams: readonly string[]): Buffer {
   const objects: string[] = [];
   const pageObjNums: number[] = [];
@@ -92,6 +98,22 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
+    await page.addInitScript(() => {
+      let lastCopied = '';
+      Object.defineProperty(window, 'suiteCopiedMd', {
+        configurable: true,
+        get: () => lastCopied,
+      });
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            lastCopied = text;
+          },
+        },
+      });
+    });
+
     await page.goto('/pdf-to-md', { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { level: 1, name: 'PDF to Markdown' })).toBeVisible();
 
@@ -139,8 +161,12 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
     await page.getByRole('switch', { name: /page separators/i }).click();
     await expect(mdEditor).toHaveValue(/\n---\n/);
 
-    // Trigger Copy Markdown button
+    // Trigger Copy Markdown button and verify copied clipboard payload + UI confirmation
     await page.getByRole('button', { name: /copy markdown/i }).click();
+    await expect(page.getByRole('button', { name: /copied ✓/i })).toBeVisible();
+    const copiedMd = await page.evaluate(() => window.suiteCopiedMd ?? '');
+    expect(copiedMd).toContain('# Product Spec');
+    expect(copiedMd).toContain('| Metric | Budget |');
 
     // Download .md artifact and verify filename + contents
     const [download] = await Promise.all([
@@ -178,6 +204,22 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
   }) => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
+
+    await page.addInitScript(() => {
+      let lastCopied = '';
+      Object.defineProperty(window, 'suiteCopiedMd', {
+        configurable: true,
+        get: () => lastCopied,
+      });
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            lastCopied = text;
+          },
+        },
+      });
+    });
 
     await page.goto('/pdf-to-md', { waitUntil: 'networkidle' });
     await page.evaluate(async () => {

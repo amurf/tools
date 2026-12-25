@@ -239,8 +239,22 @@ describe('homography solver and perspective dewarp', () => {
       { x: 0.85, y: 0.9 },
       { x: 0.15, y: 0.85 },
     ];
-    let q = original;
+    const rotatedOnce = rotateQuadClockwise90(original);
+    expect(validateQuad(rotatedOnce).valid).toBe(true);
+    // Clockwise 90° maps (x, y) -> (1 - y, x) and shifts BL->TL, TL->TR, TR->BR, BR->BL
+    const expectedOnce: QuadCorners = [
+      { x: 0.15, y: 0.15 },
+      { x: 0.8, y: 0.1 },
+      { x: 0.85, y: 0.8 },
+      { x: 0.1, y: 0.85 },
+    ];
     for (let i = 0; i < 4; i += 1) {
+      expect(rotatedOnce[i]?.x).toBeCloseTo(expectedOnce[i]?.x ?? 0, 5);
+      expect(rotatedOnce[i]?.y).toBeCloseTo(expectedOnce[i]?.y ?? 0, 5);
+    }
+
+    let q = rotatedOnce;
+    for (let i = 0; i < 3; i += 1) {
       q = rotateQuadClockwise90(q);
       expect(validateQuad(q).valid).toBe(true);
     }

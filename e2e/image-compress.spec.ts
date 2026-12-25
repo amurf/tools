@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
+import { readImageDimensions } from './helpers/image.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -98,11 +99,15 @@ test.describe('Image Compress & Convert (/compress)', () => {
     const jpegBytes = await readDownloadBuffer(jpegDownload);
     expect(jpegBytes[0]).toBe(0xff);
     expect(jpegBytes[1]).toBe(0xd8);
+    expect(await readImageDimensions(page, jpegBytes, 'image/jpeg')).toEqual({
+      width: 120,
+      height: 80,
+    });
 
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
 
-  test('exports multi-image batch as ZIP, supports offline cached mode and uncached WASM native Canvas fallback', async ({
+  test('exports multi-image batch as ZIP and falls back to native Canvas JPEG when WASM is uncached offline', async ({
     context,
     page,
     baseURL,
@@ -157,10 +162,16 @@ test.describe('Image Compress & Convert (/compress)', () => {
     });
 
     await page.getByRole('radio', { name: 'JPEG' }).click();
-    await expect(page.getByRole('link', { name: /download alpha\.jpg/i })).toBeVisible({
-      timeout: 20_000,
-    });
+    const offlineJpegLink = page.getByRole('link', { name: /download alpha\.jpg/i });
+    await expect(offlineJpegLink).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/native browser jpeg\/png encoder while offline/i)).toBeVisible();
+    const [offlineJpegDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      offlineJpegLink.click(),
+    ]);
+    const offlineJpegBytes = await readDownloadBuffer(offlineJpegDownload);
+    expect(offlineJpegBytes[0]).toBe(0xff);
+    expect(offlineJpegBytes[1]).toBe(0xd8);
 
     await page.getByRole('radio', { name: 'WebP' }).click();
     await expect(page.getByText(/offline unavailable codecs: webp/i)).toBeVisible({

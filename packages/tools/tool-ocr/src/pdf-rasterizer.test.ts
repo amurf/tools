@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
 const releasePageSpy = vi.fn();
 
@@ -28,6 +28,10 @@ vi.mock('@suite/engine-pdf', () => ({
 }));
 
 import { rasterizePdfPagesSequentially } from './pdf-rasterizer.ts';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('pdf-rasterizer', () => {
   it('releases the PDF canvas before OCR runs and propagates onPage errors verbatim', async () => {
@@ -77,6 +81,8 @@ describe('pdf-rasterizer', () => {
     } finally {
       if (origGetContext) {
         Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+      } else {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
       }
     }
   });

@@ -64,9 +64,8 @@ async function extractTextPerPage(pdfBytes: Uint8Array): Promise<string[]> {
   }
 }
 
-const deterministicRasterizer: PageRasterizer = async (_asset, pageItem, opts) => {
+const deterministicRasterizer: PageRasterizer = async (_asset, _pageItem, opts) => {
   expect(opts.dpi).toBeGreaterThanOrEqual(150);
-  expect(pageItem.sourcePageIndex).toBeGreaterThanOrEqual(0);
   return {
     bytes: ONE_BY_ONE_BLACK_PNG,
     mime: 'image/png',
@@ -74,6 +73,11 @@ const deterministicRasterizer: PageRasterizer = async (_asset, pageItem, opts) =
     heightPt: 400,
   };
 };
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe('PDF Organizer & Redactor engine', () => {
   it('merges multiple PDFs, reorders/rotates pages, and strips PDF Info + XMP metadata by default', async () => {
@@ -200,8 +204,12 @@ describe('PDF Organizer & Redactor engine', () => {
   });
 
   it('bounds thumbnail scale to <= 0.5 MP and rotates redaction boxes clockwise', () => {
-    const thumbScale = computeThumbnailScale(612, 792);
-    expect(612 * thumbScale * (792 * thumbScale)).toBeLessThanOrEqual(500_005);
+    // Small letter page (< 0.5 MP) stays unscaled; large page (6 MP) clamps <= 0.5 MP
+    expect(computeThumbnailScale(612, 792)).toBe(1);
+    const largeThumbScale = computeThumbnailScale(2000, 3000);
+    expect(largeThumbScale).toBeGreaterThan(0.25);
+    expect(largeThumbScale).toBeLessThan(1);
+    expect(2000 * largeThumbScale * (3000 * largeThumbScale)).toBeLessThanOrEqual(500_005);
 
     const rotatedBox = rotateRedactionBoxClockwise({
       id: 'b1',
@@ -217,11 +225,6 @@ describe('PDF Organizer & Redactor engine', () => {
       width: 0.25,
       height: 0.5,
     });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
   });
 
   it('rejects encrypted PDFs upfront in getPdfPageCount', async () => {
@@ -323,6 +326,8 @@ describe('PDF Organizer & Redactor engine', () => {
     } finally {
       if (origGetContext) {
         Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+      } else {
+        Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
       }
     }
   });

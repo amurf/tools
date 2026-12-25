@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
+import { injectMinimalExifIntoJpeg } from './helpers/image.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -7,39 +8,6 @@ import {
   requireBaseOrigin,
   setOfflineMode,
 } from './helpers/privacy.ts';
-
-function injectMinimalExifIntoJpeg(jpegBytes: Buffer): Buffer {
-  const makeStr = Buffer.from('TestCam\0', 'ascii');
-  const modelStr = Buffer.from('PrivacyOne\0', 'ascii');
-  const makeOffset = 38;
-  const modelOffset = makeOffset + makeStr.length;
-  const tiff = Buffer.alloc(modelOffset + modelStr.length);
-  tiff.write('II', 0, 'ascii');
-  tiff.writeUInt16LE(42, 2);
-  tiff.writeUInt32LE(8, 4);
-  tiff.writeUInt16LE(2, 8);
-  tiff.writeUInt16LE(0x010f, 10);
-  tiff.writeUInt16LE(2, 12);
-  tiff.writeUInt32LE(makeStr.length, 14);
-  tiff.writeUInt32LE(makeOffset, 18);
-  tiff.writeUInt16LE(0x0110, 22);
-  tiff.writeUInt16LE(2, 24);
-  tiff.writeUInt32LE(modelStr.length, 26);
-  tiff.writeUInt32LE(modelOffset, 30);
-  tiff.writeUInt32LE(0, 34);
-  makeStr.copy(tiff, makeOffset);
-  modelStr.copy(tiff, modelOffset);
-
-  const exifHeader = Buffer.from('Exif\0\0', 'ascii');
-  const app1Payload = Buffer.concat([exifHeader, tiff]);
-  const app1 = Buffer.alloc(4 + app1Payload.length);
-  app1[0] = 0xff;
-  app1[1] = 0xe1;
-  app1.writeUInt16BE(app1Payload.length + 2, 2);
-  app1Payload.copy(app1, 4);
-
-  return Buffer.concat([jpegBytes.subarray(0, 2), app1, jpegBytes.subarray(2)]);
-}
 
 async function makeSyntheticDocumentPhoto(
   page: Parameters<typeof attachPrivacyMonitors>[0],
@@ -127,8 +95,17 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
     await page.mouse.move(box.x + box.width * 0.22, box.y + box.height * 0.17);
     await page.mouse.up();
 
-    // Rotate active page with keyboard shortcut R and navigate pages with ArrowRight/ArrowLeft
+    // Rotate active 240x300 portrait page 90° with keyboard shortcut R -> aspect flips to landscape (width > height)
+    const beforeAspect = box.width / box.height;
+    expect(beforeAspect).toBeLessThan(1);
     await page.keyboard.press('r');
+    await expect
+      .poll(async () => {
+        const rotatedBox = await cornerCanvas.boundingBox();
+        return rotatedBox ? rotatedBox.width / rotatedBox.height : 0;
+      })
+      .toBeGreaterThan(1);
+
     await page.keyboard.press('ArrowRight');
     await expect(
       page.getByRole('img', { name: /perspective corner editor for page 2/i }),
@@ -165,7 +142,8 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
     // Two embedded JPEG page streams (one per scanned page)
     expect(pdfLatin1.match(/\/DCTDecode/g)?.length).toBe(2);
 
-    // Switch filter to Clean Grayscale, format to JPEG, remove page 2, and export clean single JPEG
+    // Return to Corners view, switch filter to Clean Grayscale, format to JPEG, remove page 2, and export clean single JPEG
+    await page.getByRole('radio', { name: 'Corners' }).click();
     await page.getByRole('radio', { name: 'Clean Grayscale' }).click();
     await page.getByRole('radio', { name: 'JPEG' }).click();
     await page.getByRole('button', { name: 'Remove page 2' }).click();
@@ -183,7 +161,7 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
     expect(jpgBytes.toString('latin1')).not.toContain('PrivacyOne');
 
     // 1-click Reset returns to Stage 1
-    await page.getByRole('button', { name: 'Reset' }).click();
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
     await expect(page.getByText('Drop document or receipt photos')).toBeVisible();
 
     await assertZeroStorageAndNoInlineScripts(page, record);

@@ -1,3 +1,4 @@
+import { nextTick } from 'vue';
 import { cleanup, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -6,6 +7,8 @@ import StitchWorkbench from './StitchWorkbench.vue';
 const mockCreateObjectURL = vi.fn(() => 'blob:mock-stitch-url');
 const mockRevokeObjectURL = vi.fn();
 const origGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
+const origToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 
 vi.mock('vue-router', () => ({
   onBeforeRouteLeave: vi.fn(),
@@ -15,6 +18,18 @@ afterEach(() => {
   cleanup();
   if (origGetContext) {
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+  } else {
+    Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
+  }
+  if (origToBlob) {
+    Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', origToBlob);
+  } else {
+    Reflect.deleteProperty(HTMLCanvasElement.prototype, 'toBlob');
+  }
+  if (origClipboard) {
+    Object.defineProperty(navigator, 'clipboard', origClipboard);
+  } else {
+    Reflect.deleteProperty(navigator, 'clipboard');
   }
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -202,15 +217,21 @@ describe('StitchWorkbench', () => {
     });
     expect(clipboardPayloads[0]?.['image/png']).toBeInstanceOf(Promise);
 
-    // Paste from an editable input should be ignored by onStagePaste
+    // Paste from an editable input should be ignored by onStagePaste (wait across async decode microtasks)
     const inputEl = document.createElement('input');
     document.body.appendChild(inputEl);
-    const pasteEvent = new Event('paste', { bubbles: true });
-    Object.defineProperty(pasteEvent, 'clipboardData', {
-      value: { files: [new File([new Uint8Array([9])], 'ignored.png', { type: 'image/png' })] },
-    });
-    inputEl.dispatchEvent(pasteEvent);
-    inputEl.remove();
+    try {
+      const pasteEvent = new Event('paste', { bubbles: true });
+      Object.defineProperty(pasteEvent, 'clipboardData', {
+        value: { files: [new File([new Uint8Array([9])], 'ignored.png', { type: 'image/png' })] },
+      });
+      inputEl.dispatchEvent(pasteEvent);
+    } finally {
+      inputEl.remove();
+    }
+    await nextTick();
+    await Promise.resolve();
+    await nextTick();
     expect(screen.getByText(/2 images ·/)).toBeTruthy();
 
     // Wipe and reload 2 new images -> second auto-detect overlap MUST succeed (runner not disposed!)

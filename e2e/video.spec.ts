@@ -35,6 +35,7 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
   });
 
   test('trims, compresses to a metadata-free MP4, wipes cleanly, and works offline in Airplane Mode', async ({
+    browserName,
     context,
     page,
     baseURL,
@@ -48,29 +49,10 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
     ).toBeVisible();
 
     const probe = await probeBrowserWebCodecs(page);
-    if (!probe.supported) {
-      // Graceful fallback verification on browser builds lacking WebCodecs VideoEncoder (e.g. headless WebKit)
-      await expect(
-        page.getByText(
-          'Requires WebCodecs (supported in Chrome, Safari 26+, and desktop Firefox).',
-        ),
-      ).toBeVisible();
-
-      // Verify offline Airplane Mode navigation still renders cleanly
-      await page.evaluate(async () => {
-        const reg = await navigator.serviceWorker.ready;
-        if (!reg.active) throw new Error('SW did not activate');
-      });
-      await page.reload({ waitUntil: 'networkidle' });
-      await setOfflineMode(context, page, true);
-      await page.reload({ waitUntil: 'load' });
-      await expect(
-        page.getByRole('heading', { level: 1, name: 'Video Trimmer & Compressor' }),
-      ).toBeVisible({ timeout: 10_000 });
-      await setOfflineMode(context, page, false);
-
-      await assertZeroStorageAndNoInlineScripts(page, record);
-      return;
+    if (browserName === 'chromium') {
+      expect(probe.supported, 'Chromium must support WebCodecs VideoEncoder').toBe(true);
+    } else {
+      test.skip(!probe.supported, `${browserName} build lacks WebCodecs VideoEncoder`);
     }
 
     // Activate Service Worker for offline testing later
@@ -122,13 +104,34 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
     const outputBytes = await readDownloadBuffer(download);
     const outputLatin1 = outputBytes.toString('latin1');
 
-    // Verify valid fast-start MP4 structure (`ftyp` + `moov`), smaller size, and zero leaked metadata
+    // Verify valid fast-start MP4 structure (`ftyp` + `moov`), smaller size, trimmed ~1.0s duration, and zero leaked metadata
     expect(outputBytes.subarray(4, 8).toString('ascii')).toBe('ftyp');
     expect(outputLatin1).toContain('moov');
     expect(outputBytes.byteLength).toBeLessThan(mp4Fixture.byteLength);
     expect(outputLatin1).not.toContain('Private Family Clip');
     expect(outputLatin1).not.toContain('37.7749');
     expect(outputLatin1).not.toContain('TestPhone');
+
+    const trimmedDuration = await page.evaluate(async (raw: number[]) => {
+      const url = URL.createObjectURL(new Blob([new Uint8Array(raw)], { type: 'video/mp4' }));
+      const video = document.createElement('video');
+      video.preload = 'metadata';
+      video.muted = true;
+      try {
+        await new Promise<void>((resolve, reject) => {
+          video.addEventListener('loadedmetadata', () => resolve(), { once: true });
+          video.addEventListener('error', () => reject(new Error('Failed to load exported MP4')), {
+            once: true,
+          });
+          video.src = url;
+        });
+        return video.duration;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }, Array.from(outputBytes));
+    expect(trimmedDuration).toBeGreaterThanOrEqual(0.7);
+    expect(trimmedDuration).toBeLessThanOrEqual(1.35);
 
     // Verify Source/Output preview toggle appears after export
     await expect(page.getByRole('radio', { name: 'Output' })).toBeVisible();

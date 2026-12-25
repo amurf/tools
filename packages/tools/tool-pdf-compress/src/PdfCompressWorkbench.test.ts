@@ -187,8 +187,10 @@ describe('PdfCompressWorkbench', () => {
     });
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
 
-    // Clicking Reset cancels & clears session
+    // Clicking Reset cancels active work and returns cleanly to Stage 1 dropzone
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(mockRunnerCancel).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.getByLabelText('Choose PDFs')).toBeTruthy();
   });
 });

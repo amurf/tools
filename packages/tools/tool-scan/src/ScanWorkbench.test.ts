@@ -1,3 +1,4 @@
+import { nextTick } from 'vue';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -18,8 +19,6 @@ const workerProcessMock =
 const workerCancelMock = vi.fn<() => void>();
 const workerDisposeMock = vi.fn<() => void>();
 
-let runnerInstances: { disposed: boolean }[] = [];
-
 vi.mock('./scan-engine.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof ScanEngineModule>();
   return {
@@ -34,7 +33,6 @@ vi.mock('./scan-engine.ts', async (importOriginal) => {
       exportImagesMock(...args),
     createScanWorkerRunner: () => {
       const state = { disposed: false };
-      runnerInstances.push(state);
       return {
         isRunning: () => false,
         process: (
@@ -64,7 +62,6 @@ import ScanWorkbench from './ScanWorkbench.vue';
 
 describe('ScanWorkbench', () => {
   beforeEach(() => {
-    runnerInstances = [];
     decodeMock.mockReset();
     encodeMock.mockReset();
     exportPdfMock.mockReset();
@@ -243,7 +240,8 @@ describe('ScanWorkbench', () => {
       wasClamped: false,
       rgba: new Uint8ClampedArray(100 * 140 * 4).fill(220),
     });
-    await new Promise((r) => setTimeout(r, 20));
+    await nextTick();
+    await Promise.resolve();
     expect(decodeMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/1 page · Document B&W/i)).toBeTruthy();
   });

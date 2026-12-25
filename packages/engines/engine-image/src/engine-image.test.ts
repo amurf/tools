@@ -158,8 +158,13 @@ describe('engine-image ephemeral codec worker adapter', () => {
     expect(result.bytes).toEqual(VALID_WEBP_BYTES);
     expect(workers[0]?.terminated).toBe(true);
     expect(workers[0]?.lastTransfer).toHaveLength(1);
-    // Caller's original RGBA buffer was copied before transfer, so it stays intact
-    expect(rgba.byteLength).toBe(16);
+    // Caller's original RGBA buffer is copied before transfer so detaching the transfer leaves caller intact
+    const transferred = workers[0]?.lastTransfer?.[0];
+    expect(transferred).toBeInstanceOf(ArrayBuffer);
+    expect(transferred).not.toBe(rgba.buffer);
+    if (transferred instanceof ArrayBuffer) {
+      expect(transferred.byteLength).toBe(16);
+    }
   });
 
   it('rejects non-WebP output bytes for webp format and terminates worker', async () => {

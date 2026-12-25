@@ -18,7 +18,7 @@ function getInputValue(label: string): string {
 }
 
 describe('ResumeWorkbench UI', () => {
-  it('opens immediately onto structured editor + live preview with Load sample, Start blank, Import .resume.json, and Wipe', async () => {
+  it('opens onto structured editor + live preview with Load sample, live editing, and 1-click Wipe', async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
@@ -103,7 +103,16 @@ describe('ResumeWorkbench UI', () => {
     await user.click(screen.getByRole('button', { name: 'Load sample' }));
 
     const preview = screen.getByRole('region', { name: 'Live resume preview' });
-    expect(within(preview).getByText('SUMMARY')).toBeTruthy();
+    const getHeadingOrder = () =>
+      within(preview)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.textContent.trim());
+
+    expect(getHeadingOrder().slice(0, 2)).toEqual(['SUMMARY', 'EXPERIENCE']);
+
+    // Reorder Summary down below Experience via inspector control
+    await user.click(screen.getByRole('button', { name: 'Move Summary down' }));
+    expect(getHeadingOrder().slice(0, 2)).toEqual(['EXPERIENCE', 'SUMMARY']);
 
     // Hide Summary section via inspector switch
     const summarySwitch = screen.getByRole('switch', { name: 'Show Summary' });
@@ -136,11 +145,7 @@ describe('ResumeWorkbench UI', () => {
     expect(within(preview).getByText(/TypeScript, Machine Learning, Vue 3/)).toBeTruthy();
 
     // Projects section has items in sample resume and starts expanded, then collapses on click
-    const projectsHeading = screen.getByRole('heading', { name: 'Projects' });
-    const projectsSection = projectsHeading.closest('section');
-    if (!projectsSection) {
-      throw new Error('Expected Projects section element');
-    }
+    const projectsSection = screen.getByRole('region', { name: 'Projects' });
     const toggleBtn = within(projectsSection).getByRole('button', { name: /Collapse/i });
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
 

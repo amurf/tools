@@ -1,7 +1,5 @@
-import { Buffer } from 'node:buffer';
-import { inflateSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
-import { makeAcroFormFixturePdf } from './helpers/pdf.ts';
+import { extractReadablePdfStrings, makeAcroFormFixturePdf } from './helpers/pdf.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -9,45 +7,6 @@ import {
   requireBaseOrigin,
   setOfflineMode,
 } from './helpers/privacy.ts';
-
-/**
- * Extracts readable Latin-1 text from both uncompressed PDF text and FlateDecode streams
- * so E2E tests can verify flattened AcroForm & flat annotation text without extra deps.
- */
-function extractReadablePdfStrings(pdfBytes: Buffer): string {
-  const parts: string[] = [pdfBytes.toString('latin1')];
-  const streamToken = Buffer.from('stream');
-  const endToken = Buffer.from('endstream');
-  let cursor = 0;
-
-  while (cursor < pdfBytes.length) {
-    const startIdx = pdfBytes.indexOf(streamToken, cursor);
-    if (startIdx < 0) break;
-    let dataStart = startIdx + streamToken.length;
-    if (pdfBytes[dataStart] === 0x0d && pdfBytes[dataStart + 1] === 0x0a) {
-      dataStart += 2;
-    } else if (pdfBytes[dataStart] === 0x0a) {
-      dataStart += 1;
-    }
-    const endIdx = pdfBytes.indexOf(endToken, dataStart);
-    if (endIdx < 0) break;
-    const slice = pdfBytes.subarray(dataStart, endIdx);
-    try {
-      const inflated = inflateSync(slice).toString('latin1');
-      parts.push(inflated);
-      // Decode PDF hex text strings like `<4F4646...>` written by pdf-lib
-      const decodedHex = inflated.replace(/<([0-9A-Fa-f]{4,})>/g, (_m, hex: string) =>
-        hex.length % 2 === 0 ? Buffer.from(hex, 'hex').toString('latin1') : '',
-      );
-      parts.push(decodedHex);
-    } catch {
-      // Non-flate or partial stream; ignore
-    }
-    cursor = endIdx + endToken.length;
-  }
-
-  return parts.join('\n');
-}
 
 test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
   test('loads AcroForm PDF, edits fields + adds flat text annotation & signature, exports flattened PDF, and wipes cleanly', async ({
@@ -82,10 +41,10 @@ test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
     await page.getByRole('button', { name: /✓ check/i }).click();
     await expect(page.getByText(/2 stamps/i)).toBeVisible();
 
-    // Switch to Sign tab and place a typed signature in one pass
+    // Switch to Sign tab and place a typed signature with a distinct string from full_name
     await page.getByRole('radio', { name: 'Sign', exact: true }).first().click();
     await page.getByRole('radio', { name: 'Type' }).click();
-    await page.getByLabel('Full name or initials').fill('Jordan Rivera');
+    await page.getByLabel('Full name or initials').fill('J. Rivera Signed');
     await page.getByRole('button', { name: 'Place typed signature' }).click();
     await expect(page.getByText(/3 stamps/i)).toBeVisible();
 
@@ -100,7 +59,10 @@ test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
     expect(filledBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
     const readable = extractReadablePdfStrings(filledBytes);
     expect(readable).toContain('Jordan Rivera');
+    expect(readable).toContain('NY');
     expect(readable).toContain('FLAT-OVERLAY-OK');
+    expect(readable).toContain('/Subtype /Image');
+    expect(readable).not.toContain('/Subtype /Widget');
     expect(readable).not.toContain('Secret Source Title');
     expect(readable).not.toContain('Private Author');
 

@@ -160,15 +160,19 @@ describe('300 DPI print sheet PDF export', () => {
     const header = new TextDecoder('latin1').decode(pdfBytes.subarray(0, 8));
     expect(header.startsWith('%PDF-')).toBe(true);
 
-    // Reload with pdf-lib via engine-pdf to verify exact 4x6 in (288x432 pt) page size & stripped Info
+    // Reload with pdf-lib via engine-pdf to verify exact 4x6 in (288x432 pt) page size & stripped Info/Producer/XMP
     const { loadPdfLib } = await import('@suite/engine-pdf');
-    const { PDFDocument } = await loadPdfLib();
-    const doc = await PDFDocument.load(pdfBytes);
+    const { PDFDocument, PDFName } = await loadPdfLib();
+    const doc = await PDFDocument.load(pdfBytes, { updateMetadata: false });
     expect(doc.getPageCount()).toBe(1);
     const page = doc.getPage(0);
     expect(page.getWidth()).toBeCloseTo(288, 1);
     expect(page.getHeight()).toBeCloseTo(432, 1);
-    expect(doc.getTitle()).toBeUndefined();
-    expect(doc.getAuthor()).toBeUndefined();
+    expect(doc.context.trailerInfo.Info).toBeUndefined();
+    expect(doc.catalog.get(PDFName.of('Metadata'))).toBeUndefined();
+    expect(doc.getProducer() ?? '').toBe('');
+    expect(doc.getCreator() ?? '').toBe('');
+    const pdfLatin1 = new TextDecoder('latin1').decode(pdfBytes);
+    expect(pdfLatin1).not.toContain('pdf-lib');
   });
 });

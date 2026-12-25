@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
-  PAGE_DIMENSIONS_PT,
   planResumeLayout,
   wrapTextLines,
   type PlannedDrawOp,
@@ -14,6 +13,14 @@ function fixedMeasurer(text: string): number {
 
 function isSectionHeadingOp(op: PlannedDrawOp): op is PlannedTextOp {
   return op.type === 'text' && op.role === 'section-heading';
+}
+
+function getLastPageMinY(plan: ReturnType<typeof planResumeLayout>): number {
+  const lastPage = plan.pages.at(-1);
+  if (!lastPage) return 0;
+  return Math.min(
+    ...lastPage.ops.filter((op): op is PlannedTextOp => op.type === 'text').map((op) => op.y),
+  );
 }
 
 describe('resume-layout deterministic pagination and templates', () => {
@@ -38,14 +45,14 @@ describe('resume-layout deterministic pagination and templates', () => {
     const sample = createSampleResume();
 
     const letterClassic = planResumeLayout({ ...sample, template: 'classic', pageSize: 'letter' });
-    expect(letterClassic.pageWidthPt).toBe(PAGE_DIMENSIONS_PT.letter.width);
-    expect(letterClassic.pageHeightPt).toBe(PAGE_DIMENSIONS_PT.letter.height);
+    expect(letterClassic.pageWidthPt).toBe(612);
+    expect(letterClassic.pageHeightPt).toBe(792);
     expect(letterClassic.fontFamily).toBe('serif');
     expect(letterClassic.pages.length).toBeGreaterThanOrEqual(1);
 
     const a4Minimal = planResumeLayout({ ...sample, template: 'minimal', pageSize: 'a4' });
-    expect(a4Minimal.pageWidthPt).toBe(PAGE_DIMENSIONS_PT.a4.width);
-    expect(a4Minimal.pageHeightPt).toBe(PAGE_DIMENSIONS_PT.a4.height);
+    expect(a4Minimal.pageWidthPt).toBeCloseTo(595.28, 2);
+    expect(a4Minimal.pageHeightPt).toBeCloseTo(841.89, 2);
     expect(a4Minimal.fontFamily).toBe('sans');
 
     const compactLayout = planResumeLayout({
@@ -58,7 +65,13 @@ describe('resume-layout deterministic pagination and templates', () => {
       template: 'classic',
       density: 'relaxed',
     });
-    expect(compactLayout.pages.length).toBeLessThanOrEqual(relaxedLayout.pages.length);
+    expect(compactLayout.fontFamily).toBe('sans');
+    // Compact layout uses tighter vertical pacing than relaxed (fewer pages or higher final Y bottom coordinate)
+    expect(
+      compactLayout.pages.length < relaxedLayout.pages.length ||
+        (compactLayout.pages.length === relaxedLayout.pages.length &&
+          getLastPageMinY(compactLayout) > getLastPageMinY(relaxedLayout)),
+    ).toBe(true);
   });
 
   it('honors sectionOrder and sectionVisibility toggles', () => {

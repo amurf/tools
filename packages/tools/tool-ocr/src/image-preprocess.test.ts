@@ -44,13 +44,14 @@ describe('preprocessRgbaForOcr', () => {
   it('composites transparent pixels onto white background whether grayscaleContrast is on or off', () => {
     // Pixel 0: fully transparent black; Pixel 1: opaque black; Pixel 2: 50% black
     const input = new Uint8ClampedArray([0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 128]);
-    const rawFlattened = preprocessRgbaForOcr(input, 3, 1, { grayscaleContrast: false });
-
-    expect(Array.from(rawFlattened.slice(0, 4))).toEqual([255, 255, 255, 255]);
-    expect(Array.from(rawFlattened.slice(4, 8))).toEqual([0, 0, 0, 255]);
-    expect(rawFlattened[8]).toBeGreaterThanOrEqual(126);
-    expect(rawFlattened[8]).toBeLessThanOrEqual(129);
-    expect(rawFlattened[11]).toBe(255);
+    for (const grayscaleContrast of [false, true]) {
+      const out = preprocessRgbaForOcr(input, 3, 1, { grayscaleContrast });
+      expect(Array.from(out.slice(0, 4))).toEqual([255, 255, 255, 255]);
+      expect(Array.from(out.slice(4, 8))).toEqual([0, 0, 0, 255]);
+      expect(out[8]).toBeGreaterThanOrEqual(126);
+      expect(out[8]).toBeLessThanOrEqual(129);
+      expect(out[11]).toBe(255);
+    }
   });
 
   it('handles flat single-color images without NaN or division by zero', () => {

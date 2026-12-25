@@ -99,6 +99,16 @@ describe('subtle lighting, white-balance, and edge-vignette lift', () => {
     expect(lifted[cornerIdx]).toBeGreaterThan(205);
     expect(lifted[centerIdx]).toBe(200);
 
+    // Apply brightness -> uniformly raises RGB across center and corners
+    const brightened = new Uint8ClampedArray(rgba);
+    applyLightingAndEdgeLiftToRgba(brightened, w, h, {
+      ...INITIAL_LIGHTING_STATE,
+      brightness: 15,
+    });
+    expect(brightened[centerIdx]).toBeGreaterThan(200);
+    expect(brightened[centerIdx + 1]).toBe(brightened[centerIdx]);
+    expect(brightened[cornerIdx]).toBe(brightened[centerIdx]);
+
     // Apply warmth -> red increases, blue decreases
     const warmed = new Uint8ClampedArray(rgba);
     applyLightingAndEdgeLiftToRgba(warmed, w, h, {

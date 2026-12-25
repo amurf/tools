@@ -11,7 +11,6 @@ import {
   encryptTextSecret,
   ENVELOPE_HEADER_BYTES,
   extractEncodedPayload,
-  SecretLockerError,
   type Argon2Params,
   type KeyDeriver,
 } from './envelope.ts';
@@ -98,13 +97,16 @@ describe('Secret Locker version = 1 text envelope', () => {
       TEST_ARGON2,
     );
 
-    // Tamper header (Argon2 iteration byte)
+    // Tamper valid non-KDF header byte (byte 6 = compression flag) so header parsing & KDF succeed
+    // with the exact same AES key and only AES-GCM AAD verification rejects the envelope
     const tamperedHeader = new Uint8Array(locked.bytes);
-    const iterByte = tamperedHeader[14] ?? 0;
-    tamperedHeader[14] = iterByte ^ 0x01;
+    const compressionByte = tamperedHeader[6] ?? 0;
+    tamperedHeader[6] = compressionByte ^ 0x01;
     await expect(
       decryptTextSecret(bytesToBase64Url(tamperedHeader), 'passphrase-123', realArgon2Deriver),
-    ).rejects.toBeInstanceOf(SecretLockerError);
+    ).rejects.toMatchObject({
+      code: 'WRONG_PASSPHRASE',
+    });
 
     // Tamper ciphertext byte
     const tamperedCipher = base64UrlToBytes(locked.base64url);

@@ -328,10 +328,21 @@ describe('sampleVideoFramesRgba and captureStillFrame canvas cleanup', () => {
     expect(createdCanvases[0]?.getHeight()).toBe(0);
   });
 
-  it('captures an EXIF-free PNG/JPEG still frame and immediately releases the canvas', async () => {
+  it('captures EXIF-free PNG and JPEG still frames and immediately releases the canvas', async () => {
     const { video } = createFakeVideo(4, 640, 360);
     const capturedHandles: VideoCanvasHandle[] = [];
-    const pngSignature = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const dirtyPng = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+      0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x04, 0x65, 0x58, 0x49, 0x66, 0x4d, 0x4d, 0x00, 0x2a,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63,
+      0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00,
+      0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]);
+    const dirtyJpeg = new Uint8Array([
+      0xff, 0xd8, 0xff, 0xe1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, 0xff, 0xda, 0x00,
+      0x02, 0x00, 0xff, 0xd9,
+    ]);
 
     const createCanvas = (initialW: number, initialH: number): VideoCanvasHandle => {
       let width = initialW;
@@ -341,7 +352,8 @@ describe('sampleVideoFramesRgba and captureStillFrame canvas cleanup', () => {
         getHeight: () => height,
         drawVideo: vi.fn(),
         getRgba: (w, h) => new Uint8ClampedArray(w * h * 4),
-        toBlob: async (mime) => new Blob([pngSignature], { type: mime }),
+        toBlob: async (mime) =>
+          new Blob([mime === 'image/jpeg' ? dirtyJpeg : dirtyPng], { type: mime }),
         release: () => {
           width = 0;
           height = 0;
@@ -351,19 +363,31 @@ describe('sampleVideoFramesRgba and captureStillFrame canvas cleanup', () => {
       return handle;
     };
 
-    const still = await captureStillFrame(video, {
+    const pngStill = await captureStillFrame(video, {
       format: 'png',
       quality: 90,
       createCanvas,
     });
+    expect(pngStill.mime).toBe('image/png');
+    expect(pngStill.width).toBe(640);
+    expect(pngStill.height).toBe(360);
+    expect(pngStill.bytes.byteLength).toBe(dirtyPng.byteLength - 16);
+    expect(new TextDecoder('latin1').decode(pngStill.bytes)).not.toContain('eXIf');
 
-    expect(still.mime).toBe('image/png');
-    expect(still.width).toBe(640);
-    expect(still.height).toBe(360);
-    expect(still.bytes.subarray(0, 4)).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
-    expect(capturedHandles).toHaveLength(1);
-    expect(capturedHandles[0]?.getWidth()).toBe(0);
-    expect(capturedHandles[0]?.getHeight()).toBe(0);
+    const jpegStill = await captureStillFrame(video, {
+      format: 'jpeg',
+      quality: 90,
+      createCanvas,
+    });
+    expect(jpegStill.mime).toBe('image/jpeg');
+    expect(Array.from(jpegStill.bytes.subarray(0, 2))).toEqual([0xff, 0xd8]);
+    expect(new TextDecoder('latin1').decode(jpegStill.bytes)).not.toContain('Exif');
+
+    expect(capturedHandles).toHaveLength(2);
+    for (const handle of capturedHandles) {
+      expect(handle.getWidth()).toBe(0);
+      expect(handle.getHeight()).toBe(0);
+    }
   });
 
   it('bundles multi-frame captures into a valid PK ZIP archive via lazy client-zip', async () => {

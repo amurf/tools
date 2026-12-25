@@ -57,7 +57,7 @@ async function inspectPngAlphaChannel(
   readonly transparentPixels: number;
   readonly opaquePixels: number;
   readonly cornerAlpha: number;
-  readonly centerAlpha: number;
+  readonly subjectAlpha: number;
 }> {
   return page.evaluate(async (rawArray) => {
     const blob = new Blob([new Uint8Array(rawArray)], { type: 'image/png' });
@@ -86,14 +86,15 @@ async function inspectPngAlphaChannel(
         if (a > 220) opaquePixels++;
       }
       const cornerAlpha = data[3] ?? 0;
-      const cx = Math.floor(c.width / 2);
-      const cy = Math.floor(c.height / 2);
-      const centerAlpha = data[(cy * c.width + cx) * 4 + 3] ?? 0;
+      // Sample inside the solid torso silhouette (x = width/2, y = 75% height)
+      const sx = Math.floor(c.width / 2);
+      const sy = Math.floor(c.height * 0.75);
+      const subjectAlpha = data[(sy * c.width + sx) * 4 + 3] ?? 0;
       const width = c.width;
       const height = c.height;
       c.width = 0;
       c.height = 0;
-      return { width, height, transparentPixels, opaquePixels, cornerAlpha, centerAlpha };
+      return { width, height, transparentPixels, opaquePixels, cornerAlpha, subjectAlpha };
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -121,6 +122,7 @@ test.describe('Offline Background Remover (/bg)', () => {
     await expect(
       page.getByRole('button', { name: /download model \(\d+\.\d{2} MB\)/i }),
     ).toBeVisible();
+    expect(modelFetchCount).toBe(0);
 
     const subjectPng = await makeSyntheticSubjectPng(page);
     await page.getByLabel('Choose image', { exact: true }).setInputFiles({
@@ -146,15 +148,17 @@ test.describe('Offline Background Remover (/bg)', () => {
     expect(pngLatin1).not.toContain('Exif');
     expect(pngLatin1).not.toContain('eXIf');
 
-    // Verify non-trivial alpha channel (transparent background + opaque foreground)
+    // Verify non-trivial alpha channel (transparent background + opaque subject center)
     const alphaStats = await inspectPngAlphaChannel(page, pngBytes);
     expect(alphaStats.width).toBe(240);
     expect(alphaStats.height).toBe(240);
     expect(alphaStats.transparentPixels).toBeGreaterThan(1000);
     expect(alphaStats.opaquePixels).toBeGreaterThan(1000);
     expect(alphaStats.cornerAlpha).toBeLessThan(32);
+    expect(alphaStats.subjectAlpha).toBeGreaterThan(220);
 
     const fetchesAfterFirstCutout = modelFetchCount;
+    expect(fetchesAfterFirstCutout).toBeGreaterThanOrEqual(1);
 
     // Keyboard shortcuts popover (`?` opens, `Esc` closes)
     await page.keyboard.type('?');
@@ -283,6 +287,8 @@ test.describe('Offline Background Remover (/bg)', () => {
     const alphaStats = await inspectPngAlphaChannel(page, offlinePng);
     expect(alphaStats.transparentPixels).toBeGreaterThan(1000);
     expect(alphaStats.opaquePixels).toBeGreaterThan(1000);
+    expect(alphaStats.cornerAlpha).toBeLessThan(32);
+    expect(alphaStats.subjectAlpha).toBeGreaterThan(220);
 
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);

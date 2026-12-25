@@ -6,7 +6,7 @@ import {
   StandardFonts,
   TextAlignment,
 } from '@cantoo/pdf-lib';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   exportFilledPdf,
@@ -342,6 +342,22 @@ describe('fill-engine: AcroForm inspection, round-trip editing, flat stamping, m
 
       const dateToken = pages[0]?.items.find((item) => item.str.includes('2026-12-24'));
       expect(dateToken, `Expected date stamp for rotation ${rotation}`).toBeDefined();
+      expect(dateToken?.normX).toBeCloseTo(0.25, 1);
+      expect(dateToken?.normY).toBeGreaterThanOrEqual(0.5);
+      expect(dateToken?.normY).toBeLessThanOrEqual(0.69);
+
+      // Verify PNG signature image and vector marks (check/cross lines + bullet circle = >= 5 paths) were drawn
+      const opTask = getDocument({ data: new Uint8Array(outBytes) });
+      try {
+        const pdfDoc = await opTask.promise;
+        const pdfPage = await pdfDoc.getPage(1);
+        const opList = await pdfPage.getOperatorList();
+        expect(opList.fnArray).toContain(OPS.paintImageXObject);
+        const pathOps = opList.fnArray.filter((op) => op === OPS.constructPath);
+        expect(pathOps.length).toBeGreaterThanOrEqual(5);
+      } finally {
+        await opTask.destroy();
+      }
     }
   });
 

@@ -88,22 +88,9 @@ describe('computeTextStats & deriveExportFilename', () => {
 });
 
 describe('parseOcrPageSelection', () => {
-  it('defaults blank input to all pages 1..N', () => {
+  it('delegates to @suite/core with emptyMeansAll=true and allowAllKeyword=true defaults', () => {
     expect(parseOcrPageSelection('', 4)).toEqual({ ok: true, pages: [1, 2, 3, 4] });
-    expect(parseOcrPageSelection('   ', 2)).toEqual({ ok: true, pages: [1, 2] });
-  });
-
-  it('parses individual pages and inclusive ranges in ascending deduplicated order', () => {
-    expect(parseOcrPageSelection('3, 1-2, 2, 5-6', 6)).toEqual({
-      ok: true,
-      pages: [1, 2, 3, 5, 6],
-    });
-  });
-
-  it('rejects out-of-bounds, reversed, or malformed ranges', () => {
-    expect(parseOcrPageSelection('0', 5).ok).toBe(false);
-    expect(parseOcrPageSelection('1-7', 5).ok).toBe(false);
-    expect(parseOcrPageSelection('4-2', 5).ok).toBe(false);
-    expect(parseOcrPageSelection('abc', 5).ok).toBe(false);
+    expect(parseOcrPageSelection('all', 3)).toEqual({ ok: true, pages: [1, 2, 3] });
+    expect(parseOcrPageSelection('3, 1-2', 4)).toEqual({ ok: true, pages: [1, 2, 3] });
   });
 });

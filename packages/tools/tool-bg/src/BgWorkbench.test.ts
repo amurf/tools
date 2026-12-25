@@ -219,6 +219,7 @@ describe('BgWorkbench', () => {
     await user.click(screen.getByRole('button', { name: 'Wipe' }));
     expect(cancelMock).toHaveBeenCalled();
     expect(screen.getByText(/drop an image to remove its background/i)).toBeTruthy();
+    expect(createdUrls.length).toBeGreaterThan(0);
     for (const url of createdUrls) {
       expect(revokedUrls).toContain(url);
     }
@@ -275,76 +276,87 @@ describe('BgWorkbench', () => {
       }
     }
     vi.stubGlobal('ClipboardItem', FakeClipboardItem);
+    const origClipboardDesc = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { write: writeMock },
     });
 
-    render(BgWorkbench, {
-      props: {
-        heavyAssets: TEST_DESCRIPTORS,
-        isOfflineFn: () => false,
-        inferenceRunner: runner,
-        decodeImageFn: decodeMock,
-        renderCutoutFn: renderBlobMock,
-      },
-      global: ROUTER_LINK_STUB,
-    });
-
-    const input = screen.getByLabelText('Choose image');
-    const file1 = new File([new Uint8Array([1, 2, 3, 4])], 'good.png', { type: 'image/png' });
-    await fireEvent.change(input, { target: { files: [file1] } });
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /download png/i })).toBeTruthy();
-    });
-
-    // Copy PNG passes a Promise<Blob> directly to ClipboardItem for Safari compatibility
-    await user.click(screen.getByRole('button', { name: /copy png/i }));
-    expect(writeMock).toHaveBeenCalledTimes(1);
-    expect(clipboardItems[0]?.['image/png']).toBeInstanceOf(Promise);
-
-    // Download PNG creates export ObjectURL and must NOT revoke it after 1000ms
-    vi.useFakeTimers();
     try {
-      await fireEvent.click(screen.getByRole('button', { name: /download png/i }));
-      await vi.advanceTimersByTimeAsync(1500);
-      const exportUrl = `blob:bg-keep-${seq}`;
-      expect(revokedUrls).not.toContain(exportUrl);
+      render(BgWorkbench, {
+        props: {
+          heavyAssets: TEST_DESCRIPTORS,
+          isOfflineFn: () => false,
+          inferenceRunner: runner,
+          decodeImageFn: decodeMock,
+          renderCutoutFn: renderBlobMock,
+        },
+        global: ROUTER_LINK_STUB,
+      });
+
+      const input = screen.getByLabelText('Choose image');
+      const file1 = new File([new Uint8Array([1, 2, 3, 4])], 'good.png', { type: 'image/png' });
+      await fireEvent.change(input, { target: { files: [file1] } });
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /download png/i })).toBeTruthy();
+      });
+
+      // Copy PNG passes a Promise<Blob> directly to ClipboardItem for Safari compatibility
+      await user.click(screen.getByRole('button', { name: /copy png/i }));
+      expect(writeMock).toHaveBeenCalledTimes(1);
+      expect(clipboardItems[0]?.['image/png']).toBeInstanceOf(Promise);
+
+      // Download PNG creates a new export ObjectURL and must NOT revoke it after 1500ms
+      const seqBeforeDownload = seq;
+      vi.useFakeTimers();
+      try {
+        await fireEvent.click(screen.getByRole('button', { name: /download png/i }));
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(seq).toBeGreaterThan(seqBeforeDownload);
+        const exportUrl = `blob:bg-keep-${seq}`;
+        expect(revokedUrls).not.toContain(exportUrl);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      // Attempt replacing with a corrupt image -> active Stage 2 cutout and preview URLs remain intact!
+      const revokedBeforeBad = revokedUrls.length;
+      shouldFailDecode = true;
+      const badFile = new File([new Uint8Array([0])], 'corrupt.png', { type: 'image/png' });
+      const replaceInput = screen.getByLabelText('Replace image');
+      await fireEvent.change(replaceInput, { target: { files: [badFile] } });
+
+      await waitFor(() => {
+        expect(screen.getByRole('alert').textContent).toContain('Corrupt image bytes');
+      });
+      expect(revokedUrls.length).toBe(revokedBeforeBad);
+      expect(screen.getByRole('button', { name: /download png/i })).toBeTruthy();
+
+      // Pasting a valid image in Stage 2 loads it and runs segmentation again
+      shouldFailDecode = false;
+      const pastedFile = new File([new Uint8Array([5, 6, 7, 8])], 'pasted.png', {
+        type: 'image/png',
+      });
+      const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(pasteEvent, 'clipboardData', {
+        value: {
+          files: [],
+          items: [{ kind: 'file', type: 'image/png', getAsFile: () => pastedFile }],
+        },
+      });
+      window.dispatchEvent(pasteEvent);
+
+      await waitFor(() => {
+        expect(segmentMock).toHaveBeenCalledTimes(2);
+      });
     } finally {
-      vi.useRealTimers();
+      if (origClipboardDesc) {
+        Object.defineProperty(navigator, 'clipboard', origClipboardDesc);
+      } else {
+        Reflect.deleteProperty(navigator, 'clipboard');
+      }
     }
-
-    // Attempt replacing with a corrupt image -> active Stage 2 cutout and preview URLs remain intact!
-    const revokedBeforeBad = revokedUrls.length;
-    shouldFailDecode = true;
-    const badFile = new File([new Uint8Array([0])], 'corrupt.png', { type: 'image/png' });
-    const replaceInput = screen.getByLabelText('Replace image');
-    await fireEvent.change(replaceInput, { target: { files: [badFile] } });
-
-    await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('Corrupt image bytes');
-    });
-    expect(revokedUrls.length).toBe(revokedBeforeBad);
-    expect(screen.getByRole('button', { name: /download png/i })).toBeTruthy();
-
-    // Pasting a valid image in Stage 2 loads it and runs segmentation again
-    shouldFailDecode = false;
-    const pastedFile = new File([new Uint8Array([5, 6, 7, 8])], 'pasted.png', {
-      type: 'image/png',
-    });
-    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true });
-    Object.defineProperty(pasteEvent, 'clipboardData', {
-      value: {
-        files: [],
-        items: [{ kind: 'file', type: 'image/png', getAsFile: () => pastedFile }],
-      },
-    });
-    window.dispatchEvent(pasteEvent);
-
-    await waitFor(() => {
-      expect(segmentMock).toHaveBeenCalledTimes(2);
-    });
   });
 
   it('passes forceRefresh on HeavyAssetCue Retry to evict corrupt cached entries', async () => {

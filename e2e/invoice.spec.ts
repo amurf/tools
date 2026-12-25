@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
+import { extractReadablePdfStrings } from './helpers/pdf.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -72,9 +73,12 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
 
     const pdfBytes = await readDownloadBuffer(pdfDownload);
     expect(pdfBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
-    const pdfLatin1 = pdfBytes.toString('latin1');
-    expect(pdfLatin1).not.toContain('pdf-lib');
-    expect(pdfLatin1).not.toContain('/Metadata');
+    const pdfReadable = extractReadablePdfStrings(pdfBytes);
+    expect(pdfReadable).toContain('INV-2026-101');
+    expect(pdfReadable).toContain('Northbridge Studio');
+    expect(pdfReadable).toContain('$330.00');
+    expect(pdfReadable).not.toContain('pdf-lib');
+    expect(pdfReadable).not.toContain('/Metadata');
 
     // Save .invoice.json template
     const [jsonDownload] = await Promise.all([

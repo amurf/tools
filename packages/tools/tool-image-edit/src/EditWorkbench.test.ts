@@ -10,6 +10,7 @@ vi.mock('vue-router', () => ({
 
 const origGetContext = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'getContext');
 const origToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 
 function buildExifOrientation6Jpeg(): Uint8Array {
   const exif = new Uint8Array([
@@ -66,9 +67,18 @@ afterEach(() => {
   cleanup();
   if (origGetContext) {
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);
+  } else {
+    Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
   }
   if (origToBlob) {
     Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', origToBlob);
+  } else {
+    Reflect.deleteProperty(HTMLCanvasElement.prototype, 'toBlob');
+  }
+  if (origClipboard) {
+    Object.defineProperty(navigator, 'clipboard', origClipboard);
+  } else {
+    Reflect.deleteProperty(navigator, 'clipboard');
   }
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -255,7 +265,15 @@ describe('EditWorkbench runtime fixes', () => {
     Object.defineProperty(upEvt, 'pointerId', { value: 7 });
     window.dispatchEvent(upEvt);
 
-    const canvas = await screen.findByRole('img', { name: 'Editable canvas for shot.png' });
+    // Wait until <canvas> has actually replaced the initial <img> preview
+    let canvas!: HTMLCanvasElement;
+    await waitFor(() => {
+      const el = screen.getByRole('img', { name: 'Editable canvas for shot.png' });
+      expect(el).toBeInstanceOf(HTMLCanvasElement);
+      if (el instanceof HTMLCanvasElement) {
+        canvas = el;
+      }
+    });
     vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
       left: 0,
       top: 0,
@@ -268,7 +286,7 @@ describe('EditWorkbench runtime fixes', () => {
       toJSON: () => ({}),
     });
 
-    // Moving pointer afterwards should NOT commit a stray redaction box
+    // Moving pointer on the mounted <canvas> afterwards should NOT commit a stray redaction box
     await fireEvent.pointerMove(canvas, { clientX: 250, clientY: 200 });
     await fireEvent.pointerUp(canvas, { clientX: 250, clientY: 200 });
     expect(screen.getByRole<HTMLButtonElement>('button', { name: /Undo/i }).disabled).toBe(true);

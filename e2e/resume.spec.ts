@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { extractReadablePdfStrings } from './helpers/pdf.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -48,6 +49,10 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     const pdfBuffer = await readDownloadBuffer(pdfDownload);
     expect(pdfBuffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
     expect(pdfBuffer.byteLength).toBeGreaterThan(1000);
+    const pdfReadable = extractReadablePdfStrings(pdfBuffer);
+    expect(pdfReadable).toContain('Devon Alvarez');
+    expect(pdfReadable).not.toContain('pdf-lib');
+    expect(pdfReadable).not.toContain('/Metadata');
 
     // Export portable .resume.json
     const [jsonDownload] = await Promise.all([

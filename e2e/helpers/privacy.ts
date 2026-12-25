@@ -29,6 +29,8 @@ declare global {
   interface Window {
     suiteStorageWrites?: string[];
     suiteCspViolations?: string[];
+    suiteReportStorageWrite?: (entry: string) => void;
+    suiteReportCspViolation?: (entry: string) => void;
   }
 }
 
@@ -37,6 +39,7 @@ export interface TelemetryRecord {
   consoleErrors: string[];
   pageErrors: string[];
   cspViolations: string[];
+  storageWrites: string[];
 }
 
 export function requireBaseOrigin(baseURL: string | undefined): string {
@@ -55,7 +58,16 @@ export async function attachPrivacyMonitors(
     consoleErrors: [],
     pageErrors: [],
     cspViolations: [],
+    storageWrites: [],
   };
+
+  // Expose host bindings so CSP violations and storage writes persist across mid-test navigations & reloads
+  await page.exposeFunction('suiteReportStorageWrite', (entry: string) => {
+    record.storageWrites.push(entry);
+  });
+  await page.exposeFunction('suiteReportCspViolation', (entry: string) => {
+    record.cspViolations.push(entry);
+  });
 
   await page.addInitScript(() => {
     const storageWrites: string[] = [];
@@ -63,13 +75,18 @@ export async function attachPrivacyMonitors(
     window.suiteStorageWrites = storageWrites;
     window.suiteCspViolations = cspViolations;
 
+    const recordStorage = (entry: string) => {
+      storageWrites.push(entry);
+      window.suiteReportStorageWrite?.(entry);
+    };
+
     const origSetItem: unknown = Object.getOwnPropertyDescriptor(
       Storage.prototype,
       'setItem',
     )?.value;
     if (typeof origSetItem === 'function') {
       Storage.prototype.setItem = function (key: string, value: string) {
-        storageWrites.push(`Storage.setItem(${key})`);
+        recordStorage(`Storage.setItem(${key})`);
         Reflect.apply(origSetItem, this, [key, value]);
       };
     }
@@ -80,21 +97,36 @@ export async function attachPrivacyMonitors(
     )?.value;
     if (typeof origRemoveItem === 'function') {
       Storage.prototype.removeItem = function (key: string) {
-        storageWrites.push(`Storage.removeItem(${key})`);
+        recordStorage(`Storage.removeItem(${key})`);
         Reflect.apply(origRemoveItem, this, [key]);
+      };
+    }
+
+    const origClear: unknown = Object.getOwnPropertyDescriptor(Storage.prototype, 'clear')?.value;
+    if (typeof origClear === 'function') {
+      Storage.prototype.clear = function () {
+        recordStorage('Storage.clear()');
+        Reflect.apply(origClear, this, []);
       };
     }
 
     if ('indexedDB' in window) {
       const origOpen = indexedDB.open.bind(indexedDB);
       indexedDB.open = (name: string, version?: number) => {
-        storageWrites.push(`indexedDB.open(${name})`);
+        recordStorage(`indexedDB.open(${name})`);
         return origOpen(name, version);
+      };
+      const origDeleteDatabase = indexedDB.deleteDatabase.bind(indexedDB);
+      indexedDB.deleteDatabase = (name: string) => {
+        recordStorage(`indexedDB.deleteDatabase(${name})`);
+        return origDeleteDatabase(name);
       };
     }
 
     document.addEventListener('securitypolicyviolation', (event) => {
-      cspViolations.push(`${event.violatedDirective}: ${event.blockedURI}`);
+      const entry = `${event.violatedDirective}: ${event.blockedURI}`;
+      cspViolations.push(entry);
+      window.suiteReportCspViolation?.(entry);
     });
   });
 
@@ -155,14 +187,17 @@ export async function assertZeroStorageAndNoInlineScripts(
       )
     : record.consoleErrors;
 
+  const allCspViolations = [...new Set([...record.cspViolations, ...snapshot.cspViolations])];
+  const allStorageWrites = [...new Set([...record.storageWrites, ...snapshot.storageWrites])];
+
   expect(record.externalRequests, 'Zero requests outside self origin').toEqual([]);
   expect(unexpectedConsoleErrors, 'Zero console errors').toEqual([]);
   expect(record.pageErrors, 'Zero uncaught page errors').toEqual([]);
-  expect(snapshot.cspViolations, 'Zero CSP violations').toEqual([]);
+  expect(allCspViolations, 'Zero CSP violations').toEqual([]);
   expect(snapshot.inlineScripts, 'Zero inline <script> tags').toBe(0);
   expect(snapshot.inlineStyles, 'Zero inline <style> tags').toBe(0);
   expect(snapshot.localStorageLength, 'Zero localStorage entries').toBe(0);
   expect(snapshot.sessionStorageLength, 'Zero sessionStorage entries').toBe(0);
   expect(snapshot.idbCount, 'Zero IndexedDB databases').toBe(0);
-  expect(snapshot.storageWrites, 'Zero browser storage write calls').toEqual([]);
+  expect(allStorageWrites, 'Zero browser storage write calls').toEqual([]);
 }

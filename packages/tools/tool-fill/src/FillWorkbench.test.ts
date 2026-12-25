@@ -132,8 +132,13 @@ describe('FillWorkbench component integration', () => {
     await user.type(nameInput, 'Samira Patel');
     expect(nameInput.value).toBe('Samira Patel');
 
-    await user.click(screen.getByRole('switch', { name: 'agree_terms' }));
-    await user.selectOptions(screen.getByLabelText('state_code'), 'NY');
+    const agreeSwitch = screen.getByRole('switch', { name: 'agree_terms' });
+    await user.click(agreeSwitch);
+    expect(agreeSwitch.getAttribute('aria-checked')).toBe('true');
+
+    const stateSelect = screen.getByLabelText<HTMLSelectElement>('state_code');
+    await user.selectOptions(stateSelect, 'NY');
+    expect(stateSelect.value).toBe('NY');
 
     // Switch to Annotate tab, place a flat text box and checkmark
     await user.click(screen.getByRole('radio', { name: 'Annotate' }));
@@ -167,6 +172,10 @@ describe('FillWorkbench component integration', () => {
       expect(screen.getByLabelText('applicant_name')).toBeTruthy();
     });
     expect(screen.getByLabelText<HTMLInputElement>('applicant_name').value).toBe('');
+    expect(screen.getByRole('switch', { name: 'agree_terms' }).getAttribute('aria-checked')).toBe(
+      'false',
+    );
+    expect(screen.getByLabelText<HTMLSelectElement>('state_code').value).toBe('');
   });
 
   it('restores original pre-drag rect on Undo after dragging or resizing an annotation', async () => {

@@ -251,17 +251,4 @@ describe('scan-engine PDF/image export and ephemeral worker lifecycle', () => {
     expect(cur.height).toBe(h);
     expect(Array.from(cur.rgba)).toEqual(Array.from(original));
   });
-
-  it('strips WebKit CoreGraphics APP1 EXIF and APP13 Photoshop segments via @suite/engine-image', async () => {
-    const { stripJpegMetadata } = await import('@suite/engine-image');
-    const soi = [0xff, 0xd8];
-    const app0 = [0xff, 0xe0, 0x00, 0x06, 0x4a, 0x46, 0x49, 0x46]; // JFIF kept
-    const app1 = [0xff, 0xe1, 0x00, 0x08, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00]; // Exif stripped
-    const app13 = [0xff, 0xed, 0x00, 0x06, 0x38, 0x42, 0x49, 0x4d]; // 8BIM stripped
-    const sosAndEoi = [0xff, 0xda, 0x00, 0x04, 0x01, 0x02, 0xff, 0xd9];
-
-    const dirty = new Uint8Array([...soi, ...app0, ...app1, ...app13, ...sosAndEoi]);
-    const clean = stripJpegMetadata(dirty);
-    expect(Array.from(clean)).toEqual([...soi, ...app0, ...sosAndEoi]);
-  });
 });

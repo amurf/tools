@@ -23,7 +23,7 @@ describe('Cloudflare Pages _headers parser', () => {
         '  X-Content-Type-Options: nosniff',
         '',
         '/assets/*',
-        '  Cache-Control: public, max-age=31536000, immutable',
+        '  cache-control: public, max-age=31536000, immutable',
       ].join('\n'),
     );
 
@@ -32,11 +32,12 @@ describe('Cloudflare Pages _headers parser', () => {
     expect(rootHeaders['X-Content-Type-Options']).toBe('nosniff');
 
     const assetHeaders = getHeadersForPath(rules, '/assets/app-123.js');
-    expect(assetHeaders['Cache-Control']).toBe(IMMUTABLE_ASSET_CACHE_CONTROL);
+    expect(assetHeaders['cache-control']).toBe(IMMUTABLE_ASSET_CACHE_CONTROL);
+    expect('Cache-Control' in assetHeaders).toBe(false);
     expect(assetHeaders['X-Content-Type-Options']).toBe('nosniff');
   });
 
-  it('supports Cloudflare Pages ! Header-Name detach directives and rejects malformed detach lines', () => {
+  it('supports Cloudflare Pages ! Header-Name detach directives case-insensitively and rejects malformed detach lines', () => {
     const rules = parseHeadersFile(
       [
         '/*',
@@ -44,9 +45,9 @@ describe('Cloudflare Pages _headers parser', () => {
         '  X-Custom-Debug: enabled',
         '',
         '/assets/*',
-        '  ! Cache-Control',
+        '  ! cache-control',
         '  Cache-Control: public, max-age=31536000, immutable',
-        '  ! X-Custom-Debug',
+        '  ! x-custom-debug',
       ].join('\n'),
     );
 

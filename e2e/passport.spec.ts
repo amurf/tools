@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test, type Page } from '@playwright/test';
+import { injectMinimalExifIntoJpeg, readImageDimensions } from './helpers/image.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -7,39 +8,6 @@ import {
   requireBaseOrigin,
   setOfflineMode,
 } from './helpers/privacy.ts';
-
-function injectMinimalExifIntoJpeg(jpegBytes: Buffer): Buffer {
-  const makeStr = Buffer.from('TestCam\0', 'ascii');
-  const modelStr = Buffer.from('PrivacyOne\0', 'ascii');
-  const makeOffset = 38;
-  const modelOffset = makeOffset + makeStr.length;
-  const tiff = Buffer.alloc(modelOffset + modelStr.length);
-  tiff.write('II', 0, 'ascii');
-  tiff.writeUInt16LE(42, 2);
-  tiff.writeUInt32LE(8, 4);
-  tiff.writeUInt16LE(2, 8);
-  tiff.writeUInt16LE(0x010f, 10);
-  tiff.writeUInt16LE(2, 12);
-  tiff.writeUInt32LE(makeStr.length, 14);
-  tiff.writeUInt32LE(makeOffset, 18);
-  tiff.writeUInt16LE(0x0110, 22);
-  tiff.writeUInt16LE(2, 24);
-  tiff.writeUInt32LE(modelStr.length, 26);
-  tiff.writeUInt32LE(modelOffset, 30);
-  tiff.writeUInt32LE(0, 34);
-  makeStr.copy(tiff, makeOffset);
-  modelStr.copy(tiff, modelOffset);
-
-  const exifHeader = Buffer.from('Exif\0\0', 'ascii');
-  const app1Payload = Buffer.concat([exifHeader, tiff]);
-  const app1 = Buffer.alloc(4 + app1Payload.length);
-  app1[0] = 0xff;
-  app1[1] = 0xe1;
-  app1.writeUInt16BE(app1Payload.length + 2, 2);
-  app1Payload.copy(app1, 4);
-
-  return Buffer.concat([jpegBytes.subarray(0, 2), app1, jpegBytes.subarray(2)]);
-}
 
 async function makeSyntheticPortraitJpeg(page: Page, width = 900, height = 1100): Promise<Buffer> {
   const bytes = await page.evaluate(
@@ -76,29 +44,6 @@ async function makeSyntheticPortraitJpeg(page: Page, width = 900, height = 1100)
     { w: width, h: height },
   );
   return injectMinimalExifIntoJpeg(Buffer.from(bytes));
-}
-
-async function readJpegDimensions(
-  page: Page,
-  jpegBytes: Buffer,
-): Promise<{ width: number; height: number }> {
-  return page.evaluate(async (raw: number[]) => {
-    const blob = new Blob([new Uint8Array(raw)], { type: 'image/jpeg' });
-    const url = URL.createObjectURL(blob);
-    try {
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image();
-        el.addEventListener('load', () => resolve(el), { once: true });
-        el.addEventListener('error', () => reject(new Error('Could not decode exported JPEG')), {
-          once: true,
-        });
-        el.src = url;
-      });
-      return { width: img.naturalWidth, height: img.naturalHeight };
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }, Array.from(jpegBytes));
 }
 
 test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
@@ -148,7 +93,10 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
     expect(singleBytes.toString('latin1')).not.toContain('Exif');
     expect(singleBytes.toString('latin1')).not.toContain('TestCam');
     expect(singleBytes.toString('latin1')).not.toContain('PrivacyOne');
-    expect(await readJpegDimensions(page, singleBytes)).toEqual({ width: 600, height: 600 });
+    expect(await readImageDimensions(page, singleBytes, 'image/jpeg')).toEqual({
+      width: 600,
+      height: 600,
+    });
 
     // Switch preset to UK / EU / Schengen (35x45 mm -> 413x531 px)
     const presetSelect = page.getByLabel('Country / document');
@@ -169,9 +117,12 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
     expect(sheetJpegBytes[0]).toBe(0xff);
     expect(sheetJpegBytes[1]).toBe(0xd8);
     expect(sheetJpegBytes.toString('latin1')).not.toContain('PrivacyOne');
-    expect(await readJpegDimensions(page, sheetJpegBytes)).toEqual({ width: 1200, height: 1800 });
+    expect(await readImageDimensions(page, sheetJpegBytes, 'image/jpeg')).toEqual({
+      width: 1200,
+      height: 1800,
+    });
 
-    // Switch sheet format to PDF and verify valid PDF output
+    // Switch sheet format to PDF and verify valid metadata-free PDF output
     await page.getByRole('radio', { name: 'PDF' }).click();
     const [sheetPdfDownload] = await Promise.all([
       page.waitForEvent('download'),
@@ -179,7 +130,11 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
     ]);
     expect(sheetPdfDownload.suggestedFilename()).toBe('passport-us-passport-sheet-4x6-300dpi.pdf');
     const sheetPdfBytes = await readDownloadBuffer(sheetPdfDownload);
-    expect(sheetPdfBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    const sheetPdfLatin1 = sheetPdfBytes.toString('latin1');
+    expect(sheetPdfLatin1.startsWith('%PDF-')).toBe(true);
+    expect(sheetPdfLatin1).not.toContain('pdf-lib');
+    expect(sheetPdfLatin1).not.toContain('/Metadata');
+    expect(sheetPdfLatin1).not.toContain('PrivacyOne');
 
     // 1-Click Wipe clears photo and returns to Stage 1
     await page.getByRole('button', { name: 'Wipe' }).click();

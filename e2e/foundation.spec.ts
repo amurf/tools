@@ -1,5 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { SUITE_ROUTES } from '../packages/core/src/index.ts';
+import {
+  SUITE_NAME,
+  SUITE_REPO_URL,
+  SUITE_ROUTES,
+  SUITE_SPONSORS_URL,
+  SUITE_TOOLS,
+  SUITE_TOOL_CATEGORIES,
+} from '../packages/core/src/index.ts';
 import {
   IMMUTABLE_ASSET_CACHE_CONTROL,
   REQUIRED_CSP_DIRECTIVES,
@@ -64,45 +71,31 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
     await page.goto('/', { waitUntil: 'networkidle' });
-    await expect(page.getByRole('heading', { level: 1, name: 'Suite' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: SUITE_NAME })).toBeVisible();
     await expect(page.getByRole('status')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
 
-    // Renders all 5 static Tool Category headings with zero search chrome
-    await expect(page.getByRole('heading', { level: 2, name: 'PDF' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'Documents & Text' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'Images & Photos' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'Video' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'Privacy & Security' })).toBeVisible();
+    // Renders all canonical Tool Category headings with zero search chrome
+    for (const category of SUITE_TOOL_CATEGORIES) {
+      await expect(page.getByRole('heading', { level: 2, name: category.label })).toBeVisible();
+    }
     await expect(page.getByRole('searchbox')).toHaveCount(0);
 
-    // Lists all 18 registered Tools
-    await expect(page.getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /PDF Size Compressor/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /PDF to Image/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /PDF to Markdown/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /PDF Signer & Date Stamper/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /PDF Form Filler/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Invoice & Receipt Generator/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Resume \/ CV Builder/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Image & PDF OCR/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Image Compress & Convert/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Image Editor & Redactor/i })).toBeVisible();
-    await expect(
-      page.getByRole('link', { name: /Passport & ID Photo Sheet Maker/i }),
-    ).toBeVisible();
-    await expect(page.getByRole('link', { name: /Screenshot Stitcher & ID Sheet/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Document & Receipt Scanner/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Background Remover/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Video to GIF & Frames/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Video Trimmer & Compressor/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Secret Locker/i })).toBeVisible();
+    // Lists every registered Tool from @suite/core
+    for (const tool of SUITE_TOOLS) {
+      const escaped = tool.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      await expect(page.getByRole('link', { name: new RegExp(escaped, 'i') })).toBeVisible();
+    }
 
     // Navigate to /about via quiet footer cue
     await page.getByRole('link', { name: 'About' }).click();
     await expect(page).toHaveURL(/\/about$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'About Suite' })).toBeVisible();
-    await expect(page.getByRole('link', { name: /← Suite/i })).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { level: 1, name: `About ${SUITE_NAME}` }),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: new RegExp(`← ${SUITE_NAME}`, 'i') })).toHaveCount(
+      0,
+    );
 
     // Three Transparency Sheet sections only (no permanent fourth section)
     await expect(page.getByRole('article').getByRole('region')).toHaveCount(3);
@@ -112,12 +105,12 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'Open source' })).toBeVisible();
     await expect(page.getByRole('link', { name: /View repository on GitHub/i })).toHaveAttribute(
       'href',
-      'https://github.com/amurf/privacy-apps',
+      SUITE_REPO_URL,
     );
     await expect(page.getByRole('heading', { level: 2, name: 'Support' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Sponsor on GitHub/i })).toHaveAttribute(
       'href',
-      'https://github.com/sponsors/amurf',
+      SUITE_SPONSORS_URL,
     );
 
     // Install button is hidden unless beforeinstallprompt fires
@@ -184,17 +177,15 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const darkBg = await darkPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(darkBg).toBe('rgb(14, 15, 17)');
 
-    const repoLinkBox = await darkPage
-      .getByRole('link', { name: /View repository on GitHub/i })
-      .boundingBox();
+    const repoLink = darkPage.getByRole('link', { name: /View repository on GitHub/i });
+    const repoLinkBox = await repoLink.boundingBox();
     expect(repoLinkBox).not.toBeNull();
     expect(repoLinkBox?.height).toBeGreaterThanOrEqual(44);
     expect(repoLinkBox?.width).toBeGreaterThanOrEqual(44);
 
-    const transitionDuration = await darkPage.evaluate(() => {
-      const link = document.querySelector('a');
-      return link ? parseFloat(getComputedStyle(link).transitionDuration) : 0;
-    });
+    const transitionDuration = await repoLink.evaluate((el) =>
+      parseFloat(getComputedStyle(el).transitionDuration),
+    );
     expect(transitionDuration).toBeLessThanOrEqual(0.001);
 
     await assertZeroStorageAndNoInlineScripts(darkPage, darkRecord);

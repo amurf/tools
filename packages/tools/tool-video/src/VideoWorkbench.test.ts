@@ -169,7 +169,9 @@ describe('VideoWorkbench', () => {
       expect(screen.getByRole('button', { name: /Export MP4/i })).toBeTruthy();
     });
 
-    // Select 720p resolution and 8 MB Discord/Chat preset
+    // Adjust trim start/end, select 720p resolution, and choose 8 MB Discord/Chat preset
+    await fireEvent.update(screen.getByLabelText('Trim start'), '2');
+    await fireEvent.update(screen.getByLabelText('Trim end'), '12');
     await fireEvent.click(screen.getByRole('radio', { name: '720p' }));
     await fireEvent.click(screen.getByRole('radio', { name: '8 MB' }));
 
@@ -181,6 +183,8 @@ describe('VideoWorkbench', () => {
     });
     expect(transcodeSpy).toHaveBeenCalledTimes(1);
     const call = transcodeSpy.mock.calls[0]?.[0];
+    expect(call?.startSec).toBe(2);
+    expect(call?.endSec).toBe(12);
     expect(call?.width).toBe(1280);
     expect(call?.height).toBe(720);
 
@@ -300,7 +304,11 @@ describe('VideoWorkbench', () => {
     await fireEvent.change(input);
 
     await waitFor(() => {
-      expect(screen.getByText('No video track found in this file.')).toBeTruthy();
+      expect(
+        screen
+          .getAllByRole('alert')
+          .some((el) => el.textContent.includes('No video track found in this file.')),
+      ).toBe(true);
     });
 
     // Load a valid video and export when audio track is dropped despite not being muted
@@ -309,15 +317,16 @@ describe('VideoWorkbench', () => {
     await fireEvent.change(input);
 
     const exportBtn = await screen.findByRole('button', { name: /Export MP4/i });
-    await fireEvent.click(exportBtn);
-
-    await waitFor(() => {
+    vi.useFakeTimers();
+    try {
+      await fireEvent.click(exportBtn);
+      await vi.advanceTimersByTimeAsync(220);
       expect(screen.getByText(/without audio/i)).toBeTruthy();
-    });
-
-    // Exported URL must NOT be revoked after 150ms!
-    await new Promise((r) => setTimeout(r, 220));
-    expect(revokeObjectURL).not.toHaveBeenCalledWith('blob:video-audit-2');
+      // Exported URL must NOT be revoked after 220ms!
+      expect(revokeObjectURL).not.toHaveBeenCalledWith('blob:video-audit-2');
+    } finally {
+      vi.useRealTimers();
+    }
 
     // Stage 2 window drop loads replacement video without navigating
     const replacement = new File([new Uint8Array(500)], 'second.mp4', { type: 'video/mp4' });

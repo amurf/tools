@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
+import { makeEncryptedFixturePdf } from './helpers/pdf.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -82,29 +83,6 @@ function makeSignedFixturePdf(): Buffer {
   return Buffer.from(pdf, 'ascii');
 }
 
-function makeEncryptedFixturePdf(): Buffer {
-  const objects: string[] = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>',
-    '<< /Filter /Standard /V 1 /R 2 /O (01234567890123456789012345678901) /U (01234567890123456789012345678901) /P -4 >>',
-  ];
-
-  let pdf = '%PDF-1.4\n';
-  const offsets: number[] = [0];
-  for (let i = 0; i < objects.length; i += 1) {
-    offsets.push(Buffer.byteLength(pdf, 'ascii'));
-    pdf += `${i + 1} 0 obj\n${objects[i] ?? ''}\nendobj\n`;
-  }
-  const xrefPos = Buffer.byteLength(pdf, 'ascii');
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (let i = 1; i <= objects.length; i += 1) {
-    pdf += `${String(offsets[i] ?? 0).padStart(10, '0')} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Encrypt 4 0 R /ID [<0123456789abcdef> <0123456789abcdef>] >>\nstartxref\n${xrefPos}\n%%EOF\n`;
-  return Buffer.from(pdf, 'ascii');
-}
-
 test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
   test('compresses a bloated PDF with qpdf-wasm, strips metadata, warns on /Sig, and rejects encrypted PDFs', async ({
     page,
@@ -150,10 +128,17 @@ test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
     expect(asciiText).not.toContain('Secret Tax Filing');
     expect(asciiText).not.toContain('SecretXMPPayload');
 
-    // 3. Switch to Balanced mode & verify page 1 preview frame renders
+    // 3. Switch to Balanced mode, verify page 1 preview frame renders, and verify downloaded Balanced PDF
     await page.getByRole('radio', { name: 'Balanced' }).click();
     await expect(downloadLink).toBeVisible({ timeout: 25_000 });
     await expect(page.getByText('Original (p. 1) / Compressed (p. 1)')).toBeVisible();
+    const [balancedDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      downloadLink.click(),
+    ]);
+    const balancedBytes = await readDownloadBuffer(balancedDownload);
+    expect(balancedBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+    expect(balancedBytes.byteLength).toBeLessThan(bloatedBuf.byteLength * 0.5);
 
     // 4. Reset back to Stage 1 and test /Sig digital signature warning
     await page.getByRole('button', { name: 'Reset' }).click();

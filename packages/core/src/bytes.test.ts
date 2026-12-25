@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   formatByteSize,
   releaseCanvas,
@@ -8,6 +8,10 @@ import {
   toExactArrayBuffer,
   triggerBrowserDownload,
 } from './bytes.ts';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('bytes and browser helpers', () => {
   it('formats byte sizes across B, KB, and MB ranges', () => {
@@ -25,14 +29,22 @@ describe('bytes and browser helpers', () => {
   });
 
   it('triggers a browser download via a temporary anchor element and removes it cleanly', () => {
-    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    let clickedHref: string | null = null;
+    let clickedDownload: string | null = null;
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clickedHref = this.getAttribute('href');
+      clickedDownload = this.download;
+    });
     const beforeCount = document.body.children.length;
 
     triggerBrowserDownload('blob:mock-download', 'report.pdf');
 
     expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(clickedHref).toBe('blob:mock-download');
+    expect(clickedDownload).toBe('report.pdf');
     expect(document.body.children.length).toBe(beforeCount);
-    clickSpy.mockRestore();
   });
 
   it('zeroes canvas dimensions via releaseCanvas', () => {

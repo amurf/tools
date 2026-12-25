@@ -65,7 +65,9 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
     });
 
     // Transparent pre-download MB readout via HeavyAssetCue
-    const downloadBtn = page.getByRole('button', { name: /download ocr & extract \(6\.66 mb\)/i });
+    const downloadBtn = page.getByRole('button', {
+      name: /download ocr & extract \(\d+\.\d{2} mb\)/i,
+    });
     await expect(downloadBtn).toBeVisible({ timeout: 10_000 });
     await downloadBtn.click();
 

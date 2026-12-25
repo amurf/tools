@@ -92,7 +92,13 @@ describe('overlay-geometry shared interaction module', () => {
 
     expect(ctx.save).toHaveBeenCalledTimes(1);
     expect(ctx.restore).toHaveBeenCalledTimes(1);
+    expect(ctx.setLineDash).toHaveBeenNthCalledWith(1, [7.5, 6]);
+    expect(ctx.setLineDash).toHaveBeenNthCalledWith(2, []);
     expect(ctx.strokeRect).toHaveBeenCalledWith(100, 120, 200, 80);
     expect(ctx.arc).toHaveBeenCalledTimes(2);
+    expect(ctx.arc).toHaveBeenNthCalledWith(1, 300, 120, 16.5, 0, Math.PI * 2);
+    expect(ctx.arc).toHaveBeenNthCalledWith(2, 300, 200, 16.5, 0, Math.PI * 2);
+    expect(ctx.fill).toHaveBeenCalledTimes(2);
+    expect(ctx.stroke).toHaveBeenCalledTimes(4);
   });
 });
