@@ -337,25 +337,23 @@ defineExpose({
 </script>
 
 <template>
-  <div class="space-y-3 py-2.5">
+  <div class="space-y-3">
     <div class="space-y-1.5">
-      <p class="text-[11px] font-medium text-ink-muted">Add stamp</p>
+      <p class="text-[11px] font-medium text-ink-secondary">Add stamp</p>
       <SegmentedControl
         :model-value="mode"
         :options="modeOptions"
         label="Signature mode"
-        compact
         @update:model-value="setMode"
       />
     </div>
 
     <div v-if="mode === 'draw' || mode === 'type' || mode === 'date'" class="space-y-1.5">
-      <p class="text-[11px] font-medium text-ink-muted">Ink</p>
+      <p class="text-[11px] font-medium text-ink-secondary">Ink color</p>
       <SegmentedControl
         :model-value="inkColor"
         :options="inkOptions"
         label="Ink color"
-        compact
         @update:model-value="setInkColor"
       />
     </div>
@@ -366,21 +364,13 @@ defineExpose({
         ref="drawCanvasRef"
         role="img"
         aria-label="Signature drawing pad"
-        class="block h-28 w-full touch-none rounded-md border border-border bg-white cursor-crosshair"
+        class="block h-28 w-full touch-none rounded-md border border-border bg-paper cursor-crosshair"
         @pointerdown="onPadPointerDown"
         @pointermove="onPadPointerMove"
         @pointerup="finishPadStroke"
         @pointercancel="finishPadStroke"
       />
       <div class="flex items-center gap-2">
-        <SuiteButton
-          variant="outline"
-          compact
-          :disabled="disabled || strokes.length === 0"
-          @click="clearInkPad"
-        >
-          Clear ink
-        </SuiteButton>
         <SuiteButton
           variant="primary"
           compact
@@ -389,6 +379,14 @@ defineExpose({
           @click="addDrawnSignature"
         >
           Place signature
+        </SuiteButton>
+        <SuiteButton
+          variant="outline"
+          compact
+          :disabled="disabled || strokes.length === 0"
+          @click="clearInkPad"
+        >
+          Clear
         </SuiteButton>
       </div>
     </div>
@@ -405,7 +403,7 @@ defineExpose({
         ref="typedPreviewCanvasRef"
         role="img"
         aria-label="Typed signature preview"
-        class="block h-16 w-full rounded-md border border-border bg-white"
+        class="block h-16 w-full rounded-md border border-border bg-paper"
       />
       <SuiteButton
         variant="primary"
@@ -430,7 +428,7 @@ defineExpose({
       />
       <label
         :for="uploadInputId"
-        class="suite-touch-target flex w-full items-center justify-center rounded-md border border-dashed border-border-strong bg-surface-subtle px-3 py-2 text-xs font-medium text-ink hover:border-ink cursor-pointer"
+        class="flex min-h-11 w-full items-center justify-center rounded-md border border-dashed border-border-strong bg-surface-subtle px-3 py-2 text-xs font-medium text-ink hover:border-ink cursor-pointer md:min-h-8"
       >
         Choose signature PNG / JPG
       </label>
@@ -445,7 +443,6 @@ defineExpose({
         :model-value="dateChoice"
         :options="datePresetOptions"
         label="Date or text stamp preset"
-        compact
         @update:model-value="setDateChoice"
       />
       <SuiteInput
@@ -474,7 +471,7 @@ defineExpose({
 
     <!-- Reusable in-session stamp library -->
     <div v-if="assets.length > 0" class="space-y-1.5 border-t border-border pt-2.5">
-      <p class="text-[11px] font-medium text-ink-muted">Session stamps (in-memory only)</p>
+      <p class="text-[11px] font-medium text-ink-secondary">Session stamps (in-memory only)</p>
       <ul class="space-y-1.5">
         <li
           v-for="asset in assets"
@@ -486,7 +483,7 @@ defineExpose({
               v-if="asset.kind === 'image'"
               :src="asset.previewUrl"
               :alt="asset.label"
-              class="h-6 max-w-14 shrink-0 rounded bg-white object-contain px-0.5"
+              class="h-6 max-w-14 shrink-0 rounded bg-paper object-contain px-0.5"
             />
             <span v-else class="truncate font-mono text-[11px] text-ink">
               {{ asset.text }}
@@ -501,5 +498,10 @@ defineExpose({
         </li>
       </ul>
     </div>
+
+    <p class="text-[11px] leading-relaxed text-ink-muted">
+      Visual ink signature for everyday forms — not a cryptographic PKI/eIDAS digital certificate
+      signature.
+    </p>
   </div>
 </template>

@@ -8,9 +8,9 @@ import {
   InspectorPanel,
   ProcessingGuardrailStrip,
   SegmentedControl,
-  ShortcutsPopover,
   SuiteButton,
   SuiteToast,
+  WorkbenchHeader,
 } from '@suite/ui';
 import FillInspectorControls from './FillInspectorControls.vue';
 import FillPageCanvas from './FillPageCanvas.vue';
@@ -19,7 +19,7 @@ import { useFillWorkbench } from './useFillWorkbench.ts';
 const {
   tool,
   shortcutsList,
-  toolModeOptions,
+  toolbarGroupOptions,
   pdfFileName,
   pdfByteSize,
   pageCount,
@@ -38,6 +38,7 @@ const {
   pagePreviewImage,
   pageLoading,
   toolMode,
+  activeToolbarGroup,
   inspectorTab,
   defaultFontSize,
   defaultInkColor,
@@ -56,9 +57,8 @@ const {
   errorCode,
   showDiagnostics,
   toastMessage,
+  toastTone,
   unsupportedChars,
-  exportedUrl,
-  exportedName,
   exportedFile,
   hasDocument,
   blockedByGuardrail,
@@ -70,14 +70,12 @@ const {
   wipeAllState,
   handlePdfFiles,
   setToolMode,
+  setToolbarGroup,
   goToPage,
   focusField,
   handleCanvasSelectField,
   updateFieldValue,
   handleCanvasPlaceAtPoint,
-  handleQuickAddText,
-  handleQuickAddMark,
-  handleQuickAddDate,
   handlePlaceSignature,
   handlePreviewRect,
   handleCommitRect,
@@ -95,13 +93,13 @@ const {
   <!-- Stage 1: Calm Centered Intake -->
   <section
     v-if="!hasDocument"
-    class="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 py-8 sm:py-12"
+    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 py-8"
   >
     <header class="text-center">
       <h1 class="text-xl font-medium tracking-tight text-ink">
         {{ tool.name }}
       </h1>
-      <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
+      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
         Fill AcroForm fields, stamp text, checkmarks, dates, and ink signatures onto any PDF
         locally.
       </p>
@@ -110,7 +108,7 @@ const {
     <FileDropzone
       title="Drop a PDF form to fill"
       description="Works with interactive AcroForm PDFs and flat scanned forms."
-      formats=".pdf"
+      formats="PDF"
       accept="application/pdf,.pdf"
       button-label="Choose PDF"
       :disabled="processing"
@@ -121,13 +119,14 @@ const {
       :active="processing"
       :status-label
       :progress="processingProgress"
+      class="w-full"
       @cancel="cancelActiveOperation"
     />
 
     <p
       v-if="errorMessage"
       role="alert"
-      class="rounded-lg border border-danger/30 bg-danger/5 px-3.5 py-2.5 text-xs text-danger"
+      class="w-full rounded-lg border border-danger/30 bg-danger/5 px-3.5 py-2.5 text-xs text-danger"
     >
       {{ errorMessage }}
     </p>
@@ -142,31 +141,32 @@ const {
         fileSizeBytes: pdfByteSize || undefined,
       }"
       variant="error"
+      class="w-full"
       @dismiss="showDiagnostics = false"
     />
   </section>
 
   <!-- Stage 2: Active Form Filler & Annotator Workbench -->
   <section v-else class="flex min-h-0 flex-1 flex-col gap-3 py-2 sm:py-3">
-    <!-- Slim single-row workbench header -->
-    <header class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-        <h1 class="text-sm font-medium text-ink">
-          {{ tool.name }}
-        </h1>
-        <span class="hidden h-3.5 w-px bg-border sm:inline-block" aria-hidden="true" />
-        <p class="truncate font-mono text-xs text-ink-muted tabular-nums">
-          {{ pdfFileName }} · {{ formatByteSize(pdfByteSize) }} · {{ pageCount }}
-          {{ pageCount === 1 ? 'page' : 'pages' }} · {{ formFields.length }}
-          {{ formFields.length === 1 ? 'field' : 'fields' }} · {{ annotations.length }}
-          {{ annotations.length === 1 ? 'stamp' : 'stamps' }}
-        </p>
-      </div>
+    <WorkbenchHeader
+      :title="tool.name"
+      :shortcuts="shortcutsList"
+      :shortcuts-open="showShortcuts"
+      @open-settings="mobileInspectorOpen = true"
+      @update:shortcuts-open="showShortcuts = $event"
+    >
+      <template #meta>
+        {{ pdfFileName }} · {{ formatByteSize(pdfByteSize) }} · {{ pageCount }}
+        {{ pageCount === 1 ? 'page' : 'pages' }} · {{ formFields.length }}
+        {{ formFields.length === 1 ? 'field' : 'fields' }} · {{ annotations.length }}
+        {{ annotations.length === 1 ? 'stamp' : 'stamps' }}
+      </template>
 
-      <div class="flex items-center gap-1.5">
+      <template #actions>
         <SuiteButton
           variant="ghost"
           compact
+          shortcut="⌘Z"
           :disabled="undoStack.length === 0 || processing"
           @click="undo"
         >
@@ -175,27 +175,14 @@ const {
         <SuiteButton
           variant="ghost"
           compact
+          shortcut="⇧⌘Z"
           :disabled="redoStack.length === 0 || processing"
           @click="redo"
         >
           Redo
         </SuiteButton>
-        <SuiteButton
-          variant="outline"
-          compact
-          class="md:hidden"
-          @click="mobileInspectorOpen = true"
-        >
-          Settings
-        </SuiteButton>
-        <ShortcutsPopover
-          :open="showShortcuts"
-          :shortcuts="shortcutsList"
-          @toggle="showShortcuts = !showShortcuts"
-          @close="showShortcuts = false"
-        />
-      </div>
-    </header>
+      </template>
+    </WorkbenchHeader>
 
     <!-- Guardrails / Progress Strip -->
     <ProcessingGuardrailStrip
@@ -212,7 +199,7 @@ const {
     <p
       v-if="existingSignatureCount > 0"
       role="status"
-      class="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"
+      class="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning tabular-nums"
     >
       Existing digital signature detected ({{ existingSignatureCount }}). Modifying and saving this
       PDF will invalidate the original cryptographic certificate signature.
@@ -253,19 +240,64 @@ const {
     />
 
     <!-- Main Workbench Grid: Stage + Collapsible Inspector -->
-    <div class="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
-      <div class="flex min-w-0 flex-1 flex-col gap-2.5">
-        <!-- Mode Bar + Page Navigation -->
+    <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
+      <div class="flex min-w-0 flex-1 flex-col gap-3">
+        <!-- Grouped 4-Mode Toolbar + Page Navigation -->
         <div
+          role="toolbar"
+          aria-label="Placement tools"
           class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-2"
         >
-          <SegmentedControl
-            :model-value="toolMode"
-            :options="toolModeOptions"
-            label="Placement tool mode"
-            compact
-            @update:model-value="setToolMode"
-          />
+          <div class="flex flex-wrap items-center gap-2">
+            <SegmentedControl
+              :model-value="activeToolbarGroup"
+              :options="toolbarGroupOptions"
+              label="Placement tool mode"
+              compact
+              @update:model-value="setToolbarGroup"
+            />
+
+            <div
+              v-if="activeToolbarGroup === 'mark'"
+              role="group"
+              aria-label="Mark type"
+              class="flex flex-wrap items-center gap-1"
+            >
+              <SuiteButton
+                :variant="toolMode === 'check' ? 'primary' : 'ghost'"
+                compact
+                shortcut="X"
+                :aria-pressed="toolMode === 'check'"
+                @click="setToolMode('check')"
+              >
+                ✓<span class="sr-only"> Checkmark</span>
+              </SuiteButton>
+              <SuiteButton
+                :variant="toolMode === 'cross' ? 'primary' : 'ghost'"
+                compact
+                :aria-pressed="toolMode === 'cross'"
+                @click="setToolMode('cross')"
+              >
+                ✗<span class="sr-only"> Cross</span>
+              </SuiteButton>
+              <SuiteButton
+                :variant="toolMode === 'bullet' ? 'primary' : 'ghost'"
+                compact
+                :aria-pressed="toolMode === 'bullet'"
+                @click="setToolMode('bullet')"
+              >
+                •<span class="sr-only"> Bullet</span>
+              </SuiteButton>
+              <SuiteButton
+                :variant="toolMode === 'date' ? 'primary' : 'ghost'"
+                compact
+                :aria-pressed="toolMode === 'date'"
+                @click="setToolMode('date')"
+              >
+                Date
+              </SuiteButton>
+            </div>
+          </div>
 
           <div v-if="pageCount > 1" class="flex items-center gap-1.5">
             <SuiteButton
@@ -309,6 +341,24 @@ const {
           @commit-rect="handleCommitRect"
           @delete-annotation="deleteAnnotation"
         />
+
+        <!-- Self-Framed Action / Export Bar inside desktop stage column -->
+        <ActionExportBar
+          framed
+          :share-file="exportedFile"
+          clear-label="Reset"
+          :disabled="processing"
+          @clear="wipeAllState"
+        >
+          <SuiteButton
+            variant="primary"
+            :disabled="processing || blockedByGuardrail"
+            shortcut="⌘S"
+            @click="exportPdf"
+          >
+            {{ exportButtonLabel }}
+          </SuiteButton>
+        </ActionExportBar>
       </div>
 
       <InspectorPanel
@@ -340,9 +390,6 @@ const {
           @update:default-font-weight="defaultFontWeight = $event"
           @focus-field="focusField"
           @update-field-value="updateFieldValue"
-          @quick-add-text="handleQuickAddText"
-          @quick-add-mark="handleQuickAddMark"
-          @quick-add-date="handleQuickAddDate"
           @update-annotation-text="updateSelectedAnnotationText"
           @update-annotation-font-size="updateSelectedAnnotationFontSize"
           @update-annotation-ink="updateSelectedAnnotationInk"
@@ -356,27 +403,6 @@ const {
       </InspectorPanel>
     </div>
 
-    <!-- Pinned Bottom Action / Export Bar -->
-    <ActionExportBar
-      :download-url="exportedUrl"
-      :download-name="exportedName"
-      download-label="Download last export"
-      download-variant="outline"
-      :share-file="exportedFile"
-      clear-label="Wipe"
-      :disabled="processing"
-      @clear="wipeAllState"
-    >
-      <SuiteButton
-        variant="primary"
-        :disabled="processing || blockedByGuardrail"
-        shortcut="⌘S"
-        @click="exportPdf"
-      >
-        {{ exportButtonLabel }}
-      </SuiteButton>
-    </ActionExportBar>
-
-    <SuiteToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
   </section>
 </template>

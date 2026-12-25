@@ -9,7 +9,7 @@ import {
 } from './helpers/privacy.ts';
 
 test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
-  test('draws ink signature, types signature, places date stamp, exports selectively flattened signed PDF, and wipes cleanly', async ({
+  test('draws ink signature, types signature, places date stamp, exports selectively flattened signed PDF, and resets cleanly', async ({
     page,
     baseURL,
   }) => {
@@ -22,7 +22,7 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
     ).toBeVisible();
     await expect(
       page.getByText(/visual ink signature for everyday forms — not a cryptographic pki\/eidas/i),
-    ).toBeVisible();
+    ).toBeHidden();
 
     const pdfBuf = makeFixturePdf('LEASE-CLAUSE-ALPHA', 2);
     await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
@@ -33,6 +33,15 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
 
     const pageCanvas = page.getByRole('img', { name: /pdf page 1 signing canvas/i });
     await expect(pageCanvas).toBeVisible({ timeout: 20_000 });
+
+    // Non-PKI disclosure lives inside the inspector and multi-page stepper is visible
+    const inspector = page.getByRole('complementary', { name: /sign & export/i });
+    await expect(
+      inspector.getByText(
+        /visual ink signature for everyday forms — not a cryptographic pki\/eidas/i,
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: /next page/i })).toBeVisible();
 
     // Draw smooth ink signature on the drawing pad canvas
     const drawPad = page.getByRole('img', { name: 'Signature drawing pad' });
@@ -73,6 +82,7 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
       page.getByRole('button', { name: /export flattened pdf/i }).click(),
     ]);
     expect(download.suggestedFilename()).toBe('lease-signed.pdf');
+    await expect(page.getByText(/download last export/i)).toBeHidden();
 
     const signedBytes = await readDownloadBuffer(download);
     expect(signedBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
@@ -83,8 +93,8 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
     expect(rawLatin1).not.toContain('LEASE-CLAUSE-ALPHA 1');
     expect(rawLatin1).toContain('LEASE-CLAUSE-ALPHA 2');
 
-    // Wipe returns cleanly to Stage 1
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // Reset returns cleanly to Stage 1
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a PDF to sign')).toBeVisible();
 
     await assertZeroStorageAndNoInlineScripts(page, record);
@@ -115,7 +125,9 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
     await expect(page.getByRole('img', { name: /pdf page 1 signing canvas/i })).toBeVisible({
       timeout: 20_000,
     });
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // Single-page PDF hides page-stepper controls
+    await expect(page.getByRole('button', { name: /next page/i })).toBeHidden();
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a PDF to sign')).toBeVisible();
 
     // Switch to Airplane Mode (offline)
@@ -159,7 +171,7 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
     expect(rawLatin1).not.toContain('OFFLINE-NDA-SECRET');
     expect(rawLatin1).not.toContain('Secret Source Title');
 
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a PDF to sign')).toBeVisible();
 
     await setOfflineMode(context, page, false);
