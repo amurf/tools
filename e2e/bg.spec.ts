@@ -244,7 +244,9 @@ test.describe('Offline Background Remover (/bg)', () => {
     await expect(bgWarmupBtn).toBeVisible();
     await bgWarmupBtn.click();
 
-    await expect(page.getByText('Background Remover cached offline')).toBeVisible({
+    await expect(
+      page.getByRole('status', { name: 'Background Remover cached offline' }),
+    ).toBeVisible({
       timeout: 60_000,
     });
 

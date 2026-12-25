@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { loadHtmlImage } from '@suite/core';
 import { isEditableTarget } from '../composables/useKeyboardShortcuts.ts';
 
@@ -26,6 +26,16 @@ const compareMode = ref<'split' | 'hold'>('split');
 const splitPercent = ref(50);
 const holdingOriginal = ref(false);
 const zoomLevel = ref<'fit' | 'actual'>('fit');
+
+const stageLabel = computed(() => {
+  if (compareEnabled && originalUrl && processedUrl) {
+    if (compareMode.value === 'hold') {
+      return holdingOriginal.value ? originalLabel : processedLabel;
+    }
+    return `${originalLabel} / ${processedLabel}`;
+  }
+  return processedUrl ? processedLabel : originalLabel;
+});
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const sliderId = useId();
@@ -218,13 +228,7 @@ onBeforeUnmount(() => {
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
       <div class="flex items-center gap-1.5 text-xs">
         <span class="font-medium text-ink">
-          {{
-            compareMode === 'hold'
-              ? holdingOriginal
-                ? originalLabel
-                : processedLabel
-              : `${originalLabel} / ${processedLabel}`
-          }}
+          {{ stageLabel }}
         </span>
       </div>
 

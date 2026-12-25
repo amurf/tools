@@ -42,7 +42,7 @@ const formattedSize = computed(() => formatByteSize(totalBytes));
         </p>
       </div>
       <SuiteButton variant="primary" @click="emit('download')">
-        {{ actionLabel }} ({{ formattedSize }})
+        {{ actionLabel }} <span class="sr-only">({{ formattedSize }})</span>
       </SuiteButton>
     </div>
 

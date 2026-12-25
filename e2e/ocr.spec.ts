@@ -142,7 +142,7 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
     await expect(page.getByText('Optional heavy offline tools')).toBeVisible({ timeout: 30_000 });
 
     await page.getByRole('button', { name: /download image & pdf ocr \(\d+\.\d{2} mb\)/i }).click();
-    await expect(page.getByText('Image & PDF OCR cached offline')).toBeVisible({
+    await expect(page.getByRole('status', { name: 'Image & PDF OCR cached offline' })).toBeVisible({
       timeout: 30_000,
     });
 

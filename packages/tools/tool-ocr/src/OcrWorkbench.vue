@@ -129,8 +129,8 @@ const {
 
     <FileDropzone
       title="Drop or paste an image or scanned PDF"
-      description="English text (v1) · Paste screenshot with ⌘/Ctrl+V"
-      formats="PNG · JPEG · WebP · PDF"
+      description="English text (v1)"
+      formats="PNG · JPEG · WebP · PDF · Paste ⌘V"
       accept="image/png,image/jpeg,image/webp,application/pdf"
       enable-paste
       :disabled="processing"
@@ -152,12 +152,7 @@ const {
         </h1>
         <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
         <p class="w-full truncate font-mono text-xs text-ink-secondary tabular-nums sm:w-auto">
-          English text · {{ sourceSummary }}
-          <template v-if="hasRunOcr">
-            · {{ textStats.words.toLocaleString() }} words ·
-            {{ textStats.characters.toLocaleString() }} chars
-            <template v-if="averageConfidence !== null"> · {{ averageConfidence }}% conf </template>
-          </template>
+          {{ sourceSummary }}
         </p>
       </div>
 
@@ -289,11 +284,13 @@ const {
             <div
               class="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs text-ink-secondary"
             >
-              <span>Extracted text (English)</span>
+              <span>Extracted text</span>
               <span v-if="hasRunOcr" class="font-mono text-[11px] text-ink-muted tabular-nums">
-                {{ textStats.words.toLocaleString() }}w ·
-                {{ textStats.characters.toLocaleString() }}c
-                <template v-if="averageConfidence !== null"> · {{ averageConfidence }}% </template>
+                {{ textStats.words.toLocaleString() }} words ·
+                {{ textStats.characters.toLocaleString() }} chars
+                <template v-if="averageConfidence !== null">
+                  · {{ averageConfidence }}% conf
+                </template>
               </span>
             </div>
 
@@ -396,27 +393,16 @@ const {
             :hint="pageSelectionError || `1–${Math.max(1, pdfTotalPages)} pages`"
           />
 
-          <div class="flex gap-2">
-            <SuiteButton
-              variant="outline"
-              compact
-              class="flex-1"
-              shortcut="R"
-              :disabled="processing"
-              @click="handleRotate90"
-            >
-              Rotate 90°
-            </SuiteButton>
-            <SuiteButton
-              v-if="cropRect"
-              variant="outline"
-              compact
-              :disabled="processing"
-              @click="cropRect = null"
-            >
-              Clear crop
-            </SuiteButton>
-          </div>
+          <SuiteButton
+            variant="outline"
+            compact
+            class="w-full"
+            shortcut="R"
+            :disabled="processing"
+            @click="handleRotate90"
+          >
+            Rotate 90°
+          </SuiteButton>
 
           <div class="space-y-2.5 border-t border-border pt-3">
             <SuiteSwitch

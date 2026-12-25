@@ -79,7 +79,7 @@ const {
         {{ tool.name }}
       </h1>
       <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
-        Shoot against a plain light wall in even light — stays on your device.
+        Shoot against a plain light wall in even light.
       </p>
     </header>
 
@@ -90,12 +90,9 @@ const {
       accept="image/*"
       enable-paste
       button-label="Choose photo"
+      footnote="Stays on your device · Zero uploads · Zero EXIF"
       @files="handleFiles"
     />
-
-    <p class="mt-4 text-center text-xs text-ink-muted">
-      Stays on your device · Zero uploads · Zero EXIF
-    </p>
 
     <DiagnosticsBanner
       v-if="showDiagnostics && errorMessage"
@@ -208,7 +205,6 @@ const {
         <PassportInspectorControls
           :preset-id
           :custom-spec
-          :dims="activeDims"
           :framing
           :lighting
           :mode
@@ -245,6 +241,7 @@ const {
         :download-url="lastExportUrl"
         :download-name="lastExportName"
         :download-label="lastExportName ? `Download ${lastExportName}` : 'Download'"
+        download-variant="outline"
         :share-file="lastExportFile"
         clear-label="Wipe"
         :disabled="exporting"

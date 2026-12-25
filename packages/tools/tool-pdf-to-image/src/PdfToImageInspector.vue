@@ -68,9 +68,9 @@ const dpiOptions = computed<readonly SegmentedOption[]>(() => [
 const dpiString = computed<string>(() => String(dpi));
 
 const dpiPresetCaption = computed<string>(() => {
-  if (dpi === 150) return 'Web (150 DPI)';
-  if (dpi === 200) return 'Print (200 DPI)';
-  return 'High (300 DPI)';
+  if (dpi === 150) return 'Web';
+  if (dpi === 200) return 'Print';
+  return 'High';
 });
 
 function onFormatChange(next: string): void {

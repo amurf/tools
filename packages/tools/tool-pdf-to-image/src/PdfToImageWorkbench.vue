@@ -329,6 +329,7 @@ const {
             :download-url="exportedUrl"
             :download-name="exportedName"
             download-label="Download last export"
+            download-variant="outline"
             :share-file="exportedFile"
             clear-label="Wipe"
             :disabled="processing"

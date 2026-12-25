@@ -173,10 +173,7 @@ function onMultiCountChange(val: string): void {
     </div>
 
     <div class="space-y-1.5">
-      <div class="flex items-center justify-between text-[11px] font-medium text-ink-secondary">
-        <span>Frame rate (FPS)</span>
-        <span class="font-mono text-ink-muted tabular-nums">{{ fps }} fps</span>
-      </div>
+      <span class="block text-[11px] font-medium text-ink-secondary">Frame rate (FPS)</span>
       <SegmentedControl
         :model-value="String(fps)"
         :options="fpsOptions"

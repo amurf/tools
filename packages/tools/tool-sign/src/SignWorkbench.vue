@@ -97,6 +97,7 @@ const {
         formats="PDF"
         accept="application/pdf,.pdf"
         button-label="Choose PDF"
+        footnote="Stays on your device · Zero uploads · Signatures never saved to browser storage"
         :disabled="processing"
         @files="handlePdfFiles"
       />
@@ -129,10 +130,9 @@ const {
         @dismiss="showDiagnostics = false"
       />
 
-      <div class="space-y-1 text-center text-xs text-ink-muted">
-        <p>Stays on your device · Zero uploads · Signatures never saved to browser storage</p>
-        <p>{{ NON_PKI_DISCLOSURE }}</p>
-      </div>
+      <p class="text-center text-xs text-ink-muted">
+        {{ NON_PKI_DISCLOSURE }}
+      </p>
     </div>
 
     <!-- Stage 2: Active Signing Workbench -->
@@ -144,7 +144,7 @@ const {
           </h1>
           <span class="hidden h-3.5 w-px bg-border sm:inline-block" aria-hidden="true" />
           <p class="truncate font-mono text-xs tabular-nums text-ink-secondary">
-            {{ pdfFileName }} · Page {{ currentPageIndex + 1 }}/{{ pageCount }} ·
+            {{ pdfFileName }} · {{ pageCount }} {{ pageCount === 1 ? 'page' : 'pages' }} ·
             {{ placedStamps.length }} stamp{{ placedStamps.length === 1 ? '' : 's' }}
           </p>
         </div>
@@ -349,6 +349,7 @@ const {
           :download-url="exportedUrl"
           :download-name="exportedName"
           download-label="Download last export"
+          download-variant="outline"
           :share-file="exportedFile"
           clear-label="Wipe"
           :disabled="processing"

@@ -7,7 +7,7 @@ const loadWorkbench = () => import('./EditWorkbench.vue');
 <template>
   <ToolLazyLoader
     tool-id="edit"
-    summary="Redact, annotate, crop, inspect EXIF metadata, and losslessly strip photo metadata."
+    summary="Redact, annotate, crop, inspect, and losslessly strip photo EXIF metadata."
     :load="loadWorkbench"
   />
 </template>

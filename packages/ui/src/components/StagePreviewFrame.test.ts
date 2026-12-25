@@ -139,4 +139,28 @@ describe('StagePreviewFrame', () => {
       }
     }
   });
+
+  it('shows only the active label when compare is disabled or only one image URL is present', async () => {
+    const view = render(StagePreviewFrame, {
+      props: {
+        originalUrl: 'blob:orig-only',
+        processedUrl: '',
+        originalLabel: 'Original',
+        processedLabel: 'Cutout',
+        compareEnabled: true,
+      },
+    });
+    expect(screen.getByText('Original')).toBeTruthy();
+    expect(screen.queryByText('Original / Cutout')).toBeNull();
+
+    await view.rerender({
+      originalUrl: '',
+      processedUrl: 'blob:page-1',
+      originalLabel: 'Page 1',
+      processedLabel: 'PNG · 150 DPI',
+      compareEnabled: false,
+    });
+    expect(screen.getByText('PNG · 150 DPI')).toBeTruthy();
+    expect(screen.queryByText(/Page 1 \/ PNG/)).toBeNull();
+  });
 });

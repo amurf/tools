@@ -371,8 +371,7 @@ defineExpose({ showResultPreview, showSourcePreview });
 
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span class="font-mono text-ink-secondary tabular-nums">
-            Clip: {{ clipDurationLabel }} ({{ formatTimestamp(trimStart) }} →
-            {{ formatTimestamp(trimEnd) }})
+            Clip duration: {{ clipDurationLabel }}
           </span>
           <SuiteSwitch
             :model-value="loopPreview"

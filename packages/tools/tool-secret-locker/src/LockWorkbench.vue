@@ -780,6 +780,7 @@ onMounted(() => {
             :button-label="selectedFile ? 'Replace file' : 'Choose file'"
             :accept="mode === 'unlock' ? '.enc,application/octet-stream' : ''"
             :compact="Boolean(selectedFile)"
+            footnote=""
             :disabled="busy"
             @files="handleFilePicked"
           />
@@ -837,6 +838,7 @@ onMounted(() => {
               :download-url="mode === 'lock' ? encryptedFileUrl : decryptedFileUrl"
               :download-name="mode === 'lock' ? encryptedFileName : decryptedFileName"
               :download-label="mode === 'lock' ? 'Download .enc' : 'Download file'"
+              download-variant="outline"
               :share-file="mode === 'lock' ? encryptedShareFile : decryptedShareFile"
               :show-clear="false"
             />

@@ -319,6 +319,7 @@ const {
           :download-url="exportedUrl"
           :download-name="exportedName"
           :download-label="exportedName ? `Download ${exportedName}` : 'Download'"
+          download-variant="outline"
           :share-file="exportedFile"
           clear-label="Reset"
           :disabled="processing"

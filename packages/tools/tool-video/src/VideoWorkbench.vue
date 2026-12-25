@@ -112,7 +112,7 @@ const {
         </p>
       </div>
 
-      <div v-else class="w-full space-y-3">
+      <div v-else class="w-full">
         <FileDropzone
           title="Drop a video to trim or compress"
           description="Hardware-accelerated local MP4 export — strips GPS and device metadata automatically."
@@ -122,7 +122,6 @@ const {
           :disabled="processing || !capabilitiesChecked"
           @files="handleFiles"
         />
-        <p class="text-center text-xs text-ink-muted">Stays on your device · Zero uploads</p>
       </div>
 
       <ProcessingGuardrailStrip

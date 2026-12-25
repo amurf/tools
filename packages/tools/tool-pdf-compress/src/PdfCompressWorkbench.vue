@@ -85,7 +85,6 @@ const {
 
       <FileDropzone
         title="Drop PDF files here"
-        description="Lossless structural compaction or smart image optimization — 100% in your browser."
         formats="PDF · Single or batch"
         accept=".pdf,application/pdf"
         button-label="Choose PDFs"

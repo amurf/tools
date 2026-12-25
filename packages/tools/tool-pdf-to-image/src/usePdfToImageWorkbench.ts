@@ -160,8 +160,7 @@ export function usePdfToImageWorkbench(
 
   const previewMetaLabel = computed<string>(() => {
     const fmt = format.value === 'jpeg' ? 'JPEG' : format.value === 'webp' ? 'WebP' : 'PNG';
-    const dims = activeDimensions.value;
-    return dims ? `${fmt} · ${dims.width}×${dims.height}` : `${fmt} · ${dpi.value} DPI`;
+    return `${fmt} · ${dpi.value} DPI`;
   });
 
   function getPageDimensions(page: PageCardItem): PageRenderDimensions {
