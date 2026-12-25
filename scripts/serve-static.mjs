@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 import { getHeadersForPath, parseHeadersFile } from './headers.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -29,6 +31,71 @@ const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+/** Extensions that Cloudflare Pages serves with Content-Encoding when accepted by the client. */
+const COMPRESSIBLE_EXTENSIONS = new Set([
+  '.html',
+  '.js',
+  '.mjs',
+  '.css',
+  '.json',
+  '.webmanifest',
+  '.svg',
+  '.wasm',
+  '.onnx',
+  '.traineddata',
+  '.ort',
+  '.bin',
+  '.txt',
+]);
+
+/** Minimum payload size worth compressing (matches typical CDN thresholds). */
+const MIN_COMPRESS_BYTES = 1024;
+
+export function selectContentEncoding(acceptEncodingHeader, ext, byteLength) {
+  if (!COMPRESSIBLE_EXTENSIONS.has(ext) || byteLength < MIN_COMPRESS_BYTES) {
+    return null;
+  }
+  const header = typeof acceptEncodingHeader === 'string' ? acceptEncodingHeader.toLowerCase() : '';
+  if (!header) return null;
+
+  const encodings = new Map();
+  for (const rawPart of header.split(',')) {
+    const [rawName, ...params] = rawPart.trim().split(';');
+    const name = rawName?.trim();
+    if (!name) continue;
+    let q = 1;
+    for (const param of params) {
+      const match = /^q\s*=\s*([0-9.]+)$/.exec(param.trim());
+      if (match) {
+        q = Number(match[1]);
+      }
+    }
+    if (Number.isFinite(q) && q > 0) {
+      encodings.set(name, q);
+    }
+  }
+
+  const brQ = encodings.get('br') ?? 0;
+  const gzipQ = encodings.get('gzip') ?? 0;
+  if (brQ > 0 && brQ >= gzipQ) return 'br';
+  if (gzipQ > 0) return 'gzip';
+  return null;
+}
+
+export function compressPayload(body, encoding) {
+  if (encoding === 'br') {
+    return brotliCompressSync(body, {
+      params: {
+        [zlibConstants.BROTLI_PARAM_QUALITY]: 4,
+      },
+    });
+  }
+  if (encoding === 'gzip') {
+    return gzipSync(body, { level: 1 });
+  }
+  return body;
+}
+
 function resolveStaticFile(pathname) {
   const normalized = path.posix.normalize(decodeURIComponent(pathname));
   if (normalized.includes('..')) {
@@ -56,50 +123,80 @@ function resolveStaticFile(pathname) {
   return null;
 }
 
-if (!existsSync(distDir)) {
-  console.error(`Static dist directory not found: ${distDir}. Run "pnpm build" first.`);
-  process.exit(1);
-}
-
-const headerRules = parseHeadersFile(readFileSync(headersFilePath, 'utf8'));
-const port = Number(process.env.PORT ?? 4173);
-const host = process.env.HOST ?? '127.0.0.1';
-
-const server = createServer((req, res) => {
-  const method = req.method ?? 'GET';
-  if (method !== 'GET' && method !== 'HEAD') {
-    res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Method Not Allowed');
-    return;
+function startServer() {
+  if (!existsSync(distDir)) {
+    console.error(`Static dist directory not found: ${distDir}. Run "pnpm build" first.`);
+    process.exit(1);
   }
 
-  const url = new URL(req.url ?? '/', `http://${host}:${port}`);
-  const filePath = resolveStaticFile(url.pathname);
-  const responseHeaders = getHeadersForPath(headerRules, url.pathname);
+  const headerRules = parseHeadersFile(readFileSync(headersFilePath, 'utf8'));
+  const port = Number(process.env.PORT ?? 4173);
+  const host = process.env.HOST ?? '127.0.0.1';
+  const rawCache = new Map();
+  const compressedCache = new Map();
 
-  if (!filePath) {
-    res.writeHead(404, { ...responseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Not Found');
-    return;
-  }
+  const server = createServer((req, res) => {
+    const method = req.method ?? 'GET';
+    if (method !== 'GET' && method !== 'HEAD') {
+      res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Method Not Allowed');
+      return;
+    }
 
-  const ext = path.extname(filePath).toLowerCase();
-  const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
-  const body = readFileSync(filePath);
+    const url = new URL(req.url ?? '/', `http://${host}:${port}`);
+    const filePath = resolveStaticFile(url.pathname);
+    const responseHeaders = getHeadersForPath(headerRules, url.pathname);
 
-  res.writeHead(200, {
-    ...responseHeaders,
-    'Content-Type': contentType,
-    'Content-Length': String(body.length),
+    if (!filePath) {
+      res.writeHead(404, { ...responseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Not Found');
+      return;
+    }
+
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+    let rawBody = rawCache.get(filePath);
+    if (!rawBody) {
+      rawBody = readFileSync(filePath);
+      rawCache.set(filePath, rawBody);
+    }
+
+    const encoding = selectContentEncoding(req.headers['accept-encoding'], ext, rawBody.length);
+    let payload = rawBody;
+    const headers = {
+      ...responseHeaders,
+      'Content-Type': contentType,
+    };
+
+    if (encoding) {
+      const cacheKey = `${filePath}:${encoding}`;
+      let encoded = compressedCache.get(cacheKey);
+      if (!encoded) {
+        encoded = compressPayload(rawBody, encoding);
+        compressedCache.set(cacheKey, encoded);
+      }
+      payload = encoded;
+      headers['Content-Encoding'] = encoding;
+      headers.Vary = 'Accept-Encoding';
+    }
+
+    headers['Content-Length'] = String(payload.length);
+    res.writeHead(200, headers);
+
+    if (method === 'HEAD') {
+      res.end();
+      return;
+    }
+    res.end(payload);
   });
 
-  if (method === 'HEAD') {
-    res.end();
-    return;
-  }
-  res.end(body);
-});
+  server.listen(port, host, () => {
+    console.log(`Serving ${distDir} with ${headersFilePath} at http://${host}:${port}`);
+  });
+}
 
-server.listen(port, host, () => {
-  console.log(`Serving ${distDir} with ${headersFilePath} at http://${host}:${port}`);
-});
+const isDirectExecution =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectExecution) {
+  startServer();
+}

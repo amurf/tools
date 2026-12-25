@@ -182,6 +182,61 @@ const noStaticEngineImport = defineRule({
   },
 });
 
+const NON_LEGACY_PDFJS_REGEX = /^pdfjs-dist(?:\/build\/.*)?$/;
+const SHELL_HOISTED_VUE_IMPORTS = new Set(['reactive', 'Teleport', 'defineAsyncComponent']);
+
+const noNonLegacyPdfjs = defineRule({
+  meta: {
+    type: 'problem',
+    messages: {
+      nonLegacyPdfjs:
+        'Import pdfjs-dist from "pdfjs-dist/legacy/build/pdf.mjs" (or "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url") for Node 24 and Safari 17/18 compatibility.',
+    },
+  },
+  create(context) {
+    function checkSource(node) {
+      const value = node.source?.value;
+      if (typeof value === 'string' && NON_LEGACY_PDFJS_REGEX.test(value)) {
+        context.report({ node: node.source, messageId: 'nonLegacyPdfjs' });
+      }
+    }
+    return {
+      ImportDeclaration: checkSource,
+      ExportNamedDeclaration: checkSource,
+      ExportAllDeclaration: checkSource,
+      ImportExpression: checkSource,
+    };
+  },
+});
+
+const noShellHoistedVueImports = defineRule({
+  meta: {
+    type: 'problem',
+    messages: {
+      shellHoistedVueImport:
+        'Avoid importing "{{name}}" from "vue" — Rolldown hoists it into the root Shell app.js chunk (ADR-0001). Use ref/shallowRef or standard conditional rendering instead.',
+    },
+  },
+  create(context) {
+    return {
+      ImportDeclaration(node) {
+        if (node.source?.value !== 'vue' || node.importKind === 'type') return;
+        for (const spec of node.specifiers ?? []) {
+          if (spec.type !== 'ImportSpecifier' || spec.importKind === 'type') continue;
+          const importedName = spec.imported?.name;
+          if (typeof importedName === 'string' && SHELL_HOISTED_VUE_IMPORTS.has(importedName)) {
+            context.report({
+              node: spec,
+              messageId: 'shellHoistedVueImport',
+              data: { name: importedName },
+            });
+          }
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: 'suite' },
   rules: {
@@ -189,5 +244,7 @@ export default definePlugin({
     'no-static-engine-import': noStaticEngineImport,
     'no-banned-test-imports': noBannedTestImports,
     'no-raw-playwright-locator': noRawPlaywrightLocator,
+    'no-non-legacy-pdfjs': noNonLegacyPdfjs,
+    'no-shell-hoisted-vue-imports': noShellHoistedVueImports,
   },
 });

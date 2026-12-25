@@ -10,7 +10,14 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 
 - Keep runtime state SSR-safe: create reactive singletons inside app-scoped factories (`create*State()`) and share them via typed `InjectionKey` + `provide`/`inject` in `apps/web/src/main.ts` rather than module-level mutable refs.
 - Use `useId()` for SSR-safe unique DOM IDs (`aria-labelledby`, form label bindings); never replace `useId()` with hardcoded IDs to save bytes.
-- Split Tool workbenches into focused child components or composables when a single SFC grows past ~400–500 lines or mixes distinct concerns (e.g., canvas pointer interaction, inspector controls, and export orchestration).
+- Split Tool workbenches into focused child components or a `use<Tool>Workbench.ts` composable (`scripts/check-vue-templates.mjs` enforces the SFC line ceiling).
+
+## Runtime & Browser Invariants
+
+- Scope global `window` `paste` and `keydown` listeners to ignore editable targets (`input`, `textarea`, `select`, `contentEditable`).
+- Recreate or lazily re-initialize Web Workers after Wipe/Reset instead of calling a terminated worker handle.
+- Map caught errors to fixed, actionable user-facing messages before passing them to `DiagnosticsBanner` (keep raw `err.message`, filenames, and user content out of diagnostics).
+- Keep media and Cache Storage lifecycles cross-browser safe: resolve `<video>` metadata on `loadedmetadata` with a timeout, verify WebCodecs `canDecode()` before transcoding, and strip `Content-Encoding` + validate content-type/magic bytes before `cache.put()`.
 
 ## Single Source of Truth
 
@@ -27,4 +34,4 @@ Before upgrading, adding, or specifying packages, query exact npm metadata (`npm
 - **`workbox-window` modern ES alias**: Aliased to `workbox-window/build/workbox-window.prod.mjs` in `apps/web/vite.config.ts` to keep initial Shell JS+CSS within `<= 45 KB gz`.
 - **No `workbox-expiration`**: Never add `expiration` options to Workbox `runtimeCaching` rules—`workbox-expiration` creates an IndexedDB database, violating v1's zero-IndexedDB gate.
 - **No `reka-ui` in `@suite/ui`** ([ADR-0001](docs/adr/0001-shell-budget-and-ui-primitives.md)): Avoid Vue component libraries that pull `reactive`/`Teleport`/`defineAsyncComponent` into the root `app.js` Shell chunk.
-- **On-demand PDF engines** ([ADR-0002](docs/adr/0002-pdf-on-demand-engine-chunking.md)): Keep `@cantoo/pdf-lib` and `pdfjs-dist` strictly behind dynamic `import()` in `tool-pdf`.
+- **On-demand PDF engines** ([ADR-0002](docs/adr/0002-pdf-on-demand-engine-chunking.md), [ADR-0003](docs/adr/0003-lazy-shared-engine-packages.md)): Keep `@cantoo/pdf-lib` and `pdfjs-dist/legacy/*` strictly behind dynamic `import()` inside `@suite/engine-pdf` and `tool-pdf`.
