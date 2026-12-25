@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import {
   FileDropzone,
+  InspectorDisclosure,
   InspectorPanel,
   SegmentedControl,
   SuiteButton,
@@ -75,9 +76,6 @@ const emit = defineEmits<{
   addFiles: [files: File[]];
 }>();
 
-const showAdvancedTrim = ref(false);
-const showMarginOptions = ref(false);
-
 const modeOptions: readonly SegmentedOption[] = [
   { value: 'vertical', label: 'Vertical' },
   { value: 'horizontal', label: 'Row' },
@@ -135,6 +133,18 @@ const modeCaption = computed<string>(() => MODE_CAPTIONS[mode]);
 const gridColumnsString = computed<string>(() => String(gridColumns));
 const seamSliderMax = computed<number>(() => Math.max(40, maxSeamOverlapPx, activeSeam.overlapPx));
 const seamEdgeMax = computed<number>(() => Math.max(40, Math.min(400, maxSeamOverlapPx)));
+const hasVerticalSeamTrim = computed<boolean>(() => mode === 'vertical' && imageCount >= 2);
+const advancedSummary = computed<string>(() => {
+  const parts: string[] = [];
+  if (hasVerticalSeamTrim.value && (activeSeam.topTrimPx > 0 || activeSeam.bottomTrimPx > 0)) {
+    parts.push(`Trim ${activeSeam.topTrimPx}/${activeSeam.bottomTrimPx}`);
+  }
+  parts.push(`Margin ${marginPx} px`);
+  if (mode !== 'id-sheet') {
+    parts.push(background);
+  }
+  return parts.join(' · ');
+});
 
 function onModeChange(next: string): void {
   if (next === 'vertical' || next === 'horizontal' || next === 'grid' || next === 'id-sheet') {
@@ -181,12 +191,12 @@ function onPdfPageChange(next: string): void {
 <template>
   <InspectorPanel
     :mobile-open
-    title="Layout & Export"
+    title="Layout & export"
     collapsible
     @update:mobile-open="emit('update:mobileOpen', $event)"
   >
     <!-- Layout Mode -->
-    <div class="space-y-2 py-1">
+    <div class="space-y-3">
       <div class="space-y-1.5">
         <span class="block text-[11px] font-medium text-ink-secondary">Layout mode</span>
         <SegmentedControl
@@ -201,7 +211,7 @@ function onPdfPageChange(next: string): void {
       </div>
 
       <!-- Grid columns -->
-      <div v-if="mode === 'grid'" class="space-y-1.5 pt-1">
+      <div v-if="mode === 'grid'" class="space-y-1.5">
         <span class="block text-[11px] font-medium text-ink-secondary">Grid columns</span>
         <SegmentedControl
           :model-value="gridColumnsString"
@@ -213,7 +223,7 @@ function onPdfPageChange(next: string): void {
 
       <!-- ID Card Sheet options -->
       <template v-if="mode === 'id-sheet'">
-        <div class="space-y-1.5 pt-1">
+        <div class="space-y-1.5">
           <span class="block text-[11px] font-medium text-ink-secondary">Paper size</span>
           <SegmentedControl
             :model-value="idSheetPaper"
@@ -222,7 +232,7 @@ function onPdfPageChange(next: string): void {
             @update:model-value="onPaperChange"
           />
         </div>
-        <div class="space-y-1.5 pt-1">
+        <div class="space-y-1.5">
           <span class="block text-[11px] font-medium text-ink-secondary">Card proportions</span>
           <SegmentedControl
             :model-value="idSheetSizing"
@@ -235,18 +245,15 @@ function onPdfPageChange(next: string): void {
     </div>
 
     <!-- Vertical Stitch Seam Trim & Overlap -->
-    <div
-      v-if="mode === 'vertical' && imageCount >= 2"
-      class="space-y-2.5 border-t border-border py-3"
-    >
+    <div v-if="hasVerticalSeamTrim" class="space-y-2.5">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-[11px] font-medium text-ink-secondary">
+        <span class="text-[11px] font-medium tabular-nums text-ink-secondary">
           Seam {{ activeSeamIndex + 1 }}–{{ activeSeamIndex + 2 }} trim
         </span>
         <button
           v-if="activeSeam.overlapPx > 0 || activeSeam.topTrimPx > 0 || activeSeam.bottomTrimPx > 0"
           type="button"
-          class="text-[11px] text-ink-muted hover:text-ink cursor-pointer"
+          class="inline-flex min-h-11 items-center rounded px-2 text-[11px] text-ink-muted hover:text-ink cursor-pointer md:min-h-7"
           @click="emit('resetSeam')"
         >
           Reset seam
@@ -273,92 +280,22 @@ function onPdfPageChange(next: string): void {
       >
         {{ detectingOverlap ? 'Detecting overlap…' : 'Auto-detect overlap' }}
       </SuiteButton>
-
-      <button
-        type="button"
-        :aria-expanded="showAdvancedTrim"
-        class="flex w-full items-center justify-between text-[11px] text-ink-secondary hover:text-ink cursor-pointer"
-        @click="showAdvancedTrim = !showAdvancedTrim"
-      >
-        <span>
-          Advanced (Top {{ activeSeam.topTrimPx }} · Bottom {{ activeSeam.bottomTrimPx }} px)
-        </span>
-        <span aria-hidden="true">{{ showAdvancedTrim ? '▾' : '▸' }}</span>
-      </button>
-
-      <div v-if="showAdvancedTrim" class="space-y-2.5 pt-1">
-        <SuiteSlider
-          :model-value="activeSeam.topTrimPx"
-          label="Top trim (status bar)"
-          :min="0"
-          :max="seamEdgeMax"
-          :step="1"
-          :value-label="`${activeSeam.topTrimPx} px`"
-          :disabled
-          @update:model-value="emit('updateSeam', { topTrimPx: $event })"
-        />
-        <SuiteSlider
-          :model-value="activeSeam.bottomTrimPx"
-          label="Bottom trim (footer)"
-          :min="0"
-          :max="seamEdgeMax"
-          :step="1"
-          :value-label="`${activeSeam.bottomTrimPx} px`"
-          :disabled
-          @update:model-value="emit('updateSeam', { bottomTrimPx: $event })"
-        />
-      </div>
     </div>
 
-    <!-- Spacing & Background -->
-    <div class="space-y-2.5 border-t border-border py-3">
-      <SuiteSlider
-        :model-value="gapPx"
-        label="Spacing gap"
-        :min="0"
-        :max="64"
-        :step="2"
-        :value-label="`${gapPx} px`"
-        :disabled
-        @update:model-value="emit('update:gapPx', $event)"
-      />
-
-      <button
-        type="button"
-        :aria-expanded="showMarginOptions"
-        class="flex w-full items-center justify-between text-[11px] text-ink-secondary hover:text-ink cursor-pointer"
-        @click="showMarginOptions = !showMarginOptions"
-      >
-        <span>Advanced (Margin {{ marginPx }} px · {{ background }})</span>
-        <span aria-hidden="true">{{ showMarginOptions ? '▾' : '▸' }}</span>
-      </button>
-
-      <div v-if="showMarginOptions" class="space-y-2.5 pt-1">
-        <SuiteSlider
-          :model-value="marginPx"
-          label="Outer margin"
-          :min="0"
-          :max="120"
-          :step="4"
-          :value-label="`${marginPx} px`"
-          :disabled
-          @update:model-value="emit('update:marginPx', $event)"
-        />
-
-        <div v-if="mode !== 'id-sheet'" class="space-y-1.5">
-          <span class="block text-[11px] font-medium text-ink-secondary">Background</span>
-          <SegmentedControl
-            :model-value="background"
-            :options="backgroundOptions"
-            label="Background fill"
-            @update:model-value="onBackgroundChange"
-          />
-        </div>
-      </div>
-    </div>
+    <!-- Spacing -->
+    <SuiteSlider
+      :model-value="gapPx"
+      label="Spacing gap"
+      :min="0"
+      :max="64"
+      :step="2"
+      :value-label="`${gapPx} px`"
+      :disabled
+      @update:model-value="emit('update:gapPx', $event)"
+    />
 
     <!-- Export Format -->
-    <div class="space-y-2.5 border-t border-border py-3">
+    <div class="space-y-2.5">
       <div class="space-y-1.5">
         <span class="block text-[11px] font-medium text-ink-secondary">Export format</span>
         <SegmentedControl
@@ -396,17 +333,62 @@ function onPdfPageChange(next: string): void {
       </p>
     </div>
 
-    <!-- Append more images -->
-    <div class="border-t border-border py-3">
-      <FileDropzone
-        title="Add more images"
-        accept=".jpg,.jpeg,.png,.webp,image/*"
-        multiple
-        compact
-        button-label="Add images"
+    <!-- Consolidated Advanced disclosure (edge trim, outer margin, background) -->
+    <InspectorDisclosure label="Advanced" :summary="advancedSummary">
+      <template v-if="hasVerticalSeamTrim">
+        <SuiteSlider
+          :model-value="activeSeam.topTrimPx"
+          label="Top trim (status bar)"
+          :min="0"
+          :max="seamEdgeMax"
+          :step="1"
+          :value-label="`${activeSeam.topTrimPx} px`"
+          :disabled
+          @update:model-value="emit('updateSeam', { topTrimPx: $event })"
+        />
+        <SuiteSlider
+          :model-value="activeSeam.bottomTrimPx"
+          label="Bottom trim (footer)"
+          :min="0"
+          :max="seamEdgeMax"
+          :step="1"
+          :value-label="`${activeSeam.bottomTrimPx} px`"
+          :disabled
+          @update:model-value="emit('updateSeam', { bottomTrimPx: $event })"
+        />
+      </template>
+
+      <SuiteSlider
+        :model-value="marginPx"
+        label="Outer margin"
+        :min="0"
+        :max="120"
+        :step="4"
+        :value-label="`${marginPx} px`"
         :disabled
-        @files="emit('addFiles', $event)"
+        @update:model-value="emit('update:marginPx', $event)"
       />
-    </div>
+
+      <div v-if="mode !== 'id-sheet'" class="space-y-1.5">
+        <span class="block text-[11px] font-medium text-ink-secondary">Background</span>
+        <SegmentedControl
+          :model-value="background"
+          :options="backgroundOptions"
+          label="Background fill"
+          @update:model-value="onBackgroundChange"
+        />
+      </div>
+    </InspectorDisclosure>
+
+    <!-- Append more images -->
+    <FileDropzone
+      title="Add more images"
+      accept=".jpg,.jpeg,.png,.webp,image/*"
+      multiple
+      compact
+      button-label="Add images"
+      :disabled
+      @files="emit('addFiles', $event)"
+    />
   </InspectorPanel>
 </template>
