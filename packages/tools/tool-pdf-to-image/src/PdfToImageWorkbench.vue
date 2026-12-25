@@ -304,7 +304,6 @@ const {
 
         <!-- Pinned mobile bottom bar / crisp desktop action bar -->
         <ActionExportBar
-          framed
           :share-file="exportedFile"
           clear-label="Reset"
           :disabled="processing"

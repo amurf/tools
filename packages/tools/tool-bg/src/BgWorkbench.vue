@@ -238,7 +238,6 @@ const {
         />
 
         <ActionExportBar
-          framed
           :share-file
           clear-label="Reset"
           :disabled="busy"

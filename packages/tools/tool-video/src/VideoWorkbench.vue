@@ -219,7 +219,6 @@ const {
           />
 
           <ActionExportBar
-            framed
             :download-url="exportedUrl"
             :download-name="exportedName"
             download-label="Download MP4"

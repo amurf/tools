@@ -295,7 +295,6 @@ const {
 
         <!-- Pinned Bottom Action / Export Bar -->
         <ActionExportBar
-          framed
           :copy-text="extractedText"
           copy-label="Copy text"
           :download-url
