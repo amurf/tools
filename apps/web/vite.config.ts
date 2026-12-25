@@ -98,7 +98,7 @@ export default defineConfig({
         globPatterns: [
           '{index,about}.html',
           'favicon.svg',
-          'assets/{app,IndexPage,AboutPage,DiagnosticsBanner,OfflineWarmupPanel,geist,virtual_pwa,workbox}*.{js,css,woff2}',
+          'assets/{app,IndexPage,AboutPage,DiagnosticsBanner,geist,virtual_pwa,workbox}*.{js,css,woff2}',
         ],
         globIgnores: [
           '**/tool-*.js',

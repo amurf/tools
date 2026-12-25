@@ -124,10 +124,24 @@ function findEntryChunksForTool(distDir, tool, assetSizes) {
   );
 }
 
+function collectSharedToolHelperAssets(assetsDir, assetSizes, shellEntryChunks) {
+  const helperEntries = [...assetSizes.keys()].filter(
+    (fileName) =>
+      /^(?:ToolOfflineCue|offline-ui)-.*\.m?js$/i.test(fileName) && !shellEntryChunks.has(fileName),
+  );
+  if (helperEntries.length === 0) return new Set();
+  return collectToolGraphAssets(helperEntries, assetsDir, assetSizes, shellEntryChunks);
+}
+
 function analyzeTools(distDir, tools, heavyAssetsManifest) {
   const assetsDir = path.join(distDir, 'assets');
   const assetSizes = listDistCacheableAssets(distDir);
   const shellEntryChunks = collectShellEntryChunks(distDir);
+  const sharedToolHelperAssets = collectSharedToolHelperAssets(
+    assetsDir,
+    assetSizes,
+    shellEntryChunks,
+  );
   const manifestAssetsByTool = new Map();
 
   for (const entry of heavyAssetsManifest?.assets ?? []) {
@@ -139,6 +153,10 @@ function analyzeTools(distDir, tools, heavyAssetsManifest) {
   const toolReports = tools.map((tool) => {
     const entryChunks = findEntryChunksForTool(distDir, tool, assetSizes);
     const reached = collectToolGraphAssets(entryChunks, assetsDir, assetSizes, shellEntryChunks);
+
+    for (const helperFile of sharedToolHelperAssets) {
+      reached.add(helperFile);
+    }
 
     for (const entry of manifestAssetsByTool.get(tool.id) ?? []) {
       if (assetSizes.has(entry.fileName)) {
@@ -179,6 +197,18 @@ function toSortedAssetEntries(fileNames, assetSizes) {
   return { entries, totalBytes };
 }
 
+function toToolOfflineEntry(report, assetSizes) {
+  const { entries: assets, totalBytes } = toSortedAssetEntries(report.reached, assetSizes);
+  return {
+    toolId: report.tool.id,
+    name: report.tool.name,
+    route: report.tool.route,
+    assets,
+    binaryBytes: report.binaryBytes,
+    totalBytes,
+  };
+}
+
 export function buildTwoTierOfflineManifest({ distDir, tools, heavyAssetsManifest }) {
   const { assetSizes, toolReports } = analyzeTools(distDir, tools, heavyAssetsManifest);
 
@@ -213,19 +243,11 @@ export function buildTwoTierOfflineManifest({ distDir, tools, heavyAssetsManifes
     assetSizes,
   );
 
+  const standardTools = standardReports.map((report) => toToolOfflineEntry(report, assetSizes));
+
   const heavy = heavyReports
     .toSorted((a, b) => a.tool.id.localeCompare(b.tool.id))
-    .map((report) => {
-      const { entries: assets, totalBytes } = toSortedAssetEntries(report.reached, assetSizes);
-      return {
-        toolId: report.tool.id,
-        name: report.tool.name,
-        route: report.tool.route,
-        assets,
-        binaryBytes: report.binaryBytes,
-        totalBytes,
-      };
-    });
+    .map((report) => toToolOfflineEntry(report, assetSizes));
 
   return {
     version: 2,
@@ -234,6 +256,7 @@ export function buildTwoTierOfflineManifest({ distDir, tools, heavyAssetsManifes
       routes: standardReports.map((report) => report.tool.route),
       assets: standardAssets,
       totalBytes: standardTotalBytes,
+      tools: standardTools,
     },
     heavy,
   };
@@ -325,6 +348,26 @@ export function verifyTwoTierOfflineManifest({
     errors,
   );
 
+  const standardToolsById = new Map();
+  if (!Array.isArray(manifest.standard.tools)) {
+    errors.push('offline-assets.json standard.tools must be an array.');
+  } else {
+    for (const entry of manifest.standard.tools) {
+      if (typeof entry !== 'object' || entry === null || typeof entry.toolId !== 'string') {
+        errors.push('offline-assets.json standard.tools contains malformed entry.');
+        continue;
+      }
+      standardToolsById.set(entry.toolId, entry);
+      validateAssetEntryList(
+        entry.assets,
+        entry.totalBytes,
+        `offline-assets.json standard.tools[${entry.toolId}].assets`,
+        distDir,
+        errors,
+      );
+    }
+  }
+
   const heavyByToolId = new Map();
   for (const entry of manifest.heavy) {
     if (typeof entry !== 'object' || entry === null || typeof entry.toolId !== 'string') {
@@ -391,6 +434,11 @@ export function verifyTwoTierOfflineManifest({
           `Heavy Asset Tool "${report.tool.id}" (${report.tool.route}) must not appear in offline-assets.json standard.routes.`,
         );
       }
+      if (standardToolsById.has(report.tool.id)) {
+        errors.push(
+          `Heavy Asset Tool "${report.tool.id}" must not appear in offline-assets.json standard.tools.`,
+        );
+      }
       for (const fileName of report.binaryAssets) {
         const assetUrl = `/assets/${fileName}`;
         heavyAssetUrls.add(assetUrl);
@@ -404,6 +452,16 @@ export function verifyTwoTierOfflineManifest({
       if (!standardRoutes.has(report.tool.route)) {
         errors.push(
           `Standard Tool "${report.tool.id}" (${report.tool.route}) is missing from offline-assets.json standard.routes.`,
+        );
+      }
+      const standardToolEntry = standardToolsById.get(report.tool.id);
+      if (!standardToolEntry) {
+        errors.push(
+          `Standard Tool "${report.tool.id}" (${report.tool.route}) is missing from offline-assets.json standard.tools.`,
+        );
+      } else if (standardToolEntry.binaryBytes !== report.binaryBytes) {
+        errors.push(
+          `Standard Tool "${report.tool.id}" binaryBytes mismatch: manifest=${standardToolEntry.binaryBytes}, actual=${report.binaryBytes}.`,
         );
       }
       if (heavyByToolId.has(report.tool.id)) {

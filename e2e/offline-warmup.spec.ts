@@ -339,4 +339,91 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across All Routes (#13)', ()
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
+
+  test('downloads individual tools from Home (/), Tool footer, and /about and runs them in Airplane Mode', async ({
+    context,
+    page,
+    baseURL,
+  }) => {
+    const baseOrigin = requireBaseOrigin(baseURL);
+    const record = await attachPrivacyMonitors(page, baseOrigin);
+
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      if (!reg.active) throw new Error('SW did not activate');
+    });
+    await page.reload({ waitUntil: 'networkidle' });
+
+    // 1. Download Secret Locker individually from its Home card
+    const saveLockBtn = page.getByRole('button', { name: /save secret locker offline/i });
+    await expect(saveLockBtn).toBeVisible();
+    await saveLockBtn.click();
+    await expect(page.getByLabel(/secret locker available offline/i)).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // Confirm another tool was NOT cached by downloading only Secret Locker
+    const pdfCardSaveBtn = page.getByRole('button', {
+      name: /save pdf organizer & redactor offline/i,
+    });
+    await expect(pdfCardSaveBtn).toBeVisible();
+
+    // 2. Navigate to /about and pick one individual standard tool (/invoice) without downloading all
+    await page.getByRole('link', { name: 'About' }).click();
+    await expect(page).toHaveURL(/\/about$/);
+    await page.getByRole('button', { name: /choose individual tools/i }).click();
+    const downloadInvoiceBtn = page.getByRole('button', {
+      name: /download invoice & receipt generator/i,
+    });
+    await expect(downloadInvoiceBtn).toBeVisible();
+    await downloadInvoiceBtn.click();
+    await expect(
+      page.getByRole('status', { name: /invoice & receipt generator cached offline/i }),
+    ).toBeVisible({ timeout: 20_000 });
+
+    // 3. Open /edit online and save it offline via the quiet Tool footer cue
+    await page.goto('/edit', { waitUntil: 'networkidle' });
+    const footerSaveBtn = page.getByRole('button', {
+      name: /save image editor & redactor offline/i,
+    });
+    await expect(footerSaveBtn).toBeVisible();
+    await footerSaveBtn.click();
+    await expect(page.getByLabel(/image editor & redactor available offline/i)).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // Switch to full Airplane Mode and verify all 3 individually saved tools work offline
+    await setOfflineMode(context, page, true);
+
+    // /lock works offline (never visited /lock while online!) and shows Offline ready in footer
+    await page.goto('/lock', { waitUntil: 'load' });
+    await expect(page.getByLabel('Secret text')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByLabel(/secret locker available offline/i)).toBeVisible();
+    await page.getByLabel('Secret text').fill('Single-tool offline secret');
+    await page.getByLabel('Passphrase', { exact: true }).fill('solo-pass');
+    await page.getByRole('button', { name: 'Lock secret' }).click();
+    await expect(page.getByLabel('Encrypted secret output')).toContainText('/lock#', {
+      timeout: 15_000,
+    });
+
+    // /invoice works offline (downloaded via /about individual picker)
+    await page.goto('/invoice', { waitUntil: 'load' });
+    await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByLabel(/invoice & receipt generator available offline/i)).toBeVisible();
+
+    // /edit works offline after hard reload (saved via Tool footer)
+    await page.goto('/edit', { waitUntil: 'load' });
+    await expect(page.getByLabel('Choose image', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByLabel(/image editor & redactor available offline/i)).toBeVisible();
+
+    // Home page offline still shows Offline ready badges for saved tools without console errors
+    await page.goto('/', { waitUntil: 'load' });
+    await expect(page.getByLabel(/secret locker available offline/i)).toBeVisible();
+    await expect(page.getByLabel(/invoice & receipt generator available offline/i)).toBeVisible();
+    await expect(page.getByLabel(/image editor & redactor available offline/i)).toBeVisible();
+
+    await setOfflineMode(context, page, false);
+    await assertZeroStorageAndNoInlineScripts(page, record);
+  });
 });

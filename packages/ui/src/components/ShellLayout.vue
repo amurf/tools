@@ -25,6 +25,8 @@ const emit = defineEmits<{
       <slot />
     </main>
 
-    <QuietFooter :is-about-page />
+    <QuietFooter :is-about-page>
+      <slot name="footer-action" />
+    </QuietFooter>
   </div>
 </template>
