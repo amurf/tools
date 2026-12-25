@@ -47,7 +47,7 @@ async function makeSyntheticJpeg(
 }
 
 test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
-  test('loads 2 images, switches between Vertical Stitch and ID Card Sheet, exports EXIF-free PNG & metadata-free PDF, and Wipes cleanly', async ({
+  test('loads 2 images, switches between Vertical Stitch and ID Card Sheet, exports EXIF-free PNG & metadata-free PDF, and resets cleanly', async ({
     page,
     baseURL,
   }) => {
@@ -124,8 +124,8 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
-    // Wipe clears state and returns cleanly to Stage 1
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // Reset clears state and returns cleanly to Stage 1
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Choose images', { exact: true })).toBeVisible();
     await expect(page.getByRole('img', { name: /stitched preview canvas/i })).toHaveCount(0);
 
@@ -194,8 +194,8 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
     const pdfBytes = await readDownloadBuffer(pdfDownload);
     expect(pdfBytes.toString('latin1').startsWith('%PDF-')).toBe(true);
 
-    // Wipe cleanly offline
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // Reset cleanly offline
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Choose images', { exact: true })).toBeVisible();
 
     await setOfflineMode(context, page, false);

@@ -375,7 +375,7 @@ defineExpose({ cancelActiveDrag });
 <template>
   <div class="flex flex-1 flex-col rounded-lg border border-border bg-surface">
     <div class="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-      <span class="text-xs font-medium text-ink">
+      <span class="text-xs font-medium tabular-nums text-ink">
         Page {{ pageNumber }} · Drag corners to match paper edges
       </span>
       <span v-if="invalidHint" role="status" class="text-[11px] text-warning">

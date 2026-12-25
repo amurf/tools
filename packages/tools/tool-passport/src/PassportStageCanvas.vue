@@ -284,7 +284,7 @@ defineExpose({ releaseCanvas: releaseCanvasEl });
             ? `Passport photo framing canvas (${dims.widthPx} by ${dims.heightPx} pixels at 300 DPI). Drag to reposition or scroll to zoom.`
             : `Print sheet preview showing ${sheetLayout.count} photos tiled on ${sheetLayout.sheet.label} at 300 DPI.`
         "
-        class="max-h-[60dvh] max-w-full rounded border border-border-strong bg-white shadow-sm touch-none"
+        class="max-h-[60dvh] max-w-full rounded border border-border-strong bg-paper shadow-sm touch-none"
         :class="mode === 'single' ? 'cursor-grab active:cursor-grabbing' : ''"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
@@ -318,7 +318,7 @@ defineExpose({ releaseCanvas: releaseCanvasEl });
         <button
           v-if="mode === 'single' && hasLightingAdjustments(lighting)"
           type="button"
-          class="inline-flex min-h-9 items-center rounded border border-border bg-surface px-2.5 text-[11px] font-medium text-ink-secondary hover:border-border-strong hover:text-ink cursor-pointer md:min-h-6"
+          class="inline-flex min-h-11 items-center rounded border border-border bg-surface px-2.5 text-[11px] font-medium text-ink-secondary hover:border-border-strong hover:text-ink cursor-pointer md:min-h-7"
           @pointerdown="emit('update:comparingOriginal', true)"
           @pointerup="emit('update:comparingOriginal', false)"
           @pointerleave="emit('update:comparingOriginal', false)"
@@ -332,7 +332,7 @@ defineExpose({ releaseCanvas: releaseCanvasEl });
     <p
       v-if="isLowResolution"
       role="status"
-      class="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"
+      class="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs tabular-nums text-warning"
     >
       Photo may print softly ({{ effectiveDpi }} DPI) — move closer or use a higher-res image.
     </p>
