@@ -216,4 +216,84 @@ describe('LockWorkbench', () => {
     expect(statusEl?.querySelector('.bg-warning')).toBeTruthy();
     expect(statusEl?.querySelector('.bg-success')).toBeNull();
   });
+
+  it('aborts cleanly without spawning a stale worker when cancelled before KDF starts, allowing immediate retry', async () => {
+    let workerSpawnCount = 0;
+    class CountingArgon2Worker extends FakeArgon2Worker {
+      constructor() {
+        super();
+        workerSpawnCount += 1;
+      }
+    }
+    Object.defineProperty(globalThis, 'Worker', {
+      configurable: true,
+      value: CountingArgon2Worker,
+    });
+
+    // Gate CompressionStream for the first text-lock attempt so Cancel deterministically fires pre-worker
+    const OrigCompressionStream = globalThis.CompressionStream;
+    let releaseFirstCompression!: () => void;
+    let compressionCalls = 0;
+    class GatedCompressionStream {
+      readonly readable: ReadableStream<Uint8Array<ArrayBuffer>>;
+      readonly writable: WritableStream<BufferSource>;
+      constructor(format: CompressionFormat) {
+        const inner = new OrigCompressionStream(format);
+        compressionCalls += 1;
+        if (compressionCalls === 1) {
+          const gate = new Promise<void>((resolve) => {
+            releaseFirstCompression = resolve;
+          });
+          const delay = new TransformStream<BufferSource, BufferSource>({
+            async transform(chunk, controller) {
+              await gate;
+              controller.enqueue(chunk);
+            },
+          });
+          this.writable = delay.writable;
+          this.readable = delay.readable.pipeThrough(inner);
+        } else {
+          this.writable = inner.writable;
+          this.readable = inner.readable;
+        }
+      }
+    }
+    const origCompressionDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      'CompressionStream',
+    );
+    Object.defineProperty(globalThis, 'CompressionStream', {
+      configurable: true,
+      value: GatedCompressionStream,
+    });
+
+    try {
+      const user = userEvent.setup();
+      render(LockWorkbench);
+
+      await user.type(screen.getByLabelText('Secret text'), 'pre-worker-cancel');
+      await user.type(screen.getByLabelText('Passphrase'), 'passphrase-race');
+
+      // Start first lock (stalled in compressPayload before kdfRunner.deriveKey)
+      await user.click(screen.getByRole('button', { name: 'Lock secret' }));
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+      await screen.findByText('Operation cancelled.');
+
+      // Release the stale compression stream — it must NOT spawn a worker or corrupt state
+      autoResolveKdf = false;
+      releaseFirstCompression();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(workerSpawnCount).toBe(0);
+
+      // Immediate retry must succeed cleanly with zero KDF_UNAVAILABLE error
+      autoResolveKdf = true;
+      await user.click(screen.getByRole('button', { name: 'Lock secret' }));
+      const output = await screen.findByLabelText('Encrypted secret output');
+      expect(output.textContent.trim()).toContain('/lock#');
+      expect(workerSpawnCount).toBe(1);
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      restoreProp(globalThis, 'CompressionStream', origCompressionDescriptor);
+    }
+  });
 });

@@ -482,7 +482,7 @@ useKeyboardShortcuts(() => [
 
     <FileDropzone
       title="Drop images to optimize or convert"
-      formats="JPEG · PNG · WebP · Paste ⌘/Ctrl+V"
+      formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
       accept=".jpg,.jpeg,.png,.webp,image/*"
       multiple
       enable-paste
@@ -539,27 +539,30 @@ useKeyboardShortcuts(() => [
       About while online.
     </div>
 
+    <DiagnosticsBanner
+      v-if="showDiagnostics"
+      variant="error"
+      :description="errorMessage || 'Image compression failed.'"
+      :input="{
+        toolId: 'compress',
+        errorCode: errorCode || 'COMPRESS_FAILED',
+        message: errorMessage || 'Image compression failed.',
+        fileMime: activeItem?.file.type,
+        fileSizeBytes: activeItem?.file.size,
+      }"
+      @dismiss="
+        showDiagnostics = false;
+        errorMessage = '';
+      "
+    />
+
     <div
-      v-if="errorMessage"
+      v-else-if="errorMessage"
       role="alert"
       class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
     >
       <p class="font-medium text-danger">{{ errorMessage }}</p>
       <SuiteButton variant="outline" compact @click="compressAllItems"> Retry </SuiteButton>
-    </div>
-
-    <div v-if="showDiagnostics">
-      <DiagnosticsBanner
-        variant="error"
-        :input="{
-          toolId: 'compress',
-          errorCode: errorCode || 'COMPRESS_FAILED',
-          message: errorMessage || 'Image compression failed.',
-          fileMime: activeItem?.file.type,
-          fileSizeBytes: activeItem?.file.size,
-        }"
-        @dismiss="showDiagnostics = false"
-      />
     </div>
 
     <div class="flex flex-1 flex-col gap-4 md:flex-row">

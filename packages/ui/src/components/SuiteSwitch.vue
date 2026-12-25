@@ -38,7 +38,7 @@ function toggle(): void {
         role="switch"
         :aria-checked="modelValue"
         :disabled
-        class="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed md:min-h-7"
+        class="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed md:min-h-8"
         :class="
           modelValue
             ? 'border-border-strong bg-surface-subtle text-ink'

@@ -14,9 +14,3 @@
 @source "../../../../packages/ui/src/components/StatusPill.vue";
 @source "../../../../packages/ui/src/components/ToolLazyLoader.vue";
 @import '@suite/ui/styles/tokens.css';
-
-@media (min-width: 48rem) {
-  .suite-btn-primary {
-    min-height: 2rem;
-  }
-}

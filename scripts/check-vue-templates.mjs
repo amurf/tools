@@ -218,7 +218,7 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
   }
 
   const isSecretLockerFile = normalizedLabel.startsWith('packages/tools/tool-secret-locker/');
-  const isInspectorComponent = /(?:Inspector|Signature.*Panel)\.vue$/i.test(
+  const isInspectorComponent = /(?:Inspector[^/]*|Signature.*Panel)\.vue$/i.test(
     path.posix.basename(normalizedLabel),
   );
   const tags = scanTemplateTags(template);

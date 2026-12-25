@@ -295,15 +295,15 @@ describe('OfflineWarmupPanel', () => {
       }),
     );
 
-    const view = render(OfflineWarmupPanel);
+    render(OfflineWarmupPanel);
 
     const cancelBtn = await screen.findByRole('button', { name: /cancel/i });
     expect(cancelBtn.className).toContain('min-h-11');
     expect(cancelBtn.className).toContain('md:min-h-7');
     expect(cancelBtn.className).not.toContain('suite-touch-target');
     // Batch progress count renders with tabular-nums
-    const countEl = view.container.querySelector('.tabular-nums');
-    expect(countEl?.textContent).toMatch(/\d+\/(?:\d+|…)/);
+    const countEl = screen.getByText(/\d+\/(?:\d+|…)/);
+    expect(countEl.className).toContain('tabular-nums');
     await user.click(cancelBtn);
 
     await waitFor(() => {

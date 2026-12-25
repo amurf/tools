@@ -123,16 +123,9 @@ const {
       @cancel="cancelActiveOperation"
     />
 
-    <p
-      v-if="errorMessage"
-      role="alert"
-      class="w-full rounded-lg border border-danger/30 bg-danger/5 px-3.5 py-2.5 text-xs text-danger"
-    >
-      {{ errorMessage }}
-    </p>
-
     <DiagnosticsBanner
       v-if="showDiagnostics && errorMessage"
+      :description="errorMessage"
       :input="{
         toolId: 'fill',
         errorCode,
@@ -142,8 +135,19 @@ const {
       }"
       variant="error"
       class="w-full"
-      @dismiss="showDiagnostics = false"
+      @dismiss="
+        showDiagnostics = false;
+        errorMessage = '';
+      "
     />
+
+    <p
+      v-else-if="errorMessage"
+      role="alert"
+      class="w-full rounded-lg border border-danger/30 bg-danger/5 px-3.5 py-2.5 text-xs text-danger"
+    >
+      {{ errorMessage }}
+    </p>
   </section>
 
   <!-- Stage 2: Active Form Filler & Annotator Workbench -->
@@ -218,16 +222,9 @@ const {
       }}
     </p>
 
-    <p
-      v-if="errorMessage"
-      role="alert"
-      class="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-danger"
-    >
-      {{ errorMessage }}
-    </p>
-
     <DiagnosticsBanner
       v-if="showDiagnostics && errorMessage"
+      :description="errorMessage"
       :input="{
         toolId: 'fill',
         errorCode,
@@ -236,8 +233,19 @@ const {
         fileSizeBytes: pdfByteSize || undefined,
       }"
       variant="error"
-      @dismiss="showDiagnostics = false"
+      @dismiss="
+        showDiagnostics = false;
+        errorMessage = '';
+      "
     />
+
+    <p
+      v-else-if="errorMessage"
+      role="alert"
+      class="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-danger"
+    >
+      {{ errorMessage }}
+    </p>
 
     <!-- Main Workbench Grid: Stage + Collapsible Inspector -->
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">

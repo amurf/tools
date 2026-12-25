@@ -250,19 +250,20 @@ export function useInvoiceWorkbench() {
 
   async function handleLogoUpload(file: File): Promise<void> {
     errorMessage.value = '';
-    guardrailAccepted.value = false;
-    logoRawBytes.value = file.size;
     try {
       const processed = await processLogoImage(file);
       clearLogo();
       logoRawBytes.value = file.size;
+      guardrailAccepted.value = false;
       logoAsset.value = processed;
       const blob = new Blob([toExactArrayBuffer(processed.bytes)], { type: processed.mime });
       logoUrl.value = session.urls.create(blob);
       session.markDirty();
       showToast('Logo cleaned (EXIF stripped)', 'success');
     } catch {
-      logoRawBytes.value = 0;
+      if (!logoAsset.value) {
+        logoRawBytes.value = 0;
+      }
       errorCode.value = 'LOGO_DECODE_FAILED';
       errorMessage.value = 'Could not process logo image. Use PNG or JPEG.';
     }

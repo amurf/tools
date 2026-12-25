@@ -92,6 +92,34 @@ const showDiagnostics = ref(false);
 const showShortcuts = ref(false);
 const toastMessage = ref('');
 const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
+let workSeq = 0;
+
+async function runCancellableWork(
+  label: string,
+  fallbackCode: string,
+  work: (deriveKey: typeof kdfRunner.deriveKey, isStale: () => boolean) => Promise<void>,
+  onError?: () => void,
+): Promise<void> {
+  const mySeq = ++workSeq;
+  const isStale = (): boolean => mySeq !== workSeq;
+  const guardedDeriveKey: typeof kdfRunner.deriveKey = async (pass, salt, params) => {
+    if (isStale()) throw new SecretLockerError('CANCELLED', 'Operation cancelled.');
+    const key = await kdfRunner.deriveKey(pass, salt, params);
+    if (isStale()) throw new SecretLockerError('CANCELLED', 'Operation cancelled.');
+    return key;
+  };
+  busy.value = true;
+  statusLabel.value = label;
+  try {
+    await work(guardedDeriveKey, isStale);
+  } catch (error: unknown) {
+    if (isStale()) return;
+    onError?.();
+    handleLockerError(error, fallbackCode);
+  } finally {
+    if (!isStale()) busy.value = false;
+  }
+}
 
 const unlockPassphraseRef = ref<InstanceType<typeof SuiteInput> | null>(null);
 const fileUnlockPassphraseRef = ref<InstanceType<typeof SuiteInput> | null>(null);
@@ -139,23 +167,21 @@ const activeCopyableText = computed(() => {
 });
 
 function setMode(next: string): void {
-  if (next === 'lock' || next === 'unlock') {
-    mode.value = next;
-    if (next === 'lock') {
-      isFragmentAutoUnlock.value = false;
-      isFileAutoUnlock.value = false;
-    }
-    errorMessage.value = '';
-    showRetryKdf.value = false;
+  if (next !== 'lock' && next !== 'unlock') return;
+  mode.value = next;
+  if (next === 'lock') {
+    isFragmentAutoUnlock.value = false;
+    isFileAutoUnlock.value = false;
   }
+  errorMessage.value = '';
+  showRetryKdf.value = false;
 }
 
 function setTargetKind(next: string): void {
-  if (next === 'text' || next === 'file') {
-    targetKind.value = next;
-    errorMessage.value = '';
-    showRetryKdf.value = false;
-  }
+  if (next !== 'text' && next !== 'file') return;
+  targetKind.value = next;
+  errorMessage.value = '';
+  showRetryKdf.value = false;
 }
 
 function handleGeneratePassphrase(): void {
@@ -209,7 +235,6 @@ function handleFilePicked(files: File[]): void {
 
 async function handleLockText(): Promise<void> {
   clearStatus();
-
   if (!plaintext.value.trim()) {
     errorMessage.value = 'Enter the secret text you want to lock.';
     return;
@@ -218,29 +243,25 @@ async function handleLockText(): Promise<void> {
     errorMessage.value = 'Enter or generate a passphrase first.';
     return;
   }
-
-  busy.value = true;
-  statusLabel.value = 'Deriving Argon2id key & encrypting text…';
-  try {
-    const result = await encryptTextSecret(plaintext.value, passphrase.value, kdfRunner.deriveKey);
-    lockedOutputKind.value = result.mode;
-    if (result.mode === 'armored') {
-      lockedOutput.value = result.armoredBlock;
-    } else {
+  await runCancellableWork(
+    'Deriving Argon2id key & encrypting text…',
+    'CRYPTO_LOCK_FAILED',
+    async (deriveKey, isStale) => {
+      const result = await encryptTextSecret(plaintext.value, passphrase.value, deriveKey);
+      if (isStale()) return;
+      lockedOutputKind.value = result.mode;
       const origin = typeof window !== 'undefined' ? window.location.origin : 'https://suite.tld';
-      lockedOutput.value = `${origin}${tool.route}#${result.base64url}`;
-    }
-    session.markDirty();
-  } catch (error: unknown) {
-    handleLockerError(error, 'CRYPTO_LOCK_FAILED');
-  } finally {
-    busy.value = false;
-  }
+      lockedOutput.value =
+        result.mode === 'armored'
+          ? result.armoredBlock
+          : `${origin}${tool.route}#${result.base64url}`;
+      session.markDirty();
+    },
+  );
 }
 
 async function handleUnlockText(): Promise<void> {
   clearStatus();
-
   if (!unlockInput.value.trim()) {
     errorMessage.value = 'Paste a #fragment link or armored secret block.';
     return;
@@ -249,118 +270,108 @@ async function handleUnlockText(): Promise<void> {
     errorMessage.value = 'Enter the passphrase to unlock.';
     return;
   }
+  await runCancellableWork(
+    'Deriving Argon2id key & unlocking text…',
+    'CRYPTO_UNLOCK_FAILED',
+    async (deriveKey, isStale) => {
+      const result = await decryptTextSecret(unlockInput.value, unlockPassphrase.value, deriveKey);
+      if (!isStale()) decryptedText.value = result;
+    },
+    () => {
+      decryptedText.value = '';
+    },
+  );
+}
 
-  busy.value = true;
-  statusLabel.value = 'Deriving Argon2id key & unlocking text…';
-  try {
-    decryptedText.value = await decryptTextSecret(
-      unlockInput.value,
-      unlockPassphrase.value,
-      kdfRunner.deriveKey,
-    );
-  } catch (error: unknown) {
-    decryptedText.value = '';
-    handleLockerError(error, 'CRYPTO_UNLOCK_FAILED');
-  } finally {
-    busy.value = false;
+function publishFileDownload(
+  bytes: Uint8Array,
+  filename: string,
+  kind: 'encrypted' | 'decrypted',
+  shareMime = 'application/octet-stream',
+): void {
+  const exact = toExactArrayBuffer(bytes);
+  const url = session.urls.create(new Blob([exact], { type: 'application/octet-stream' }));
+  const file = new File([new Blob([exact], { type: shareMime })], filename, { type: shareMime });
+  if (kind === 'encrypted') {
+    encryptedFileUrl.value = url;
+    encryptedFileName.value = filename;
+    encryptedShareFile.value = file;
+  } else {
+    decryptedFileUrl.value = url;
+    decryptedFileName.value = filename;
+    decryptedShareFile.value = file;
   }
+  triggerBrowserDownload(url, filename);
+  showToast(`Downloaded ${filename}.`, 'success');
+}
+
+function validateFileWork(emptyFileMsg: string, pass: string, emptyPassMsg: string): File | null {
+  clearStatus();
+  const file = selectedFile.value;
+  if (!file) errorMessage.value = emptyFileMsg;
+  else if (fileBlockedByGuardrail.value)
+    errorMessage.value = 'Acknowledge the large file warning above to continue.';
+  else if (!pass) errorMessage.value = emptyPassMsg;
+  else return file;
+  return null;
 }
 
 async function handleLockFile(): Promise<void> {
-  clearStatus();
-
-  const file = selectedFile.value;
-  if (!file) {
-    errorMessage.value = 'Choose or drop a local file to encrypt.';
-    return;
-  }
-  if (fileBlockedByGuardrail.value) {
-    errorMessage.value = 'Acknowledge the large file warning above to continue.';
-    return;
-  }
-  if (!passphrase.value) {
-    errorMessage.value = 'Enter or generate a passphrase first.';
-    return;
-  }
+  const file = validateFileWork(
+    'Choose or drop a local file to encrypt.',
+    passphrase.value,
+    'Enter or generate a passphrase first.',
+  );
+  if (!file) return;
 
   resetFileExports();
-  busy.value = true;
-  statusLabel.value = 'Deriving Argon2id key & encrypting file…';
-  try {
-    const rawBytes = new Uint8Array(await file.arrayBuffer());
-    const result = await encryptFileSecret(
-      {
-        name: file.name,
-        mime: file.type || 'application/octet-stream',
-        bytes: rawBytes,
-      },
-      passphrase.value,
-      kdfRunner.deriveKey,
-    );
-    const blob = new Blob([toExactArrayBuffer(result.bytes)], {
-      type: 'application/octet-stream',
-    });
-    const url = session.urls.create(blob);
-    encryptedFileUrl.value = url;
-    encryptedFileName.value = result.outputFilename;
-    encryptedShareFile.value = new File([blob], result.outputFilename, {
-      type: 'application/octet-stream',
-    });
-    triggerBrowserDownload(url, result.outputFilename);
-    session.markClean();
-    showToast(`Downloaded ${result.outputFilename}.`, 'success');
-  } catch (error: unknown) {
-    handleLockerError(error, 'CRYPTO_FILE_LOCK_FAILED');
-  } finally {
-    busy.value = false;
-  }
+  await runCancellableWork(
+    'Deriving Argon2id key & encrypting file…',
+    'CRYPTO_FILE_LOCK_FAILED',
+    async (deriveKey, isStale) => {
+      const rawBytes = new Uint8Array(await file.arrayBuffer());
+      if (isStale()) return;
+      const result = await encryptFileSecret(
+        { name: file.name, mime: file.type || 'application/octet-stream', bytes: rawBytes },
+        passphrase.value,
+        deriveKey,
+      );
+      if (isStale()) return;
+      session.markClean();
+      publishFileDownload(result.bytes, result.outputFilename, 'encrypted');
+    },
+  );
 }
 
 async function handleUnlockFile(): Promise<void> {
-  clearStatus();
-
-  const file = selectedFile.value;
-  if (!file) {
-    errorMessage.value = 'Choose or drop an encrypted .enc file.';
-    return;
-  }
-  if (fileBlockedByGuardrail.value) {
-    errorMessage.value = 'Acknowledge the large file warning above to continue.';
-    return;
-  }
-  if (!unlockPassphrase.value) {
-    errorMessage.value = 'Enter the passphrase to unlock.';
-    return;
-  }
+  const file = validateFileWork(
+    'Choose or drop an encrypted .enc file.',
+    unlockPassphrase.value,
+    'Enter the passphrase to unlock.',
+  );
+  if (!file) return;
 
   resetFileExports();
-  busy.value = true;
-  statusLabel.value = 'Deriving Argon2id key & unlocking file…';
-  try {
-    const rawBytes = new Uint8Array(await file.arrayBuffer());
-    const restored = await decryptFileSecret(rawBytes, unlockPassphrase.value, kdfRunner.deriveKey);
-    const downloadBlob = new Blob([toExactArrayBuffer(restored.bytes)], {
-      type: 'application/octet-stream',
-    });
-    const shareBlob = new Blob([toExactArrayBuffer(restored.bytes)], {
-      type: restored.mime || 'application/octet-stream',
-    });
-    const url = session.urls.create(downloadBlob);
-    decryptedFileUrl.value = url;
-    decryptedFileName.value = restored.filename;
-    decryptedShareFile.value = new File([shareBlob], restored.filename, {
-      type: restored.mime || 'application/octet-stream',
-    });
-    triggerBrowserDownload(url, restored.filename);
-    showToast(`Downloaded ${restored.filename}.`, 'success');
-  } catch (error: unknown) {
-    handleLockerError(error, 'CRYPTO_FILE_UNLOCK_FAILED');
-  } finally {
-    busy.value = false;
-  }
+  await runCancellableWork(
+    'Deriving Argon2id key & unlocking file…',
+    'CRYPTO_FILE_UNLOCK_FAILED',
+    async (deriveKey, isStale) => {
+      const rawBytes = new Uint8Array(await file.arrayBuffer());
+      if (isStale()) return;
+      const restored = await decryptFileSecret(rawBytes, unlockPassphrase.value, deriveKey);
+      if (isStale()) return;
+      publishFileDownload(
+        restored.bytes,
+        restored.filename,
+        'decrypted',
+        restored.mime || 'application/octet-stream',
+      );
+    },
+  );
 }
 
 function handleCancelWork(): void {
+  workSeq += 1;
   kdfRunner.cancel();
   busy.value = false;
   showToast('Operation cancelled.', 'default');
@@ -395,6 +406,7 @@ function handleUnlockInputChange(next: string): void {
 }
 
 function handleClearWipe(): void {
+  workSeq += 1;
   busy.value = false;
   plaintext.value = '';
   passphrase.value = '';
@@ -658,7 +670,6 @@ onMounted(() => {
               :framed="false"
               :copy-text="lockedOutput"
               :copy-label="lockedOutputKind === 'armored' ? 'Copy armored block' : 'Copy link'"
-              clear-label="Clear / Wipe"
               :show-clear="false"
               @copied="
                 session.markClean();
@@ -736,7 +747,6 @@ onMounted(() => {
               :framed="false"
               :copy-text="decryptedText"
               copy-label="Copy secret"
-              clear-label="Clear / Wipe"
               :show-clear="false"
               @copied="showToast('Decrypted secret copied.', 'success')"
               @copy-error="handleCopyError"
@@ -828,7 +838,6 @@ onMounted(() => {
               :download-label="mode === 'lock' ? 'Download .enc' : 'Download file'"
               download-variant="outline"
               :share-file="mode === 'lock' ? encryptedShareFile : decryptedShareFile"
-              clear-label="Clear / Wipe"
               :show-clear="false"
             />
             <SuiteButton
@@ -844,20 +853,10 @@ onMounted(() => {
         </form>
 
         <!-- Error / Offline KDF Retry Banner -->
-        <div
-          v-if="errorMessage"
-          role="alert"
-          class="mt-4 rounded-md border border-danger bg-surface-subtle p-3 text-xs text-ink"
-        >
-          <p class="font-medium text-danger">{{ errorMessage }}</p>
-          <div v-if="showRetryKdf" class="mt-2">
-            <SuiteButton variant="outline" compact @click="handleRetry"> Retry </SuiteButton>
-          </div>
-        </div>
-
         <div v-if="showDiagnostics" class="mt-4">
           <DiagnosticsBanner
             variant="error"
+            :description="errorMessage || 'Secret Locker operation failed.'"
             :input="{
               toolId: 'lock',
               errorCode: errorCode || 'CRYPTO_FAILED',
@@ -865,8 +864,18 @@ onMounted(() => {
               fileMime: selectedFile?.type,
               fileSizeBytes: selectedFile?.size,
             }"
-            @dismiss="showDiagnostics = false"
+            @dismiss="clearStatus"
           />
+        </div>
+        <div
+          v-else-if="errorMessage"
+          role="alert"
+          class="mt-4 rounded-md border border-danger bg-surface-subtle p-3 text-xs text-ink"
+        >
+          <p class="font-medium text-danger">{{ errorMessage }}</p>
+          <div v-if="showRetryKdf" class="mt-2">
+            <SuiteButton variant="outline" compact @click="handleRetry"> Retry </SuiteButton>
+          </div>
         </div>
       </div>
     </div>

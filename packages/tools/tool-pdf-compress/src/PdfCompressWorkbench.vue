@@ -188,19 +188,9 @@ const {
     </div>
 
     <!-- Inline Error + Scrubbed Diagnostics Trigger -->
-    <div
-      v-else-if="errorMessage"
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/30 bg-surface px-3 py-2.5 text-xs text-danger"
-    >
-      <span>{{ errorMessage }}</span>
-      <SuiteButton variant="ghost" compact @click="showDiagnostics = !showDiagnostics">
-        Diagnostics
-      </SuiteButton>
-    </div>
-
     <DiagnosticsBanner
-      v-if="showDiagnostics"
+      v-else-if="showDiagnostics"
+      :description="errorMessage || 'Local PDF compression failed to complete.'"
       :input="{
         toolId: 'pdf-compress',
         errorCode: errorCode || undefined,
@@ -209,8 +199,22 @@ const {
         fileSizeBytes: totalOriginalBytes,
       }"
       variant="error"
-      @dismiss="showDiagnostics = false"
+      @dismiss="
+        showDiagnostics = false;
+        errorMessage = '';
+      "
     />
+
+    <div
+      v-else-if="errorMessage"
+      role="alert"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/30 bg-surface px-3 py-2.5 text-xs text-danger"
+    >
+      <span>{{ errorMessage }}</span>
+      <SuiteButton variant="ghost" compact @click="showDiagnostics = true">
+        Diagnostics
+      </SuiteButton>
+    </div>
 
     <!-- Main Stage + Collapsible Inspector -->
     <div class="flex flex-1 flex-col gap-4 md:flex-row md:items-start">
