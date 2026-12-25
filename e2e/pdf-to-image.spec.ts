@@ -50,7 +50,10 @@ test.describe('Offline PDF to Image Converter (/pdf-to-image)', () => {
     });
     await page.getByRole('radio', { name: 'Pages' }).click();
 
-    // Select only page 2 via range input and export single PNG
+    // Expand Advanced disclosure, select only page 2 via range input, and export single PNG
+    const advancedBtn = page.getByRole('button', { name: /advanced/i });
+    await expect(advancedBtn).toHaveAttribute('aria-expanded', 'false');
+    await advancedBtn.click();
     const rangeInput = page.getByLabel('Page range', { exact: true });
     await rangeInput.fill('2');
     await page.getByRole('button', { name: 'Apply', exact: true }).click();
@@ -59,6 +62,7 @@ test.describe('Offline PDF to Image Converter (/pdf-to-image)', () => {
       page.waitForEvent('download'),
       page.getByRole('button', { name: /export png/i }).click(),
     ]);
+    await expect(page.getByRole('link', { name: /download last export/i })).toHaveCount(0);
     expect(pngDownload.suggestedFilename()).toBe('statement-page-02.png');
     const pngBytes = await readDownloadBuffer(pngDownload);
     expect(pngBytes.subarray(0, 8)).toEqual(
@@ -97,8 +101,8 @@ test.describe('Offline PDF to Image Converter (/pdf-to-image)', () => {
     expect(zipText).toContain('statement-page-02.png');
     expect(zipText).toContain('statement-page-03.png');
 
-    // 1-click Wipe returns cleanly to Stage 1
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // 1-click Reset returns cleanly to Stage 1
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Choose PDF', { exact: true })).toBeVisible();
 
     await assertZeroStorageAndNoInlineScripts(page, record);
@@ -134,7 +138,7 @@ test.describe('Offline PDF to Image Converter (/pdf-to-image)', () => {
       page.getByRole('button', { name: /export zip \(2 pages\)/i }).click(),
     ]);
     expect(warmupZip.suggestedFilename()).toBe('warmup-pages.zip');
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    await page.getByRole('button', { name: 'Reset' }).click();
 
     // Switch to Airplane Mode (offline)
     await setOfflineMode(context, page, true);
