@@ -178,8 +178,8 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
     expect(downloadedMd).toContain('# Product Spec');
     expect(downloadedMd).toContain('| Metric | Budget |');
 
-    // 1-click Wipe returns cleanly to Stage 1 dropzone
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    // 1-click Reset returns cleanly to Stage 1 dropzone
+    await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Choose PDF', { exact: true })).toBeVisible();
     await expect(mdEditor).toHaveCount(0);
 
@@ -193,6 +193,7 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
       timeout: 20_000,
     });
     await expect(page.getByText(/ocr/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /choose another pdf/i })).toHaveCount(0);
 
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
@@ -239,7 +240,7 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
       /# Product Spec/,
       { timeout: 20_000 },
     );
-    await page.getByRole('button', { name: 'Wipe' }).click();
+    await page.getByRole('button', { name: 'Reset' }).click();
 
     // Switch to Airplane Mode (offline) and reload the route from Cache Storage
     await setOfflineMode(context, page, true);
