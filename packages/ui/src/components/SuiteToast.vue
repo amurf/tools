@@ -47,9 +47,10 @@ onBeforeUnmount(clearTimer);
     aria-live="polite"
     class="fixed inset-x-4 bottom-5 z-50 mx-auto flex w-fit max-w-md items-center gap-2.5 rounded-lg border bg-surface px-3.5 py-2 text-xs font-medium text-ink shadow-sm md:left-auto md:right-5 md:mx-0"
     :class="{
-      'border-border-strong': tone === 'default' || tone === 'success',
-      'border-warning/60': tone === 'warning',
-      'border-danger/60': tone === 'danger',
+      'suite-toast-default border-border-strong': tone === 'default',
+      'suite-toast-success border-border-strong': tone === 'success',
+      'suite-toast-warning border-warning/60': tone === 'warning',
+      'suite-toast-danger border-danger/60': tone === 'danger',
     }"
   >
     <span

@@ -19,6 +19,7 @@ const routesFilePath = path.join(repoRoot, 'apps', 'web', 'src', 'routes.ts');
 
 const MAX_FONT_BYTES = 35 * 1024; // 35 KB
 const MAX_SHELL_CODE_GZ_BYTES = 45 * 1024; // 45 KB gz (all startup JS + CSS)
+const LOW_SHELL_HEADROOM_GZ_BYTES = 512; // warn when < 0.50 KB gz headroom remains
 const MAX_SHELL_TOTAL_GZ_BYTES = 80 * 1024; // 80 KB gz (font + all startup JS + CSS)
 const MAX_TOOL_CHUNK_GZ_BYTES = 200 * 1024; // 200 KB gz per Tool lazy JS graph
 const MAX_PRECACHE_GZ_BYTES = 150 * 1024; // <= 150 KB gz lean Shell precache
@@ -312,8 +313,13 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
     }
 
     const shellTotalBytes = fontRawBytes + shellCodeGzBytes;
+    const shellHeadroomBytes = MAX_SHELL_CODE_GZ_BYTES - shellCodeGzBytes;
+    const headroomNote =
+      shellHeadroomBytes >= 0 && shellHeadroomBytes < LOW_SHELL_HEADROOM_GZ_BYTES
+        ? ` [WARN: only ${shellHeadroomBytes} B gz headroom]`
+        : '';
     console.log(
-      `  ${page}: font=${formatKB(fontRawBytes)} (<= ${formatKB(MAX_FONT_BYTES)}), JS+CSS=${formatKB(shellCodeGzBytes)} gz (<= ${formatKB(MAX_SHELL_CODE_GZ_BYTES)}), total=${formatKB(shellTotalBytes)} (<= ${formatKB(MAX_SHELL_TOTAL_GZ_BYTES)})`,
+      `  ${page}: font=${formatKB(fontRawBytes)} (<= ${formatKB(MAX_FONT_BYTES)}), JS+CSS=${formatKB(shellCodeGzBytes)} gz (<= ${formatKB(MAX_SHELL_CODE_GZ_BYTES)}), total=${formatKB(shellTotalBytes)} (<= ${formatKB(MAX_SHELL_TOTAL_GZ_BYTES)})${headroomNote}`,
     );
 
     if (fontRawBytes > MAX_FONT_BYTES) {
@@ -335,6 +341,9 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
         if (appCode.includes('Async component timed out')) heavyHits.push('defineAsyncComponent');
         if (appCode.includes('__v_raw') && appCode.includes('findLastIndex')) {
           heavyHits.push('reactive(collectionHandlers)');
+        }
+        if (/\bcreateSlots\b/.test(appCode) || appCode.includes('s.name')) {
+          heavyHits.push('createSlots');
         }
         if (heavyHits.length > 0) {
           runtimeHint = ` | heavy Vue exports in app.js: ${heavyHits.join(', ')}`;

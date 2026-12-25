@@ -71,6 +71,24 @@ ruleTester.run('no-raw-playwright-locator', plugin.rules['no-raw-playwright-loca
   ],
 });
 
+ruleTester.run('no-raw-dom-query', plugin.rules['no-raw-dom-query'], {
+  valid: [
+    "screen.getByRole('button', { name: 'Reset' });",
+    "within(group).getAllByRole('radio');",
+    "screen.getByLabelText('Passphrase');",
+  ],
+  invalid: [
+    {
+      code: "view.container.querySelector('.tabular-nums');",
+      errors: [{ messageId: 'rawDomQuery' }],
+    },
+    {
+      code: 'group.querySelectorAll(\'[role="radio"]\');',
+      errors: [{ messageId: 'rawDomQuery' }],
+    },
+  ],
+});
+
 ruleTester.run('no-static-engine-import', plugin.rules['no-static-engine-import'], {
   valid: [
     "import { formatByteSize } from '@suite/core';",

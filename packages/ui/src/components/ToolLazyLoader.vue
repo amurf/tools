@@ -48,7 +48,7 @@ onMounted(() => {
     </header>
 
     <div class="w-full rounded-lg border border-border bg-surface p-8 text-center">
-      <div v-if="loadFailed" role="alert" class="space-y-3">
+      <div v-if="loadFailed" role="alert" class="flex flex-col items-center gap-3">
         <p class="text-xs leading-relaxed text-ink-secondary">
           This tool needs a one-time download while online, or use 'Download all tools for offline
           use' in

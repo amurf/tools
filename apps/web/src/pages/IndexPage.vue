@@ -87,7 +87,7 @@ const headingIdPrefix = useId();
       </p>
     </header>
 
-    <nav aria-label="Tools" class="space-y-6">
+    <nav aria-label="Tools" class="flex flex-col gap-6">
       <section
         v-for="group in categoryGroups"
         :key="group.category.id"

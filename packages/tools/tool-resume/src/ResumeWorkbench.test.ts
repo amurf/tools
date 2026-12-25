@@ -46,7 +46,7 @@ describe('ResumeWorkbench UI', () => {
     // Success toast uses success tone
     const loadToast = screen.getByRole('status');
     expect(loadToast.textContent).toMatch(/Sample resume loaded/i);
-    expect(loadToast.querySelector('.bg-success')).toBeTruthy();
+    expect(loadToast.className).toContain('suite-toast-success');
 
     // Live preview reflects sample content on bg-paper white sheet
     const preview = screen.getByRole('region', { name: 'Live resume preview' });
@@ -69,7 +69,7 @@ describe('ResumeWorkbench UI', () => {
 
     const resetToast = screen.getByRole('status');
     expect(resetToast.textContent).toMatch(/reset/i);
-    expect(resetToast.querySelector('.bg-success')).toBeNull();
+    expect(resetToast.className).toContain('suite-toast-default');
   });
 
   it('switches templates, page sizes, spacing density, uses mobile-safe inputs, and warns calmly on non-Latin glyphs', async () => {
