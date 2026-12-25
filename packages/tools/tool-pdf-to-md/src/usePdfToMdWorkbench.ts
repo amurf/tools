@@ -1,9 +1,10 @@
-import { computed, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
   copyTextToClipboard,
   detectDeviceProfile,
   evaluateGuardrails,
   getToolById,
+  triggerBrowserDownload,
   type GuardrailWarning,
 } from '@suite/core';
 import {
@@ -181,7 +182,7 @@ function parseMarkdownToPreviewBlocks(markdown: string): MarkdownPreviewBlock[] 
   return blocks;
 }
 
-export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElement | null>) {
+export function usePdfToMdWorkbench() {
   const tool = getToolById('pdf-to-md');
   const session = useToolSession();
 
@@ -233,6 +234,15 @@ export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElem
   const errorCode = ref<PdfToMdErrorCode | ''>('');
   const showDiagnostics = ref(false);
   const toastMessage = ref('');
+  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
+
+  function showToast(
+    message: string,
+    tone: 'default' | 'success' | 'warning' | 'danger' = 'success',
+  ): void {
+    toastTone.value = tone;
+    toastMessage.value = message;
+  }
 
   let cancelFlag = false;
   let activeAbort: AbortController | null = null;
@@ -446,7 +456,7 @@ export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElem
     activeAbort = null;
     processing.value = false;
     processingProgress.value = null;
-    toastMessage.value = 'PDF conversion cancelled.';
+    showToast('PDF conversion cancelled.', 'default');
   }
 
   function handleMarkdownEdited(event: Event): void {
@@ -459,12 +469,16 @@ export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElem
 
   function handleCopied(): void {
     session.markClean();
-    toastMessage.value = 'Markdown copied to clipboard.';
+    showToast('Markdown copied to clipboard.', 'success');
+  }
+
+  function handleCopyError(): void {
+    showToast('Could not access clipboard. Select and copy manually.', 'warning');
   }
 
   function handleDownloaded(): void {
     session.markClean();
-    toastMessage.value = `Downloaded ${downloadName.value}.`;
+    showToast(`Downloaded ${downloadName.value}.`, 'success');
   }
 
   function handleShared(): void {
@@ -558,8 +572,8 @@ export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElem
       allowInInput: true,
       match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
       handler: () => {
-        if (downloadUrl.value && downloadAnchorRef.value) {
-          downloadAnchorRef.value.click();
+        if (downloadUrl.value && downloadName.value) {
+          triggerBrowserDownload(downloadUrl.value, downloadName.value);
           handleDownloaded();
         }
       },
@@ -608,6 +622,7 @@ export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElem
     errorCode,
     showDiagnostics,
     toastMessage,
+    toastTone,
     hasActiveFile,
     blockedByGuardrail,
     pageRangeError,
@@ -620,6 +635,7 @@ export function usePdfToMdWorkbench(downloadAnchorRef: ShallowRef<HTMLAnchorElem
     handleCancel,
     handleMarkdownEdited,
     handleCopied,
+    handleCopyError,
     handleDownloaded,
     handleShared,
     handleWipe,

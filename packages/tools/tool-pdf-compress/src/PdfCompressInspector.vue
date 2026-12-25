@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import {
+  InspectorDisclosure,
   InspectorPanel,
   SegmentedControl,
   SuiteSlider,
@@ -65,6 +66,13 @@ const MODE_DESCRIPTIONS: Readonly<Record<CompressionMode, string>> = {
 
 const modeDescription = computed<string>(() => MODE_DESCRIPTIONS[mode]);
 
+const advancedSummary = computed<string>(() => {
+  if (mode === 'lossless') {
+    return stripMetadata ? 'Strip metadata' : 'Keep metadata';
+  }
+  return `${dpi} DPI · ${jpegQuality}%${grayscale ? ' · B&W' : ''}`;
+});
+
 function onModeUpdate(next: string): void {
   if (next === 'lossless' || next === 'balanced' || next === 'smallest') {
     emit('update:mode', next);
@@ -85,38 +93,34 @@ function onTargetUpdate(next: string): void {
     collapsible
     @update:mobile-open="emit('update:mobileOpen', $event)"
   >
-    <div class="space-y-4">
-      <div class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-secondary">Mode</span>
-        <SegmentedControl
-          :model-value="mode"
-          :options="modeOptions"
-          label="Compression mode"
-          @update:model-value="onModeUpdate"
-        />
-        <p class="text-[11px] leading-relaxed text-ink-muted">
-          {{ modeDescription }}
-        </p>
-      </div>
+    <div class="space-y-1.5">
+      <span class="block text-[11px] font-medium text-ink-secondary">Mode</span>
+      <SegmentedControl
+        :model-value="mode"
+        :options="modeOptions"
+        label="Compression mode"
+        @update:model-value="onModeUpdate"
+      />
+      <p class="text-[11px] leading-relaxed text-ink-muted">
+        {{ modeDescription }}
+      </p>
+    </div>
 
-      <div class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-secondary">Portal target cap</span>
-        <SegmentedControl
-          :model-value="targetPreset"
-          :options="targetOptions"
-          label="Target file size preset"
-          compact
-          @update:model-value="onTargetUpdate"
-        />
-        <p
-          v-if="embeddedImageCount === 0 && mode !== 'lossless'"
-          class="text-[11px] text-ink-muted"
-        >
-          No embedded raster images detected in active PDF; structural compaction applies.
-        </p>
-      </div>
+    <div class="space-y-1.5">
+      <span class="block text-[11px] font-medium text-ink-secondary">Portal target cap</span>
+      <SegmentedControl
+        :model-value="targetPreset"
+        :options="targetOptions"
+        label="Target file size preset"
+        @update:model-value="onTargetUpdate"
+      />
+      <p v-if="embeddedImageCount === 0 && mode !== 'lossless'" class="text-[11px] text-ink-muted">
+        No embedded raster images detected in active PDF; structural compaction applies.
+      </p>
+    </div>
 
-      <div v-if="mode !== 'lossless'" class="space-y-3 border-t border-border pt-3">
+    <InspectorDisclosure label="Advanced" :summary="advancedSummary">
+      <template v-if="mode !== 'lossless'">
         <SuiteSlider
           :model-value="dpi"
           label="Image DPI cap"
@@ -146,17 +150,15 @@ function onTargetUpdate(next: string): void {
           :disabled
           @update:model-value="emit('update:grayscale', $event)"
         />
-      </div>
+      </template>
 
-      <div class="border-t border-border pt-3">
-        <SuiteSwitch
-          :model-value="stripMetadata"
-          label="Strip PDF metadata"
-          description="Remove Info dictionary and XMP tags"
-          :disabled
-          @update:model-value="emit('update:stripMetadata', $event)"
-        />
-      </div>
-    </div>
+      <SuiteSwitch
+        :model-value="stripMetadata"
+        label="Strip PDF metadata"
+        description="Remove Info dictionary and XMP tags"
+        :disabled
+        @update:model-value="emit('update:stripMetadata', $event)"
+      />
+    </InspectorDisclosure>
   </InspectorPanel>
 </template>
