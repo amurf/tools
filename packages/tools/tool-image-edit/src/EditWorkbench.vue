@@ -15,16 +15,17 @@ import {
   ActionExportBar,
   DiagnosticsBanner,
   FileDropzone,
+  InspectorDisclosure,
   InspectorPanel,
   isPrimaryModifier,
   ProcessingGuardrailStrip,
   SegmentedControl,
-  ShortcutsPopover,
   SuiteButton,
   SuiteInput,
   SuiteToast,
   useKeyboardShortcuts,
   useToolSession,
+  WorkbenchHeader,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -133,7 +134,6 @@ const draftCropRect = ref<NormalizedRect | null>(null);
 const exportedUrl = ref('');
 const exportedName = ref('');
 const exportedFile = shallowRef<File | null>(null);
-const exportSummary = ref('');
 
 // Shell / Guardrail state
 const mobileInspectorOpen = ref(false);
@@ -144,6 +144,15 @@ const fatalGuardrailMessage = ref('');
 const errorMessage = ref('');
 const showDiagnostics = ref(false);
 const toastMessage = ref('');
+const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
+
+function showToast(
+  message: string,
+  tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
+): void {
+  toastTone.value = tone;
+  toastMessage.value = message;
+}
 
 const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 
@@ -187,7 +196,6 @@ function clearExport(): void {
   }
   exportedName.value = '';
   exportedFile.value = null;
-  exportSummary.value = '';
 }
 
 function redrawCanvas(): void {
@@ -283,7 +291,7 @@ function handleApplyCrop(): void {
     operations: remapOperationsForCrop(editorState.value.operations, rect),
   });
   activeTool.value = 'redact-box';
-  toastMessage.value = 'Crop applied.';
+  showToast('Crop applied.', 'success');
 }
 
 function handleCommitText(): void {
@@ -626,10 +634,12 @@ async function handleExport(): Promise<void> {
         exportedUrl.value = url;
         exportedName.value = outName;
         exportedFile.value = new File([blob], outName, { type: 'image/jpeg' });
-        exportSummary.value = `Baked EXIF orientation upright and stripped all metadata (${canvasWidth.value}×${canvasHeight.value} px, ${formatByteSize(blob.size)}).`;
         triggerBrowserDownload(url, outName);
         session.markClean();
-        toastMessage.value = `Downloaded ${outName} (orientation baked upright & metadata stripped).`;
+        showToast(
+          `Downloaded ${outName} (orientation baked upright & metadata stripped).`,
+          'success',
+        );
         return;
       }
 
@@ -647,13 +657,9 @@ async function handleExport(): Promise<void> {
       exportedUrl.value = url;
       exportedName.value = outName;
       exportedFile.value = new File([blob], outName, { type: mime });
-      exportSummary.value =
-        stripped.strippedBytes > 0
-          ? `Losslessly removed ${formatByteSize(stripped.strippedBytes)} (${stripped.strippedSegments.join(', ')}) — pixels untouched.`
-          : 'No removable EXIF/XMP/text chunks detected — verified clean without re-encoding.';
       triggerBrowserDownload(url, outName);
       session.markClean();
-      toastMessage.value = `Downloaded ${outName} (metadata stripped losslessly).`;
+      showToast(`Downloaded ${outName} (metadata stripped losslessly).`, 'success');
       return;
     }
 
@@ -664,10 +670,9 @@ async function handleExport(): Promise<void> {
     exportedUrl.value = url;
     exportedName.value = outName;
     exportedFile.value = new File([blob], outName, { type: blob.type });
-    exportSummary.value = `Exported ${exportFormat.value.toUpperCase()} (${canvasWidth.value}×${canvasHeight.value} px, ${formatByteSize(blob.size)}) with all metadata stripped.`;
     triggerBrowserDownload(url, outName);
     session.markClean();
-    toastMessage.value = `Downloaded ${outName} (${formatByteSize(blob.size)}).`;
+    showToast(`Downloaded ${outName} (${formatByteSize(blob.size)}).`, 'success');
   } catch {
     errorMessage.value = 'Could not export edited image locally.';
     showDiagnostics.value = true;
@@ -682,16 +687,16 @@ async function handleCopyImage(): Promise<void> {
     typeof navigator.clipboard.write !== 'function' ||
     typeof ClipboardItem === 'undefined'
   ) {
-    toastMessage.value = 'Image clipboard copy is not supported in this browser; use Download.';
+    showToast('Image clipboard copy is not supported in this browser; use Download.', 'warning');
     return;
   }
   try {
     const pngBlobPromise = renderCanvasToBlob('png');
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlobPromise })]);
     session.markClean();
-    toastMessage.value = 'Image copied to clipboard.';
+    showToast('Image copied to clipboard.', 'success');
   } catch {
-    toastMessage.value = 'Clipboard copy blocked by browser; use Download.';
+    showToast('Clipboard copy blocked by browser; use Download.', 'danger');
   }
 }
 
@@ -814,7 +819,7 @@ useKeyboardShortcuts(() => [
   },
   {
     id: 'undo',
-    keys: '⌘Z',
+    keys: '⌘/Ctrl + Z',
     label: 'Undo',
     match: (e) => isPrimaryModifier(e) && !e.shiftKey && e.key.toLowerCase() === 'z',
     handler: () => {
@@ -823,7 +828,7 @@ useKeyboardShortcuts(() => [
   },
   {
     id: 'redo',
-    keys: '⌘⇧Z',
+    keys: '⌘/Ctrl + ⇧ + Z',
     label: 'Redo',
     match: (e) => isPrimaryModifier(e) && e.shiftKey && e.key.toLowerCase() === 'z',
     handler: () => {
@@ -832,7 +837,7 @@ useKeyboardShortcuts(() => [
   },
   {
     id: 'save-export',
-    keys: '⌘S',
+    keys: '⌘/Ctrl + S',
     label: 'Export image',
     allowInInput: true,
     match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
@@ -846,7 +851,7 @@ useKeyboardShortcuts(() => [
   },
   {
     id: 'copy-image',
-    keys: '⌘C',
+    keys: '⌘/Ctrl + C',
     label: 'Copy image',
     requireEmptySelection: true,
     match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 'c',
@@ -893,8 +898,8 @@ useKeyboardShortcuts(() => [
     </header>
 
     <FileDropzone
-      title="Drop, pick, or paste (⌘/Ctrl+V) an image"
-      formats="PNG · JPEG · WebP"
+      title="Drop an image to edit or redact"
+      formats="JPEG · PNG · WebP · Paste ⌘/Ctrl+V"
       accept=".jpg,.jpeg,.png,.webp,image/*"
       enable-paste
       button-label="Choose image"
@@ -908,22 +913,21 @@ useKeyboardShortcuts(() => [
 
   <!-- STAGE 2: Live single-image editor workbench -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <header class="flex items-start justify-between gap-3 sm:items-center">
-      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-        <h1 class="shrink-0 text-sm font-medium tracking-tight text-ink">
-          {{ tool.name }}
-        </h1>
-        <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
-        <p class="w-full truncate font-mono text-xs text-ink-secondary tabular-nums sm:w-auto">
-          {{ sourceFile.name }} · {{ formatByteSize(sourceFile.size) }}
-          <span v-if="canvasWidth > 0"> · {{ canvasWidth }}×{{ canvasHeight }} px</span>
-          <span v-if="scaledForMobile && hasVisualEdits" class="text-warning">
-            · Scaled for mobile memory
-          </span>
-        </p>
-      </div>
+    <WorkbenchHeader
+      v-model:shortcuts-open="showShortcuts"
+      :title="tool.name"
+      :shortcuts="shortcutsList"
+      @open-settings="mobileInspectorOpen = true"
+    >
+      <template #meta>
+        {{ sourceFile.name }} · {{ formatByteSize(sourceFile.size) }}
+        <span v-if="canvasWidth > 0"> · {{ canvasWidth }}×{{ canvasHeight }} px</span>
+        <span v-if="scaledForMobile && hasVisualEdits" class="text-warning">
+          · Scaled for mobile memory
+        </span>
+      </template>
 
-      <div class="flex shrink-0 items-center gap-1.5">
+      <template #actions>
         <SuiteButton
           variant="outline"
           compact
@@ -942,22 +946,8 @@ useKeyboardShortcuts(() => [
         >
           Redo
         </SuiteButton>
-        <SuiteButton
-          variant="outline"
-          compact
-          class="md:hidden"
-          @click="mobileInspectorOpen = true"
-        >
-          Settings
-        </SuiteButton>
-        <ShortcutsPopover
-          :open="showShortcuts"
-          :shortcuts="shortcutsList"
-          @toggle="showShortcuts = !showShortcuts"
-          @close="showShortcuts = false"
-        />
-      </div>
-    </header>
+      </template>
+    </WorkbenchHeader>
 
     <ProcessingGuardrailStrip
       :warnings="guardrailWarnings"
@@ -1149,51 +1139,49 @@ useKeyboardShortcuts(() => [
           />
         </div>
 
-        <div
-          class="sticky bottom-0 z-20 -mx-4 border-t border-border-strong bg-surface px-4 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5"
-        >
-          <ActionExportBar :share-file="exportedFile" clear-label="Reset" @clear="handleReset">
-            <SuiteButton
-              variant="primary"
-              :disabled="blockedByGuardrail"
-              shortcut="⌘S"
-              @click="handleExport"
-            >
-              {{
-                hasVisualEdits
-                  ? `Export ${exportFormat.toUpperCase()}`
-                  : 'Strip metadata losslessly'
-              }}
-            </SuiteButton>
-            <SuiteButton
-              variant="outline"
-              :disabled="blockedByGuardrail"
-              shortcut="⌘C"
-              @click="handleCopyImage"
-            >
-              Copy image
-            </SuiteButton>
-          </ActionExportBar>
-          <a
-            v-if="exportedUrl"
-            ref="downloadAnchorRef"
-            :href="exportedUrl"
-            :download="exportedName"
-            class="sr-only"
-            tabindex="-1"
-            aria-hidden="true"
+        <ActionExportBar framed :share-file="exportedFile" clear-label="Reset" @clear="handleReset">
+          <SuiteButton
+            variant="primary"
+            :disabled="blockedByGuardrail"
+            shortcut="⌘S"
+            @click="handleExport"
           >
-            Hidden export download
-          </a>
-        </div>
+            {{
+              hasVisualEdits ? `Export ${exportFormat.toUpperCase()}` : 'Strip metadata losslessly'
+            }}
+          </SuiteButton>
+          <SuiteButton
+            variant="outline"
+            :disabled="blockedByGuardrail"
+            shortcut="⌘C"
+            @click="handleCopyImage"
+          >
+            Copy image
+          </SuiteButton>
+        </ActionExportBar>
+        <a
+          v-if="exportedUrl"
+          ref="downloadAnchorRef"
+          :href="exportedUrl"
+          :download="exportedName"
+          class="sr-only"
+          tabindex="-1"
+          aria-hidden="true"
+        >
+          Hidden export download
+        </a>
       </div>
 
       <!-- Contextual 268px Inspector -->
       <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="Inspector" collapsible>
-        <div v-if="activeGroup === 'markup'" class="space-y-3 py-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs text-ink-secondary">Color</span>
-            <div class="flex items-center gap-1.5" role="radiogroup" aria-label="Markup color">
+        <div v-if="activeGroup === 'markup'" class="space-y-3">
+          <div class="space-y-1.5">
+            <span class="block text-[11px] font-medium text-ink-secondary">Color</span>
+            <div
+              class="flex flex-wrap items-center gap-1"
+              role="radiogroup"
+              aria-label="Markup color"
+            >
               <button
                 v-for="swatch in CURATED_MARKUP_COLORS"
                 :key="swatch.hex"
@@ -1202,15 +1190,20 @@ useKeyboardShortcuts(() => [
                 :aria-label="swatch.label"
                 :aria-checked="markupColor === swatch.hex"
                 :title="swatch.label"
-                class="h-5 w-5 rounded-full border cursor-pointer transition-transform"
-                :class="[
-                  SWATCH_BG_CLASS[swatch.hex] ?? 'bg-accent',
-                  markupColor === swatch.hex
-                    ? 'scale-110 border-ink ring-2 ring-ink/30'
-                    : 'border-border-strong opacity-85 hover:opacity-100',
-                ]"
+                class="inline-flex h-11 w-11 items-center justify-center rounded-full cursor-pointer md:h-7 md:w-7"
                 @click="markupColor = swatch.hex"
-              />
+              >
+                <span
+                  class="h-5 w-5 rounded-full border transition-transform"
+                  :class="[
+                    SWATCH_BG_CLASS[swatch.hex] ?? 'bg-accent',
+                    markupColor === swatch.hex
+                      ? 'scale-110 border-ink ring-2 ring-ink/30'
+                      : 'border-border-strong opacity-85 hover:opacity-100',
+                  ]"
+                  aria-hidden="true"
+                />
+              </button>
             </div>
           </div>
 
@@ -1225,17 +1218,15 @@ useKeyboardShortcuts(() => [
           </div>
         </div>
 
-        <div v-else class="py-2.5">
-          <p class="text-xs leading-relaxed text-ink-secondary">
-            {{
-              activeGroup === 'redact'
-                ? 'Drag over sensitive text to overwrite pixels permanently on export.'
-                : 'Drag to select a crop region, or rotate and flip from the bar above.'
-            }}
-          </p>
-        </div>
+        <p v-else class="text-xs leading-relaxed text-ink-secondary">
+          {{
+            activeGroup === 'redact'
+              ? 'Drag over sensitive text to overwrite pixels permanently on export.'
+              : 'Drag to select a crop region, or rotate and flip from the bar above.'
+          }}
+        </p>
 
-        <div class="space-y-1.5 py-2.5">
+        <div class="space-y-1.5">
           <template v-if="hasVisualEdits">
             <span class="block text-[11px] font-medium text-ink-secondary">Format</span>
             <SegmentedControl
@@ -1254,42 +1245,21 @@ useKeyboardShortcuts(() => [
           </p>
         </div>
 
-        <div class="py-2.5">
-          <button
-            type="button"
-            :aria-expanded="showExif"
-            class="flex w-full items-center justify-between gap-2 py-0.5 text-xs cursor-pointer"
-            @click="showExif = !showExif"
-          >
-            <span class="text-ink-secondary">EXIF &amp; GPS</span>
-            <span class="flex items-center gap-1.5">
-              <span v-if="inspecting" class="font-mono text-[11px] text-ink-muted">Checking…</span>
-              <span
-                v-else-if="metadata?.hasGps"
-                class="font-mono text-[11px] font-medium text-warning"
-              >
-                GPS · {{ metadata.entries.length }} tags
-              </span>
-              <span
-                v-else-if="metadata && metadata.entries.length > 0"
-                class="font-mono text-[11px] text-ink"
-              >
-                {{ metadata.entries.length }} tags
-              </span>
-              <span v-else class="font-mono text-[11px] text-ink-muted">None</span>
-              <span class="font-mono text-[11px] text-ink-muted" aria-hidden="true">
-                {{ showExif ? '▾' : '▸' }}
-              </span>
+        <InspectorDisclosure v-model="showExif" label="EXIF & GPS">
+          <template #summary>
+            <span v-if="inspecting">Checking…</span>
+            <span v-else-if="metadata?.hasGps" class="font-medium text-warning">
+              GPS · {{ metadata.entries.length }} tags
             </span>
-          </button>
-
-          <p v-if="!showExif && hasVisualEdits" class="mt-1 text-[11px] text-ink-muted">
-            Stripped automatically on export.
-          </p>
+            <span v-else-if="metadata && metadata.entries.length > 0" class="text-ink">
+              {{ metadata.entries.length }} tags
+            </span>
+            <span v-else>None</span>
+          </template>
 
           <dl
-            v-else-if="metadata && metadata.entries.length > 0"
-            class="mt-2 divide-y divide-border rounded-md border border-border bg-surface-subtle text-xs"
+            v-if="metadata && metadata.entries.length > 0"
+            class="divide-y divide-border rounded-md border border-border bg-surface-subtle text-xs"
           >
             <div
               v-for="entry in metadata.entries"
@@ -1298,7 +1268,7 @@ useKeyboardShortcuts(() => [
             >
               <dt class="shrink-0 text-ink-secondary">{{ entry.label }}</dt>
               <dd
-                class="truncate text-right font-mono"
+                class="truncate text-right font-mono tabular-nums"
                 :class="entry.sensitive ? 'font-medium text-warning' : 'text-ink'"
               >
                 {{ entry.value }}
@@ -1308,14 +1278,14 @@ useKeyboardShortcuts(() => [
 
           <p
             v-else
-            class="mt-2 rounded-md border border-border bg-surface-subtle p-2.5 text-xs text-ink-secondary"
+            class="rounded-md border border-border bg-surface-subtle p-2.5 text-xs text-ink-secondary"
           >
             No EXIF or GPS metadata detected in this image.
           </p>
-        </div>
+        </InspectorDisclosure>
       </InspectorPanel>
     </div>
 
-    <SuiteToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
   </section>
 </template>
