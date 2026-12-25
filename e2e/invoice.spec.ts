@@ -141,7 +141,7 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
 
     // Enter Airplane Mode (offline)
     await setOfflineMode(context, page, true);
-    await expect(page.getByRole('status').first()).toContainText('Offline · Ready');
+    await expect(page.getByRole('status').first()).toContainText('Offline ready');
 
     await page.getByRole('radio', { name: 'Receipt' }).click();
     await page.getByLabel('Receipt #').fill('REC-OFFLINE-1');

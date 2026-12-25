@@ -243,13 +243,13 @@ test.describe('Offline Background Remover (/bg)', () => {
     // Optional Heavy Assets section must list Background Remover with exact MB readout
     await expect(page.getByText('Optional heavy offline tools')).toBeVisible();
     const bgWarmupBtn = page.getByRole('button', {
-      name: /download background remover \(\d+\.\d{2} MB\)/i,
+      name: /save background remover offline \(\d+\.\d{2} MB\)/i,
     });
     await expect(bgWarmupBtn).toBeVisible();
     await bgWarmupBtn.click();
 
     await expect(
-      page.getByRole('status', { name: 'Background Remover cached offline' }),
+      page.getByRole('status', { name: 'Background Remover offline ready' }),
     ).toBeVisible({
       timeout: 60_000,
     });

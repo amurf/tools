@@ -118,7 +118,7 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
 
     await expect(page.getByText('Optional heavy offline tools')).toBeVisible();
     const heavyWarmupBtn = page.getByRole('button', {
-      name: /download image & pdf ocr \(\d+\.\d{2} mb\)/i,
+      name: /save image & pdf ocr offline \(\d+\.\d{2} mb\)/i,
     });
     await expect(heavyWarmupBtn).toBeVisible();
 
@@ -143,8 +143,10 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
     await page.getByRole('button', { name: /download all tools for offline use/i }).click();
     await expect(page.getByText('Optional heavy offline tools')).toBeVisible({ timeout: 30_000 });
 
-    await page.getByRole('button', { name: /download image & pdf ocr \(\d+\.\d{2} mb\)/i }).click();
-    await expect(page.getByRole('status', { name: 'Image & PDF OCR cached offline' })).toBeVisible({
+    await page
+      .getByRole('button', { name: /save image & pdf ocr offline \(\d+\.\d{2} mb\)/i })
+      .click();
+    await expect(page.getByRole('status', { name: 'Image & PDF OCR offline ready' })).toBeVisible({
       timeout: 30_000,
     });
 
