@@ -378,7 +378,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
       }
     } catch (err) {
       if (err instanceof VideoEngineError && err.code === 'CANCELLED') {
-        showToast('Export cancelled');
+        showToast('Export cancelled', 'default');
         return;
       }
       const code: VideoEngineErrorCode =
@@ -397,6 +397,12 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     engine.cancel();
     processing.value = false;
     processingProgress.value = null;
+  }
+
+  function dismissError(): void {
+    errorMessage.value = '';
+    errorCode.value = '';
+    showDiagnostics.value = false;
   }
 
   function wipeSession(): void {
@@ -585,6 +591,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     updateTrimEnd,
     handleExport,
     handleCancel,
+    dismissError,
     wipeSession,
     handlePreviewModeChange,
     showToast,

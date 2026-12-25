@@ -79,12 +79,24 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
     });
     await expect(page.getByText(/320×180 · 0:02\.0/)).toBeVisible();
 
+    // Verify custom playhead scrub bar without native <video controls>
+    await expect(page.getByLabel('Source video preview')).toHaveJSProperty('controls', false);
+    await expect(page.getByLabel('Playhead', { exact: true })).toBeVisible();
+
+    // Verify desktop inspector collapses and expands cleanly
+    const collapseBtn = page.getByRole('button', { name: 'Collapse Export settings' });
+    if (await collapseBtn.isVisible()) {
+      await collapseBtn.click();
+      await page.getByRole('button', { name: 'Expand Export settings' }).click();
+    }
+
     // Adjust trim end to 1.0s and pick low custom bitrate so output is cleanly smaller than input
     const trimEndSlider = page.getByLabel('Trim end', { exact: true });
     await trimEndSlider.fill('1');
 
-    // Expand Advanced to set an explicit low bitrate and inspect metadata note
+    // Expand Advanced to set an explicit low bitrate and inspect clean metadata note (no backticks)
     await page.getByRole('button', { name: /Advanced/i }).click();
+    await expect(page.getByText(/Clean fast-start MP4 container/)).toBeVisible();
     const customBitrateInput = page.getByLabel('Custom video bitrate (kbps)', { exact: true });
     await customBitrateInput.fill('200');
     await customBitrateInput.blur();

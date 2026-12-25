@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { SegmentedControl, SuiteSlider, SuiteSwitch } from '@suite/ui';
+import { computed } from 'vue';
+import { InspectorDisclosure, SegmentedControl, SuiteSlider, SuiteSwitch } from '@suite/ui';
 import {
   GIF_FPS_OPTIONS,
   GIF_PALETTE_OPTIONS,
@@ -62,8 +62,6 @@ const emit = defineEmits<{
   'update:jpegQuality': [value: number];
   'update:multiFrameCount': [value: number];
 }>();
-
-const advancedOpen = ref(false);
 
 const widthOptions = GIF_TARGET_WIDTH_OPTIONS.map((w) => ({
   value: String(w),
@@ -167,7 +165,6 @@ function onMultiCountChange(val: string): void {
         :model-value="String(targetWidth)"
         :options="widthOptions"
         label="Target GIF width in pixels"
-        compact
         @update:model-value="onWidthChange"
       />
     </div>
@@ -178,7 +175,6 @@ function onMultiCountChange(val: string): void {
         :model-value="String(fps)"
         :options="fpsOptions"
         label="GIF frame rate"
-        compact
         @update:model-value="onFpsChange"
       />
     </div>
@@ -196,51 +192,35 @@ function onMultiCountChange(val: string): void {
       </div>
     </div>
 
-    <div class="border-t border-border pt-3">
-      <button
-        type="button"
-        class="flex min-h-10 w-full items-center justify-between rounded-md px-1 text-left text-xs text-ink-secondary hover:text-ink cursor-pointer md:min-h-7"
-        :aria-expanded="advancedOpen"
-        @click="advancedOpen = !advancedOpen"
-      >
-        <span class="font-medium">Advanced ({{ advancedSummary }})</span>
-        <span class="font-mono text-ink-muted" aria-hidden="true">
-          {{ advancedOpen ? '▾' : '▸' }}
-        </span>
-      </button>
-
-      <div v-if="advancedOpen" class="mt-3 space-y-3.5">
-        <div class="space-y-1.5">
-          <span class="block text-[11px] font-medium text-ink-secondary">Color palette</span>
-          <SegmentedControl
-            :model-value="String(paletteSize)"
-            :options="paletteOptions"
-            label="GIF color palette size"
-            compact
-            @update:model-value="onPaletteChange"
-          />
-        </div>
-
-        <div class="space-y-1.5">
-          <span class="block text-[11px] font-medium text-ink-secondary">Playback speed</span>
-          <SegmentedControl
-            :model-value="String(speed)"
-            :options="speedOptions"
-            label="GIF playback speed"
-            compact
-            @update:model-value="onSpeedChange"
-          />
-        </div>
-
-        <SuiteSwitch
-          :model-value="loopForever"
-          label="Loop forever"
-          description="Disable to play once and stop on the last frame."
-          :disabled
-          @update:model-value="(val) => emit('update:loopForever', val)"
+    <InspectorDisclosure label="Advanced" :summary="advancedSummary">
+      <div class="space-y-1.5">
+        <span class="block text-[11px] font-medium text-ink-secondary">Color palette</span>
+        <SegmentedControl
+          :model-value="String(paletteSize)"
+          :options="paletteOptions"
+          label="GIF color palette size"
+          @update:model-value="onPaletteChange"
         />
       </div>
-    </div>
+
+      <div class="space-y-1.5">
+        <span class="block text-[11px] font-medium text-ink-secondary">Playback speed</span>
+        <SegmentedControl
+          :model-value="String(speed)"
+          :options="speedOptions"
+          label="GIF playback speed"
+          @update:model-value="onSpeedChange"
+        />
+      </div>
+
+      <SuiteSwitch
+        :model-value="loopForever"
+        label="Loop forever"
+        description="Disable to play once and stop on the last frame."
+        :disabled
+        @update:model-value="(val) => emit('update:loopForever', val)"
+      />
+    </InspectorDisclosure>
   </div>
 
   <div v-else class="space-y-4">
@@ -250,7 +230,6 @@ function onMultiCountChange(val: string): void {
         :model-value="frameScope"
         :options="scopeOptions"
         label="Still frame capture mode"
-        compact
         @update:model-value="onScopeChange"
       />
     </div>
@@ -261,7 +240,6 @@ function onMultiCountChange(val: string): void {
         :model-value="frameFormat"
         :options="formatOptions"
         label="Still frame image format"
-        compact
         @update:model-value="onFormatChange"
       />
     </div>
@@ -286,7 +264,6 @@ function onMultiCountChange(val: string): void {
         :model-value="String(multiFrameCount)"
         :options="multiCountOptions"
         label="Number of still frames to extract"
-        compact
         @update:model-value="onMultiCountChange"
       />
     </div>
