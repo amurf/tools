@@ -35,13 +35,39 @@ const emit = defineEmits<{
 const videoRef = ref<HTMLVideoElement | null>(null);
 const isPlaying = ref(false);
 const currentTime = ref(0);
+const outputDuration = ref<number | null>(null);
 
 const activeSrc = computed(() =>
   previewSource === 'output' && exportedUrl ? exportedUrl : sourceUrl,
 );
 
 const trimmedDuration = computed(() => Math.max(0, trimEnd - trimStart));
+const activeDuration = computed(() => {
+  if (previewSource === 'output') {
+    return outputDuration.value !== null && outputDuration.value > 0
+      ? outputDuration.value
+      : trimmedDuration.value;
+  }
+  return duration;
+});
 const sliderMax = computed(() => Math.max(0.1, Math.round(duration * 10) / 10));
+const playheadMax = computed(() => Math.max(0.1, Math.round(activeDuration.value * 100) / 100));
+
+const trimStartX = computed(() => {
+  if (previewSource !== 'source' || sliderMax.value <= 0) return 0;
+  return Math.max(0, Math.min(1000, (trimStart / sliderMax.value) * 1000));
+});
+
+const trimSpanWidth = computed(() => {
+  if (previewSource !== 'source' || sliderMax.value <= 0) return 1000;
+  const endX = Math.max(0, Math.min(1000, (trimEnd / sliderMax.value) * 1000));
+  return Math.max(4, endX - trimStartX.value);
+});
+
+const playheadX = computed(() => {
+  if (playheadMax.value <= 0) return 0;
+  return Math.max(0, Math.min(996, (currentTime.value / playheadMax.value) * 1000 - 2));
+});
 
 function togglePlayback(): void {
   const el = videoRef.value;
@@ -49,6 +75,7 @@ function togglePlayback(): void {
   if (el.paused) {
     if (previewSource === 'source' && (el.currentTime < trimStart || el.currentTime >= trimEnd)) {
       el.currentTime = trimStart;
+      currentTime.value = trimStart;
     }
     void el.play().catch(() => {
       // Ignore autoplay rejections cleanly.
@@ -60,7 +87,18 @@ function togglePlayback(): void {
 
 function getCurrentPlayhead(): number {
   const el = videoRef.value;
-  return el && Number.isFinite(el.currentTime) ? el.currentTime : currentTime.value;
+  if (el && el.readyState > 0 && Number.isFinite(el.currentTime)) {
+    return el.currentTime;
+  }
+  return currentTime.value;
+}
+
+function handleLoadedMetadata(): void {
+  const el = videoRef.value;
+  if (!el) return;
+  if (previewSource === 'output' && Number.isFinite(el.duration) && el.duration > 0) {
+    outputDuration.value = el.duration;
+  }
 }
 
 function handleTimeUpdate(): void {
@@ -70,10 +108,21 @@ function handleTimeUpdate(): void {
   if (previewSource === 'source' && !el.paused && el.currentTime >= trimEnd) {
     if (loopTrimRange) {
       el.currentTime = trimStart;
+      currentTime.value = trimStart;
     } else {
       el.pause();
       el.currentTime = trimEnd;
+      currentTime.value = trimEnd;
     }
+  }
+}
+
+function handlePlayheadScrub(val: number): void {
+  const clamped = Math.max(0, Math.min(activeDuration.value, val));
+  currentTime.value = clamped;
+  const el = videoRef.value;
+  if (el) {
+    el.currentTime = clamped;
   }
 }
 
@@ -103,6 +152,7 @@ function releaseMediaElement(): void {
   el.load();
   isPlaying.value = false;
   currentTime.value = 0;
+  outputDuration.value = null;
 }
 
 watch(
@@ -110,6 +160,7 @@ watch(
   () => {
     isPlaying.value = false;
     currentTime.value = 0;
+    outputDuration.value = null;
   },
 );
 
@@ -125,9 +176,11 @@ defineExpose({
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col gap-3">
+  <div
+    class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface"
+  >
     <div
-      class="relative flex min-h-56 flex-1 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-subtle p-2 sm:min-h-80"
+      class="relative flex min-h-56 flex-1 items-center justify-center bg-surface-subtle p-3 sm:min-h-80"
     >
       <video
         ref="videoRef"
@@ -135,8 +188,11 @@ defineExpose({
         :muted="previewSource === 'source' ? muteAudio : false"
         preload="metadata"
         playsinline
-        controls
+        :aria-label="
+          previewSource === 'output' ? 'Compressed video preview' : 'Source video preview'
+        "
         class="max-h-[52dvh] w-full rounded object-contain"
+        @loadedmetadata="handleLoadedMetadata"
         @play="isPlaying = true"
         @pause="isPlaying = false"
         @ended="isPlaying = false"
@@ -144,7 +200,7 @@ defineExpose({
       />
     </div>
 
-    <div class="rounded-lg border border-border bg-surface p-3 space-y-3">
+    <div class="space-y-3 border-t border-border bg-surface p-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1.5">
           <SuiteButton variant="outline" compact shortcut="Space" :disabled @click="togglePlayback">
@@ -152,7 +208,7 @@ defineExpose({
           </SuiteButton>
           <SuiteButton
             v-if="previewSource === 'source'"
-            variant="outline"
+            variant="ghost"
             compact
             shortcut="I"
             :disabled
@@ -162,7 +218,7 @@ defineExpose({
           </SuiteButton>
           <SuiteButton
             v-if="previewSource === 'source'"
-            variant="outline"
+            variant="ghost"
             compact
             shortcut="O"
             :disabled
@@ -174,7 +230,7 @@ defineExpose({
 
         <p class="font-mono text-xs text-ink-secondary tabular-nums">
           <span v-if="previewSource === 'output'">
-            Compressed preview · {{ formatTimecode(trimmedDuration) }}
+            Compressed · {{ formatTimecode(currentTime) }} / {{ formatTimecode(activeDuration) }}
           </span>
           <span v-else>
             {{ formatTimecode(trimStart) }} – {{ formatTimecode(trimEnd) }} ·
@@ -183,7 +239,34 @@ defineExpose({
         </p>
       </div>
 
-      <div v-if="previewSource === 'source'" class="grid gap-3 sm:grid-cols-2">
+      <div class="space-y-1.5">
+        <svg
+          v-if="previewSource === 'source'"
+          viewBox="0 0 1000 8"
+          preserveAspectRatio="none"
+          class="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle"
+          aria-hidden="true"
+        >
+          <rect :x="trimStartX" :width="trimSpanWidth" y="0" height="8" class="fill-accent/30" />
+          <rect :x="playheadX" y="0" width="4" height="8" class="fill-accent" />
+        </svg>
+
+        <SuiteSlider
+          :model-value="currentTime"
+          label="Playhead"
+          :min="0"
+          :max="playheadMax"
+          :step="0.05"
+          :value-label="`${formatTimecode(currentTime)} / ${formatTimecode(activeDuration)}`"
+          :disabled
+          @update:model-value="handlePlayheadScrub"
+        />
+      </div>
+
+      <div
+        v-if="previewSource === 'source'"
+        class="grid gap-3 border-t border-border pt-3 sm:grid-cols-2"
+      >
         <SuiteSlider
           :model-value="trimStart"
           label="Trim start"
