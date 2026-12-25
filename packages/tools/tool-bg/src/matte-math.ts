@@ -5,7 +5,7 @@ const IMAGENET_STD = [0.229, 0.224, 0.225] as const;
 
 export type BgOutputFormat = 'png' | 'webp' | 'jpeg';
 
-export type BgBackdropPreset = 'transparent' | 'white' | 'light' | 'dark' | 'custom';
+export type BgBackdropPreset = 'transparent' | 'white' | 'dark' | 'custom';
 
 export interface RgbColor {
   readonly r: number;
@@ -54,7 +54,6 @@ export const PRESET_BACKDROP_COLORS: Readonly<
   Record<Exclude<BgBackdropPreset, 'transparent' | 'custom'>, RgbColor>
 > = {
   white: { r: 255, g: 255, b: 255 },
-  light: { r: 244, g: 244, b: 245 },
   dark: { r: 24, g: 24, b: 27 },
 };
 

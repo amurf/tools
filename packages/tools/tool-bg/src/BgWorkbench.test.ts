@@ -91,7 +91,7 @@ afterEach(() => {
 });
 
 describe('BgWorkbench', () => {
-  it('shows HeavyAssetCue with combined MB download size when uncached online, and offline-uncached recovery alert when offline', async () => {
+  it('places Stage 1 HeavyAssetCue below FileDropzone with outline CTA when uncached online, and shows offline-uncached recovery alert when offline', async () => {
     stubCacheStorage([]);
     render(BgWorkbench, {
       props: {
@@ -101,9 +101,16 @@ describe('BgWorkbench', () => {
       global: ROUTER_LINK_STUB,
     });
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /download model \(16\.15 MB\)/i })).toBeTruthy();
+    const downloadBtn = await screen.findByRole('button', {
+      name: /download model \(16\.15 MB\)/i,
     });
+    const chooseBtn = screen.getByRole('button', { name: 'Choose image' });
+    // Stage 1 HeavyAssetCue sits below FileDropzone with outline (non-primary) CTA
+    expect(
+      Boolean(chooseBtn.compareDocumentPosition(downloadBtn) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+    expect(downloadBtn.className).toContain('bg-surface');
+    expect(downloadBtn.className).not.toContain('bg-accent');
 
     cleanup();
 
@@ -121,7 +128,7 @@ describe('BgWorkbench', () => {
     });
   });
 
-  it('segments locally once, refines threshold/feather/backdrop without re-running inference, and cleans up ObjectURLs on Wipe', async () => {
+  it('segments locally once, uses 4-choice backdrop, hides irrelevant Advanced sliders with v-if, and cleans up ObjectURLs on Reset', async () => {
     const user = userEvent.setup();
     stubCacheStorage(TEST_DESCRIPTORS.map((d) => d.url));
 
@@ -191,6 +198,40 @@ describe('BgWorkbench', () => {
       expect(screen.getByRole('button', { name: /download png/i })).toBeTruthy();
     });
 
+    // WorkbenchHeader bottom hairline border
+    const heading = screen.getByRole('heading', { level: 1, name: 'Background Remover' });
+    expect(heading.closest('header')?.className).toContain('border-b');
+
+    // Self-framed ActionExportBar with Reset button (no legacy -mx-4 outer wrapper)
+    const resetBtn = screen.getByRole('button', { name: 'Reset' });
+    const actionBar = resetBtn.parentElement;
+    expect(actionBar?.className).toContain('-mx-5');
+    expect(actionBar?.className).toContain('sticky');
+    expect(actionBar?.parentElement?.className).not.toContain('-mx-4');
+
+    // Single 4-choice Backdrop SegmentedControl (Transparent | White | Dark | Custom)
+    const backdropGroup = screen.getByRole('radiogroup', { name: 'Backdrop' });
+    const backdropRadios = Array.from(backdropGroup.querySelectorAll('[role="radio"]')).map((el) =>
+      el.textContent.trim(),
+    );
+    expect(backdropRadios).toEqual(['Transparent', 'White', 'Dark', 'Custom']);
+
+    // Auto-trim margin lives inside collapsed Advanced InspectorDisclosure; irrelevant sliders hidden via v-if
+    expect(screen.queryByRole('switch', { name: /auto-trim margin/i })).toBeNull();
+    const advancedToggle = screen.getByRole('button', { name: /advanced/i });
+    expect(advancedToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(advancedToggle.getAttribute('aria-controls')).toBeTruthy();
+    await user.click(advancedToggle);
+    expect(advancedToggle.getAttribute('aria-expanded')).toBe('true');
+
+    const autoTrimSwitch = screen.getByRole('switch', { name: /auto-trim margin/i });
+    expect(screen.queryByLabelText('Trim padding')).toBeNull();
+    expect(screen.queryByLabelText('JPEG / WebP quality')).toBeNull();
+
+    // Enabling Auto-trim reveals Trim padding slider
+    await user.click(autoTrimSwitch);
+    expect(screen.getByLabelText('Trim padding')).toBeTruthy();
+
     // Adjust threshold and switch backdrop to White -> recomputes preview without re-running inference
     const thresholdSlider = screen.getByLabelText('Mask threshold');
     await fireEvent.update(thresholdSlider, '65');
@@ -200,23 +241,25 @@ describe('BgWorkbench', () => {
       expect(renderBlobMock.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
 
-    // JPEG is enabled on solid White backdrop
+    // JPEG is enabled on solid White backdrop and reveals JPEG / WebP quality slider
     const jpegRadio = screen.getByRole('radio', { name: 'JPEG' });
     expect(jpegRadio.hasAttribute('disabled')).toBe(false);
     await user.click(jpegRadio);
     expect(screen.getByRole('button', { name: /download jpeg/i })).toBeTruthy();
+    expect(screen.getByLabelText('JPEG / WebP quality')).toBeTruthy();
 
-    // Switching back to Transparent disables JPEG and reverts to PNG
+    // Switching back to Transparent disables JPEG, reverts to PNG, and hides JPEG / WebP quality slider
     await user.click(screen.getByRole('radio', { name: 'Transparent' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /download png/i })).toBeTruthy();
     });
+    expect(screen.queryByLabelText('JPEG / WebP quality')).toBeNull();
 
     // Inference must STILL have been called strictly once!
     expect(segmentMock).toHaveBeenCalledTimes(1);
 
-    // Clicking Wipe cancels worker, revokes all created ObjectURLs, and returns to Stage 1
-    await user.click(screen.getByRole('button', { name: 'Wipe' }));
+    // Clicking Reset cancels worker, revokes all created ObjectURLs, and returns to Stage 1
+    await user.click(resetBtn);
     expect(cancelMock).toHaveBeenCalled();
     expect(screen.getByText(/drop an image to remove its background/i)).toBeTruthy();
     expect(createdUrls.length).toBeGreaterThan(0);
@@ -391,6 +434,33 @@ describe('BgWorkbench', () => {
 
     await waitFor(() => {
       expect(deleteMock).toHaveBeenCalledTimes(TEST_DESCRIPTORS.length);
+    });
+  });
+
+  it('keeps primary CTA variant on Stage 2 HeavyAssetCue when an image is loaded while offline', async () => {
+    stubCacheStorage([]);
+    render(BgWorkbench, {
+      props: {
+        heavyAssets: TEST_DESCRIPTORS,
+        isOfflineFn: () => true,
+        decodeImageFn: async () => makeFakeDecodedImage(),
+      },
+      global: ROUTER_LINK_STUB,
+    });
+
+    // Stage 1 Retry uses outline variant
+    const stage1Retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(stage1Retry.className).toContain('bg-surface');
+    expect(stage1Retry.className).not.toContain('bg-accent');
+
+    // Load an image -> transitions to Stage 2 where HeavyAssetCue promotes CTA to primary
+    const input = screen.getByLabelText('Choose image');
+    const file = new File([new Uint8Array([1, 2, 3, 4])], 'offline.png', { type: 'image/png' });
+    await fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => {
+      const stage2Retry = screen.getByRole('button', { name: 'Retry' });
+      expect(stage2Retry.className).toContain('bg-accent');
     });
   });
 });

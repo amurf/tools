@@ -7,10 +7,10 @@ import {
   HeavyAssetCue,
   InspectorPanel,
   ProcessingGuardrailStrip,
-  ShortcutsPopover,
   StagePreviewFrame,
   SuiteButton,
   SuiteToast,
+  WorkbenchHeader,
 } from '@suite/ui';
 import DiagnosticsBanner from '@suite/ui/diagnostics';
 import BgInspector from './BgInspector.vue';
@@ -105,12 +105,12 @@ const {
 </script>
 
 <template>
-  <!-- STAGE 1: Centered focal dropzone + transparent Heavy Asset cue -->
+  <!-- STAGE 1: Centered focal dropzone + quiet Heavy Asset cue below -->
   <section
     v-if="!hasImage"
-    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 py-8"
+    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
   >
-    <header class="text-center">
+    <header class="mb-6 text-center">
       <h1 class="text-xl font-medium tracking-tight text-ink">
         {{ tool.name }}
       </h1>
@@ -120,32 +120,33 @@ const {
       </p>
     </header>
 
-    <div class="w-full">
-      <HeavyAssetCue
-        asset-label="Background removal model (U2-Net-P + WASM)"
-        :total-bytes="heavyAssetTotalBytes"
-        :state="assetLoadState"
-        :progress="assetDownloadProgress"
-        :error-message="assetErrorMessage"
-        @download="handleDownloadAssets"
-        @cancel="cancelAssetDownload"
-        @retry="handleRetryAssets"
-      />
-    </div>
-
     <FileDropzone
       title="Drop an image to remove its background"
-      formats="JPEG · PNG · WebP · Paste ⌘V"
+      formats="JPEG · PNG · WebP · Paste ⌘/Ctrl+V"
       accept="image/jpeg,image/png,image/webp"
       enable-paste
       button-label="Choose image"
       @files="handleFilesPicked"
     />
 
+    <div v-if="assetLoadState !== 'ready'" class="mt-4 w-full">
+      <HeavyAssetCue
+        asset-label="Background removal model (U2-Net-P + WASM)"
+        :total-bytes="heavyAssetTotalBytes"
+        :state="assetLoadState"
+        :progress="assetDownloadProgress"
+        :error-message="assetErrorMessage"
+        variant="outline"
+        @download="handleDownloadAssets"
+        @cancel="cancelAssetDownload"
+        @retry="handleRetryAssets"
+      />
+    </div>
+
     <div
       v-if="errorMessage"
       role="alert"
-      class="w-full rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-danger"
+      class="mt-3 w-full rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-danger"
     >
       {{ errorMessage }}
     </div>
@@ -153,41 +154,22 @@ const {
 
   <!-- STAGE 2: Active cutout & edge-refinement workbench -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <header class="flex items-start justify-between gap-3 sm:items-center">
-      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-        <h1 class="shrink-0 text-sm font-medium tracking-tight text-ink">
-          {{ tool.name }}
-        </h1>
-        <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
-        <p
-          v-if="sourceFile && decodedImage"
-          class="w-full truncate font-mono text-xs text-ink-secondary tabular-nums sm:w-auto"
-        >
+    <WorkbenchHeader
+      v-model:shortcuts-open="showShortcuts"
+      :title="tool.name"
+      :shortcuts="shortcutsList"
+      @open-settings="mobileInspectorOpen = true"
+    >
+      <template #meta>
+        <template v-if="sourceFile && decodedImage">
           {{ sourceFile.name }} · {{ previewWidth || decodedImage.width }}×{{
             previewHeight || decodedImage.height
           }}
           <template v-if="decodedImage.wasClamped"> · scaled for mobile memory</template>
           <template v-if="previewBytes > 0"> · {{ formatByteSize(previewBytes) }}</template>
-        </p>
-      </div>
-
-      <div class="flex shrink-0 items-center gap-1.5">
-        <SuiteButton
-          variant="outline"
-          compact
-          class="md:hidden"
-          @click="mobileInspectorOpen = true"
-        >
-          Settings
-        </SuiteButton>
-        <ShortcutsPopover
-          :open="showShortcuts"
-          :shortcuts="shortcutsList"
-          @toggle="showShortcuts = !showShortcuts"
-          @close="showShortcuts = false"
-        />
-      </div>
-    </header>
+        </template>
+      </template>
+    </WorkbenchHeader>
 
     <HeavyAssetCue
       asset-label="Background removal model (U2-Net-P + WASM)"
@@ -255,35 +237,31 @@ const {
           :compare-enabled="Boolean(processedUrl)"
         />
 
-        <!-- Pinned mobile bottom bar / crisp desktop action bar -->
-        <div
-          class="sticky bottom-0 z-20 -mx-4 border-t border-border-strong bg-surface px-4 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5"
+        <ActionExportBar
+          framed
+          :share-file
+          clear-label="Reset"
+          :disabled="busy"
+          @shared="session.markClean()"
+          @clear="handleWipe"
         >
-          <ActionExportBar
-            :share-file
-            clear-label="Wipe"
-            :disabled="busy"
-            @shared="session.markClean()"
-            @clear="handleWipe"
+          <SuiteButton
+            variant="primary"
+            shortcut="⌘S"
+            :disabled="!hasMask || busy"
+            @click="handleDownloadCutout"
           >
-            <SuiteButton
-              variant="primary"
-              shortcut="⌘S"
-              :disabled="!hasMask || busy"
-              @click="handleDownloadCutout"
-            >
-              {{ exportButtonLabel }}
-            </SuiteButton>
-            <SuiteButton
-              variant="outline"
-              shortcut="⌘C"
-              :disabled="!hasMask || busy"
-              @click="handleCopyImage"
-            >
-              Copy PNG
-            </SuiteButton>
-          </ActionExportBar>
-        </div>
+            {{ exportButtonLabel }}
+          </SuiteButton>
+          <SuiteButton
+            variant="outline"
+            shortcut="⌘C"
+            :disabled="!hasMask || busy"
+            @click="handleCopyImage"
+          >
+            Copy PNG
+          </SuiteButton>
+        </ActionExportBar>
       </div>
 
       <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="Cutout" collapsible>

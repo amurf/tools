@@ -13,11 +13,11 @@ import {
   ActionExportBar,
   DiagnosticsBanner,
   FileDropzone,
+  InspectorDisclosure,
   InspectorPanel,
   isPrimaryModifier,
   ProcessingGuardrailStrip,
   SegmentedControl,
-  ShortcutsPopover,
   StagePreviewFrame,
   SuiteButton,
   SuiteInput,
@@ -25,6 +25,7 @@ import {
   SuiteToast,
   useKeyboardShortcuts,
   useToolSession,
+  WorkbenchHeader,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -85,6 +86,7 @@ const errorMessage = ref('');
 const errorCode = ref('');
 const showDiagnostics = ref(false);
 const toastMessage = ref('');
+const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
 
 const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
 const guardrailAccepted = ref(false);
@@ -350,6 +352,7 @@ function handleCancel(): void {
   codecRunner?.cancel();
   processing.value = false;
   processingProgress.value = null;
+  toastTone.value = 'default';
   toastMessage.value = 'Compression cancelled.';
 }
 
@@ -395,6 +398,7 @@ async function handleDownloadAllZip(): Promise<void> {
 
     triggerBrowserDownload(url, 'compressed-images.zip');
     session.markClean();
+    toastTone.value = 'success';
     toastMessage.value = `Downloaded ${ready.length} images as ZIP.`;
   } catch {
     errorMessage.value = 'Could not assemble ZIP archive. Retry or download images individually.';
@@ -434,7 +438,7 @@ useKeyboardShortcuts(() => [
   },
   {
     id: 'save-active',
-    keys: '⌘S',
+    keys: '⌘/Ctrl + S',
     label: 'Download active image',
     allowInInput: true,
     match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
@@ -478,7 +482,7 @@ useKeyboardShortcuts(() => [
 
     <FileDropzone
       title="Drop images to optimize or convert"
-      formats="JPEG · PNG · WebP · Paste ⌘V"
+      formats="JPEG · PNG · WebP · Paste ⌘/Ctrl+V"
       accept=".jpg,.jpeg,.png,.webp,image/*"
       multiple
       enable-paste
@@ -489,16 +493,14 @@ useKeyboardShortcuts(() => [
 
   <!-- STAGE 2: Active workbench -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <header class="flex items-start justify-between gap-3 sm:items-center">
-      <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-        <h1 class="shrink-0 text-sm font-medium tracking-tight text-ink">
-          {{ tool.name }}
-        </h1>
-        <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
-        <p
-          v-if="activeItem"
-          class="w-full truncate font-mono text-xs text-ink-secondary tabular-nums sm:w-auto"
-        >
+    <WorkbenchHeader
+      v-model:shortcuts-open="showShortcuts"
+      :title="tool.name"
+      :shortcuts="shortcutsList"
+      @open-settings="mobileInspectorOpen = true"
+    >
+      <template #meta>
+        <template v-if="activeItem">
           {{ activeItem.file.name }} · {{ formatByteSize(activeItem.file.size) }}
           <template v-if="activeItem.outputBytes > 0">
             → {{ formatByteSize(activeItem.outputBytes) }}
@@ -512,26 +514,9 @@ useKeyboardShortcuts(() => [
           <template v-if="totalSavings">
             · {{ items.length }} files ({{ totalSavings.label }})
           </template>
-        </p>
-      </div>
-
-      <div class="flex shrink-0 items-center gap-1.5">
-        <SuiteButton
-          variant="outline"
-          compact
-          class="md:hidden"
-          @click="mobileInspectorOpen = true"
-        >
-          Settings
-        </SuiteButton>
-        <ShortcutsPopover
-          :open="showShortcuts"
-          :shortcuts="shortcutsList"
-          @toggle="showShortcuts = !showShortcuts"
-          @close="showShortcuts = false"
-        />
-      </div>
-    </header>
+        </template>
+      </template>
+    </WorkbenchHeader>
 
     <ProcessingGuardrailStrip
       :active="processing"
@@ -605,7 +590,7 @@ useKeyboardShortcuts(() => [
             type="button"
             role="option"
             :aria-selected="idx === activeIndex"
-            class="shrink-0 rounded-md border px-3 py-2 text-left text-xs cursor-pointer"
+            class="min-h-11 shrink-0 rounded-md border px-3 py-2 text-left text-xs cursor-pointer md:min-h-0"
             :class="
               idx === activeIndex
                 ? 'border-accent bg-surface font-medium text-ink'
@@ -614,7 +599,7 @@ useKeyboardShortcuts(() => [
             @click="activeIndex = idx"
           >
             <div class="max-w-36 truncate">{{ item.file.name }}</div>
-            <div class="mt-0.5 font-mono text-[11px] text-ink-muted">
+            <div class="mt-0.5 font-mono text-[11px] tabular-nums text-ink-muted">
               {{
                 item.outputBytes > 0
                   ? `${formatByteSize(item.file.size)} → ${formatByteSize(item.outputBytes)}`
@@ -624,49 +609,45 @@ useKeyboardShortcuts(() => [
           </button>
         </div>
 
-        <!-- Pinned mobile bottom bar / clean desktop action bar -->
-        <div
-          class="sticky bottom-0 z-20 -mx-4 border-t border-border-strong bg-surface px-4 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5"
+        <ActionExportBar
+          framed
+          :download-url="activeItem?.outputUrl ?? ''"
+          :download-name="activeItem?.outputName ?? ''"
+          :download-label="
+            activeItem?.outputName ? `Download ${activeItem.outputName}` : 'Download'
+          "
+          :share-file="activeItem?.outputFile ?? null"
+          clear-label="Reset"
+          :disabled="processing"
+          @downloaded="session.markClean()"
+          @shared="session.markClean()"
+          @clear="handleClearAll"
         >
-          <ActionExportBar
-            :download-url="activeItem?.outputUrl ?? ''"
-            :download-name="activeItem?.outputName ?? ''"
-            :download-label="
-              activeItem?.outputName ? `Download ${activeItem.outputName}` : 'Download'
-            "
-            :share-file="activeItem?.outputFile ?? null"
-            clear-label="Reset"
-            :disabled="processing"
-            @downloaded="session.markClean()"
-            @shared="session.markClean()"
-            @clear="handleClearAll"
+          <SuiteButton
+            v-if="completedItems.length > 1"
+            variant="outline"
+            :disabled="processing || zipBuilding"
+            @click="handleDownloadAllZip"
           >
-            <SuiteButton
-              v-if="completedItems.length > 1"
-              variant="outline"
-              :disabled="processing || zipBuilding"
-              @click="handleDownloadAllZip"
-            >
-              {{ zipBuilding ? 'Building ZIP…' : `Download All (${completedItems.length}) (.zip)` }}
-            </SuiteButton>
-          </ActionExportBar>
-          <a
-            v-if="activeItem?.outputUrl"
-            ref="downloadAnchorRef"
-            :href="activeItem.outputUrl"
-            :download="activeItem.outputName"
-            class="sr-only"
-            tabindex="-1"
-            aria-hidden="true"
-          >
-            Hidden shortcut download
-          </a>
-        </div>
+            {{ zipBuilding ? 'Building ZIP…' : `Download All (${completedItems.length}) (.zip)` }}
+          </SuiteButton>
+        </ActionExportBar>
+        <a
+          v-if="activeItem?.outputUrl"
+          ref="downloadAnchorRef"
+          :href="activeItem.outputUrl"
+          :download="activeItem.outputName"
+          class="sr-only"
+          tabindex="-1"
+          aria-hidden="true"
+        >
+          Hidden shortcut download
+        </a>
       </div>
 
       <!-- Desktop 268px Inspector / Mobile Swipe-Dismissible Bottom Sheet -->
       <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="Output" collapsible>
-        <div class="space-y-1.5 py-2.5">
+        <div class="space-y-1.5">
           <span class="block text-[11px] font-medium text-ink-secondary">Format</span>
           <SegmentedControl
             :model-value="formatChoice"
@@ -679,7 +660,7 @@ useKeyboardShortcuts(() => [
           </p>
         </div>
 
-        <div class="space-y-1.5 py-2.5">
+        <div class="space-y-1.5">
           <span class="block text-[11px] font-medium text-ink-secondary">Quality</span>
           <SegmentedControl
             :model-value="activePreset"
@@ -689,64 +670,50 @@ useKeyboardShortcuts(() => [
           />
         </div>
 
-        <div class="py-2">
-          <button
-            type="button"
-            :aria-expanded="showAdvanced"
-            class="flex w-full items-center justify-between py-1 text-xs text-ink-secondary hover:text-ink cursor-pointer"
-            @click="showAdvanced = !showAdvanced"
-          >
-            <span>Advanced (quality, resize)</span>
-            <span class="font-mono text-[11px] text-ink-muted" aria-hidden="true">
-              {{ showAdvanced ? '▾' : '▸' }}
+        <InspectorDisclosure v-model="showAdvanced" label="Advanced" summary="quality, resize">
+          <SuiteSlider
+            v-model="quality"
+            label="Fine quality"
+            :min="20"
+            :max="98"
+            :step="1"
+            :value-label="`${quality}%`"
+            :disabled="processing"
+          />
+
+          <div class="space-y-2">
+            <span class="block text-[11px] font-medium text-ink-secondary">
+              Max dimensions (aspect-locked)
             </span>
-          </button>
-
-          <div v-if="showAdvanced" class="mt-2.5 space-y-3">
-            <SuiteSlider
-              v-model="quality"
-              label="Fine quality"
-              :min="20"
-              :max="98"
-              :step="1"
-              :value-label="`${quality}%`"
-              :disabled="processing"
-            />
-
-            <div class="space-y-2">
-              <span class="block text-[11px] font-medium text-ink-secondary">
-                Max dimensions (aspect-locked)
-              </span>
-              <div class="grid grid-cols-2 gap-2">
-                <SuiteInput
-                  v-model="maxWidthStr"
-                  label="Max width"
-                  type="number"
-                  placeholder="Original"
-                  monospace
-                />
-                <SuiteInput
-                  v-model="maxHeightStr"
-                  label="Max height"
-                  type="number"
-                  placeholder="Original"
-                  monospace
-                />
-              </div>
-              <SuiteButton
-                variant="outline"
-                compact
-                :disabled="processing || blockedByGuardrail"
-                class="w-full"
-                @click="compressAllItems"
-              >
-                Apply resize
-              </SuiteButton>
+            <div class="grid grid-cols-2 gap-2">
+              <SuiteInput
+                v-model="maxWidthStr"
+                label="Max width"
+                type="number"
+                placeholder="Original"
+                monospace
+              />
+              <SuiteInput
+                v-model="maxHeightStr"
+                label="Max height"
+                type="number"
+                placeholder="Original"
+                monospace
+              />
             </div>
+            <SuiteButton
+              variant="outline"
+              compact
+              :disabled="processing || blockedByGuardrail"
+              class="w-full"
+              @click="compressAllItems"
+            >
+              Apply resize
+            </SuiteButton>
           </div>
-        </div>
+        </InspectorDisclosure>
 
-        <div class="py-2.5">
+        <div class="border-t border-border pt-3">
           <FileDropzone
             title="Add more images"
             accept=".jpg,.jpeg,.png,.webp,image/*"
@@ -763,6 +730,6 @@ useKeyboardShortcuts(() => [
       </InspectorPanel>
     </div>
 
-    <SuiteToast :message="toastMessage" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
   </section>
 </template>
