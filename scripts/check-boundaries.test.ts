@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { verifyWorkspaceBoundaries } from './check-boundaries.mjs';
+import { verifyTokensCssScope, verifyWorkspaceBoundaries } from './check-boundaries.mjs';
 
 const tempDirs: string[] = [];
 
@@ -63,5 +63,30 @@ describe('verifyWorkspaceBoundaries', () => {
       errors.filter((e) => e.includes('packages/engines/engine-pdf/package.json')),
     ).toHaveLength(4);
     expect(errors.some((e) => e.includes('packages/tools/tool-pdf/package.json'))).toBe(false);
+  });
+
+  it('rejects non-.suite-* class selectors added to packages/ui/src/styles/tokens.css', () => {
+    expect(verifyTokensCssScope()).toEqual([]);
+
+    const root = createFixtureRepo({});
+    const tokensPath = path.join(root, 'packages/ui/src/styles/tokens.css');
+    mkdirSync(path.dirname(tokensPath), { recursive: true });
+    writeFileSync(
+      tokensPath,
+      `:root { --suite-ink: #09090b; }
+@theme { --color-ink: var(--suite-ink); }
+@layer base { .ignored-base-check { color: inherit; } }
+.suite-btn-primary { min-height: 44px; }
+.si-s:focus-within { border-color: var(--suite-ink); }
+@media (min-width: 48rem) {
+  .suite-btn-primary { min-height: 2rem; }
+  .page-only-row { min-height: 2rem; }
+}`,
+    );
+
+    const errors = verifyTokensCssScope(root);
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toContain('.si-s');
+    expect(errors[1]).toContain('.page-only-row');
   });
 });

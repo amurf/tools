@@ -6,6 +6,7 @@ import {
   HEAVY_RUNTIME_LEDGER_THRESHOLD_BYTES,
   collectHeavyRuntimeLedger,
   deriveExpectedToolPrefixByPage,
+  detectHeavyShellVueExports,
   formatHeavyRuntimeLedger,
 } from './check-bundle-budget.mjs';
 
@@ -103,5 +104,16 @@ describe('check-bundle-budget Heavy Runtime Ledger & route prefix derivation', (
       'pdf-compress.html': 'tool-pdf-compress-',
       'compress.html': 'tool-image-compress-',
     });
+  });
+
+  it('detects heavy hoisted Vue exports without false-positiving on vue-router reactive internals', () => {
+    const cleanAppCode = 'const r = { __v_raw: 1, findLastIndex() {}, name: s.name };';
+    expect(detectHeavyShellVueExports(cleanAppCode)).toEqual([]);
+
+    expect(
+      detectHeavyShellVueExports(
+        '/* teleport start anchor */ "Async component timed out" "transition-group" createSlots()',
+      ),
+    ).toEqual(['Teleport', 'defineAsyncComponent', 'TransitionGroup', 'createSlots']);
   });
 });

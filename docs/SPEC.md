@@ -127,13 +127,13 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 *(Implemented with native `<dialog>` and pure-CSS positioning instead of `reka-ui` or `@floating-ui/dom` to stay within the `<= 45 KB gz` Shell JS+CSS budget and keep lazy Tool payloads lean; see [ADR-0001](adr/0001-shell-budget-and-ui-primitives.md).)*
 1. **Dropzone / File Intake**: Centered idle dropzone, full-window drag-over veil, `<input type="file">`, and clipboard paste.
 2. **Action / Export Bar**: `<a download>`, feature-detected mobile `navigator.share({ files })`, 1-click Copy (with checkmark morph), and Clear/Reset.
-3. **Inspector / Bottom Sheet**: `1px`-bordered desktop side panel / swipe-dismissible mobile bottom sheet (`reka-ui` Dialog/Sheet).
-4. **Core Controls**: Monochrome Button (`primary`, `outline`, `ghost`, `destructive`), Segmented Control, Slider, Switch/Checkbox, and Text/Passphrase Input (`reka-ui` headless primitives).
+3. **Inspector / Bottom Sheet**: `1px`-bordered desktop side panel / swipe-dismissible mobile `<dialog>` bottom sheet.
+4. **Core Controls**: Monochrome Button (`primary`, `outline`, `ghost`, `destructive`), Segmented Control, Slider, Switch/Checkbox, and Text/Passphrase Input.
 5. **Processing & Guardrail Strip**: Progress bar + immediate **Cancel** (terminates Worker) and inline amber file-size warning with *"Continue anyway"*.
 6. **Stage & Preview Frame**: Neutral transparency/paper backdrop, zoom/pan wrapper, and split / hold-to-compare mode.
 7. **Toast & Scrubbed Error Banner**: Ephemeral confirmation toasts + manual error banner exposing **"Copy debug info"** and **"Report on GitHub"**.
 8. **`/about` Transparency Sheet**: 3-part transparency proof, manual diagnostics trigger, 1-click *"Download all tools for offline use"* button, quiet Safari 7-day Home Screen tip, understated GitHub Sponsors link, and optional Chromium `beforeinstallprompt` Install button (never auto-popping).
-9. **Keyboard Shortcut & `<kbd>` Tooltip Helper**: Input-safe shortcut registry, `<kbd>` tooltips (`reka-ui` Tooltip), and `?` popover (`reka-ui` Popover).
+9. **Keyboard Shortcut & `<kbd>` Tooltip Helper**: Input-safe shortcut registry, `<kbd>` tooltips, and `?` popover.
 
 ### 3.5 Hard Anti-Scope-Creep Shell Boundaries
 - **Shell owns**: Automatic light/dark CSS tokens, self-hosted variable font, the 9 primitives, quiet `Local · Open Source · About` cue, `/about`, conditional offline/update pill, scrubbed diagnostics helper, and `100dvh` safe-area layout.
@@ -148,7 +148,7 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 - **Zero inline `<script>` guarantee**:
   - Strip empty `window.__INITIAL_STATE__` via `vite-ssg`'s `transformState` / `onPageRendered` hook so pre-rendered HTML contains zero inline `<script>` blocks.
   - Configure `vite-plugin-pwa` with `injectRegister: false` and register `/sw.js` natively from bundled JS (`apps/web/src/pwa.ts`).
-- **6 Canonical Static Routes**: `/`, `/about`, `/pdf`, `/compress`, `/edit`, `/lock`.
+- **Canonical Static Routes**: Pre-rendered from `SUITE_ROUTES` in `@suite/core` (`/`, `/about`, and every registered **Tool** route).
 
 ### 4.2 Monorepo Layout (`pnpm` Workspaces)
 Direct TypeScript/Vue source exports (`"./src/index.ts"` compiled by `apps/web`'s Vite build—zero intermediate package build step, instant HMR, clean `new URL(..., import.meta.url)` Worker/WASM asset bundling):

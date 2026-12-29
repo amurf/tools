@@ -1,6 +1,7 @@
 import type { RouteRecordRaw } from 'vue-router';
 import { SUITE_TOOLS, type ToolId } from '@suite/core';
 
+// Keep ToolLazyLoader + TOOL_LOADERS split out of app.js so / and /about stay lean (ADR-0001).
 const loadToolRoute = () => import('./toolRoute.ts');
 
 function isSaveDataEnabled(): boolean {

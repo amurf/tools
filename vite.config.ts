@@ -1,7 +1,11 @@
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite-plus';
 
-const DOM_PACKAGE_TEST_GLOBS = ['packages/ui/**/*.test.ts', 'packages/tools/**/*Workbench.test.ts'];
+const DOM_PACKAGE_TEST_GLOBS = [
+  'packages/core/src/keyboard.test.ts',
+  'packages/ui/**/*.test.ts',
+  'packages/tools/**/*Workbench.test.ts',
+];
 
 export default defineConfig({
   plugins: [vue()],
@@ -118,11 +122,12 @@ export default defineConfig({
           'typescript/no-unnecessary-condition': 'off',
         },
       },
-      // Enforce v1 zero-storage constraint across all browser code
+      // Enforce v1 zero-storage constraint and safe global keydown guards across all browser code
       {
         files: ['apps/**/*.{ts,vue}', 'packages/**/*.{ts,vue}'],
         env: { browser: true },
         rules: {
+          'suite/safe-window-keydown': 'error',
           'no-restricted-globals': [
             'error',
             {

@@ -6,6 +6,8 @@ import {
   evaluateGuardrails,
   formatByteSize,
   getToolById,
+  isComposingEvent,
+  isEditableTarget,
   loadHtmlImage,
   releaseCanvas,
   rotateClockwise90,
@@ -522,14 +524,16 @@ export function usePassportWorkbench(refs?: {
   ]);
 
   function onWindowKeyDown(event: KeyboardEvent): void {
-    if (event.code !== 'Space' || !workingSource.value || mode.value !== 'single') return;
-    const target = event.target;
     if (
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement ||
-      target instanceof HTMLButtonElement
+      isComposingEvent(event) ||
+      event.code !== 'Space' ||
+      !workingSource.value ||
+      mode.value !== 'single'
     ) {
+      return;
+    }
+    const target = event.target;
+    if (isEditableTarget(target) || target instanceof HTMLButtonElement) {
       return;
     }
     event.preventDefault();

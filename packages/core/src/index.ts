@@ -41,6 +41,8 @@ export {
   type SignatureInkStyle,
 } from './signature.ts';
 
+export { isComposingEvent, isEditableTarget, isPrimaryModifier } from './keyboard.ts';
+
 export {
   SUITE_NAME,
   SUITE_REPO_URL,

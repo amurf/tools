@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite-ssg build",
+    "build:client": "SUITE_SKIP_PWA=1 vite-ssg build",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {

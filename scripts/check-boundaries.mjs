@@ -32,6 +32,61 @@ function checkManifest(rootDir, relPath, forbiddenPatterns, errors) {
 }
 
 /**
+ * Ensures packages/ui/src/styles/tokens.css stays restricted to design tokens,
+ * base element resets, and shared `.suite-*` Shell primitives (no page-specific CSS).
+ *
+ * @param {string} [rootDir]
+ * @returns {string[]}
+ */
+export function verifyTokensCssScope(rootDir = defaultRepoRoot) {
+  const relPath = 'packages/ui/src/styles/tokens.css';
+  const fullPath = path.join(rootDir, relPath);
+  if (!existsSync(fullPath)) return [];
+
+  const source = readFileSync(fullPath, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  /** @type {string[]} */
+  const errors = [];
+  /** @type {Array<'rule' | 'media' | 'ignored'>} */
+  const blockStack = [];
+  let prelude = '';
+
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === '{') {
+      const trimmed = prelude.trim();
+      prelude = '';
+      const insideIgnored = blockStack.includes('ignored');
+      if (insideIgnored) {
+        blockStack.push('ignored');
+      } else if (/^@(?:theme|layer\s+base)\b/i.test(trimmed)) {
+        blockStack.push('ignored');
+      } else if (/^@(?:media|supports|container)\b/i.test(trimmed)) {
+        blockStack.push('media');
+      } else {
+        for (const match of trimmed.matchAll(/\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g)) {
+          const className = match[1];
+          if (className && !className.startsWith('suite-')) {
+            errors.push(
+              `Scope violation in ${relPath}: class selector ".${className}" must use the ".suite-" prefix. Keep page-specific CSS out of @suite/ui tokens.`,
+            );
+          }
+        }
+        blockStack.push('rule');
+      }
+    } else if (ch === '}') {
+      prelude = '';
+      blockStack.pop();
+    } else if (ch === ';') {
+      prelude = '';
+    } else if (blockStack.length === 0 || blockStack[blockStack.length - 1] === 'media') {
+      prelude += ch;
+    }
+  }
+
+  return errors;
+}
+
+/**
  * @param {string} [rootDir]
  * @returns {string[]}
  */
@@ -67,6 +122,8 @@ export function verifyWorkspaceBoundaries(rootDir = defaultRepoRoot) {
     const relPath = path.relative(rootDir, path.join(toolDir, 'package.json'));
     checkManifest(rootDir, relPath, [/^@suite\/web$/, /^@suite\/tool-/], errors);
   }
+
+  errors.push(...verifyTokensCssScope(rootDir));
 
   return errors;
 }
