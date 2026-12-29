@@ -7,26 +7,89 @@ interface IndexSection {
   readonly tools: readonly ToolMeta[];
 }
 
-const TOOL_SUMMARY: Record<ToolId, string> = {
-  pdf: 'Merge, reorder, split, strip metadata, and permanently rasterize-redact PDFs.',
-  'pdf-compress': 'Shrink PDFs losslessly or downsample images for portal caps.',
-  'pdf-to-image': 'Render PDF pages to PNG, JPEG, or WebP with ZIP export.',
-  'pdf-to-md': 'Convert PDFs into structured Markdown with headings and tables.',
-  sign: 'Draw, type, or stamp ink signatures and dates onto PDFs.',
-  fill: 'Fill PDF forms, type text, place marks, and sign.',
-  invoice: 'Build vector PDF invoices and receipts with JSON templates.',
-  resume: 'Build ATS-clean PDF resumes with portable JSON files.',
-  ocr: 'Extract English text from images and scanned PDFs.',
-  compress: 'Batch compress, resize, convert images, and strip EXIF.',
-  edit: 'Redact, annotate, crop, inspect, and losslessly strip photo metadata.',
-  passport: 'Frame passport photos, hit KB limits, and tile 4×6 sheets.',
-  stitch: 'Stitch screenshots, photo grids, or ID sheets.',
-  scan: 'Dewarp document photos, clean shadows, and export PDFs.',
-  bg: 'Cut out portraits and objects to transparent PNG.',
-  gif: 'Trim videos into GIFs or EXIF-free still frames.',
-  video: 'Trim, resize, mute, and compress MP4 videos.',
-  lock: 'Encrypt text into #fragment links or lock .enc files.',
+interface ToolIndexCopy {
+  readonly summary: string;
+  readonly label?: string;
+}
+
+const TOOL_COPY: Record<ToolId, ToolIndexCopy> = {
+  pdf: {
+    label: 'Organize & Redact',
+    summary: 'Merge, reorder, split, strip metadata, and permanently rasterize-redact.',
+  },
+  'pdf-compress': {
+    label: 'Compress',
+    summary: 'Shrink losslessly or downsample images for portal caps.',
+  },
+  'pdf-to-image': {
+    label: 'To Image',
+    summary: 'Render pages to PNG, JPEG, or WebP with ZIP export.',
+  },
+  'pdf-to-md': {
+    label: 'To Markdown',
+    summary: 'Convert into structured Markdown with headings and tables.',
+  },
+  sign: {
+    label: 'Sign & Stamp',
+    summary: 'Draw, type, or stamp ink signatures and dates.',
+  },
+  fill: {
+    label: 'Fill Forms',
+    summary: 'Fill forms, type text, place marks, and sign.',
+  },
+  invoice: {
+    label: 'Invoice & Receipt',
+    summary: 'Build vector PDF invoices and receipts with JSON templates.',
+  },
+  resume: {
+    label: 'Resume / CV',
+    summary: 'Build ATS-clean PDF resumes with portable JSON files.',
+  },
+  ocr: {
+    summary: 'Extract English text from images and scanned PDFs.',
+  },
+  compress: {
+    label: 'Compress & Convert',
+    summary: 'Batch compress, resize, convert formats, and strip EXIF.',
+  },
+  edit: {
+    label: 'Edit & Redact',
+    summary: 'Redact, annotate, crop, inspect, and losslessly strip photo metadata.',
+  },
+  passport: {
+    label: 'Passport & ID Sheet',
+    summary: 'Frame passport photos, hit KB limits, and tile 4×6 sheets.',
+  },
+  stitch: {
+    label: 'Screenshot Stitcher',
+    summary: 'Stitch screenshots, photo grids, or ID sheets.',
+  },
+  scan: {
+    label: 'Document Scanner',
+    summary: 'Dewarp document photos, clean shadows, and export PDFs.',
+  },
+  bg: {
+    summary: 'Cut out portraits and objects to transparent PNG.',
+  },
+  gif: {
+    label: 'To GIF & Frames',
+    summary: 'Trim clips into GIFs or EXIF-free still frames.',
+  },
+  video: {
+    label: 'Trim & Compress',
+    summary: 'Trim, resize, mute, and compress MP4 clips.',
+  },
+  lock: {
+    summary: 'Encrypt text into #fragment links or lock .enc files.',
+  },
 };
+
+function matchesSearchTerm(searchText: string, term: string): boolean {
+  return (
+    searchText.includes(term) ||
+    (term.length > 2 && term.endsWith('s') && searchText.includes(term.slice(0, -1)))
+  );
+}
 </script>
 
 <script setup lang="ts">
@@ -47,6 +110,7 @@ const searchRef = ref<HTMLInputElement | null>(null);
 const navRef = ref<HTMLElement | null>(null);
 const query = ref<string>('');
 const activeIndex = ref<number>(0);
+const searchFocused = ref<boolean>(false);
 
 const categoryGroups = groupToolsByCategory();
 const allTools = categoryGroups.flatMap((group) => group.tools);
@@ -69,9 +133,10 @@ const view = computed(() => {
   for (const group of categoryGroups) {
     const categoryLabel = group.category.label.toLowerCase();
     for (const tool of group.tools) {
+      const copy = TOOL_COPY[tool.id];
       const searchText =
-        `${tool.route} ${tool.name} ${categoryLabel} ${TOOL_SUMMARY[tool.id]}`.toLowerCase();
-      if (terms.every((term) => searchText.includes(term))) {
+        `${tool.route} ${tool.name} ${copy.label ?? ''} ${categoryLabel} ${copy.summary}`.toLowerCase();
+      if (terms.every((term) => matchesSearchTerm(searchText, term))) {
         matchedTools.push(tool);
       }
     }
@@ -194,6 +259,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
         class="flex min-h-11 items-center gap-2 rounded-lg border border-border-strong bg-surface pl-3 focus-within:border-ink md:min-h-8 md:pr-1.5"
       >
         <input
+          :id="`${idPrefix}-search`"
           ref="searchRef"
           type="search"
           aria-label="Search tools"
@@ -202,6 +268,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
           autocomplete="off"
           class="min-h-11 min-w-0 flex-1 text-sm text-ink focus-visible:outline-none md:min-h-8"
           @input="onInput"
+          @focus="searchFocused = true"
+          @blur="searchFocused = false"
         />
         <button
           v-if="query"
@@ -212,25 +280,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
         >
           ×
         </button>
-        <kbd
-          v-else
-          class="mr-3 hidden select-none rounded-md border border-border bg-surface-subtle px-1.5 font-mono text-xs text-ink-muted sm:inline md:mr-0"
+        <label
+          v-else-if="!searchFocused"
+          :for="`${idPrefix}-search`"
+          aria-hidden="true"
+          class="mr-3 hidden shrink-0 select-none text-xs text-ink-muted sm:inline md:mr-0"
         >
-          /
-        </kbd>
-      </div>
-
-      <div
-        class="mt-2 flex items-center justify-between font-mono text-xs text-ink-muted tabular-nums"
-      >
-        <span aria-live="polite">
-          {{
-            view.trimmedQuery
-              ? `${view.flat.length} of ${allTools.length}`
-              : `${allTools.length} tools`
-          }}
-        </span>
-        <span class="hidden sm:inline">↑↓ · ↵ · / or ⌘/Ctrl + K</span>
+          Press
+          <kbd
+            class="rounded-md border border-border-strong bg-surface-subtle px-1.5 font-mono text-ink-secondary"
+            >/</kbd
+          >
+        </label>
       </div>
     </div>
 
@@ -253,14 +314,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
       >
         <header
           v-if="section.heading"
-          class="flex items-center justify-between rounded-t-[7px] border-b border-border bg-surface-subtle p-3"
+          class="rounded-t-[7px] border-b border-border bg-surface-subtle p-3"
         >
           <h2 :id="`${idPrefix}-${section.key}`" class="text-xs font-medium text-ink-secondary">
             {{ section.heading }}
           </h2>
-          <span class="shrink-0 font-mono text-xs text-ink-muted tabular-nums">
-            {{ section.tools.length }}
-          </span>
         </header>
 
         <ul class="divide-y divide-border">
@@ -278,13 +336,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
             >
               <div class="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-3">
                 <span class="block truncate text-sm font-medium text-ink sm:shrink-0">
-                  {{ tool.name }}
+                  {{ section.heading ? (TOOL_COPY[tool.id].label ?? tool.name) : tool.name }}
                 </span>
                 <span class="block truncate text-xs text-ink-secondary">
-                  {{ TOOL_SUMMARY[tool.id] }}
+                  {{ TOOL_COPY[tool.id].summary }}
                 </span>
               </div>
-              <span class="shrink-0 font-mono text-xs text-ink-muted tabular-nums">
+              <span class="shrink-0 font-mono text-xs text-ink-muted">
                 {{ tool.route }}
               </span>
               <span

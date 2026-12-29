@@ -29,7 +29,7 @@ const MAX_PRECACHE_RAW_BYTES = 200 * 1024; // <= 200 KB raw sanity ceiling
 export const HEAVY_RUNTIME_LEDGER_THRESHOLD_BYTES = 200 * 1024; // > 200 KB raw lazy assets
 
 const INDEX_ONLY_COPY_SENTINELS = [
-  'permanently rasterize-redact PDFs',
+  'permanently rasterize-redact',
   'losslessly strip photo metadata',
 ];
 

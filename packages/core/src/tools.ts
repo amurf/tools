@@ -30,7 +30,7 @@ export interface ToolMeta {
 export const SUITE_NAME = 'amrf/Tools';
 export const SUITE_VERSION = '0.1.0';
 export const SUITE_ORIGIN = 'https://tools.amrf.dev';
-export const SUITE_TAGLINE = 'Private, local-only browser tools. Zero uploads, zero accounts.';
+export const SUITE_TAGLINE = 'Private, local-only browser tools.';
 export const SUITE_REPO_URL = 'https://github.com/amurf/privacy-apps';
 export const SUITE_SPONSORS_URL = 'https://github.com/sponsors/amurf';
 
