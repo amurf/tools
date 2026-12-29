@@ -52,7 +52,7 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
 
     await page.goto('/ocr', { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { level: 1, name: 'Image & PDF OCR' })).toBeVisible();
-    await expect(page.getByText(/English text \(v1\)/i)).toBeVisible();
+    await expect(page.getByText(/English text only/i)).toBeVisible();
 
     // Heavy Assets must NOT be fetched eagerly on route open before explicit user intent
     expect(heavyRequests).toEqual([]);
@@ -117,7 +117,7 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
 
     await page.getByRole('button', { name: /download all tools for offline use/i }).click();
     await expect(
-      page.getByText(/all \d+ standard tools, workers, and wasm modules are cached locally/i),
+      page.getByText(/all \d+ standard tools are saved locally for offline use/i),
     ).toBeVisible({ timeout: 30_000 });
 
     await expect(page.getByText('Optional heavy offline tools')).toBeVisible();

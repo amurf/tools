@@ -178,7 +178,7 @@ const {
       class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/35 bg-surface px-3 py-2.5 text-xs"
     >
       <div class="min-w-0 flex-1">
-        <p class="font-medium text-warning">QPDF WebAssembly engine is not cached offline yet.</p>
+        <p class="font-medium text-warning">PDF compression isn't saved for offline use yet.</p>
         <p class="mt-0.5 text-ink-secondary">
           Reconnect once (or download tools for offline use in About) and click Retry.
         </p>

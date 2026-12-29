@@ -99,7 +99,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
 
   // Shared status state
   const busy = ref(false);
-  const statusLabel = ref('Deriving Argon2id key…');
+  const statusLabel = ref('Encrypting…');
   const errorMessage = ref('');
   const errorCode = ref('');
   const showRetryKdf = ref(false);
@@ -157,7 +157,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
   const headerSubtitle = computed(() => {
     if (isFragmentAutoUnlock.value) return 'Enter the passphrase to decrypt this link locally.';
     if (isFileAutoUnlock.value) return 'Enter the passphrase to decrypt this .enc file locally.';
-    return 'Encrypt text links or local files with Argon2id.';
+    return 'Encrypt text into shareable links or lock local files with a passphrase.';
   });
 
   const cardTitle = computed(() => {
@@ -258,7 +258,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
       return;
     }
     await runCancellableWork(
-      'Deriving Argon2id key & encrypting text…',
+      'Encrypting text…',
       'CRYPTO_LOCK_FAILED',
       async (deriveKey, isStale) => {
         const result = await encryptTextSecret(plaintext.value, passphrase.value, deriveKey);
@@ -285,7 +285,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
       return;
     }
     await runCancellableWork(
-      'Deriving Argon2id key & unlocking text…',
+      'Unlocking text…',
       'CRYPTO_UNLOCK_FAILED',
       async (deriveKey, isStale) => {
         const result = await decryptTextSecret(
@@ -341,7 +341,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
 
     resetFileExports();
     await runCancellableWork(
-      'Deriving Argon2id key & encrypting file…',
+      'Encrypting file…',
       'CRYPTO_FILE_LOCK_FAILED',
       async (deriveKey, isStale) => {
         const rawBytes = new Uint8Array(await file.arrayBuffer());
@@ -368,7 +368,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
 
     resetFileExports();
     await runCancellableWork(
-      'Deriving Argon2id key & unlocking file…',
+      'Unlocking file…',
       'CRYPTO_FILE_UNLOCK_FAILED',
       async (deriveKey, isStale) => {
         const rawBytes = new Uint8Array(await file.arrayBuffer());

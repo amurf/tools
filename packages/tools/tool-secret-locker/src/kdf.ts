@@ -61,12 +61,12 @@ export function createArgon2KeyRunner(): Argon2KeyRunner {
         }
         throw new SecretLockerError(
           'KDF_UNAVAILABLE',
-          'Could not load the Argon2id encryption worker (it may need a one-time download while online). Retry when connected—Secret Locker never downgrades encryption.',
+          'Could not load the encryption worker (it may need a one-time download while online). Retry when connected—Secret Locker never downgrades encryption.',
         );
       }
       throw new SecretLockerError(
         'KDF_UNAVAILABLE',
-        'Could not run Argon2id key derivation. Retry when online.',
+        'Could not derive the encryption key. Retry when online.',
       );
     }
   };

@@ -243,7 +243,7 @@ defineExpose({
         Choose signature PNG / JPG
       </label>
       <p class="text-[11px] leading-relaxed text-ink-muted">
-        Re-encoded locally through an offscreen canvas to strip EXIF metadata before embedding.
+        Metadata is stripped locally before embedding.
       </p>
     </div>
 

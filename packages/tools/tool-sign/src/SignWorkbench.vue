@@ -335,7 +335,7 @@ const {
           <SuiteSwitch
             v-model="stripMetadata"
             label="Strip PDF metadata"
-            description="Clear Info dictionary and XMP metadata on export."
+            description="Remove document metadata on export."
           />
         </InspectorDisclosure>
       </InspectorPanel>

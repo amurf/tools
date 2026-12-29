@@ -467,9 +467,7 @@ export function usePdfWorkbench() {
     processing.value = true;
     processingProgress.value = 0;
     const hasFlattening = flattenAllPages.value || targetPages.some((p) => p.redactions.length > 0);
-    statusLabel.value = hasFlattening
-      ? 'Rasterizing & flattening redacted pages…'
-      : 'Building PDF locally…';
+    statusLabel.value = hasFlattening ? 'Flattening redacted pages…' : 'Building PDF locally…';
 
     try {
       const outBytes = await buildOrganizedPdf(sources, targetPages, {

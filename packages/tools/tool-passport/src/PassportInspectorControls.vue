@@ -252,7 +252,7 @@ function onSheetFormatChange(value: string): void {
     <p class="text-[11px] leading-relaxed text-ink-muted">
       {{
         portalTargetKb
-          ? `Binary-searches JPEG quality to stay strictly under ${portalTargetKb >= 1024 ? '1 MB' : `${portalTargetKb} KB`}.`
+          ? `Automatically adjusts JPEG quality to stay under ${portalTargetKb >= 1024 ? '1 MB' : `${portalTargetKb} KB`}.`
           : 'Exports full-quality 300 DPI JPEG with zero EXIF/GPS.'
       }}
     </p>

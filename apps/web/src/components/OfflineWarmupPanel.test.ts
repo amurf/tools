@@ -92,9 +92,7 @@ describe('OfflineWarmupPanel', () => {
     render(OfflineWarmupPanel);
 
     await waitFor(() => {
-      expect(
-        screen.getByText(/all 4 tools, workers, and wasm modules are cached locally/i),
-      ).toBeTruthy();
+      expect(screen.getByText(/all 4 tools are saved locally for offline use/i)).toBeTruthy();
     });
     expect(screen.queryByText(/optional heavy offline tools/i)).toBeNull();
   });
@@ -141,7 +139,7 @@ describe('OfflineWarmupPanel', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/all 4 standard tools, workers, and wasm modules are cached locally/i),
+        screen.getByText(/all 4 standard tools are saved locally for offline use/i),
       ).toBeTruthy();
     });
 

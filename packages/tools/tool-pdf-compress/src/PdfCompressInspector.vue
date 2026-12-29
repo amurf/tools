@@ -56,10 +56,9 @@ const targetOptions = computed<readonly SegmentedOption[]>(() => [
 ]);
 
 const MODE_DESCRIPTIONS: Readonly<Record<CompressionMode, string>> = {
-  lossless:
-    'Compacts PDF object streams, strips orphan bloat, and recompresses Flate streams with 100% crisp text & images.',
+  lossless: 'Optimizes PDF structure with zero quality loss to text or images.',
   balanced:
-    'Downsamples oversized embedded photos/scans (150 DPI MozJPEG) while keeping selectable vector text intact.',
+    'Shrinks large embedded photos and scans (150 DPI) while keeping text sharp and selectable.',
   smallest:
     'Aggressive image downsampling (110 DPI + optional B&W) to squeeze scanned packets under strict portal limits.',
 };
@@ -115,7 +114,7 @@ function onTargetUpdate(next: string): void {
         @update:model-value="onTargetUpdate"
       />
       <p v-if="embeddedImageCount === 0 && mode !== 'lossless'" class="text-[11px] text-ink-muted">
-        No embedded raster images detected in active PDF; structural compaction applies.
+        No embedded images found — lossless compression will be used.
       </p>
     </div>
 
@@ -155,7 +154,7 @@ function onTargetUpdate(next: string): void {
       <SuiteSwitch
         :model-value="stripMetadata"
         label="Strip PDF metadata"
-        description="Remove Info dictionary and XMP tags"
+        description="Remove author, title, and hidden document metadata"
         :disabled
         @update:model-value="emit('update:stripMetadata', $event)"
       />

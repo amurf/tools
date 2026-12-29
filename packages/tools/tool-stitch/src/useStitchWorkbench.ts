@@ -70,7 +70,7 @@ export const STITCH_GUARDRAIL_POLICY: GuardrailPolicy = {
       mobileLimit: 8,
       desktopLimit: 20,
       formatMessage: (limit) =>
-        `Large stitch batch (> ${limit} images) may be slow or scaled down to stay within browser canvas limits.`,
+        `Large stitch batch (> ${limit} images) may be slow or scaled down to stay within browser size limits.`,
     },
     {
       code: 'STITCH_TOTAL_SIZE',

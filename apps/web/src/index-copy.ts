@@ -13,7 +13,7 @@ export interface ToolIndexCopy {
 export const TOOL_COPY: Record<ToolId, ToolIndexCopy> = {
   pdf: {
     label: 'Organize & Redact',
-    summary: 'Merge, reorder, split, strip metadata, and permanently rasterize-redact.',
+    summary: 'Merge, reorder, split, strip metadata, and permanently redact.',
   },
   'pdf-compress': {
     label: 'Compress',

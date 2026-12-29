@@ -114,7 +114,7 @@ const {
           {{ items.length }} {{ items.length === 1 ? 'image' : 'images' }} ·
           {{ layoutPlan.width }}×{{ layoutPlan.height }} px · {{ pixelBudgetLabel }}
           <span v-if="layoutPlan.wasClamped" class="text-warning">
-            · Scaled to fit browser canvas limit
+            · Scaled to fit browser size limit
           </span>
         </template>
       </WorkbenchHeader>
