@@ -20,7 +20,7 @@ Every **Tool** should feel like one calm, focused Linear-grade instrument: minim
   - About (`/about`): `max-w-xl` — flat hairline cards without inner divider lines or triple-nested borders inside the offline warm-up panel, preserving all 3 semantic `<section :aria-labelledby>` regions (`How it's private`, `Open source`, `Support`).
   - Stage 1 Idle / Secret Locker (`/lock`): `max-w-md` (`py-8`) for file-based Stage 1 screens and `max-w-lg` for Secret Locker.
 - **Unified offline copy & placement**: Standardize offline labels to **`Save offline`** (action) and **`Offline ready`** (cached state) across each **Tool**'s quiet footer cue, `/about`'s warm-up panel, and the offline status pill. Keep per-**Tool** saving in each **Tool**'s footer and bulk/individual management on `/about`.
-- **Lazy-loading continuity**: Render the route heading and summary on the canvas above the loading card (matching Stage 1 geometry) and link directly to `/about` when offline.
+- **Lazy-loading continuity**: Render the route heading (`<h1>`) on the canvas above the loading card (keeping per-Tool summary copy out of `app.js` per `SPEC.md` §3.1 so Shell headroom stays lean, while intent prefetching mounts cached Tools synchronously with zero loading flash) and link directly to `/about` when offline.
 - **Shell CSS budget discipline**: `apps/web/src/styles/app.css` contributes directly to the `<= 45 KB gz` Shell cap. Reuse existing Shell Tailwind utility classes on `/`, `/about`, and `ShellLayout`; place workbench-only primitives and styles in `@suite/ui` and `packages/ui/src/styles/workbench.css`.
 
 ## 3. Unified Tool Workbench Anatomy

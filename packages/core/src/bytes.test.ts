@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
+  canvasToBlob,
   formatByteSize,
   releaseCanvas,
   rotateClockwise90,
@@ -54,6 +55,16 @@ describe('bytes and browser helpers', () => {
     releaseCanvas(canvas);
     expect(canvas.width).toBe(0);
     expect(canvas.height).toBe(0);
+  });
+
+  it('resolves canvasToBlob via HTMLCanvasElement.toBlob', async () => {
+    const canvas = document.createElement('canvas');
+    const mockBlob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' });
+    vi.spyOn(canvas, 'toBlob').mockImplementation((cb) => {
+      cb(mockBlob);
+    });
+    const result = await canvasToBlob(canvas, 'image/png', 0.9);
+    expect(result).toBe(mockBlob);
   });
 
   it('rotates quarter turns and normalized boxes clockwise by 90 degrees', () => {

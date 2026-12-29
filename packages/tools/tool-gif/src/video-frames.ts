@@ -1,4 +1,4 @@
-import { IOS_MAX_CANVAS_PIXELS, toExactArrayBuffer } from '@suite/core';
+import { canvasToBlob, IOS_MAX_CANVAS_PIXELS, toExactArrayBuffer } from '@suite/core';
 import { buildFrameFilename, type StillFrameFormat } from './gif-schedule.ts';
 
 export interface VideoSourceLike {
@@ -105,17 +105,12 @@ function createBrowserVideoCanvas(width: number, height: number): VideoCanvasHan
       copy.set(imageData.data);
       return copy;
     },
-    toBlob(mime: 'image/png' | 'image/jpeg', quality?: number) {
-      return new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (result) => {
-            if (result) resolve(result);
-            else reject(new VideoFrameError('CAPTURE_FAILED', 'Could not encode still frame.'));
-          },
-          mime,
-          mime === 'image/jpeg' ? quality : undefined,
-        );
-      });
+    async toBlob(mime: 'image/png' | 'image/jpeg', quality?: number) {
+      const result = await canvasToBlob(canvas, mime, mime === 'image/jpeg' ? quality : undefined);
+      if (!result) {
+        throw new VideoFrameError('CAPTURE_FAILED', 'Could not encode still frame.');
+      }
+      return result;
     },
     release() {
       canvas.width = 0;

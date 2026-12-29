@@ -1,16 +1,20 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
 import {
+  PDF_SIZE_GUARDRAIL_RULE,
+  createPdfPagesGuardrailRule,
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
   getToolById,
   toExactArrayBuffer,
   triggerBrowserDownload,
+  type GuardrailPolicy,
   type GuardrailWarning,
 } from '@suite/core';
 import {
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   useWindowFileIntake,
   type ShortcutDisplayItem,
@@ -63,6 +67,21 @@ export const PDF_COMPRESS_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: '?', label: 'Toggle shortcuts' },
 ];
 
+export const PDF_COMPRESS_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [
+    PDF_SIZE_GUARDRAIL_RULE,
+    createPdfPagesGuardrailRule(40, 150),
+    {
+      code: 'PDF_COMPRESS_COUNT',
+      metric: 'fileCount',
+      mobileLimit: 5,
+      desktopLimit: 20,
+      formatMessage: (limit) =>
+        `Large batch (> ${limit} PDFs) will compress sequentially to protect memory.`,
+    },
+  ],
+};
+
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
 }
@@ -98,16 +117,7 @@ export function usePdfCompressWorkbench() {
   const errorCode = ref<PdfCompressErrorCode | ''>('');
   const wasmUnavailableOffline = ref<boolean>(false);
   const showDiagnostics = ref<boolean>(false);
-  const toastMessage = ref<string>('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
-
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'success',
-  ): void {
-    toastTone.value = tone;
-    toastMessage.value = message;
-  }
+  const toast = useToast('success');
 
   let itemSeq = 0;
   let activeAbort: AbortController | null = null;
@@ -213,8 +223,7 @@ export function usePdfCompressWorkbench() {
       0,
     );
     const maxPages = items.value.reduce((max, it) => Math.max(max, it.inspection.pageCount), 0);
-    const check = evaluateGuardrails({
-      toolId: 'pdf-compress',
+    const check = evaluateGuardrails(PDF_COMPRESS_GUARDRAIL_POLICY, {
       device: detectDeviceProfile(),
       totalBytes: maxFileBytes,
       pageCount: Math.max(maxPages, totalPages.value),
@@ -499,7 +508,7 @@ export function usePdfCompressWorkbench() {
     cleanupWorkersAndTimers();
     processing.value = false;
     processingProgress.value = null;
-    showToast('Compression cancelled', 'default');
+    toast.show('Compression cancelled', 'default');
   }
 
   function acceptGuardrailOverride(): void {
@@ -520,7 +529,7 @@ export function usePdfCompressWorkbench() {
       const url = session.urls.create(zipBlob);
       triggerBrowserDownload(url, 'compressed-pdfs.zip');
       session.markClean();
-      showToast(`Downloaded ${entries.length} PDFs (.zip)`, 'success');
+      toast.show(`Downloaded ${entries.length} PDFs (.zip)`, 'success');
     } catch {
       errorCode.value = 'PROCESSING_FAILED';
       errorMessage.value = 'Could not package compressed PDFs into a ZIP archive.';
@@ -531,12 +540,12 @@ export function usePdfCompressWorkbench() {
 
   function markExportDownloaded(): void {
     session.markClean();
-    showToast('Compressed PDF downloaded', 'success');
+    toast.show('Compressed PDF downloaded', 'success');
   }
 
   function markExportShared(): void {
     session.markClean();
-    showToast('Compressed PDF shared', 'success');
+    toast.show('Compressed PDF shared', 'success');
   }
 
   function triggerPrimaryExport(): void {
@@ -675,8 +684,7 @@ export function usePdfCompressWorkbench() {
     errorCode,
     wasmUnavailableOffline,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     activeItem,
     completedItems,
     totalOriginalBytes,

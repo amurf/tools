@@ -1,4 +1,4 @@
-import { toExactArrayBuffer, type QuarterTurnDegrees } from '@suite/core';
+import { canvasToBlob, toExactArrayBuffer, type QuarterTurnDegrees } from '@suite/core';
 import type { ImageCodecRunner } from '@suite/engine-image';
 import type { EphemeralPdfSession } from '@suite/engine-pdf';
 
@@ -261,9 +261,7 @@ export async function inspectPdfAndRenderThumbnails(
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' })
             .promise;
-          const blob = await new Promise<Blob | null>((resolve) =>
-            canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.8),
-          );
+          const blob = await canvasToBlob(canvas, 'image/jpeg', 0.8);
           if (blob && !options.shouldCancel?.() && !options.signal?.aborted) {
             callbacks.onThumbnail(meta.pageNumber, blob);
           }

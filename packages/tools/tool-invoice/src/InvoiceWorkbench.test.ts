@@ -1,3 +1,4 @@
+import { BYTES_PER_MB, evaluateGuardrails, type DeviceProfile } from '@suite/core';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -19,6 +20,7 @@ vi.mock('./invoice-logo.ts', async (importOriginal) => {
 });
 
 import InvoiceWorkbench from './InvoiceWorkbench.vue';
+import { INVOICE_GUARDRAIL_POLICY } from './useInvoiceWorkbench.ts';
 
 afterEach(() => {
   cleanup();
@@ -223,5 +225,53 @@ describe('InvoiceWorkbench component integration', () => {
     // Existing logo and its >5 MB guardrail warning must remain intact
     expect(screen.getByAltText('Uploaded sender logo')).toBeTruthy();
     expect(screen.getByText(/Logo image exceeds 5 MB/i)).toBeTruthy();
+  });
+});
+
+describe('INVOICE_GUARDRAIL_POLICY', () => {
+  const devices: readonly DeviceProfile[] = [
+    { isMobile: true, isIosSafari: true },
+    { isMobile: false, isIosSafari: false },
+  ];
+  const noFatalFlags = {
+    exceedsIosCanvasLimit: false,
+    shouldClampCanvasEdge: false,
+    clampMaxEdgePx: null,
+    useArmoredTextBlock: false,
+    exceedsLosslessBypassLimit: false,
+  };
+
+  it('evaluates exact line-item count and logo-size thresholds identically on mobile and desktop with no fatal flags', () => {
+    for (const device of devices) {
+      const atLimit = evaluateGuardrails(INVOICE_GUARDRAIL_POLICY, {
+        device,
+        itemCount: 100,
+        totalBytes: 5 * BYTES_PER_MB,
+      });
+      expect(atLimit.hasSoftWarning).toBe(false);
+      expect(atLimit.softWarnings).toEqual([]);
+      expect(atLimit.fatalFlags).toEqual(noFatalFlags);
+      expect(atLimit.canProceedWithOverride).toBe(true);
+
+      const overLimit = evaluateGuardrails(INVOICE_GUARDRAIL_POLICY, {
+        device,
+        itemCount: 101,
+        totalBytes: 5 * BYTES_PER_MB + 1,
+      });
+      expect(overLimit.softWarnings).toEqual([
+        {
+          code: 'INVOICE_LINE_ITEMS',
+          message:
+            'Over 100 line items will span multiple PDF pages and may take a moment to render.',
+        },
+        {
+          code: 'INVOICE_LOGO_SIZE',
+          message:
+            'Logo image exceeds 5 MB; it will be downscaled and EXIF-stripped before embedding.',
+        },
+      ]);
+      expect(overLimit.fatalFlags).toEqual(noFatalFlags);
+      expect(overLimit.canProceedWithOverride).toBe(true);
+    }
   });
 });

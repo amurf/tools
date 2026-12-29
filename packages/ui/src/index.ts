@@ -15,6 +15,12 @@ export {
   default as ShortcutsPopover,
   type ShortcutDisplayItem,
 } from './components/ShortcutsPopover.vue';
+export {
+  default as SignaturePad,
+  type SignaturePadInkColor,
+  type SignaturePadPoint,
+  type SignaturePadStroke,
+} from './components/SignaturePad.vue';
 export { default as StagePreviewFrame } from './components/StagePreviewFrame.vue';
 export { default as StatusPill, type ShellStatus } from './components/StatusPill.vue';
 export { default as SuiteButton } from './components/SuiteButton.vue';
@@ -37,6 +43,7 @@ export {
   type UseHeavyAssetsController,
   type UseHeavyAssetsOptions,
 } from './composables/useHeavyAssets.ts';
+export { useToast, type ToastController, type ToastTone } from './composables/useToast.ts';
 export { useToolSession } from './composables/useToolSession.ts';
 export {
   useWindowFileIntake,

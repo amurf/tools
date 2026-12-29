@@ -1,8 +1,10 @@
 import { nextTick } from 'vue';
 import { cleanup, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { BYTES_PER_MB, evaluateGuardrails, type DeviceProfile } from '@suite/core';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import StitchWorkbench from './StitchWorkbench.vue';
+import { STITCH_GUARDRAIL_POLICY } from './useStitchWorkbench.ts';
 
 const mockCreateObjectURL = vi.fn(() => 'blob:mock-stitch-url');
 const mockRevokeObjectURL = vi.fn();
@@ -283,5 +285,86 @@ describe('StitchWorkbench', () => {
       expect(screen.getByText(/Detected \d+ px scroll overlap/i)).toBeTruthy();
     });
     expect(screen.queryByText(/could not complete/i)).toBeNull();
+  });
+});
+
+describe('STITCH_GUARDRAIL_POLICY', () => {
+  const mobileIos: DeviceProfile = { isMobile: true, isIosSafari: true };
+  const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
+
+  it('verifies mobile/desktop batch count and total size thresholds, messages, and fatal flags', () => {
+    const mobileAtLimit = evaluateGuardrails(STITCH_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      fileCount: 8,
+      totalBytes: 30 * BYTES_PER_MB,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(mobileAtLimit.hasSoftWarning).toBe(false);
+    expect(mobileAtLimit.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileAtLimit.canProceedWithOverride).toBe(true);
+
+    const mobileOver = evaluateGuardrails(STITCH_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      fileCount: 9,
+      totalBytes: 30 * BYTES_PER_MB + 1,
+    });
+    expect(mobileOver.softWarnings).toEqual([
+      {
+        code: 'STITCH_COUNT',
+        message:
+          'Large stitch batch (> 8 images) may be slow or scaled down to stay within browser canvas limits.',
+      },
+      {
+        code: 'STITCH_TOTAL_SIZE',
+        message: 'Large total image size (> 30 MB) may pressure browser memory.',
+      },
+    ]);
+    expect(mobileOver.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileOver.canProceedWithOverride).toBe(true);
+
+    const desktopAtLimit = evaluateGuardrails(STITCH_GUARDRAIL_POLICY, {
+      device: desktop,
+      fileCount: 20,
+      totalBytes: 100 * BYTES_PER_MB,
+    });
+    expect(desktopAtLimit.hasSoftWarning).toBe(false);
+
+    const desktopOver = evaluateGuardrails(STITCH_GUARDRAIL_POLICY, {
+      device: desktop,
+      fileCount: 21,
+      totalBytes: 100 * BYTES_PER_MB + 1,
+    });
+    expect(desktopOver.softWarnings).toEqual([
+      {
+        code: 'STITCH_COUNT',
+        message:
+          'Large stitch batch (> 20 images) may be slow or scaled down to stay within browser canvas limits.',
+      },
+      {
+        code: 'STITCH_TOTAL_SIZE',
+        message: 'Large total image size (> 100 MB) may pressure browser memory.',
+      },
+    ]);
+    expect(desktopOver.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(desktopOver.canProceedWithOverride).toBe(true);
   });
 });

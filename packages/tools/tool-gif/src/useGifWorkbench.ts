@@ -1,5 +1,6 @@
 import { computed, nextTick, ref, shallowRef, watch, type ShallowRef } from 'vue';
 import {
+  BYTES_PER_MB,
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
@@ -7,10 +8,12 @@ import {
   toExactArrayBuffer,
   triggerBrowserDownload,
   type DiagnosticsInput,
+  type GuardrailPolicy,
 } from '@suite/core';
 import {
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   useWindowFileIntake,
   type ShortcutDefinition,
@@ -81,6 +84,35 @@ export const GIF_MODE_OPTIONS = [
   { value: 'frame', label: 'Frame Grab' },
 ] as const;
 
+export const GIF_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [
+    {
+      code: 'GIF_VIDEO_SIZE',
+      metric: 'totalBytes',
+      mobileLimit: 50 * BYTES_PER_MB,
+      desktopLimit: 200 * BYTES_PER_MB,
+      formatMessage: (_limit, isMobile) =>
+        `Large video file (> ${isMobile ? '50 MB' : '200 MB'}) may pressure browser memory on this device.`,
+    },
+    {
+      code: 'GIF_CLIP_DURATION',
+      metric: 'clipDurationSeconds',
+      mobileLimit: 10,
+      desktopLimit: 20,
+      formatMessage: (limit) =>
+        `Trimmed clip exceeds ${limit}s; shorter clips produce much smaller GIFs and encode faster.`,
+    },
+    {
+      code: 'GIF_FRAME_COUNT',
+      metric: 'frameCount',
+      mobileLimit: 120,
+      desktopLimit: 250,
+      formatMessage: (limit) =>
+        `Clip exceeds ${limit} frames; lower FPS or trim shorter to keep GIF size and RAM safe.`,
+    },
+  ],
+};
+
 export function useGifWorkbench(
   loadMetadata: VideoMetadataLoader = loadVideoMetadata,
   stageRef: ShallowRef<GifStageHandle | null> = shallowRef<GifStageHandle | null>(null),
@@ -119,8 +151,7 @@ export function useGifWorkbench(
   const overrideAccepted = ref(false);
   const mobileInspectorOpen = ref(false);
   const shortcutsOpen = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
+  const toast = useToast();
   const errorBanner = ref<DiagnosticsInput | null>(null);
 
   const gifOutput = ref<GifOutputPreview | null>(null);
@@ -156,10 +187,9 @@ export function useGifWorkbench(
 
   const guardrails = computed(() => {
     if (!videoFile.value || !videoMeta.value) {
-      return evaluateGuardrails({ toolId: 'gif', device });
+      return evaluateGuardrails(GIF_GUARDRAIL_POLICY, { device });
     }
-    return evaluateGuardrails({
-      toolId: 'gif',
+    return evaluateGuardrails(GIF_GUARDRAIL_POLICY, {
       device,
       totalBytes: videoFile.value.size,
       clipDurationSeconds: mode.value === 'gif' ? frameSchedule.value.clipDurationSeconds : 0,
@@ -212,14 +242,6 @@ export function useGifWorkbench(
       gifOutput.value = { ...gifOutput.value, stale: true };
     }
   });
-
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
-  ): void {
-    toastMessage.value = message;
-    toastTone.value = tone;
-  }
 
   function clearGifOutput(): void {
     if (gifOutput.value) {
@@ -462,7 +484,7 @@ export function useGifWorkbench(
 
     if (gifOutput.value && !gifOutput.value.stale) {
       triggerBrowserDownload(gifOutput.value.url, gifOutput.value.filename);
-      showToast(`Downloaded ${gifOutput.value.filename}`, 'success');
+      toast.show(`Downloaded ${gifOutput.value.filename}`, 'success');
       return;
     }
 
@@ -535,13 +557,13 @@ export function useGifWorkbench(
       stageRef.value?.showResultPreview();
       triggerBrowserDownload(outUrl, filename);
       session.markClean();
-      showToast(`Exported ${filename} (${formatByteSize(gifBytes.byteLength)})`, 'success');
+      toast.show(`Exported ${filename} (${formatByteSize(gifBytes.byteLength)})`, 'success');
     } catch (error: unknown) {
       if (
         (error instanceof GifEncodeError && error.code === 'CANCELLED') ||
         (error instanceof VideoFrameError && error.code === 'CANCELLED')
       ) {
-        showToast('GIF encoding cancelled');
+        toast.show('GIF encoding cancelled');
         return;
       }
       errorBanner.value = {
@@ -616,10 +638,10 @@ export function useGifWorkbench(
       stageRef.value?.showResultPreview();
       triggerBrowserDownload(outUrl, filename);
       session.markClean();
-      showToast(`Saved ${filename} (${formatByteSize(still.bytes.byteLength)})`, 'success');
+      toast.show(`Saved ${filename} (${formatByteSize(still.bytes.byteLength)})`, 'success');
     } catch (error: unknown) {
       if (error instanceof VideoFrameError && error.code === 'CANCELLED') {
-        showToast('Frame capture cancelled');
+        toast.show('Frame capture cancelled');
         return;
       }
       errorBanner.value = {
@@ -694,10 +716,13 @@ export function useGifWorkbench(
       session.markClean();
       await nextTick();
       stageRef.value?.showResultPreview();
-      showToast(`Exported ${extracted.length} frames (${formatByteSize(zipBlob.size)})`, 'success');
+      toast.show(
+        `Exported ${extracted.length} frames (${formatByteSize(zipBlob.size)})`,
+        'success',
+      );
     } catch (error: unknown) {
       if (error instanceof VideoFrameError && error.code === 'CANCELLED') {
-        showToast('Frame extraction cancelled');
+        toast.show('Frame extraction cancelled');
         return;
       }
       errorBanner.value = {
@@ -735,20 +760,20 @@ export function useGifWorkbench(
       await navigator.clipboard.write([
         new ClipboardItem({ 'image/png': lastSingleStillBlob.value }),
       ]);
-      showToast('Copied PNG frame to clipboard', 'success');
+      toast.show('Copied PNG frame to clipboard', 'success');
     } catch {
-      showToast('Clipboard image copy unavailable in this browser', 'warning');
+      toast.show('Clipboard image copy unavailable in this browser', 'warning');
     }
   }
 
   function handleDownloadIndividualStill(item: StillOutputPreview): void {
     triggerBrowserDownload(item.url, item.filename);
-    showToast(`Saved ${item.filename}`, 'success');
+    toast.show(`Saved ${item.filename}`, 'success');
   }
 
   function handleWipe(): void {
     cleanupAllState();
-    showToast('Reset workspace and cleared memory');
+    toast.show('Reset workspace and cleared memory');
   }
 
   const shortcuts = computed<readonly ShortcutDefinition[]>(() => [
@@ -886,8 +911,7 @@ export function useGifWorkbench(
     overrideAccepted,
     mobileInspectorOpen,
     shortcutsOpen,
-    toastMessage,
-    toastTone,
+    toast,
     errorBanner,
     gifOutput,
     stillOutputs,

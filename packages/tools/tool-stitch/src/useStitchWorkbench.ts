@@ -1,5 +1,6 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue';
 import {
+  BYTES_PER_MB,
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
@@ -9,11 +10,13 @@ import {
   rotateClockwise90,
   toExactArrayBuffer,
   triggerBrowserDownload,
+  type GuardrailPolicy,
   type GuardrailWarning,
 } from '@suite/core';
 import {
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   useWindowFileIntake,
   type ShortcutDisplayItem,
@@ -59,6 +62,27 @@ export const STITCH_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: '?', label: 'Toggle shortcuts' },
 ];
 
+export const STITCH_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [
+    {
+      code: 'STITCH_COUNT',
+      metric: 'fileCount',
+      mobileLimit: 8,
+      desktopLimit: 20,
+      formatMessage: (limit) =>
+        `Large stitch batch (> ${limit} images) may be slow or scaled down to stay within browser canvas limits.`,
+    },
+    {
+      code: 'STITCH_TOTAL_SIZE',
+      metric: 'totalBytes',
+      mobileLimit: 30 * BYTES_PER_MB,
+      desktopLimit: 100 * BYTES_PER_MB,
+      formatMessage: (_limit, isMobile) =>
+        `Large total image size (> ${isMobile ? '30 MB' : '100 MB'}) may pressure browser memory.`,
+    },
+  ],
+};
+
 export function useStitchWorkbench(
   previewCanvasRef: Ref<HTMLCanvasElement | null> = ref<HTMLCanvasElement | null>(null),
 ) {
@@ -94,8 +118,7 @@ export function useStitchWorkbench(
   const errorMessage = ref('');
   const errorCode = ref('STITCH_EXPORT_FAILED');
   const showDiagnostics = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
+  const toast = useToast();
   const copiedImage = ref(false);
   const lastExportedFile = shallowRef<File | null>(null);
   const lastExportedUrl = ref('');
@@ -158,14 +181,6 @@ export function useStitchWorkbench(
     return 'Export PNG';
   });
 
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
-  ): void {
-    toastTone.value = tone;
-    toastMessage.value = message;
-  }
-
   function syncSeamTrimsLength(): void {
     const needed = Math.max(0, items.value.length - 1);
     const next: SeamTrim[] = [];
@@ -179,8 +194,7 @@ export function useStitchWorkbench(
   }
 
   function updateGuardrails(): void {
-    const check = evaluateGuardrails({
-      toolId: 'stitch',
+    const check = evaluateGuardrails(STITCH_GUARDRAIL_POLICY, {
       device: device.value,
       fileCount: items.value.length,
       totalBytes: totalInputBytes.value,
@@ -410,12 +424,12 @@ export function useStitchWorkbench(
         const scaleToOutput = targetW / Math.max(1, upperStrip.width);
         const overlapOutputPx = Math.round(detected.overlapPx * scaleToOutput);
         handleUpdateSeam({ overlapPx: overlapOutputPx });
-        showToast(
+        toast.show(
           `Detected ${overlapOutputPx} px scroll overlap on seam ${idx + 1}–${idx + 2}.`,
           'success',
         );
       } else {
-        showToast(
+        toast.show(
           'No matching scroll overlap detected — adjust manually with the slider.',
           'warning',
         );
@@ -476,7 +490,7 @@ export function useStitchWorkbench(
         lastExportedFile.value = new File([blob], filename, { type: 'application/pdf' });
         triggerBrowserDownload(url, filename);
         session.markClean();
-        showToast(
+        toast.show(
           `Downloaded ${filename} (${formatByteSize(blob.size)}, metadata stripped).`,
           'success',
         );
@@ -497,7 +511,7 @@ export function useStitchWorkbench(
         lastExportedFile.value = new File([exported.blob], filename, { type: exported.mime });
         triggerBrowserDownload(url, filename);
         session.markClean();
-        showToast(
+        toast.show(
           `Downloaded ${filename} (${exported.width}×${exported.height} px, ${formatByteSize(exported.blob.size)}).`,
           'success',
         );
@@ -518,7 +532,10 @@ export function useStitchWorkbench(
       typeof navigator.clipboard.write !== 'function' ||
       typeof ClipboardItem === 'undefined'
     ) {
-      showToast('Image clipboard copy is unavailable in this browser — use Export PNG.', 'warning');
+      toast.show(
+        'Image clipboard copy is unavailable in this browser — use Export PNG.',
+        'warning',
+      );
       return;
     }
     try {
@@ -534,13 +551,13 @@ export function useStitchWorkbench(
       ).then((exported) => exported.blob);
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
       copiedImage.value = true;
-      showToast('Copied stitched PNG to clipboard.', 'success');
+      toast.show('Copied stitched PNG to clipboard.', 'success');
       if (copiedResetTimer !== null) clearTimeout(copiedResetTimer);
       copiedResetTimer = setTimeout(() => {
         copiedImage.value = false;
       }, 1800);
     } catch {
-      showToast('Could not copy image to clipboard — use Export PNG.', 'danger');
+      toast.show('Could not copy image to clipboard — use Export PNG.', 'danger');
     }
   }
 
@@ -710,8 +727,7 @@ export function useStitchWorkbench(
     errorMessage,
     errorCode,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     copiedImage,
     lastExportedFile,
     totalInputBytes,

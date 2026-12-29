@@ -1,5 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, type Ref } from 'vue';
 import {
+  createImageMegapixelGuardrailRule,
+  createImageSizeGuardrailRule,
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
@@ -8,11 +10,13 @@ import {
   releaseCanvas,
   rotateClockwise90,
   triggerBrowserDownload,
+  type GuardrailPolicy,
   type GuardrailWarning,
 } from '@suite/core';
 import {
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   type SegmentedOption,
   type ShortcutDisplayItem,
@@ -55,6 +59,18 @@ export const PASSPORT_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: '?', label: 'Toggle shortcuts' },
 ];
 
+export const PASSPORT_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [
+    createImageMegapixelGuardrailRule(
+      'PASSPORT_MEGAPIXELS',
+      'photo',
+      'may require scaling on this device.',
+    ),
+    createImageSizeGuardrailRule('PASSPORT_SIZE'),
+  ],
+  canvasFatal: 'mobile-clamp-edge-or-pixels',
+};
+
 export function usePassportWorkbench(refs?: {
   readonly stageRef?: Ref<PassportStageHandle | null>;
 }) {
@@ -95,8 +111,7 @@ export function usePassportWorkbench(refs?: {
   const guardrailAccepted = ref(false);
   const errorMessage = ref('');
   const showDiagnostics = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
+  const toast = useToast();
 
   const activePreset = computed(() => getPassportPresetById(presetId.value));
   const activeDims = computed(() => resolvePhotoDimensions(activePreset.value, customSpec.value));
@@ -137,14 +152,6 @@ export function usePassportWorkbench(refs?: {
     const ext = sheetFormat.value === 'pdf' ? '.pdf' : '.jpg';
     return `Export ${activeSheet.value.label} Sheet (${ext})`;
   });
-
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
-  ): void {
-    toastTone.value = tone;
-    toastMessage.value = message;
-  }
 
   function revokeLastExport(): void {
     if (lastExportUrl.value) {
@@ -207,8 +214,7 @@ export function usePassportWorkbench(refs?: {
       }
 
       const device = detectDeviceProfile();
-      const guardrail = evaluateGuardrails({
-        toolId: 'passport',
+      const guardrail = evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
         device,
         totalBytes: file.size,
         imageWidth: img.naturalWidth,
@@ -316,7 +322,7 @@ export function usePassportWorkbench(refs?: {
     if (!source || exporting.value || blockedByGuardrail.value) return;
 
     if (mode.value === 'sheet' && sheetLayout.value.count === 0) {
-      showToast('Selected custom photo is larger than the chosen print sheet.', 'warning');
+      toast.show('Selected custom photo is larger than the chosen print sheet.', 'warning');
       return;
     }
 
@@ -360,15 +366,18 @@ export function usePassportWorkbench(refs?: {
       const sizeLabel = formatByteSize(artifact.bytes.byteLength);
       if (mode.value === 'single') {
         if (portalTargetKb.value && !artifact.metTarget) {
-          showToast(`Exported smallest JPEG (${sizeLabel}) — still above target limit.`, 'warning');
+          toast.show(
+            `Exported smallest JPEG (${sizeLabel}) — still above target limit.`,
+            'warning',
+          );
         } else {
-          showToast(
+          toast.show(
             `Exported ${activePreset.value.shortLabel} JPEG (${sizeLabel} · zero EXIF)`,
             'success',
           );
         }
       } else {
-        showToast(
+        toast.show(
           `Exported ${sheetLayout.value.count}× ${activeSheet.value.label} sheet (${sizeLabel} · 300 DPI)`,
           'success',
         );
@@ -383,7 +392,7 @@ export function usePassportWorkbench(refs?: {
 
   function handleWipe(): void {
     resetAllState();
-    showToast('Photo cleared from memory.');
+    toast.show('Photo cleared from memory.');
   }
 
   function nudge(dx: number, dy: number): void {
@@ -581,8 +590,7 @@ export function usePassportWorkbench(refs?: {
     guardrailAccepted,
     errorMessage,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     activePreset,
     activeSheet,
     activeDims,

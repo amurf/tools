@@ -6,17 +6,6 @@ const repoRoot = path.resolve(import.meta.dirname, '..');
 
 export const MAX_TOOL_SFC_LINES = 520;
 
-/**
- * Grandfathered line ceilings for pre-Wave-#47 tool workbenches so they cannot grow
- * while all new and modularized tool SFCs stay within MAX_TOOL_SFC_LINES.
- */
-const LEGACY_TOOL_SFC_LINE_CAPS = {
-  'packages/tools/tool-image-compress/src/CompressWorkbench.vue': 805,
-  'packages/tools/tool-secret-locker/src/LockWorkbench.vue': 891,
-  'packages/tools/tool-pdf/src/PdfWorkbench.vue': 1201,
-  'packages/tools/tool-image-edit/src/EditWorkbench.vue': 1321,
-};
-
 const FORBIDDEN_TEMPLATE_PATTERNS = [
   {
     name: 'v-html',
@@ -177,10 +166,9 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
 
   if (isToolFile) {
     const lineCount = sfcSource.replace(/\r?\n$/, '').split(/\r?\n/).length;
-    const cap = LEGACY_TOOL_SFC_LINE_CAPS[normalizedLabel] ?? MAX_TOOL_SFC_LINES;
-    if (lineCount > cap) {
+    if (lineCount > MAX_TOOL_SFC_LINES) {
       violations.push(
-        `${fileLabel}: SFC has ${lineCount} lines (max ${cap}) — extract logic into a use*Workbench.ts composable or focused child component.`,
+        `${fileLabel}: SFC has ${lineCount} lines (max ${MAX_TOOL_SFC_LINES}) — extract logic into a use*Workbench.ts composable or focused child component.`,
       );
     }
   }

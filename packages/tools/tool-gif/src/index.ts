@@ -1,1 +1,1 @@
-export { default } from './GifToolPage.vue';
+export { default } from './GifWorkbench.vue';

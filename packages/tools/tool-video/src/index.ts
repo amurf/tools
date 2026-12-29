@@ -1,1 +1,1 @@
-export { default } from './VideoToolPage.vue';
+export { default } from './VideoWorkbench.vue';

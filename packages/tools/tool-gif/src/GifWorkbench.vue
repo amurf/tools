@@ -50,8 +50,7 @@ const {
   overrideAccepted,
   mobileInspectorOpen,
   shortcutsOpen,
-  toastMessage,
-  toastTone,
+  toast,
   errorBanner,
   gifOutput,
   stillOutputs,
@@ -258,6 +257,11 @@ const {
       </div>
     </div>
 
-    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
+    <SuiteToast
+      :message="toast.message.value"
+      :tone="toast.tone.value"
+      :trigger="toast.trigger.value"
+      @dismiss="toast.dismiss"
+    />
   </section>
 </template>

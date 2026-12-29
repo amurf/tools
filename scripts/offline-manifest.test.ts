@@ -36,6 +36,13 @@ function writeHtml(distDir: string, fileName: string, assetHrefs: readonly strin
   writeFileSync(path.join(distDir, fileName), `<!doctype html><html><head>${links}</head></html>`);
 }
 
+function resolveUrls(
+  manifest: ReturnType<typeof buildTwoTierOfflineManifest>,
+  indexes: readonly number[],
+): string[] {
+  return indexes.map((idx) => manifest.assets[idx]?.url ?? '');
+}
+
 afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
@@ -46,7 +53,7 @@ afterEach(() => {
 });
 
 describe('two-tier offline-assets.json classification & budget gates', () => {
-  it('classifies Standard Tools (<= 2 MB raw binary/model) separately from Heavy Asset Tools (> 2 MB raw)', () => {
+  it('classifies Standard Tools (<= 2 MB raw binary/model) separately from Heavy Asset Tools (> 2 MB raw) in deduplicated v3 format', () => {
     const distDir = createSyntheticDist();
 
     // Shared Shell assets
@@ -103,21 +110,20 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
 
     const manifest = buildTwoTierOfflineManifest({ distDir, tools, heavyAssetsManifest });
 
-    expect(manifest.version).toBe(2);
+    expect(manifest.version).toBe(3);
     expect(manifest.heavyThresholdBytes).toBe(HEAVY_ASSET_THRESHOLD_BYTES);
     expect(manifest.standard.routes).toEqual(['/compress']);
-    expect(manifest.standard.assets.map((a) => a.url)).toContain('/assets/mozjpeg-111.wasm');
-    expect(manifest.standard.assets.map((a) => a.url)).not.toContain(
-      '/assets/ort-wasm-simd-222.wasm',
-    );
-    expect(manifest.standard.assets.map((a) => a.url)).not.toContain('/assets/u2netp-int8.onnx');
-    expect(manifest.standard.assets.map((a) => a.url)).not.toContain('/assets/tool-bg-222.js');
+    const standardUrls = resolveUrls(manifest, manifest.standard.assetIndexes);
+    expect(standardUrls).toContain('/assets/mozjpeg-111.wasm');
+    expect(standardUrls).not.toContain('/assets/ort-wasm-simd-222.wasm');
+    expect(standardUrls).not.toContain('/assets/u2netp-int8.onnx');
+    expect(standardUrls).not.toContain('/assets/tool-bg-222.js');
     expect(manifest.standard.tools).toHaveLength(1);
     const compressEntry = manifest.standard.tools[0];
     expect(compressEntry.toolId).toBe('compress');
     expect(compressEntry.route).toBe('/compress');
     expect(compressEntry.binaryBytes).toBe(mozjpegBytes);
-    expect(compressEntry.assets.map((a) => a.url)).toEqual(
+    expect(resolveUrls(manifest, compressEntry.assetIndexes)).toEqual(
       expect.arrayContaining([
         '/assets/mozjpeg-111.wasm',
         '/assets/compress.worker-111.js',
@@ -131,7 +137,7 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
     expect(bgEntry.toolId).toBe('bg');
     expect(bgEntry.route).toBe('/bg');
     expect(bgEntry.binaryBytes).toBe(ortWasmBytes + onnxBytes);
-    expect(bgEntry.assets.map((a) => a.url)).toEqual(
+    expect(resolveUrls(manifest, bgEntry.assetIndexes)).toEqual(
       expect.arrayContaining([
         '/assets/ort-wasm-simd-222.wasm',
         '/assets/u2netp-int8.onnx',
@@ -149,6 +155,80 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
       swPrecacheUrls: ['index.html', 'about.html', 'assets/app-AAA.js', 'assets/app-AAA.css'],
     });
     expect(errors).toEqual([]);
+  });
+
+  it('prevents tool-pdf prefix collisions with sibling tool-pdf-* packages and includes Vite CSS preloads from app.js', () => {
+    const distDir = createSyntheticDist();
+
+    writeAsset(distDir, 'workbench-CSS1.css', '.w{}');
+    writeAsset(distDir, 'qpdf-111.wasm', new Uint8Array(1_300_000));
+    writeAsset(distDir, 'tool-pdf-AAA11111.js', 'export const pdf = 1;');
+    writeAsset(
+      distDir,
+      'tool-pdf-compress-BBB22222.js',
+      'const q = "/assets/qpdf-111.wasm"; export const c = q;',
+    );
+    writeAsset(distDir, 'tool-secret-locker-CCC33333.js', 'export const lock = 1;');
+    // Simulate Vite __vite__mapDeps in app-*.js attaching workbench-*.css to dynamic tool imports
+    writeAsset(
+      distDir,
+      'app-AAA.js',
+      `const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/tool-pdf-AAA11111.js","assets/workbench-CSS1.css","assets/tool-pdf-compress-BBB22222.js","assets/tool-secret-locker-CCC33333.js"])))=>i.map(i=>d[i]);
+       const a=()=>p(()=>import("./tool-pdf-AAA11111.js"),__vite__mapDeps([0,1]));
+       const b=()=>p(()=>import("./tool-pdf-compress-BBB22222.js"),__vite__mapDeps([2,1]));
+       const c=()=>p(()=>import("./tool-secret-locker-CCC33333.js"),__vite__mapDeps([3,1]));`,
+    );
+    writeHtml(distDir, 'index.html', ['/assets/app-AAA.js']);
+    writeHtml(distDir, 'about.html', ['/assets/app-AAA.js']);
+    writeHtml(distDir, 'pdf.html', ['/assets/app-AAA.js']);
+    writeHtml(distDir, 'pdf-compress.html', ['/assets/app-AAA.js']);
+    writeHtml(distDir, 'lock.html', ['/assets/app-AAA.js']);
+
+    const routesSource = `
+      const TOOL_LOADERS = {
+        pdf: () => import('@suite/tool-pdf'),
+        'pdf-compress': () => import('@suite/tool-pdf-compress'),
+        lock: () => import('@suite/tool-secret-locker'),
+      };
+    `;
+    const tools = [
+      { id: 'pdf', route: '/pdf', name: 'PDF Organizer & Redactor' },
+      { id: 'pdf-compress', route: '/pdf-compress', name: 'PDF Size Compressor' },
+      { id: 'lock', route: '/lock', name: 'Secret Locker' },
+    ] as const;
+
+    const manifest = buildTwoTierOfflineManifest({ distDir, tools, routesSource });
+    const pdfEntry = manifest.standard.tools.find((t) => t.toolId === 'pdf');
+    const compressEntry = manifest.standard.tools.find((t) => t.toolId === 'pdf-compress');
+    const lockEntry = manifest.standard.tools.find((t) => t.toolId === 'lock');
+
+    expect(pdfEntry).toBeDefined();
+    expect(compressEntry).toBeDefined();
+    expect(lockEntry).toBeDefined();
+    if (!pdfEntry || !compressEntry || !lockEntry) return;
+
+    // /pdf must NOT absorb sibling tool-pdf-compress or qpdf.wasm
+    expect(pdfEntry.binaryBytes).toBe(0);
+    const pdfUrls = resolveUrls(manifest, pdfEntry.assetIndexes);
+    expect(pdfUrls).toContain('/assets/tool-pdf-AAA11111.js');
+    expect(pdfUrls).toContain('/assets/workbench-CSS1.css');
+    expect(pdfUrls).not.toContain('/assets/tool-pdf-compress-BBB22222.js');
+    expect(pdfUrls).not.toContain('/assets/qpdf-111.wasm');
+
+    // /lock must include Vite-preloaded workbench-*.css discovered via app.js __vite__mapDeps
+    const lockUrls = resolveUrls(manifest, lockEntry.assetIndexes);
+    expect(lockUrls).toContain('/assets/tool-secret-locker-CCC33333.js');
+    expect(lockUrls).toContain('/assets/workbench-CSS1.css');
+
+    expect(
+      verifyTwoTierOfflineManifest({
+        distDir,
+        manifest,
+        tools,
+        routesSource,
+        swPrecacheUrls: ['index.html', 'about.html', 'assets/app-AAA.js'],
+      }),
+    ).toEqual([]);
   });
 
   it('fails verification if a > 2 MB Heavy Asset Tool is misclassified into Standard or SW precache', () => {
@@ -184,24 +264,22 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
     };
 
     const brokenManifest = {
-      version: 2,
+      version: 3,
       heavyThresholdBytes: HEAVY_ASSET_THRESHOLD_BYTES,
+      assets: [
+        { url: '/assets/tesseract-lstm.wasm', bytes: wasmBytes },
+        { url: '/assets/eng_fast.traineddata', bytes: trainedBytes },
+      ],
       standard: {
         routes: ['/ocr'],
-        assets: [
-          { url: '/assets/tesseract-lstm.wasm', bytes: wasmBytes },
-          { url: '/assets/eng_fast.traineddata', bytes: trainedBytes },
-        ],
+        assetIndexes: [0, 1],
         totalBytes: wasmBytes + trainedBytes,
         tools: [
           {
             toolId: 'ocr',
             name: 'OCR',
             route: '/ocr',
-            assets: [
-              { url: '/assets/tesseract-lstm.wasm', bytes: wasmBytes },
-              { url: '/assets/eng_fast.traineddata', bytes: trainedBytes },
-            ],
+            assetIndexes: [0, 1],
             binaryBytes: wasmBytes + trainedBytes,
             totalBytes: wasmBytes + trainedBytes,
           },
@@ -229,7 +307,6 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
     writeAsset(distDir, 'safe-model.onnx', new Uint8Array(1024));
     expect(checkSingleAssetCeiling(distDir, MAX_SINGLE_ASSET_RAW_BYTES)).toEqual([]);
 
-    // Use a smaller custom cap in unit test to avoid allocating 16 MB in memory while verifying exact boundary logic
     writeAsset(distDir, 'oversized.wasm', new Uint8Array(2049));
     const errors = checkSingleAssetCeiling(distDir, 2048);
     expect(errors).toHaveLength(1);

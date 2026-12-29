@@ -1,16 +1,21 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
+  PDF_SIZE_GUARDRAIL_RULE,
   copyTextToClipboard,
+  createPdfPagesGuardrailRule,
   detectDeviceProfile,
   evaluateGuardrails,
   getToolById,
+  parsePageRange,
   triggerBrowserDownload,
+  type GuardrailPolicy,
   type GuardrailWarning,
 } from '@suite/core';
 import {
   hasNonEmptySelection,
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   useWindowFileIntake,
   type SegmentedOption,
@@ -23,7 +28,6 @@ import {
   type MarkdownPreviewBlock,
   type ReconstructStats,
 } from './layout-reconstructor.ts';
-import { parsePageRange } from './page-range.ts';
 import {
   deriveMarkdownFilename,
   extractPdfPages,
@@ -44,6 +48,10 @@ export const PDF_TO_MD_VIEW_MODE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'markdown', label: 'Markdown' },
   { value: 'preview', label: 'Preview' },
 ];
+
+export const PDF_TO_MD_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [PDF_SIZE_GUARDRAIL_RULE, createPdfPagesGuardrailRule(60, 250)],
+};
 
 function parseInlineMarkdownRuns(line: string): MarkdownInlineRun[] {
   const runs: MarkdownInlineRun[] = [];
@@ -233,16 +241,7 @@ export function usePdfToMdWorkbench() {
   const errorMessage = ref('');
   const errorCode = ref<PdfToMdErrorCode | ''>('');
   const showDiagnostics = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
-
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'success',
-  ): void {
-    toastTone.value = tone;
-    toastMessage.value = message;
-  }
+  const toast = useToast('success');
 
   let cancelFlag = false;
   let activeAbort: AbortController | null = null;
@@ -414,8 +413,7 @@ export function usePdfToMdWorkbench() {
       sourceBytes.value = bytes;
       totalPages.value = count;
 
-      const check = evaluateGuardrails({
-        toolId: 'pdf-to-md',
+      const check = evaluateGuardrails(PDF_TO_MD_GUARDRAIL_POLICY, {
         device: detectDeviceProfile(),
         totalBytes: file.size,
         pageCount: count,
@@ -456,7 +454,7 @@ export function usePdfToMdWorkbench() {
     activeAbort = null;
     processing.value = false;
     processingProgress.value = null;
-    showToast('PDF conversion cancelled.', 'default');
+    toast.show('PDF conversion cancelled.', 'default');
   }
 
   function handleMarkdownEdited(event: Event): void {
@@ -469,16 +467,16 @@ export function usePdfToMdWorkbench() {
 
   function handleCopied(): void {
     session.markClean();
-    showToast('Markdown copied to clipboard.', 'success');
+    toast.show('Markdown copied to clipboard.', 'success');
   }
 
   function handleCopyError(): void {
-    showToast('Could not access clipboard. Select and copy manually.', 'warning');
+    toast.show('Could not access clipboard. Select and copy manually.', 'warning');
   }
 
   function handleDownloaded(): void {
     session.markClean();
-    showToast(`Downloaded ${downloadName.value}.`, 'success');
+    toast.show(`Downloaded ${downloadName.value}.`, 'success');
   }
 
   function handleShared(): void {
@@ -622,8 +620,7 @@ export function usePdfToMdWorkbench() {
     errorMessage,
     errorCode,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     hasActiveFile,
     blockedByGuardrail,
     pageRangeError,

@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-import { computePosition, flip, offset, shift } from '@floating-ui/dom';
+import { onBeforeUnmount, onMounted, ref, useId } from 'vue';
 
 export interface ShortcutDisplayItem {
   readonly keys: string;
@@ -23,22 +22,8 @@ const emit = defineEmits<{
 }>();
 
 const containerRef = ref<HTMLElement | null>(null);
-const triggerRef = ref<HTMLElement | null>(null);
-const contentRef = ref<HTMLElement | null>(null);
 const popoverId = useId();
 const headingId = useId();
-
-async function positionPopover(): Promise<void> {
-  const trigger = triggerRef.value;
-  const content = contentRef.value;
-  if (!trigger || !content) return;
-  const { x, y } = await computePosition(trigger, content, {
-    placement: 'bottom-end',
-    middleware: [offset(8), flip(), shift({ padding: 12 })],
-  });
-  content.style.left = `${Math.round(x)}px`;
-  content.style.top = `${Math.round(y)}px`;
-}
 
 function onDocumentPointerDown(event: PointerEvent): void {
   if (!open) return;
@@ -47,16 +32,6 @@ function onDocumentPointerDown(event: PointerEvent): void {
     emit('close');
   }
 }
-
-watch(
-  () => open,
-  async (isOpen) => {
-    if (isOpen) {
-      await nextTick();
-      await positionPopover();
-    }
-  },
-);
 
 onMounted(() => {
   if (typeof document !== 'undefined') {
@@ -74,7 +49,6 @@ onBeforeUnmount(() => {
 <template>
   <div ref="containerRef" class="relative hidden md:inline-block">
     <button
-      ref="triggerRef"
       type="button"
       :aria-expanded="open"
       :aria-controls="popoverId"
@@ -89,10 +63,9 @@ onBeforeUnmount(() => {
     <div
       v-if="open"
       :id="popoverId"
-      ref="contentRef"
       role="dialog"
       :aria-labelledby="headingId"
-      class="absolute left-0 top-0 z-40 w-64 rounded-lg border border-border-strong bg-surface p-3 shadow-sm"
+      class="absolute right-0 top-full z-40 mt-2 w-64 rounded-lg border border-border-strong bg-surface p-3 shadow-sm"
     >
       <div class="flex items-center justify-between border-b border-border pb-2">
         <h3 :id="headingId" class="text-xs font-medium text-ink">

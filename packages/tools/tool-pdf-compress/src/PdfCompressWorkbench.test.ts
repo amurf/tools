@@ -1,3 +1,4 @@
+import { BYTES_PER_MB, evaluateGuardrails, type DeviceProfile } from '@suite/core';
 import { cleanup, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -40,6 +41,7 @@ vi.mock('./qpdf-adapter.ts', async (importOriginal) => {
 
 import PdfCompressWorkbench from './PdfCompressWorkbench.vue';
 import { PdfCompressError } from './qpdf-adapter.ts';
+import { PDF_COMPRESS_GUARDRAIL_POLICY } from './usePdfCompressWorkbench.ts';
 
 function makeFakePdfFile(name = 'tax-return.pdf', sizeBytes = 4096): File {
   const bytes = new Uint8Array(sizeBytes);
@@ -234,5 +236,84 @@ describe('PdfCompressWorkbench', () => {
     const toast = await screen.findByRole('status');
     expect(toast.textContent).toContain('Compressed PDF downloaded');
     expect(toast.innerHTML).toContain('bg-success');
+  });
+});
+
+describe('PDF_COMPRESS_GUARDRAIL_POLICY', () => {
+  const mobile: DeviceProfile = { isMobile: true, isIosSafari: true };
+  const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
+  const noFatalFlags = {
+    exceedsIosCanvasLimit: false,
+    shouldClampCanvasEdge: false,
+    clampMaxEdgePx: null,
+    useArmoredTextBlock: false,
+    exceedsLosslessBypassLimit: false,
+  };
+
+  it('evaluates exact mobile and desktop size, page, and batch-count thresholds with no fatal flags', () => {
+    const mobileAtLimit = evaluateGuardrails(PDF_COMPRESS_GUARDRAIL_POLICY, {
+      device: mobile,
+      totalBytes: 25 * BYTES_PER_MB,
+      pageCount: 40,
+      fileCount: 5,
+    });
+    expect(mobileAtLimit.hasSoftWarning).toBe(false);
+    expect(mobileAtLimit.softWarnings).toEqual([]);
+    expect(mobileAtLimit.fatalFlags).toEqual(noFatalFlags);
+    expect(mobileAtLimit.canProceedWithOverride).toBe(true);
+
+    const mobileOver = evaluateGuardrails(PDF_COMPRESS_GUARDRAIL_POLICY, {
+      device: mobile,
+      totalBytes: 25 * BYTES_PER_MB + 1,
+      pageCount: 41,
+      fileCount: 6,
+    });
+    expect(mobileOver.softWarnings).toEqual([
+      {
+        code: 'PDF_SIZE',
+        message: 'Large PDF input (> 25 MB) may be slow or exhaust memory on this device.',
+      },
+      {
+        code: 'PDF_PAGES',
+        message: 'Document has over 40 pages; processing runs sequentially to protect memory.',
+      },
+      {
+        code: 'PDF_COMPRESS_COUNT',
+        message: 'Large batch (> 5 PDFs) will compress sequentially to protect memory.',
+      },
+    ]);
+    expect(mobileOver.fatalFlags).toEqual(noFatalFlags);
+    expect(mobileOver.canProceedWithOverride).toBe(true);
+
+    const desktopAtLimit = evaluateGuardrails(PDF_COMPRESS_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 100 * BYTES_PER_MB,
+      pageCount: 150,
+      fileCount: 20,
+    });
+    expect(desktopAtLimit.hasSoftWarning).toBe(false);
+
+    const desktopOver = evaluateGuardrails(PDF_COMPRESS_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 100 * BYTES_PER_MB + 1,
+      pageCount: 151,
+      fileCount: 21,
+    });
+    expect(desktopOver.softWarnings).toEqual([
+      {
+        code: 'PDF_SIZE',
+        message: 'Large PDF input (> 100 MB) may be slow or exhaust memory on this device.',
+      },
+      {
+        code: 'PDF_PAGES',
+        message: 'Document has over 150 pages; processing runs sequentially to protect memory.',
+      },
+      {
+        code: 'PDF_COMPRESS_COUNT',
+        message: 'Large batch (> 20 PDFs) will compress sequentially to protect memory.',
+      },
+    ]);
+    expect(desktopOver.fatalFlags).toEqual(noFatalFlags);
+    expect(desktopOver.canProceedWithOverride).toBe(true);
   });
 });

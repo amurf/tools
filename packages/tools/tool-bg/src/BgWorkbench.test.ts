@@ -1,10 +1,18 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import type { HeavyAssetDescriptor } from '@suite/core';
+import {
+  BYTES_PER_MB,
+  IOS_MAX_CANVAS_PIXELS,
+  MOBILE_EDIT_MAX_EDGE_PX,
+  evaluateGuardrails,
+  type DeviceProfile,
+  type HeavyAssetDescriptor,
+} from '@suite/core';
 import BgWorkbench from './BgWorkbench.vue';
 import type { DecodedBgImage, ExportedCutoutBlob } from './bg-export.ts';
 import type { BgInferenceRunner } from './bg-inference.ts';
+import { BG_GUARDRAIL_POLICY } from './useBgWorkbench.ts';
 
 const ROUTER_LINK_STUB = {
   stubs: {
@@ -462,5 +470,121 @@ describe('BgWorkbench', () => {
       const stage2Retry = screen.getByRole('button', { name: 'Retry' });
       expect(stage2Retry.className).toContain('bg-accent');
     });
+  });
+});
+
+describe('BG_GUARDRAIL_POLICY', () => {
+  const mobileIos: DeviceProfile = { isMobile: true, isIosSafari: true };
+  const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
+
+  it('verifies mobile/desktop megapixel and size thresholds, messages, and mobile-clamp-edge-or-pixels fatal flags', () => {
+    const mobileAtLimit = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      totalBytes: 20 * BYTES_PER_MB,
+      imageWidth: 4000,
+      imageHeight: 3000,
+    });
+    expect(mobileAtLimit.hasSoftWarning).toBe(false);
+    expect(mobileAtLimit.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileAtLimit.canProceedWithOverride).toBe(true);
+
+    const mobileOverSoft = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      totalBytes: 20 * BYTES_PER_MB + 1,
+      imageWidth: 4000,
+      imageHeight: 3001,
+    });
+    expect(mobileOverSoft.softWarnings).toEqual([
+      {
+        code: 'BG_MEGAPIXELS',
+        message: 'High-resolution image (> 12 MP) may require scaling on this device.',
+      },
+      {
+        code: 'BG_SIZE',
+        message: 'Large image file (> 20 MB) may pressure browser memory.',
+      },
+    ]);
+    expect(mobileOverSoft.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(mobileOverSoft.fatalFlags.clampMaxEdgePx).toBeNull();
+    expect(mobileOverSoft.canProceedWithOverride).toBe(true);
+
+    // Exact 4096x4096 boundary equals IOS_MAX_CANVAS_PIXELS and does not clamp
+    expect(4096 * 4096).toBe(IOS_MAX_CANVAS_PIXELS);
+    const mobileAtClampEdge = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      imageWidth: MOBILE_EDIT_MAX_EDGE_PX,
+      imageHeight: MOBILE_EDIT_MAX_EDGE_PX,
+    });
+    expect(mobileAtClampEdge.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(mobileAtClampEdge.fatalFlags.clampMaxEdgePx).toBeNull();
+
+    // Exceeding max edge clamps on mobile even when total pixels are under 12 MP
+    const mobileEdgeClamp = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      imageWidth: MOBILE_EDIT_MAX_EDGE_PX + 1,
+      imageHeight: 1000,
+    });
+    expect(mobileEdgeClamp.hasSoftWarning).toBe(false);
+    expect(mobileEdgeClamp.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: true,
+      clampMaxEdgePx: MOBILE_EDIT_MAX_EDGE_PX,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileEdgeClamp.canProceedWithOverride).toBe(true);
+
+    // Exceeding iOS pixel budget also sets mobile clamp (never hard-blocking exceedsIosCanvasLimit)
+    const mobilePixelsClamp = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(5000 * 4000).toBeGreaterThan(IOS_MAX_CANVAS_PIXELS);
+    expect(mobilePixelsClamp.fatalFlags.shouldClampCanvasEdge).toBe(true);
+    expect(mobilePixelsClamp.fatalFlags.clampMaxEdgePx).toBe(MOBILE_EDIT_MAX_EDGE_PX);
+    expect(mobilePixelsClamp.fatalFlags.exceedsIosCanvasLimit).toBe(false);
+    expect(mobilePixelsClamp.canProceedWithOverride).toBe(true);
+
+    const desktopAtLimit = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 50 * BYTES_PER_MB,
+      imageWidth: 8000,
+      imageHeight: 5000,
+    });
+    expect(desktopAtLimit.hasSoftWarning).toBe(false);
+    expect(desktopAtLimit.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(desktopAtLimit.fatalFlags.clampMaxEdgePx).toBeNull();
+
+    const desktopOver = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 50 * BYTES_PER_MB + 1,
+      imageWidth: 8000,
+      imageHeight: 5001,
+    });
+    expect(desktopOver.softWarnings).toEqual([
+      {
+        code: 'BG_MEGAPIXELS',
+        message: 'High-resolution image (> 40 MP) may require scaling on this device.',
+      },
+      {
+        code: 'BG_SIZE',
+        message: 'Large image file (> 50 MB) may pressure browser memory.',
+      },
+    ]);
+    expect(desktopOver.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(desktopOver.canProceedWithOverride).toBe(true);
   });
 });
