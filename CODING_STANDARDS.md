@@ -10,7 +10,7 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 
 ## Runtime & Browser Invariants
 
-- Scope global `window` `paste` and `keydown` listeners to ignore editable targets (`input`, `textarea`, `select`, `contentEditable`).
+- Scope global `window` `paste` and `keydown` listeners using `isEditableTarget` and `isComposingEvent` from `@suite/core` (or `useKeyboardShortcuts` from `@suite/ui`). When arrow-navigating a list outside an input, keep DOM focus synced with the active highlight so `Enter` always activates the highlighted item, and restore focus to a sensible anchor whenever a triggered button unmounts via `v-if`.
 - Register ephemeral Web Workers with `session.manageWorker(runner)` and call `session.reset()` on Wipe/Reset (canceling without disposing) while reserving `session.dispose()` / `session.onDispose()` for terminal unmount/route-leave.
 - Guard multi-step async workflows that `await` before calling `WorkerRunner.run()` with a monotonic sequence token (or `AbortSignal`) checked after every `await` so early Cancel never spawns a stale worker.
 - Map caught errors to fixed, actionable user-facing messages before passing them to `DiagnosticsBanner` (keep raw `err.message`, filenames, and user content out of diagnostics).

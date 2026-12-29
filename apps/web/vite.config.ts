@@ -56,7 +56,7 @@ function suiteOfflineManifestPlugin(): Plugin {
 const EXCLUDED_UI_MODULES_RE =
   /\/packages\/ui\/src\/(?:components\/(?:ShellLayout|QuietFooter|StatusPill|ToolLazyLoader|DiagnosticsBanner|HeavyAssetCue)\.vue|composables\/useHeavyAssets\.ts|styles\/|index\.ts)/;
 const EXCLUDED_CORE_MODULES_RE =
-  /\/packages\/core\/src\/(?:tools|tool-categories|diagnostics|heavy-assets|bytes|index)\.ts/;
+  /\/packages\/core\/src\/(?:tools|tool-categories|diagnostics|heavy-assets|bytes|keyboard|index)\.ts/;
 
 function isWorkbenchUiModule(rawId: string): boolean {
   const id = normalizeId(rawId).split('?', 1)[0] ?? '';
@@ -87,72 +87,77 @@ export default defineConfig({
   plugins: [
     vue(),
     tailwindcss(),
-    suiteOfflineManifestPlugin(),
-    VitePWA({
-      registerType: 'prompt',
-      injectRegister: false,
-      manifest: {
-        name: SUITE_NAME,
-        short_name: SUITE_NAME,
-        description: SUITE_TAGLINE,
-        start_url: '/',
-        scope: '/',
-        display: 'standalone',
-        background_color: '#fafafa',
-        theme_color: '#18181b',
-        icons: [
-          {
-            src: '/pwa-192.png',
-            sizes: '192x192',
-            type: 'image/png',
-          },
-          {
-            src: '/pwa-512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any maskable',
-          },
-        ],
-      },
-      workbox: {
-        globPatterns: [
-          '{index,about}.html',
-          'favicon.svg',
-          'assets/{app,IndexPage,AboutPage,DiagnosticsBanner,toolRoute,geist}*.{js,css,woff2}',
-        ],
-        globIgnores: [
-          '**/tool-*.js',
-          '**/tool-*.css',
-          '**/engine-*.js',
-          '**/ui-workbench-*.js',
-          '**/*.wasm',
-          '**/*.onnx',
-          '**/*.traineddata',
-          '**/*.ort',
-          '**/*.bin',
-          '**/*.gz',
-          'offline-assets.json',
-        ],
-        navigateFallback: null,
-        cleanupOutdatedCaches: true,
-        runtimeCaching: [
-          {
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/assets/'),
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'suite-lazy-assets',
+    ...(process.env.SUITE_SKIP_PWA === '1'
+      ? []
+      : [
+          suiteOfflineManifestPlugin(),
+          VitePWA({
+            registerType: 'prompt',
+            injectRegister: false,
+            manifest: {
+              name: SUITE_NAME,
+              short_name: SUITE_NAME,
+              description: SUITE_TAGLINE,
+              start_url: '/',
+              scope: '/',
+              display: 'standalone',
+              background_color: '#fafafa',
+              theme_color: '#18181b',
+              icons: [
+                {
+                  src: '/pwa-192.png',
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+                {
+                  src: '/pwa-512.png',
+                  sizes: '512x512',
+                  type: 'image/png',
+                  purpose: 'any maskable',
+                },
+              ],
             },
-          },
-          {
-            urlPattern: TOOL_ROUTES_REGEX,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'suite-tool-pages',
+            workbox: {
+              globPatterns: [
+                '{index,about}.html',
+                'favicon.svg',
+                'assets/{app,IndexPage,AboutPage,DiagnosticsBanner,toolRoute,keyboard,geist}*.{js,css,woff2}',
+              ],
+              globIgnores: [
+                '**/tool-*.js',
+                '**/tool-*.css',
+                '**/engine-*.js',
+                '**/ui-workbench-*.js',
+                '**/*.wasm',
+                '**/*.onnx',
+                '**/*.traineddata',
+                '**/*.ort',
+                '**/*.bin',
+                '**/*.gz',
+                'offline-assets.json',
+              ],
+              navigateFallback: null,
+              cleanupOutdatedCaches: true,
+              runtimeCaching: [
+                {
+                  urlPattern: ({ url, sameOrigin }) =>
+                    sameOrigin && url.pathname.startsWith('/assets/'),
+                  handler: 'CacheFirst',
+                  options: {
+                    cacheName: 'suite-lazy-assets',
+                  },
+                },
+                {
+                  urlPattern: TOOL_ROUTES_REGEX,
+                  handler: 'NetworkFirst',
+                  options: {
+                    cacheName: 'suite-tool-pages',
+                  },
+                },
+              ],
             },
-          },
-        ],
-      },
-    }),
+          }),
+        ]),
   ],
   build: {
     target: 'es2022',

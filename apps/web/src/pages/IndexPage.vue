@@ -27,20 +27,19 @@ const TOOL_SUMMARY: Record<ToolId, string> = {
   video: 'Trim, resize, mute, and compress MP4 videos.',
   lock: 'Encrypt text into #fragment links or lock .enc files.',
 };
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
-}
 </script>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 import { RouterLink } from 'vue-router';
-import { SUITE_NAME, SUITE_TAGLINE, groupToolsByCategory } from '@suite/core';
+import {
+  SUITE_NAME,
+  SUITE_TAGLINE,
+  groupToolsByCategory,
+  isComposingEvent,
+  isEditableTarget,
+  isPrimaryModifier,
+} from '@suite/core';
 import { prefetchToolRoute } from '../routes.ts';
 
 const idPrefix = useId();
@@ -112,7 +111,7 @@ function activate(tool: ToolMeta): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.isComposing || event.key === 'Process') {
+  if (isComposingEvent(event)) {
     return;
   }
 
@@ -128,10 +127,7 @@ function onKeydown(event: KeyboardEvent): void {
   }
 
   const isPrimarySearchShortcut =
-    (event.metaKey || event.ctrlKey) &&
-    !event.altKey &&
-    !event.shiftKey &&
-    key.toLowerCase() === 'k';
+    isPrimaryModifier(event) && !event.shiftKey && key.toLowerCase() === 'k';
   const isSlashShortcut =
     key === '/' && !editable && !event.metaKey && !event.ctrlKey && !event.altKey;
 

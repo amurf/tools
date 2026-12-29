@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-import { loadHtmlImage } from '@suite/core';
-import { isEditableTarget } from '../composables/useKeyboardShortcuts.ts';
+import { isComposingEvent, isEditableTarget, loadHtmlImage } from '@suite/core';
 
 const {
   originalUrl = '',
@@ -164,7 +163,14 @@ function releaseSpaceHold(): void {
 }
 
 function onSpaceDown(event: KeyboardEvent): void {
-  if (!compareEnabled || event.code !== 'Space' || isInteractiveSpaceTarget(event.target)) return;
+  if (
+    !compareEnabled ||
+    isComposingEvent(event) ||
+    event.code !== 'Space' ||
+    isInteractiveSpaceTarget(event.target)
+  ) {
+    return;
+  }
   if (!originalUrl || !processedUrl) return;
   event.preventDefault();
   if (!event.repeat && modeBeforeSpaceHold === null) {

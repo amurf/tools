@@ -33,6 +33,7 @@ export { default as ToolLazyLoader } from './components/ToolLazyLoader.vue';
 export { default as WorkbenchHeader } from './components/WorkbenchHeader.vue';
 export {
   hasNonEmptySelection,
+  isComposingEvent,
   isEditableTarget,
   isPrimaryModifier,
   useKeyboardShortcuts,
