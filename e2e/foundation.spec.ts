@@ -105,23 +105,28 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('tablist')).toHaveCount(0);
     const searchbox = page.getByRole('searchbox', { name: /search tools/i });
     await expect(searchbox).toBeVisible();
-    await expect(page.getByText(/⌘\/Ctrl \+ K/)).toBeVisible();
+    await expect(page.getByText(/Press\s*\//i)).toBeVisible();
 
-    // Lists every registered Tool from @suite/core
+    // Lists every registered Tool from @suite/core (grouped by category with concise job-first labels)
+    const toolsNav = page.getByRole('navigation', { name: 'Tools' });
+    await expect(toolsNav.getByRole('link')).toHaveCount(SUITE_TOOLS.length);
     for (const tool of SUITE_TOOLS) {
-      const escaped = tool.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      await expect(page.getByRole('link', { name: new RegExp(escaped, 'i') })).toBeVisible();
+      await expect(
+        toolsNav.getByRole('link', { name: new RegExp(`${tool.route}(?:\\s|$)`) }),
+      ).toBeVisible();
     }
 
-    // Pressing / focuses the searchbox cleanly without inserting "/"
+    // Pressing / focuses the searchbox cleanly without inserting "/" and hides the Press / cue
     await page.keyboard.press('/');
     await expect(searchbox).toBeFocused();
     await expect(searchbox).toHaveValue('');
+    await expect(page.getByText(/Press\s*\//i)).toHaveCount(0);
 
-    // Live filtering narrows matching tools and Escape restores the full grouped index
-    await searchbox.fill('secret');
-    await expect(page.getByRole('link', { name: /Secret Locker/i })).toBeVisible();
-    await expect(page.getByRole('link', { name: /PDF Organizer & Redactor/i })).toHaveCount(0);
+    // Live filtering narrows matching tools (showing full canonical names) and Escape restores the grouped index
+    await searchbox.fill('compress');
+    await expect(page.getByRole('link', { name: /PDF Size Compressor/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Image Compress & Convert/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Secret Locker/i })).toHaveCount(0);
     await searchbox.press('Escape');
     await expect(page.getByRole('heading', { level: 2, name: 'PDF' })).toBeVisible();
 

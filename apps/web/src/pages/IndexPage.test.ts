@@ -40,33 +40,38 @@ describe('IndexPage', () => {
     );
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryAllByRole('tab')).toHaveLength(0);
-    expect(screen.getByText(/⌘\/Ctrl \+ K/)).toBeTruthy();
+    expect(screen.getByText(/^press$/i)).toBeTruthy();
+    expect(screen.queryByText(/\b\d+\s+tools\b/i)).toBeNull();
   });
 
-  it('groups every registered Tool inside its category section with clickable links', async () => {
+  it('groups every registered Tool inside its category section using concise job-first labels without repeating PDF prefixes', async () => {
     await renderIndexPage();
 
     for (const group of groupToolsByCategory()) {
       const region = screen.getByRole('region', { name: group.category.label });
-      for (const tool of group.tools) {
-        const link = within(region).getByRole('link', {
-          name: new RegExp(tool.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'),
-        });
-        expect(link.getAttribute('href')).toBe(tool.route);
-      }
+      const links = within(region).getAllByRole('link');
+      expect(links.map((link) => link.getAttribute('href'))).toEqual(
+        group.tools.map((tool) => tool.route),
+      );
     }
+
+    const pdfRegion = screen.getByRole('region', { name: 'PDF' });
+    expect(within(pdfRegion).getByRole('link', { name: /Organize & Redact/i })).toBeTruthy();
+    expect(within(pdfRegion).getByRole('link', { name: /Sign & Stamp/i })).toBeTruthy();
+    expect(within(pdfRegion).queryByText(/^PDF /)).toBeNull();
   });
 
-  it('filters live by name, route, summary keyword, or category label and restores focus when cleared', async () => {
+  it('filters live by name, grouped label, route, summary keyword, or category label, showing full canonical names in flat results', async () => {
     const user = userEvent.setup();
     const { router } = await renderIndexPage();
 
     const searchbox = screen.getByRole<HTMLInputElement>('searchbox', { name: /search tools/i });
-    await user.type(searchbox, 'exif');
+    await user.type(searchbox, 'compress');
 
     const nav = screen.getByRole('navigation', { name: 'Tools' });
+    expect(within(nav).getByRole('link', { name: /PDF Size Compressor/i })).toBeTruthy();
     expect(within(nav).getByRole('link', { name: /Image Compress & Convert/i })).toBeTruthy();
-    expect(within(nav).getByRole('link', { name: /Video to GIF & Frames/i })).toBeTruthy();
+    expect(within(nav).getByRole('link', { name: /Video Trimmer & Compressor/i })).toBeTruthy();
     expect(within(nav).queryByRole('link', { name: /Secret Locker/i })).toBeNull();
 
     // Clicking the inline Clear search button clears the query and restores focus to the search input
@@ -74,8 +79,28 @@ describe('IndexPage', () => {
     expect(searchbox.value).toBe('');
     expect(document.activeElement).toBe(searchbox);
 
+    await user.type(searchbox, 'exif');
+    expect(within(nav).getByRole('link', { name: /Image Compress & Convert/i })).toBeTruthy();
+    expect(within(nav).getByRole('link', { name: /Video to GIF & Frames/i })).toBeTruthy();
+
+    await user.clear(searchbox);
+    await user.type(searchbox, 'sign & stamp');
+    expect(within(nav).getByRole('link', { name: /PDF Signer & Date Stamper/i })).toBeTruthy();
+
+    await user.clear(searchbox);
     await user.type(searchbox, 'privacy');
     expect(within(nav).getByRole('link', { name: /Secret Locker/i })).toBeTruthy();
+
+    // Plural format queries still match tools in singular category buckets
+    await user.clear(searchbox);
+    await user.type(searchbox, 'pdfs');
+    expect(within(nav).getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeTruthy();
+    expect(within(nav).getByRole('link', { name: /PDF Form Filler/i })).toBeTruthy();
+
+    await user.clear(searchbox);
+    await user.type(searchbox, 'videos');
+    expect(within(nav).getByRole('link', { name: /Video to GIF & Frames/i })).toBeTruthy();
+    expect(within(nav).getByRole('link', { name: /Video Trimmer & Compressor/i })).toBeTruthy();
 
     // Clicking Show all tools in empty state restores grouped list and focuses searchbox
     await user.clear(searchbox);
@@ -99,9 +124,20 @@ describe('IndexPage', () => {
 
     const searchbox = screen.getByRole<HTMLInputElement>('searchbox', { name: /search tools/i });
     expect(document.activeElement).not.toBe(searchbox);
+    expect(screen.getByText(/^press$/i)).toBeTruthy();
+
+    // Clicking the Press / label focuses the search input and hides the hint while focused
+    await user.click(screen.getByText(/^press$/i));
+    expect(document.activeElement).toBe(searchbox);
+    expect(screen.queryByText(/^press$/i)).toBeNull();
+
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).not.toBe(searchbox);
+    expect(screen.getByText(/^press$/i)).toBeTruthy();
 
     await user.keyboard('/');
     expect(document.activeElement).toBe(searchbox);
+    expect(screen.queryByText(/^press$/i)).toBeNull();
 
     await user.type(searchbox, 'secret');
     await user.keyboard('{Escape}');
@@ -126,8 +162,8 @@ describe('IndexPage', () => {
     const user = userEvent.setup();
     const { router } = await renderIndexPage();
 
-    const firstLink = screen.getByRole('link', { name: /PDF Organizer & Redactor/i });
-    const secondLink = screen.getByRole('link', { name: /PDF Size Compressor/i });
+    const firstLink = screen.getByRole('link', { name: /Organize & Redact/i });
+    const secondLink = screen.getByRole('link', { name: /\/pdf-compress/i });
     firstLink.focus();
     expect(document.activeElement).toBe(firstLink);
 
@@ -211,7 +247,7 @@ describe('IndexPage', () => {
 
     expect(prefetchSpy).not.toHaveBeenCalled();
 
-    const pdfLink = screen.getByRole('link', { name: /PDF Organizer & Redactor/i });
+    const pdfLink = screen.getByRole('link', { name: /Organize & Redact/i });
     await fireEvent.pointerEnter(pdfLink);
     expect(prefetchSpy).toHaveBeenCalledWith('pdf');
 
