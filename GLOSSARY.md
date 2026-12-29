@@ -16,6 +16,10 @@ _Avoid_: Chrome, frame, wrapper, host app
 An individual single-purpose utility inside the **Suite** that stands on its own like a focused, independent web app while sharing the **Suite**'s minimalist **Shell** and signature style.
 _Avoid_: App, utility, applet, widget
 
+**Workbench**:
+The unified two-stage user interface of a **Tool**—moving from initial file or data intake to an active stage, inspector, and one-click export surface—built from shared **Shell**-excluded UI primitives.
+_Avoid_: Workspace, editor view, tool shell
+
 **Stateless Tool**:
 A **Tool** that operates locally in the browser without persisting user data in browser storage across sessions—whether transforming user-supplied input or authoring output backed by user-owned local files.
 _Avoid_: Pure tool, converter, ephemeral utility

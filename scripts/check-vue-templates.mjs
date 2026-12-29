@@ -29,6 +29,82 @@ const FORBIDDEN_TEMPLATE_PATTERNS = [
   },
 ];
 
+const USER_FACING_COPY_ATTRS = new Set([
+  'label',
+  'title',
+  'description',
+  'hint',
+  'placeholder',
+  'asset-label',
+  'assetLabel',
+  'summary',
+  'footnote',
+  'button-label',
+  'buttonLabel',
+  'copy-label',
+  'copyLabel',
+  'clear-label',
+  'clearLabel',
+  'status-label',
+  'statusLabel',
+  'action-label',
+  'actionLabel',
+  'aria-label',
+]);
+
+const FORBIDDEN_UI_COPY_PATTERNS = [
+  { name: 'Argon2id', regex: /\bargon2(?:id)?\b/i },
+  { name: 'AES-256-GCM', regex: /\baes-256-gcm\b/i },
+  { name: 'QPDF', regex: /\bqpdf\b/i },
+  { name: 'U2-Net-P', regex: /\bu2-?net-?p?\b/i },
+  { name: 'WebCodecs', regex: /\bwebcodecs\b/i },
+  { name: 'WASM / WebAssembly', regex: /\b(?:webassembly|wasm)\b/i },
+  { name: 'MozJPEG', regex: /\bmozjpeg\b/i },
+  { name: 'AcroForm', regex: /\bacroform\b/i },
+  { name: 'Flate stream', regex: /\bflate\s+streams?\b/i },
+  { name: 'Info dictionary', regex: /\binfo\s+dictionary\b/i },
+  { name: 'offscreen canvas', regex: /\boffscreen\s+canvas\b/i },
+  { name: 'binary-search', regex: /\bbinary[- ]search(?:es|ing)?\b/i },
+  { name: 'in Worker', regex: /\bin\s+worker\b/i },
+];
+
+function extractQuotedLiterals(expr) {
+  const literals = [];
+  const regex = /(['"`])((?:\\.|(?!\1)[\s\S])*)\1/g;
+  for (const match of expr.matchAll(regex)) {
+    const raw = match[2] ?? '';
+    // Strip template literal ${...} code expressions so variable names don't trigger copy checks
+    literals.push(match[1] === '`' ? raw.replace(/\$\{[^}]*\}/g, ' ') : raw);
+  }
+  return literals;
+}
+
+function extractVisibleTextFragments(rawBetweenTags) {
+  const withoutComments = rawBetweenTags.replace(/<!--[\s\S]*?-->/g, '');
+  const fragments = [];
+  let cursor = 0;
+  for (const match of withoutComments.matchAll(/\{\{([\s\S]*?)\}\}/g)) {
+    const idx = match.index ?? 0;
+    const plain = withoutComments.slice(cursor, idx);
+    if (plain.trim()) fragments.push(plain);
+    for (const lit of extractQuotedLiterals(match[1] ?? '')) {
+      if (lit.trim()) fragments.push(lit);
+    }
+    cursor = idx + match[0].length;
+  }
+  const tail = withoutComments.slice(cursor);
+  if (tail.trim()) fragments.push(tail);
+  return fragments;
+}
+
+function findForbiddenUiCopy(text) {
+  const hits = [];
+  for (const rule of FORBIDDEN_UI_COPY_PATTERNS) {
+    if (rule.regex.test(text)) hits.push(rule.name);
+  }
+  return hits;
+}
+
 function kebabToCamel(name) {
   return name.replace(/-([a-z0-9])/g, (_, ch) => ch.toUpperCase());
 }
@@ -108,6 +184,7 @@ function scanTemplateTags(template) {
           type: 'close',
           tagName: closeMatch[1],
           offset: lt,
+          endOffset: lt + closeMatch[0].length,
           attrs: [],
           selfClosing: false,
         });
@@ -145,6 +222,7 @@ function scanTemplateTags(template) {
       type: 'open',
       tagName,
       offset: lt,
+      endOffset: j + 1,
       attrs: parseTagAttributes(attrSource),
       selfClosing,
     });
@@ -206,11 +284,41 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
   }
 
   const isSecretLockerFile = normalizedLabel.startsWith('packages/tools/tool-secret-locker/');
+  const isUiCopyCheckedFile = isToolFile || normalizedLabel.startsWith('apps/web/src/components/');
   const isInspectorComponent = /(?:Inspector[^/]*|Signature.*Panel)\.vue$/i.test(
     path.posix.basename(normalizedLabel),
   );
   const tags = scanTemplateTags(template);
   let inspectorDepth = 0;
+
+  if (isUiCopyCheckedFile) {
+    let textCursor = 0;
+    for (const tag of tags) {
+      const between = template.slice(textCursor, tag.offset);
+      if (between.trim()) {
+        const textLine = lineNumberAt(template, textCursor);
+        for (const fragment of extractVisibleTextFragments(between)) {
+          for (const hit of findForbiddenUiCopy(fragment)) {
+            violations.push(
+              `${fileLabel} (template line ${textLine}): forbidden implementation jargon "${hit}" in UI copy — describe user outcomes in plain language (see docs/DESIGN.md).`,
+            );
+          }
+        }
+      }
+      textCursor = tag.endOffset;
+    }
+    const trailing = template.slice(textCursor);
+    if (trailing.trim()) {
+      const textLine = lineNumberAt(template, textCursor);
+      for (const fragment of extractVisibleTextFragments(trailing)) {
+        for (const hit of findForbiddenUiCopy(fragment)) {
+          violations.push(
+            `${fileLabel} (template line ${textLine}): forbidden implementation jargon "${hit}" in UI copy — describe user outcomes in plain language (see docs/DESIGN.md).`,
+          );
+        }
+      }
+    }
+  }
 
   for (const tag of tags) {
     const isInspectorTag = tag.tagName === 'InspectorPanel' || tag.tagName === 'inspector-panel';
@@ -222,6 +330,23 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
     }
 
     const lineNum = lineNumberAt(template, tag.offset);
+
+    if (isUiCopyCheckedFile) {
+      for (const attr of tag.attrs) {
+        if (attr.value === null) continue;
+        const isBound = attr.name.startsWith(':') || attr.name.startsWith('v-bind:');
+        const bareName = stripBindPrefix(attr.name);
+        if (!USER_FACING_COPY_ATTRS.has(bareName)) continue;
+        const chunks = isBound ? extractQuotedLiterals(attr.value) : [attr.value];
+        for (const chunk of chunks) {
+          for (const hit of findForbiddenUiCopy(chunk)) {
+            violations.push(
+              `${fileLabel} (template line ${lineNum}): forbidden implementation jargon "${hit}" in ${attr.name} — describe user outcomes in plain language (see docs/DESIGN.md).`,
+            );
+          }
+        }
+      }
+    }
 
     if (tag.tagName === 'template') {
       const hasNamedSlot = tag.attrs.some(

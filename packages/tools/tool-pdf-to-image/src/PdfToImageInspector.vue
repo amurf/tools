@@ -115,7 +115,7 @@ function onDpiChange(next: string): void {
         <template v-else-if="format === 'jpeg'">
           Compact JPEG with opaque white page backdrop.
         </template>
-        <template v-else>Modern WebP encoded locally via WASM (Safari-safe).</template>
+        <template v-else>Compact modern WebP for smaller files.</template>
       </p>
     </div>
 

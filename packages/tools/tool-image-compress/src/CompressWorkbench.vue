@@ -135,9 +135,9 @@ const {
       role="status"
       class="rounded-md border border-warning bg-surface-subtle px-3.5 py-2.5 text-xs text-ink-secondary"
     >
-      Using native browser JPEG/PNG encoder while offline (WASM codec not yet cached). For full
-      offline WASM codecs, use <strong class="font-medium text-ink">Download all tools</strong> in
-      About while online.
+      Using native browser JPEG/PNG encoder while offline (high-efficiency encoders aren't saved
+      yet). For full offline compression, use
+      <strong class="font-medium text-ink">Download all tools</strong> in About while online.
     </div>
 
     <DiagnosticsBanner
