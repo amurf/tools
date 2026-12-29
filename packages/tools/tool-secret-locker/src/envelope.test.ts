@@ -1,3 +1,4 @@
+import { SUITE_ORIGIN } from '@suite/core';
 import { argon2id } from 'hash-wasm';
 import { describe, expect, it } from 'vite-plus/test';
 import {
@@ -45,7 +46,7 @@ describe('Secret Locker version = 1 text envelope', () => {
     expect(locked.base64url).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(locked.base64url).not.toContain('=');
 
-    const shareUrl = `https://suite.tld/lock#${locked.base64url}`;
+    const shareUrl = `${SUITE_ORIGIN}/lock#${locked.base64url}`;
     const unlocked = await decryptTextSecret(shareUrl, passphrase, realArgon2Deriver);
     expect(unlocked).toBe(secret);
   });

@@ -6,6 +6,7 @@ import {
   evaluateGuardrails,
   getToolById,
   LOCK_FRAGMENT_MAX_BYTES,
+  SUITE_ORIGIN,
   toExactArrayBuffer,
   triggerBrowserDownload,
   type GuardrailPolicy,
@@ -262,7 +263,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
         const result = await encryptTextSecret(plaintext.value, passphrase.value, deriveKey);
         if (isStale()) return;
         lockedOutputKind.value = result.mode;
-        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://suite.tld';
+        const origin = typeof window !== 'undefined' ? window.location.origin : SUITE_ORIGIN;
         lockedOutput.value =
           result.mode === 'armored'
             ? result.armoredBlock

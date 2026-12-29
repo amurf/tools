@@ -45,6 +45,7 @@ export { isComposingEvent, isEditableTarget, isPrimaryModifier } from './keyboar
 
 export {
   SUITE_NAME,
+  SUITE_ORIGIN,
   SUITE_REPO_URL,
   SUITE_ROUTES,
   SUITE_SPONSORS_URL,

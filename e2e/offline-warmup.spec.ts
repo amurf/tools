@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test, type Page } from '@playwright/test';
+import { SUITE_NAME } from '../packages/core/src/index.ts';
 import { makeFixturePdf } from './helpers/pdf.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
@@ -90,7 +91,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
 
     // Verify `/` offline
     await page.goto('/', { waitUntil: 'load' });
-    await expect(page.getByRole('heading', { level: 1, name: 'Suite' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: SUITE_NAME })).toBeVisible();
 
     // Verify `/lock` offline (Argon2id WASM worker)
     await page.goto('/lock', { waitUntil: 'load' });
@@ -258,7 +259,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
 
     // Home page loads cleanly offline with zero per-card offline controls
     await page.goto('/', { waitUntil: 'load' });
-    await expect(page.getByRole('heading', { level: 1, name: 'Suite' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: SUITE_NAME })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Tools' }).getByRole('button')).toHaveCount(
       0,
     );

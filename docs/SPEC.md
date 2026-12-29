@@ -2,14 +2,14 @@
 
 > **Status**: Build-ready handoff spec (MIT open-source v1)
 > **Domain Vocabulary**: Canonical terms (**Suite**, **Shell**, **Tool**, **Stateless Tool**, **Stateful Tool**, **Tool Category**, **Engine**, **Heavy Asset**) are defined in [GLOSSARY.md](../GLOSSARY.md).
-> **Branding Placeholder**: Working identifiers `Suite` and `suite.tld` are used throughout; final naming, domain, and launch copy are an explicit **Milestone 4 pre-launch gate**.
+> **Brand & Origin**: Publicly branded **amrf/Tools** on `tools.amrf.dev`; final OSS launch copy, `LICENSE`, `README.md`, and `v1.0.0` tag remain part of the **Milestone 4 pre-launch gate**.
 
 ---
 
 ## 1. Product Positioning, Audience & Trust Promise
 
 ### 1.1 Archetype & Primary Audience
-- **Archetype**: A cohesive, free, open-source, zero-cloud **Suite** of quick, useful, everyday single-purpose **Tools** on a single origin (`suite.tld/<tool>`). Each **Tool** feels like a calm, independent web app while sharing one unmistakable minimalist signature style and whisper-quiet **Shell**.
+- **Archetype**: A cohesive, free, open-source, zero-cloud **Suite** of quick, useful, everyday single-purpose **Tools** on a single origin (`tools.amrf.dev/<tool>`). Each **Tool** feels like a calm, independent web app while sharing one unmistakable minimalist signature style and whisper-quiet **Shell**.
 - **Primary Audience**: Everyday web users and tech-savvy generalists on both desktop and mobile who want fast, clean, private alternatives to ad-riddled, paywalled, or clunky single-purpose utility sites.
 - **Discovery & Retention Model**: **Tool**-first discovery (clean standalone routes capturing search and direct word-of-mouth links), **Suite**-level retention (direct `/` discovery and offline PWA install convert one-off visitors into repeat **Suite** users).
 
@@ -77,7 +77,7 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 
 ### 2.4 Secret Locker (`/lock`)
 - **Input & Modes**:
-  - **Lock Text → Shareable Link**: Secret text + passphrase (with 1-click local memorable passphrase generator) → `suite.tld/lock#<payload>` (browsers never transmit `#fragment` over HTTP). Recommended `<= 4 KB` plaintext for messaging-safe URLs; automatically switches to a copyable armored text block above 4 KB.
+  - **Lock Text → Shareable Link**: Secret text + passphrase (with 1-click local memorable passphrase generator) → `tools.amrf.dev/lock#<payload>` (browsers never transmit `#fragment` over HTTP). Recommended `<= 4 KB` plaintext for messaging-safe URLs; automatically switches to a copyable armored text block above 4 KB.
   - **Lock File → `.enc` File**: Any local file + passphrase → downloads `<name>.enc` with the original filename encrypted inside the authenticated payload.
   - **Auto-Unlock**: Opening a `#payload` link, pasting an armored block, or dropping a `.enc` file lands directly on the passphrase-unlock view with auto-focused passphrase input.
 - **Cryptographic Envelope (Permanently Stable Once Launched)**:
@@ -98,7 +98,7 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 ### 3.1 Zero-Enterprise-Chrome Navigation
 - **No Tool switcher, sidebar, or cross-Tool command palette**: Each **Tool** presents as an independent, focused single-purpose web app.
 - **Root Index (`/`)**: Minimalist Command Index (`max-w-3xl`)—**Suite** name, one crisp positioning sentence, sticky instant search input (`/` or `⌘/Ctrl + K`, `↑`/`↓`, `↵`, `Esc`) with zero inline category pill chrome, compact single-line hairline rows grouped under static **Tool Categories** (*PDF*, *Documents & Text*, *Images & Photos*, *Video*, and *Privacy & Security*, scaling cleanly to 100+ **Tools** while keeping index-only copy out of `app.js`), and quiet footer. Zero marketing hero blocks or promo cards.
-- **Inside a Tool (`suite.tld/<tool>`)**:
+- **Inside a Tool (`tools.amrf.dev/<tool>`)**:
   - **Top row**: Zero navigation chrome or back-arrow header links so each **Tool** feels genuinely independent; surface only, strictly when applicable, a conditional `Offline · Ready` or `Update available · Reload` pill in the top-right corner (invisible while online and up-to-date).
   - **Bottom cue**: Quiet static `Local · Open Source · About` cue tucked unobtrusively below the workspace without competing with sticky mobile action bars.
 
@@ -284,7 +284,7 @@ All 4 **Tools** launch publicly together at `v1.0.0` (Cloudflare Pages preview d
 - **Exit criteria**: PDF redact-and-flatten unit tests confirm zero hidden text leaks; all 4 **Tools** pass automated Playwright + privacy gates; full real-device iOS Safari / Android Chrome / Firefox QA checklist passes cleanly.
 
 ### Milestone 4 — OSS Launch Readiness (`v1.0.0`)
-- **Pre-launch gate**: Finalize **Suite** name, domain, PWA icon/wordmark, and `/about` copy.
+- **Pre-launch gate**: Finalize PWA icon/wordmark, OSS launch copy, and `v1.0.0` release readiness (brand **amrf/Tools** and domain `tools.amrf.dev` are already set).
 - **Build**: Add `LICENSE` (**MIT**), `README.md`, *"How to verify zero-cloud"* guide, GitHub issue templates matching the scrubbed diagnostics Markdown block, and understated GitHub Sponsors link.
 - **Exit criteria**: Production Cloudflare Pages deploy on final domain passes full Playwright privacy/header smoke suite, `v1.0.0` tagged, and all 4 **Tools** launched publicly together.
 

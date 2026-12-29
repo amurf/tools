@@ -1,11 +1,11 @@
-# Privacy Web Suite
+# amrf/Tools
 
-A collection of client-side, zero-cloud web utilities that execute entirely in the user's browser under a shared minimalist interface.
+A zero-cloud **Suite** of client-side web utilities that execute entirely in the user's browser under a shared minimalist interface.
 
 ## Language
 
 **Suite**:
-The overall product and brand housing the collection of browser-based utilities under a unified experience.
+The overall product—publicly branded **amrf/Tools**—housing the browser-based **Tools** under a unified experience.
 _Avoid_: Platform, ecosystem, collection
 
 **Shell**:

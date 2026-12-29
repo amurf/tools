@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
   SUITE_NAME,
+  SUITE_ORIGIN,
   SUITE_ROUTES,
   SUITE_TOOLS,
   SUITE_TOOL_CATEGORIES,
@@ -35,6 +36,7 @@ describe('tools registry and canonical Tool Categories', () => {
   });
 
   it('derives canonical routes, route titles, and tool lookups across every registered Tool', () => {
+    expect(SUITE_ORIGIN).toMatch(/^https:\/\/[^/]+$/);
     expect(SUITE_ROUTES).toEqual(['/', '/about', ...SUITE_TOOLS.map((tool) => tool.route)]);
     expect(getRouteTitle('/')).toBe(SUITE_NAME);
     expect(getRouteTitle('/about')).toBe(`About · ${SUITE_NAME}`);

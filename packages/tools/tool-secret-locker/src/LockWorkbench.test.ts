@@ -1,6 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { BYTES_PER_MB, evaluateGuardrails, LOCK_FRAGMENT_MAX_BYTES } from '@suite/core';
+import {
+  BYTES_PER_MB,
+  evaluateGuardrails,
+  LOCK_FRAGMENT_MAX_BYTES,
+  SUITE_ORIGIN,
+} from '@suite/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import LockWorkbench from './LockWorkbench.vue';
 import { LOCK_GUARDRAIL_POLICY } from './useLockWorkbench.ts';
@@ -91,7 +96,7 @@ describe('LockWorkbench', () => {
     );
     secretTextarea.focus();
 
-    const sampleLink = 'https://suite.tld/lock#AAAA_BBBB_CCCC_DDDD_EEEE_FFFF_1111_2222';
+    const sampleLink = `${SUITE_ORIGIN}/lock#AAAA_BBBB_CCCC_DDDD_EEEE_FFFF_1111_2222`;
     const pasteEvent = dispatchPaste(secretTextarea, sampleLink);
 
     // Must NOT preventDefault or switch to Unlock mode

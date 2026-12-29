@@ -38,6 +38,34 @@ function writeOfflineAssetsManifest(): void {
   writeFileSync(path.join(distDir, 'offline-assets.json'), JSON.stringify(manifest));
 }
 
+const HTML_TITLE_RE = /<title>[\s\S]*?<\/title>/;
+
+function replaceHtmlTitle(html: string, title: string): string {
+  if (!HTML_TITLE_RE.test(html)) {
+    throw new Error(`Expected <title> element when setting route title "${title}"`);
+  }
+  const safeTitle = title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  return html.replace(HTML_TITLE_RE, () => `<title>${safeTitle}</title>`);
+}
+
+function suiteHtmlMetadataPlugin(): Plugin {
+  return {
+    name: 'suite-html-metadata',
+    transformIndexHtml(html) {
+      return {
+        html: replaceHtmlTitle(html, SUITE_NAME),
+        tags: [
+          {
+            tag: 'meta',
+            attrs: { name: 'description', content: SUITE_TAGLINE },
+            injectTo: 'head',
+          },
+        ],
+      };
+    },
+  };
+}
+
 /**
  * Emits two-tier `dist/offline-assets.json` separating Standard Tools (<= 2 MB raw
  * combined binary/model assets) from opt-in Heavy Assets (> 2 MB raw per Tool)
@@ -87,6 +115,7 @@ export default defineConfig({
   plugins: [
     vue(),
     tailwindcss(),
+    suiteHtmlMetadataPlugin(),
     ...(process.env.SUITE_SKIP_PWA === '1'
       ? []
       : [
@@ -210,7 +239,7 @@ export default defineConfig({
         /<script>window\.__INITIAL_STATE__=[\s\S]*?<\/script>/g,
         '',
       );
-      return withoutInlineInitialState.replace(/<title>.*?<\/title>/, `<title>${title}</title>`);
+      return replaceHtmlTitle(withoutInlineInitialState, title);
     },
     onFinished() {
       writeOfflineAssetsManifest();
