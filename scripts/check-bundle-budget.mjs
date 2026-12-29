@@ -10,6 +10,7 @@ import {
   checkSingleAssetCeiling,
   deriveToolPackageByRoute,
   listFilesRecursive,
+  matchesToolChunkForPackage,
   routeToHtmlFile,
   verifyTwoTierOfflineManifest,
 } from './offline-manifest.mjs';
@@ -93,7 +94,7 @@ function collectTransitiveLazyJsImports(entryFilePath, assetsDir, entryChunkName
 }
 
 export function deriveExpectedToolPrefixByPage(routesSource, tools = SUITE_TOOLS) {
-  const routeToPackage = deriveToolPackageByRoute(routesSource);
+  const routeToPackage = deriveToolPackageByRoute(routesSource, tools);
 
   const map = {};
   for (const tool of tools) {
@@ -212,6 +213,9 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
   const shellOnlyPages = new Set(['index.html', 'about.html']);
   const routesSource = existsSync(routesFilePath) ? readFileSync(routesFilePath, 'utf8') : '';
   const expectedToolPrefixByPage = deriveExpectedToolPrefixByPage(routesSource, SUITE_TOOLS);
+  const allToolPkgNames = Object.values(expectedToolPrefixByPage).map((prefix) =>
+    prefix.replace(/-$/, ''),
+  );
   const shellEntryChunkNames = new Set();
   const checkedAppChunks = new Set();
 
@@ -248,8 +252,11 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
       if (/^tool-.*\.(?:js|css)$/i.test(baseName)) {
         if (isShellOnlyPage) {
           errors.push(`Shell page ${page} eagerly references Tool chunk: ${assetPath}`);
-        } else if (allowedToolPrefix && !baseName.startsWith(allowedToolPrefix)) {
-          errors.push(`Tool page ${page} references sibling Tool chunk: ${assetPath}`);
+        } else if (allowedToolPrefix) {
+          const allowedPkg = allowedToolPrefix.replace(/-$/, '');
+          if (!matchesToolChunkForPackage(baseName, allowedPkg, allToolPkgNames)) {
+            errors.push(`Tool page ${page} references sibling Tool chunk: ${assetPath}`);
+          }
         }
       }
       if (assetPath.endsWith('.js')) {
@@ -469,7 +476,7 @@ function checkHeavyAssetGates(swPrecacheUrls, errors) {
     const standardCount = manifest.standard.routes.length;
     const heavyCount = manifest.heavy.length;
     console.log(
-      `  Offline manifest (v2): standard=${standardCount} tool${standardCount === 1 ? '' : 's'} (${formatKB(manifest.standard.totalBytes)}), heavy=${heavyCount} tool${heavyCount === 1 ? '' : 's'}`,
+      `  Offline manifest (v${manifest.version}): standard=${standardCount} tool${standardCount === 1 ? '' : 's'} (${formatKB(manifest.standard.totalBytes)}), heavy=${heavyCount} tool${heavyCount === 1 ? '' : 's'}`,
     );
   }
 }

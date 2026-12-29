@@ -36,12 +36,7 @@ const {
   selectedFile,
   fileGuardrailWarnings,
   fileGuardrailAccepted,
-  encryptedFileUrl,
-  encryptedFileName,
-  encryptedShareFile,
-  decryptedFileUrl,
-  decryptedFileName,
-  decryptedShareFile,
+  fileArtifact,
   busy,
   statusLabel,
   errorMessage,
@@ -49,9 +44,7 @@ const {
   showRetryKdf,
   showDiagnostics,
   showShortcuts,
-  toastMessage,
-  toastTone,
-  dismissToast,
+  toast,
   headerSubtitle,
   cardTitle,
   plaintextByteCount,
@@ -306,12 +299,7 @@ const {
           :guardrail-warnings="fileGuardrailWarnings"
           :guardrail-accepted="fileGuardrailAccepted"
           :blocked-by-guardrail="fileBlockedByGuardrail"
-          :encrypted-file-url
-          :encrypted-file-name
-          :encrypted-share-file
-          :decrypted-file-url
-          :decrypted-file-name
-          :decrypted-share-file
+          :artifact="fileArtifact"
           @update:passphrase="passphrase = $event"
           @update:unlock-passphrase="unlockPassphrase = $event"
           @files-picked="handleFilePicked"
@@ -354,6 +342,11 @@ const {
       Stays on your device · Original filenames are encrypted inside .enc files
     </p>
 
-    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="dismissToast" />
+    <SuiteToast
+      :message="toast.message.value"
+      :tone="toast.tone.value"
+      :trigger="toast.trigger.value"
+      @dismiss="toast.dismiss"
+    />
   </section>
 </template>

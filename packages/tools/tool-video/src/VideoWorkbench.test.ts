@@ -1,3 +1,4 @@
+import { BYTES_PER_MB, evaluateGuardrails, type DeviceProfile } from '@suite/core';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import type {
@@ -9,6 +10,7 @@ import type {
 import { VideoEngineError } from './video-engine.ts';
 import { WEBCODECS_UNSUPPORTED_NOTICE, type WebCodecsCapabilities } from './webcodecs-support.ts';
 import VideoWorkbench from './VideoWorkbench.vue';
+import { VIDEO_GUARDRAIL_POLICY } from './useVideoWorkbench.ts';
 
 afterEach(() => {
   cleanup();
@@ -410,5 +412,84 @@ describe('VideoWorkbench', () => {
     // Dismissing DiagnosticsBanner clears the error completely
     await fireEvent.click(screen.getByRole('button', { name: 'Close diagnostics' }));
     expect(screen.queryAllByRole('alert')).toHaveLength(0);
+  });
+});
+
+describe('VIDEO_GUARDRAIL_POLICY', () => {
+  const mobileIos: DeviceProfile = { isMobile: true, isIosSafari: true };
+  const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
+
+  it('verifies mobile/desktop video size and duration thresholds, messages, and fatal flags', () => {
+    const mobileAtLimit = evaluateGuardrails(VIDEO_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      totalBytes: 100 * BYTES_PER_MB,
+      durationSeconds: 60,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(mobileAtLimit.hasSoftWarning).toBe(false);
+    expect(mobileAtLimit.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileAtLimit.canProceedWithOverride).toBe(true);
+
+    const mobileOver = evaluateGuardrails(VIDEO_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      totalBytes: 100 * BYTES_PER_MB + 1,
+      durationSeconds: 60.1,
+    });
+    expect(mobileOver.softWarnings).toEqual([
+      {
+        code: 'VIDEO_SIZE',
+        message: 'Large video file (> 100 MB) may be slow or pressure memory on this device.',
+      },
+      {
+        code: 'VIDEO_DURATION',
+        message: 'Trimmed clip exceeds 60 seconds; local encoding may take a moment.',
+      },
+    ]);
+    expect(mobileOver.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileOver.canProceedWithOverride).toBe(true);
+
+    const desktopAtLimit = evaluateGuardrails(VIDEO_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 500 * BYTES_PER_MB,
+      durationSeconds: 300,
+    });
+    expect(desktopAtLimit.hasSoftWarning).toBe(false);
+
+    const desktopOver = evaluateGuardrails(VIDEO_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 500 * BYTES_PER_MB + 1,
+      durationSeconds: 300.1,
+    });
+    expect(desktopOver.softWarnings).toEqual([
+      {
+        code: 'VIDEO_SIZE',
+        message: 'Large video file (> 500 MB) may be slow or pressure memory on this device.',
+      },
+      {
+        code: 'VIDEO_DURATION',
+        message: 'Trimmed clip exceeds 5 minutes; local encoding may take a moment.',
+      },
+    ]);
+    expect(desktopOver.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(desktopOver.canProceedWithOverride).toBe(true);
   });
 });

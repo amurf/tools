@@ -67,7 +67,7 @@ export const PDF_COMPRESS_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: '?', label: 'Toggle shortcuts' },
 ];
 
-const PDF_COMPRESS_GUARDRAIL_POLICY: GuardrailPolicy = {
+export const PDF_COMPRESS_GUARDRAIL_POLICY: GuardrailPolicy = {
   rules: [
     PDF_SIZE_GUARDRAIL_RULE,
     createPdfPagesGuardrailRule(40, 150),

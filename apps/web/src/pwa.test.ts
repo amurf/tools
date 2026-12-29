@@ -14,45 +14,63 @@ function makeFakeWorker(initialState: string): FakeWorker {
   });
 }
 
+function setupServiceWorkerEnv(
+  initialWorker: FakeWorker | null,
+  initialController: FakeWorker | null,
+) {
+  const swContainer = new EventTarget();
+  let controller = initialController;
+  const regTarget = new EventTarget();
+  const fakeReg = Object.assign(regTarget, {
+    installing: initialWorker,
+    waiting: null as FakeWorker | null,
+    active: null as FakeWorker | null,
+  });
+
+  const register = vi.fn(async () => fakeReg);
+  Object.defineProperty(swContainer, 'ready', { value: Promise.resolve(fakeReg) });
+  Object.defineProperty(swContainer, 'register', { value: register });
+  Object.defineProperty(swContainer, 'controller', {
+    get: () => controller,
+  });
+
+  const reloadSpy = vi.fn();
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: swContainer,
+  });
+  Object.defineProperty(navigator, 'onLine', {
+    configurable: true,
+    get: () => false,
+  });
+  vi.stubGlobal('location', { reload: reloadSpy });
+
+  return {
+    swContainer,
+    fakeReg,
+    register,
+    reloadSpy,
+    setController(next: FakeWorker | null) {
+      controller = next;
+    },
+  };
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe('createPwaState (native Service Worker registration)', () => {
   it('tracks offline-ready on initial install and update-available + SKIP_WAITING reload on update', async () => {
-    const swContainer = new EventTarget();
-    let controller: FakeWorker | null = null;
     const installing = makeFakeWorker('installing');
-    const regTarget = new EventTarget();
-    const fakeReg = Object.assign(regTarget, {
-      installing,
-      waiting: null as FakeWorker | null,
-      active: null as FakeWorker | null,
-    });
-
-    const register = vi.fn(async () => fakeReg);
-    Object.defineProperty(swContainer, 'ready', { value: Promise.resolve(fakeReg) });
-    Object.defineProperty(swContainer, 'register', { value: register });
-    Object.defineProperty(swContainer, 'controller', {
-      get: () => controller,
-    });
-
-    const reloadSpy = vi.fn();
-    Object.defineProperty(navigator, 'serviceWorker', {
-      configurable: true,
-      value: swContainer,
-    });
-    Object.defineProperty(navigator, 'onLine', {
-      configurable: true,
-      get: () => false,
-    });
-    vi.stubGlobal('location', { reload: reloadSpy });
+    const env = setupServiceWorkerEnv(installing, null);
 
     const pwa = createPwaState({ registerSw: true });
     pwa.start();
     await vi.waitFor(() => {
-      expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
+      expect(env.register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
     });
 
     // First install (no existing controller) -> offline-ready when offline
@@ -61,11 +79,11 @@ describe('createPwaState (native Service Worker registration)', () => {
     expect(pwa.status.value).toBe('offline-ready');
 
     // Subsequent update (controller exists) -> update-available
-    controller = makeFakeWorker('activated');
+    env.setController(makeFakeWorker('activated'));
     const nextWorker = makeFakeWorker('installing');
-    fakeReg.installing = nextWorker;
-    fakeReg.waiting = nextWorker;
-    fakeReg.dispatchEvent(new Event('updatefound'));
+    env.fakeReg.installing = nextWorker;
+    env.fakeReg.waiting = nextWorker;
+    env.fakeReg.dispatchEvent(new Event('updatefound'));
     nextWorker.state = 'installed';
     nextWorker.dispatchEvent(new Event('statechange'));
     expect(pwa.status.value).toBe('update-available');
@@ -73,9 +91,29 @@ describe('createPwaState (native Service Worker registration)', () => {
     // Trigger reloadForUpdate -> posts SKIP_WAITING and reloads on controllerchange
     await pwa.reloadForUpdate();
     expect(nextWorker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-    expect(reloadSpy).not.toHaveBeenCalled();
+    expect(env.reloadSpy).not.toHaveBeenCalled();
 
-    swContainer.dispatchEvent(new Event('controllerchange'));
-    expect(reloadSpy).toHaveBeenCalledTimes(1);
+    env.swContainer.dispatchEvent(new Event('controllerchange'));
+    expect(env.reloadSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('detects an already-installed worker immediately and falls back to reload if waiting becomes redundant', async () => {
+    const alreadyInstalled = makeFakeWorker('installed');
+    const env = setupServiceWorkerEnv(alreadyInstalled, makeFakeWorker('activated'));
+    env.fakeReg.waiting = alreadyInstalled;
+
+    const pwa = createPwaState({ registerSw: true, reloadFallbackMs: 500 });
+    pwa.start();
+    await vi.waitFor(() => {
+      expect(env.register).toHaveBeenCalledTimes(1);
+    });
+    expect(pwa.status.value).toBe('update-available');
+
+    await pwa.reloadForUpdate();
+    expect(alreadyInstalled.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+
+    alreadyInstalled.state = 'redundant';
+    alreadyInstalled.dispatchEvent(new Event('statechange'));
+    expect(env.reloadSpy).toHaveBeenCalledTimes(1);
   });
 });

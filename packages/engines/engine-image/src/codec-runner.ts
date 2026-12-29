@@ -1,4 +1,5 @@
 import {
+  canvasToBlob,
   createEphemeralWorkerRunner,
   toExactArrayBuffer,
   WorkerRunnerError,
@@ -98,23 +99,13 @@ export async function encodeCanvasToCleanImage(
       : undefined;
 
   try {
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => {
-          if (result) resolve(result);
-          else {
-            reject(
-              new ImageEngineError(
-                'ENCODE_FAILED',
-                `Native canvas encoding failed for ${options.format.toUpperCase()}.`,
-              ),
-            );
-          }
-        },
-        mime,
-        clampedQuality,
+    const blob = await canvasToBlob(canvas, mime, clampedQuality);
+    if (!blob) {
+      throw new ImageEngineError(
+        'ENCODE_FAILED',
+        `Native canvas encoding failed for ${options.format.toUpperCase()}.`,
       );
-    });
+    }
 
     if (blob.type && blob.type !== mime) {
       throw new ImageEngineError('ENCODE_FAILED', `Browser failed to emit ${mime}.`);

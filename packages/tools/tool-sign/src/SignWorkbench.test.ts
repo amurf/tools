@@ -1,5 +1,6 @@
+import { BYTES_PER_MB } from '@suite/core';
 import type * as PdfEngineNs from '@suite/engine-pdf';
-import { cleanup, render, screen, waitFor } from '@testing-library/vue';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
@@ -20,6 +21,7 @@ import SignWorkbench from './SignWorkbench.vue';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 async function makePdfFile(options: {
@@ -27,6 +29,7 @@ async function makePdfFile(options: {
   readonly pages?: number;
   readonly signed?: boolean;
   readonly encrypted?: boolean;
+  readonly reportedBytes?: number;
 }): Promise<File> {
   const engine = await import('@suite/engine-pdf');
   const { PDFDocument, PDFName, PDFString } = await engine.loadPdfLib();
@@ -61,7 +64,23 @@ async function makePdfFile(options: {
   const bytes = await doc.save();
   const ab = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(ab).set(bytes);
-  return new File([ab], options.name, { type: 'application/pdf' });
+  const file = new File([ab], options.name, { type: 'application/pdf' });
+  if (options.reportedBytes !== undefined) {
+    Object.defineProperty(file, 'size', { value: options.reportedBytes, configurable: true });
+  }
+  return file;
+}
+
+function setViewportWidth(width: number): () => void {
+  const prev = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+  Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+  return () => {
+    if (prev) {
+      Object.defineProperty(window, 'innerWidth', prev);
+    } else {
+      Reflect.deleteProperty(window, 'innerWidth');
+    }
+  };
 }
 
 describe('SignWorkbench component integration', () => {
@@ -175,5 +194,195 @@ describe('SignWorkbench component integration', () => {
     expect(screen.getByRole('button', { name: /prev page/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: /next page/i })).toBeTruthy();
     expect(screen.getByText(/page 1 of 2/i)).toBeTruthy();
+  });
+
+  it('enforces STANDARD_PDF_GUARDRAIL_POLICY mobile (>25 MB / >40 pages) and desktop (>100 MB / >150 pages) thresholds', async () => {
+    const user = userEvent.setup();
+
+    // Mobile: at threshold (25 MB, 40 pages) => no warning
+    const restoreMobileOk = setViewportWidth(390);
+    try {
+      render(SignWorkbench);
+      const mobileOkFile = await makePdfFile({
+        name: 'mobile-ok.pdf',
+        pages: 40,
+        reportedBytes: 25 * BYTES_PER_MB,
+      });
+      await user.upload(screen.getByLabelText('Choose PDF'), mobileOkFile);
+      await waitFor(() => {
+        expect(screen.getByText(/mobile-ok\.pdf/i)).toBeTruthy();
+      });
+      expect(screen.queryByText('Large local input')).toBeNull();
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: /export flattened pdf/i }).disabled,
+      ).toBe(false);
+    } finally {
+      cleanup();
+      restoreMobileOk();
+    }
+
+    // Mobile: over threshold (26 MB, 41 pages) => warns and blocks until override
+    const restoreMobileOver = setViewportWidth(390);
+    try {
+      render(SignWorkbench);
+      const mobileOverFile = await makePdfFile({
+        name: 'mobile-large.pdf',
+        pages: 41,
+        reportedBytes: 26 * BYTES_PER_MB,
+      });
+      await user.upload(screen.getByLabelText('Choose PDF'), mobileOverFile);
+      await waitFor(() => {
+        expect(screen.getByText(/mobile-large\.pdf/i)).toBeTruthy();
+      });
+      expect(
+        screen.getByText('Large PDF input (> 25 MB) may be slow or exhaust memory on this device.'),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          'Document has over 40 pages; processing runs sequentially to protect memory.',
+        ),
+      ).toBeTruthy();
+      const exportBtn = screen.getByRole<HTMLButtonElement>('button', {
+        name: /export flattened pdf/i,
+      });
+      expect(exportBtn.disabled).toBe(true);
+      await user.click(screen.getByRole('button', { name: 'Continue anyway' }));
+      expect(exportBtn.disabled).toBe(false);
+    } finally {
+      cleanup();
+      restoreMobileOver();
+    }
+
+    // Desktop: at threshold (100 MB, 150 pages) => no warning
+    const restoreDesktopOk = setViewportWidth(1280);
+    try {
+      render(SignWorkbench);
+      const desktopOkFile = await makePdfFile({
+        name: 'desktop-ok.pdf',
+        pages: 150,
+        reportedBytes: 100 * BYTES_PER_MB,
+      });
+      await user.upload(screen.getByLabelText('Choose PDF'), desktopOkFile);
+      await waitFor(() => {
+        expect(screen.getByText(/desktop-ok\.pdf/i)).toBeTruthy();
+      });
+      expect(screen.queryByText('Large local input')).toBeNull();
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: /export flattened pdf/i }).disabled,
+      ).toBe(false);
+    } finally {
+      cleanup();
+      restoreDesktopOk();
+    }
+
+    // Desktop: over threshold (101 MB, 151 pages) => warns and blocks until override
+    const restoreDesktopOver = setViewportWidth(1280);
+    try {
+      render(SignWorkbench);
+      const desktopOverFile = await makePdfFile({
+        name: 'desktop-large.pdf',
+        pages: 151,
+        reportedBytes: 101 * BYTES_PER_MB,
+      });
+      await user.upload(screen.getByLabelText('Choose PDF'), desktopOverFile);
+      await waitFor(() => {
+        expect(screen.getByText(/desktop-large\.pdf/i)).toBeTruthy();
+      });
+      expect(
+        screen.getByText(
+          'Large PDF input (> 100 MB) may be slow or exhaust memory on this device.',
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          'Document has over 150 pages; processing runs sequentially to protect memory.',
+        ),
+      ).toBeTruthy();
+      const exportBtn = screen.getByRole<HTMLButtonElement>('button', {
+        name: /export flattened pdf/i,
+      });
+      expect(exportBtn.disabled).toBe(true);
+      await user.click(screen.getByRole('button', { name: 'Continue anyway' }));
+      expect(exportBtn.disabled).toBe(false);
+    } finally {
+      cleanup();
+      restoreDesktopOver();
+    }
+  });
+
+  it('preserves in-progress drawn strokes and typed signature name across upload and date mode switches', async () => {
+    const user = userEvent.setup();
+    render(SignWorkbench);
+
+    const file = await makePdfFile({ name: 'nda.pdf', pages: 1 });
+    await user.upload(screen.getByLabelText('Choose PDF'), file);
+    await waitFor(() => {
+      expect(screen.getByText(/nda\.pdf/i)).toBeTruthy();
+    });
+
+    // Draw a stroke on the signature pad
+    const drawPad = screen.getByRole('img', { name: 'Signature drawing pad' });
+    vi.spyOn(drawPad, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 460,
+      bottom: 190,
+      width: 460,
+      height: 190,
+      toJSON: () => ({}),
+    });
+
+    const placeDrawnBtn = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Place signature',
+    });
+    const clearBtn = screen.getByRole<HTMLButtonElement>('button', { name: 'Clear' });
+    expect(placeDrawnBtn.disabled).toBe(true);
+    expect(clearBtn.disabled).toBe(true);
+
+    await fireEvent.pointerDown(drawPad, { clientX: 40, clientY: 60, pointerId: 1 });
+    await fireEvent.pointerMove(drawPad, { clientX: 180, clientY: 110, pointerId: 1 });
+    await fireEvent.pointerUp(drawPad, { clientX: 180, clientY: 110, pointerId: 1 });
+
+    expect(placeDrawnBtn.disabled).toBe(false);
+    expect(clearBtn.disabled).toBe(false);
+
+    // Switch to Type mode and enter a name
+    await user.click(screen.getByRole('radio', { name: 'Type' }));
+    const nameInput = screen.getByLabelText<HTMLInputElement>('Full name or initials');
+    await user.type(nameInput, 'Alex Rivera');
+    expect(nameInput.value).toBe('Alex Rivera');
+
+    // Switch through Image (upload) and Date modes where SignaturePad unmounts
+    await user.click(screen.getByRole('radio', { name: 'Image' }));
+    expect(screen.queryByRole('img', { name: 'Signature drawing pad' })).toBeNull();
+    expect(screen.queryByLabelText('Full name or initials')).toBeNull();
+
+    await user.click(screen.getByRole('radio', { name: 'Date' }));
+    expect(screen.getByRole('button', { name: 'Place date stamp' })).toBeTruthy();
+
+    // Switch back to Draw: strokes must be preserved
+    await user.click(screen.getByRole('radio', { name: 'Draw' }));
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Place signature' }).disabled,
+    ).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Clear' }).disabled).toBe(false);
+
+    // Switch back to Type: typed name must be preserved
+    await user.click(screen.getByRole('radio', { name: 'Type' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Full name or initials').value).toBe(
+      'Alex Rivera',
+    );
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Place typed signature' }).disabled,
+    ).toBe(false);
+
+    // Clear removes stored strokes
+    await user.click(screen.getByRole('radio', { name: 'Draw' }));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Place signature' }).disabled,
+    ).toBe(true);
   });
 });

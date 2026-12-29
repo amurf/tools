@@ -1,3 +1,4 @@
+import { BYTES_PER_MB, evaluateGuardrails, type DeviceProfile } from '@suite/core';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -23,6 +24,7 @@ vi.mock('./pdf-to-md-engine.ts', async (importOriginal) => {
 });
 
 import PdfToMdWorkbench from './PdfToMdWorkbench.vue';
+import { PDF_TO_MD_GUARDRAIL_POLICY } from './usePdfToMdWorkbench.ts';
 
 describe('PdfToMdWorkbench', () => {
   beforeEach(() => {
@@ -202,5 +204,72 @@ describe('PdfToMdWorkbench', () => {
         Reflect.deleteProperty(navigator, 'clipboard');
       }
     }
+  });
+});
+
+describe('PDF_TO_MD_GUARDRAIL_POLICY', () => {
+  const mobile: DeviceProfile = { isMobile: true, isIosSafari: true };
+  const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
+  const noFatalFlags = {
+    exceedsIosCanvasLimit: false,
+    shouldClampCanvasEdge: false,
+    clampMaxEdgePx: null,
+    useArmoredTextBlock: false,
+    exceedsLosslessBypassLimit: false,
+  };
+
+  it('evaluates exact mobile and desktop PDF size and page-count thresholds with no fatal flags', () => {
+    const mobileAtLimit = evaluateGuardrails(PDF_TO_MD_GUARDRAIL_POLICY, {
+      device: mobile,
+      totalBytes: 25 * BYTES_PER_MB,
+      pageCount: 60,
+    });
+    expect(mobileAtLimit.hasSoftWarning).toBe(false);
+    expect(mobileAtLimit.softWarnings).toEqual([]);
+    expect(mobileAtLimit.fatalFlags).toEqual(noFatalFlags);
+    expect(mobileAtLimit.canProceedWithOverride).toBe(true);
+
+    const mobileOver = evaluateGuardrails(PDF_TO_MD_GUARDRAIL_POLICY, {
+      device: mobile,
+      totalBytes: 25 * BYTES_PER_MB + 1,
+      pageCount: 61,
+    });
+    expect(mobileOver.softWarnings).toEqual([
+      {
+        code: 'PDF_SIZE',
+        message: 'Large PDF input (> 25 MB) may be slow or exhaust memory on this device.',
+      },
+      {
+        code: 'PDF_PAGES',
+        message: 'Document has over 60 pages; processing runs sequentially to protect memory.',
+      },
+    ]);
+    expect(mobileOver.fatalFlags).toEqual(noFatalFlags);
+    expect(mobileOver.canProceedWithOverride).toBe(true);
+
+    const desktopAtLimit = evaluateGuardrails(PDF_TO_MD_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 100 * BYTES_PER_MB,
+      pageCount: 250,
+    });
+    expect(desktopAtLimit.hasSoftWarning).toBe(false);
+
+    const desktopOver = evaluateGuardrails(PDF_TO_MD_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 100 * BYTES_PER_MB + 1,
+      pageCount: 251,
+    });
+    expect(desktopOver.softWarnings).toEqual([
+      {
+        code: 'PDF_SIZE',
+        message: 'Large PDF input (> 100 MB) may be slow or exhaust memory on this device.',
+      },
+      {
+        code: 'PDF_PAGES',
+        message: 'Document has over 250 pages; processing runs sequentially to protect memory.',
+      },
+    ]);
+    expect(desktopOver.fatalFlags).toEqual(noFatalFlags);
+    expect(desktopOver.canProceedWithOverride).toBe(true);
   });
 });

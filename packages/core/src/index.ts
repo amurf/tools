@@ -31,6 +31,17 @@ export {
 export { parsePageRange, type PageRangeResult, type ParsePageRangeOptions } from './page-range.ts';
 
 export {
+  SIGNATURE_INK_STYLES,
+  TYPED_SIGNATURE_FONT_STACK,
+  paintQuadraticBezierStrokes,
+  type InkPoint,
+  type InkStroke,
+  type PaintQuadraticBezierOptions,
+  type SignatureInkColor,
+  type SignatureInkStyle,
+} from './signature.ts';
+
+export {
   SUITE_NAME,
   SUITE_REPO_URL,
   SUITE_ROUTES,

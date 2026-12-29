@@ -109,6 +109,102 @@ describe('PdfWorkbench', () => {
     expect(screen.getByLabelText('Choose PDFs or images')).toBeTruthy();
   });
 
+  it('maps encrypted/password PDF errors to a fixed calm message without leaking raw err.message', async () => {
+    mockGetPageCount.mockRejectedValueOnce(
+      new Error('Encrypted PDF secret-contract.pdf requires password XYZ'),
+    );
+    render(PdfWorkbench);
+
+    await fireEvent.change(screen.getByLabelText('Choose PDFs or images'), {
+      target: { files: [makePdfFile('secret-contract.pdf')] },
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent.trim()).toBe(
+      'This PDF is password-protected or encrypted. Unlock it before loading.',
+    );
+    expect(alert.textContent).not.toContain('secret-contract.pdf');
+    expect(alert.textContent).not.toContain('XYZ');
+  });
+
+  it('discards draft redactions on pointercancel and commits them on pointerup', async () => {
+    const user = userEvent.setup();
+    render(PdfWorkbench);
+
+    await fireEvent.change(screen.getByLabelText('Choose PDFs or images'), {
+      target: { files: [makePdfFile('contract.pdf')] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'Redact' })).toBeTruthy();
+    });
+
+    await user.click(screen.getByRole('radio', { name: 'Redact' }));
+    const canvas = await screen.findByRole('img', { name: 'Redaction canvas for page 1' });
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 200,
+      right: 200,
+      bottom: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    await fireEvent.pointerDown(canvas, { clientX: 20, clientY: 20, pointerId: 1 });
+    await fireEvent.pointerMove(canvas, { clientX: 120, clientY: 120, pointerId: 1 });
+    await fireEvent.pointerCancel(canvas, { clientX: 120, clientY: 120, pointerId: 1 });
+    expect(screen.getByText('(0 boxes)')).toBeTruthy();
+
+    await fireEvent.pointerDown(canvas, { clientX: 20, clientY: 20, pointerId: 2 });
+    await fireEvent.pointerMove(canvas, { clientX: 120, clientY: 120, pointerId: 2 });
+    await fireEvent.pointerUp(canvas, { clientX: 120, clientY: 120, pointerId: 2 });
+    expect(screen.getByText('(1 box)')).toBeTruthy();
+  });
+
+  it('keeps redact loading indicator active when a stale page preview finishes after page switch', async () => {
+    const user = userEvent.setup();
+    const pendingResolvers: Array<(value: Blob | null) => void> = [];
+    mockRenderPreview.mockImplementation(
+      () =>
+        new Promise<Blob | null>((resolve) => {
+          pendingResolvers.push(resolve);
+        }),
+    );
+
+    render(PdfWorkbench);
+
+    await fireEvent.change(screen.getByLabelText('Choose PDFs or images'), {
+      target: { files: [makePdfFile('contract.pdf')] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'Redact' })).toBeTruthy();
+    });
+
+    await user.click(screen.getByRole('radio', { name: 'Redact' }));
+    await screen.findByText('Rendering page for redaction…');
+    expect(pendingResolvers).toHaveLength(1);
+
+    // Switch to page 2 while page 1 preview is still pending
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => {
+      expect(pendingResolvers).toHaveLength(2);
+    });
+
+    // Resolve stale page 1 render — page 2 must still show loading state
+    pendingResolvers[0]?.(null);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(screen.getByText('Rendering page for redaction…')).toBeTruthy();
+
+    // Resolving page 2 clears the loading state and reveals the canvas
+    pendingResolvers[1]?.(null);
+    await screen.findByRole('img', { name: 'Redaction canvas for page 2' });
+  });
+
   it('evaluates PDF_GUARDRAIL_POLICY thresholds, messages, and mobile canvas fatal limit', () => {
     const mobile = { isMobile: true, isIosSafari: true };
     const desktop = { isMobile: false, isIosSafari: false };

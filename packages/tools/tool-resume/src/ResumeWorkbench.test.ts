@@ -1,8 +1,10 @@
+import { evaluateGuardrails, type DeviceProfile } from '@suite/core';
 import { cleanup, render, screen, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import ResumeWorkbench from './ResumeWorkbench.vue';
 import { createBlankResume, serializeResumeJson } from './resume-schema.ts';
+import { RESUME_GUARDRAIL_POLICY } from './useResumeWorkbench.ts';
 
 afterEach(() => {
   cleanup();
@@ -188,5 +190,45 @@ describe('ResumeWorkbench UI', () => {
     await user.click(toggleBtn);
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
     expect(within(projectsSection).queryByRole('button', { name: '+ Add project' })).toBeNull();
+  });
+});
+
+describe('RESUME_GUARDRAIL_POLICY', () => {
+  const devices: readonly DeviceProfile[] = [
+    { isMobile: true, isIosSafari: true },
+    { isMobile: false, isIosSafari: false },
+  ];
+  const noFatalFlags = {
+    exceedsIosCanvasLimit: false,
+    shouldClampCanvasEdge: false,
+    clampMaxEdgePx: null,
+    useArmoredTextBlock: false,
+    exceedsLosslessBypassLimit: false,
+  };
+
+  it('evaluates exact ATS 3-page threshold identically on mobile and desktop with no fatal flags', () => {
+    for (const device of devices) {
+      const atLimit = evaluateGuardrails(RESUME_GUARDRAIL_POLICY, {
+        device,
+        pageCount: 3,
+      });
+      expect(atLimit.hasSoftWarning).toBe(false);
+      expect(atLimit.softWarnings).toEqual([]);
+      expect(atLimit.fatalFlags).toEqual(noFatalFlags);
+      expect(atLimit.canProceedWithOverride).toBe(true);
+
+      const overLimit = evaluateGuardrails(RESUME_GUARDRAIL_POLICY, {
+        device,
+        pageCount: 4,
+      });
+      expect(overLimit.softWarnings).toEqual([
+        {
+          code: 'RESUME_PAGES',
+          message: 'Resume exceeds 3 pages; most ATS parsers and recruiters prefer 1–2 pages.',
+        },
+      ]);
+      expect(overLimit.fatalFlags).toEqual(noFatalFlags);
+      expect(overLimit.canProceedWithOverride).toBe(true);
+    }
   });
 });

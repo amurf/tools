@@ -84,5 +84,24 @@ describe('check-bundle-budget Heavy Runtime Ledger & route prefix derivation', (
       'compress.html': 'tool-image-compress-',
       'sign.html': 'tool-sign-',
     });
+
+    const loaderMapSource = `
+      const TOOL_LOADERS = {
+        pdf: () => import('@suite/tool-pdf'),
+        'pdf-compress': () => import('@suite/tool-pdf-compress'),
+        compress: () => import('@suite/tool-image-compress'),
+      };
+    `;
+    expect(
+      deriveExpectedToolPrefixByPage(loaderMapSource, [
+        { id: 'pdf', route: '/pdf' },
+        { id: 'pdf-compress', route: '/pdf-compress' },
+        { id: 'compress', route: '/compress' },
+      ]),
+    ).toEqual({
+      'pdf.html': 'tool-pdf-',
+      'pdf-compress.html': 'tool-pdf-compress-',
+      'compress.html': 'tool-image-compress-',
+    });
   });
 });

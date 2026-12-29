@@ -106,6 +106,7 @@ export function usePdfWorkbench() {
   let activeAbort: AbortController | null = null;
   let lastFailedAction: (() => Promise<void>) | null = null;
   let idSeq = 0;
+  let redactPreviewSeq = 0;
 
   function isCancelled(): boolean {
     return cancelFlag;
@@ -144,6 +145,27 @@ export function usePdfWorkbench() {
     exportedKind.value = null;
   }
 
+  function publishExportBlob(
+    blob: Blob,
+    filename: string,
+    kind: 'merged' | 'subset' | 'split',
+    mimeType: string,
+    toastText: string,
+  ): void {
+    if (exportedUrl.value) {
+      session.urls.revoke(exportedUrl.value);
+    }
+    const url = session.urls.create(blob);
+    exportedUrl.value = url;
+    exportedName.value = filename;
+    exportedKind.value = kind;
+    exportedFile.value = new File([blob], filename, { type: mimeType });
+    triggerBrowserDownload(url, filename);
+    lastFailedAction = null;
+    session.markClean();
+    toast.show(toastText, 'success');
+  }
+
   function releaseRedactPreview(): void {
     if (redactPreviewUrl.value) {
       session.urls.revoke(redactPreviewUrl.value);
@@ -153,32 +175,42 @@ export function usePdfWorkbench() {
   }
 
   async function loadRedactPreview(): Promise<void> {
+    const seq = ++redactPreviewSeq;
     if (!redactMode.value) {
       releaseRedactPreview();
+      redactLoading.value = false;
       return;
     }
     const page = activePage.value;
-    if (!page) return;
+    if (!page) {
+      redactLoading.value = false;
+      return;
+    }
     const asset = sources.get(page.sourceId);
-    if (!asset) return;
+    if (!asset) {
+      redactLoading.value = false;
+      return;
+    }
 
     releaseRedactPreview();
     redactLoading.value = true;
     const signal = beginAbortableOp();
     try {
       const blob = await renderPdfPagePreview(asset, page, signal);
-      if (!blob || isPreviewStale(signal)) return;
+      if (!blob || seq !== redactPreviewSeq || isPreviewStale(signal)) return;
       const url = session.urls.create(blob);
       redactPreviewUrl.value = url;
       const img = await loadHtmlImage(url);
-      if (!img || isPreviewStale(signal)) return;
+      if (!img || seq !== redactPreviewSeq || isPreviewStale(signal)) return;
       redactPreviewImage.value = img;
     } catch {
-      if (!signal.aborted) {
+      if (!signal.aborted && seq === redactPreviewSeq) {
         errorMessage.value = 'Could not render page preview for redaction.';
       }
     } finally {
-      redactLoading.value = false;
+      if (seq === redactPreviewSeq) {
+        redactLoading.value = false;
+      }
     }
   }
 
@@ -356,7 +388,8 @@ export function usePdfWorkbench() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : '';
       if (/encrypt|password/i.test(msg)) {
-        errorMessage.value = msg;
+        errorMessage.value =
+          'This PDF is password-protected or encrypted. Unlock it before loading.';
         lastFailedAction = null;
       } else {
         errorMessage.value =
@@ -457,15 +490,13 @@ export function usePdfWorkbench() {
         : subset && subset.length > 0
           ? 'extracted-pages.pdf'
           : 'organized-document.pdf';
-      const url = session.urls.create(blob);
-      exportedUrl.value = url;
-      exportedName.value = filename;
-      exportedKind.value = subset && subset.length > 0 ? 'subset' : 'merged';
-      exportedFile.value = new File([blob], filename, { type: 'application/pdf' });
-      triggerBrowserDownload(url, filename);
-      lastFailedAction = null;
-      session.markClean();
-      toast.show(`Downloaded ${filename} (${formatByteSize(blob.size)}).`, 'success');
+      publishExportBlob(
+        blob,
+        filename,
+        subset && subset.length > 0 ? 'subset' : 'merged',
+        'application/pdf',
+        `Downloaded ${filename} (${formatByteSize(blob.size)}).`,
+      );
     } catch {
       if (!isCancelled()) {
         errorMessage.value = 'Could not export PDF locally.';
@@ -506,15 +537,13 @@ export function usePdfWorkbench() {
       if (isCancelled()) return;
 
       const filename = 'split-pdfs.zip';
-      const url = session.urls.create(blob);
-      exportedUrl.value = url;
-      exportedName.value = filename;
-      exportedKind.value = 'split';
-      exportedFile.value = new File([blob], filename, { type: 'application/zip' });
-      triggerBrowserDownload(url, filename);
-      lastFailedAction = null;
-      session.markClean();
-      toast.show(`Downloaded ${filename} (${filenames.length} PDFs).`, 'success');
+      publishExportBlob(
+        blob,
+        filename,
+        'split',
+        'application/zip',
+        `Downloaded ${filename} (${filenames.length} PDFs).`,
+      );
     } catch {
       if (!isCancelled()) {
         errorMessage.value = 'Could not split PDFs into ZIP locally.';
@@ -545,12 +574,14 @@ export function usePdfWorkbench() {
 
   function handleClearAll(): void {
     cancelFlag = true;
+    redactPreviewSeq += 1;
     activeAbort?.abort();
     activeAbort = null;
     lastFailedAction = null;
     processing.value = false;
     processingProgress.value = null;
     redactMode.value = false;
+    redactLoading.value = false;
     flattenAllPages.value = false;
     releaseRedactPreview();
     clearExport();
@@ -565,8 +596,7 @@ export function usePdfWorkbench() {
     guardrailAccepted.value = false;
     errorMessage.value = '';
     showDiagnostics.value = false;
-    session.urls.revokeAll();
-    session.markClean();
+    session.reset();
   }
 
   watch([redactMode, () => activePage.value?.id ?? null], () => {
@@ -688,9 +718,7 @@ export function usePdfWorkbench() {
     guardrailAccepted,
     errorMessage,
     showDiagnostics,
-    toastMessage: toast.message,
-    toastTone: toast.tone,
-    dismissToast: toast.dismiss,
+    toast,
     activePage,
     selectedPages,
     totalRedactionCount,

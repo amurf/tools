@@ -6,12 +6,10 @@ import { getToolById, type ToolId } from '@suite/core';
 const {
   toolId,
   load,
-  summary = '',
   initialComponent = null,
 } = defineProps<{
   toolId: ToolId;
   load: () => Promise<{ readonly default: Component }>;
-  summary?: string;
   initialComponent?: Component | null;
 }>();
 
@@ -61,9 +59,6 @@ watch(
       <h1 class="text-xl font-medium tracking-tight text-ink">
         {{ tool.name }}
       </h1>
-      <p v-if="summary" class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        {{ summary }}
-      </p>
     </header>
 
     <div class="w-full rounded-lg border border-border bg-surface p-8 text-center">

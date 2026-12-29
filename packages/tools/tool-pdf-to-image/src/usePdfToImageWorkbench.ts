@@ -58,7 +58,7 @@ export const PDF_TO_IMAGE_VIEW_OPTIONS: readonly SegmentedOption[] = [
   { value: 'preview', label: 'Preview' },
 ];
 
-const PDF_TO_IMAGE_GUARDRAIL_POLICY: GuardrailPolicy = {
+export const PDF_TO_IMAGE_GUARDRAIL_POLICY: GuardrailPolicy = {
   rules: [PDF_SIZE_GUARDRAIL_RULE, createPdfPagesGuardrailRule(30, 150)],
 };
 

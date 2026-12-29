@@ -49,7 +49,7 @@ export const PDF_TO_MD_VIEW_MODE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'preview', label: 'Preview' },
 ];
 
-const PDF_TO_MD_GUARDRAIL_POLICY: GuardrailPolicy = {
+export const PDF_TO_MD_GUARDRAIL_POLICY: GuardrailPolicy = {
   rules: [PDF_SIZE_GUARDRAIL_RULE, createPdfPagesGuardrailRule(60, 250)],
 };
 

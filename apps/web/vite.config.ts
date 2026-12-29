@@ -51,8 +51,21 @@ function suiteOfflineManifestPlugin(): Plugin {
   };
 }
 
-const WORKBENCH_UI_MODULE_RE =
-  /\/packages\/ui\/src\/(?:components\/(?:ActionExportBar|FileDropzone|InspectorDisclosure|InspectorPanel|ProcessingGuardrailStrip|SegmentedControl|ShortcutsPopover|SignaturePad|StagePreviewFrame|SuiteButton|SuiteInput|SuiteSlider|SuiteSwitch|SuiteTextarea|SuiteToast|WorkbenchHeader)\.vue|composables\/(?:useKeyboardShortcuts|useToast|useToolSession|useWindowFileIntake)\.ts)|\/packages\/core\/src\/(?:guardrails|object-url-registry|overlay-geometry|page-range|worker-runner)\.ts/;
+const EXCLUDED_UI_MODULES_RE =
+  /\/packages\/ui\/src\/(?:components\/(?:ShellLayout|QuietFooter|StatusPill|ToolLazyLoader|DiagnosticsBanner|HeavyAssetCue)\.vue|composables\/useHeavyAssets\.ts|styles\/|index\.ts)/;
+const EXCLUDED_CORE_MODULES_RE =
+  /\/packages\/core\/src\/(?:tools|tool-categories|diagnostics|heavy-assets|bytes|index)\.ts/;
+
+function isWorkbenchUiModule(rawId: string): boolean {
+  const id = normalizeId(rawId).split('?', 1)[0] ?? '';
+  if (id.includes('/packages/ui/src/')) {
+    return !EXCLUDED_UI_MODULES_RE.test(id);
+  }
+  if (id.includes('/packages/core/src/')) {
+    return !EXCLUDED_CORE_MODULES_RE.test(id);
+  }
+  return false;
+}
 
 export default defineConfig({
   define: {
@@ -151,7 +164,7 @@ export default defineConfig({
           groups: [
             {
               name: 'ui-workbench',
-              test: (id: string) => WORKBENCH_UI_MODULE_RE.test(normalizeId(id)),
+              test: isWorkbenchUiModule,
               includeDependenciesRecursively: false,
               priority: 20,
             },
