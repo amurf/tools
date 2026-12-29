@@ -317,7 +317,7 @@ export default defineConfig({
                 },
                 {
                   regex:
-                    '^(\\.\\./)+(?:packages/)?(?:engines|engine-[^/]+|tools|tool-[^/]+)(?:/|$)',
+                    '^(\\.\\./)+(?:packages/)?(?:engines|tools)(?:/|$)|^(\\.\\./)+(?:engine|tool)-[^/]+/',
                   message: 'apps/web cannot import Engine or Tool packages via relative paths.',
                 },
               ],

@@ -321,6 +321,42 @@ function listVueFiles(dir) {
   return files;
 }
 
+export function checkShellCssSources(rootDir = repoRoot) {
+  const appCssPath = path.join(rootDir, 'apps', 'web', 'src', 'styles', 'app.css');
+  const pagesDir = path.join(rootDir, 'apps', 'web', 'src', 'pages');
+  if (!existsSync(appCssPath) || !existsSync(pagesDir)) {
+    return [];
+  }
+
+  const violations = [];
+  const cssSource = readFileSync(appCssPath, 'utf8');
+  const stylesDir = path.dirname(appCssPath);
+  const resolvedSources = new Set();
+
+  for (const match of cssSource.matchAll(/@source\s+["']([^"']+)["']\s*;/g)) {
+    const rawTarget = match[1];
+    const resolved = path.resolve(stylesDir, rawTarget);
+    resolvedSources.add(resolved);
+    if (!existsSync(resolved)) {
+      violations.push(
+        `apps/web/src/styles/app.css: @source "${rawTarget}" points to a missing file.`,
+      );
+    }
+  }
+
+  for (const entry of readdirSync(pagesDir).toSorted()) {
+    if (!entry.endsWith('.vue')) continue;
+    const full = path.join(pagesDir, entry);
+    if (!resolvedSources.has(full)) {
+      violations.push(
+        `apps/web/src/styles/app.css: missing @source "../pages/${entry}"; — Tailwind utilities used in ${entry} will be silently omitted from built Shell CSS.`,
+      );
+    }
+  }
+
+  return violations;
+}
+
 function main() {
   const vueFiles = [
     ...listVueFiles(path.join(repoRoot, 'apps')),
@@ -333,6 +369,7 @@ function main() {
     const source = readFileSync(file, 'utf8');
     violations.push(...checkVueTemplateSource(source, rel));
   }
+  violations.push(...checkShellCssSources(repoRoot));
 
   if (violations.length > 0) {
     console.error('Vue template CSP/XSS gate FAILED:');
@@ -342,7 +379,9 @@ function main() {
     process.exit(1);
   }
 
-  console.log(`Vue template CSP/XSS gate PASSED (${vueFiles.length} .vue files checked).`);
+  console.log(
+    `Vue template CSP/XSS gate PASSED (${vueFiles.length} .vue files + Shell @source coverage checked).`,
+  );
 }
 
 const isDirectExecution =

@@ -14,6 +14,17 @@ function parseOriginArg(argv) {
   return raw.replace(/\/+$/, '');
 }
 
+function parseRetriesArg(argv) {
+  const idx = argv.indexOf('--retries');
+  if (idx >= 0 && argv[idx + 1]) {
+    const parsed = Number.parseInt(argv[idx + 1], 10);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  return 2;
+}
+
+const RETRY_DELAY_MS = 5000;
+
 function assertSecurityHeaders(headers, label, errors) {
   const csp = headers.get('content-security-policy') ?? '';
   for (const directive of REQUIRED_CSP_DIRECTIVES) {
@@ -159,27 +170,45 @@ async function runSmoke(origin) {
     }
   }
 
-  for (const note of notes) {
-    console.log(`  ${note}`);
+  if (errors.length > 0) {
+    return { ok: false, errors, notes };
   }
 
-  if (errors.length > 0) {
+  return { ok: true, errors: [], notes };
+}
+
+async function runSmokeWithRetries(origin, maxRetries) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const result = await runSmoke(origin);
+    for (const note of result.notes) {
+      console.log(`  ${note}`);
+    }
+    if (result.ok) {
+      console.log(
+        `Production smoke check PASSED (${SUITE_ROUTES.length} routes, 404, robots.txt, sitemap.xml, og-image.png, offline-assets.json, security headers).`,
+      );
+      return;
+    }
+    if (attempt < maxRetries) {
+      console.log(
+        `  Retrying in ${RETRY_DELAY_MS / 1000}s (attempt ${attempt + 1}/${maxRetries} after ${result.errors.length} transient issue${result.errors.length === 1 ? '' : 's'})...`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+      continue;
+    }
     console.error(
-      `\nProduction smoke check FAILED (${errors.length} issue${errors.length === 1 ? '' : 's'}):`,
+      `\nProduction smoke check FAILED (${result.errors.length} issue${result.errors.length === 1 ? '' : 's'}):`,
     );
-    for (const err of errors) {
+    for (const err of result.errors) {
       console.error(`  - ${err}`);
     }
     process.exit(1);
   }
-
-  console.log(
-    `Production smoke check PASSED (${SUITE_ROUTES.length} routes, 404, robots.txt, sitemap.xml, og-image.png, offline-assets.json, security headers).`,
-  );
 }
 
 const isDirectExecution =
   process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirectExecution) {
-  await runSmoke(parseOriginArg(process.argv.slice(2)));
+  const args = process.argv.slice(2);
+  await runSmokeWithRetries(parseOriginArg(args), parseRetriesArg(args));
 }

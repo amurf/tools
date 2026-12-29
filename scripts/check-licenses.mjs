@@ -238,6 +238,38 @@ function collectRuntimePackageNames(depsByName) {
   return runtimeNames;
 }
 
+function collectDirectRuntimeDependencyNames() {
+  const directNames = new Set();
+  for (const manifestPath of listWorkspaceManifestPaths()) {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    for (const dep of Object.keys(manifest.dependencies ?? {})) {
+      if (!dep.startsWith('@suite/')) {
+        directNames.add(dep);
+      }
+    }
+  }
+  return directNames;
+}
+
+export function checkThirdPartyNotices(noticesText, directRuntimePackages, heavyAssetFileNames) {
+  const failures = [];
+  for (const pkg of directRuntimePackages) {
+    if (!noticesText.includes(`\`${pkg.name}\``)) {
+      failures.push(`THIRD_PARTY_NOTICES.md is missing direct runtime package "${pkg.name}".`);
+    } else if (!noticesText.includes(`\`${pkg.version}\``)) {
+      failures.push(
+        `THIRD_PARTY_NOTICES.md is out of date for "${pkg.name}" (expected version ${pkg.version}).`,
+      );
+    }
+  }
+  for (const fileName of heavyAssetFileNames) {
+    if (!noticesText.includes(`\`${fileName}\``)) {
+      failures.push(`THIRD_PARTY_NOTICES.md is missing heavy asset "${fileName}".`);
+    }
+  }
+  return failures;
+}
+
 function main() {
   const pnpmDir = path.join(repoRoot, 'node_modules', '.pnpm');
   if (!existsSync(pnpmDir)) {
@@ -247,18 +279,39 @@ function main() {
 
   const { packages, depsByName } = readInstalledPackages(pnpmDir);
   const runtimeNames = collectRuntimePackageNames(depsByName);
+  const directRuntimeNames = collectDirectRuntimeDependencyNames();
 
   const failures = [];
+  const directRuntimePackages = [];
   for (const pkg of packages.values()) {
     const isRuntime = runtimeNames.has(pkg.name);
     const result = evaluatePackageLicense(pkg.name, pkg.license, { isRuntime });
     if (!result.ok) {
       failures.push(`${pkg.name}@${pkg.version}: ${result.reason}`);
     }
+    if (directRuntimeNames.has(pkg.name)) {
+      // Pin vue-router@4 (vue-router@5 may sit in dev graph via transitive deps)
+      const isExpectedVersion = pkg.name !== 'vue-router' || pkg.version.startsWith('4.');
+      if (isExpectedVersion) {
+        directRuntimePackages.push(pkg);
+      }
+    }
+  }
+
+  const noticesPath = path.join(repoRoot, 'THIRD_PARTY_NOTICES.md');
+  const heavyManifestPath = path.join(repoRoot, 'scripts', 'heavy-assets.manifest.json');
+  if (!existsSync(noticesPath)) {
+    failures.push('Missing THIRD_PARTY_NOTICES.md at repository root.');
+  } else {
+    const noticesText = readFileSync(noticesPath, 'utf8');
+    const heavyAssets = existsSync(heavyManifestPath)
+      ? (JSON.parse(readFileSync(heavyManifestPath, 'utf8')).assets ?? []).map((a) => a.fileName)
+      : [];
+    failures.push(...checkThirdPartyNotices(noticesText, directRuntimePackages, heavyAssets));
   }
 
   console.log(
-    `Audited ${packages.size} installed packages (${runtimeNames.size} runtime package names).`,
+    `Audited ${packages.size} installed packages (${runtimeNames.size} runtime, ${directRuntimePackages.length} direct in THIRD_PARTY_NOTICES.md).`,
   );
 
   if (failures.length > 0) {

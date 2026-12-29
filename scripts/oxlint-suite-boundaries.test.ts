@@ -13,6 +13,7 @@ ruleTester.run('no-static-tool-import', rule, {
   valid: [
     "import { SUITE_NAME } from '@suite/core';",
     "import { ShellLayout } from '@suite/ui';",
+    "import { TOOL_COPY } from '../tool-copy.ts';",
     "export const routes = [{ path: '/pdf', component: () => import('@suite/tool-pdf') }];",
     "export function loadLock() { return import('@suite/tool-secret-locker'); }",
   ],

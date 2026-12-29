@@ -1,9 +1,9 @@
 import { definePlugin, defineRule } from 'vite-plus/lint/plugins';
 
 const TOOL_SPECIFIER_REGEX =
-  /^(?:@suite\/tool-|(?:\.\.\/)+(?:packages\/)?(?:tools|tool-[^/]+)(?:\/|$))/;
+  /^(?:@suite\/tool-|(?:\.\.\/)+(?:packages\/)?tools(?:\/|$)|(?:\.\.\/)+tool-[^/]+\/)/;
 const ENGINE_SPECIFIER_REGEX =
-  /^(?:@suite\/engine-|(?:\.\.\/)+(?:packages\/)?(?:engines|engine-[^/]+)(?:\/|$))/;
+  /^(?:@suite\/engine-|(?:\.\.\/)+(?:packages\/)?engines(?:\/|$)|(?:\.\.\/)+engine-[^/]+\/)/;
 
 function isInsideFunction(node) {
   let cursor = node.parent;
