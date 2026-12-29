@@ -91,17 +91,32 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(requestedPaths.some((p) => p === '/offline-assets.json')).toBe(false);
     expect(requestedPaths.some((p) => /\/assets\/workbench-.*\.css$/i.test(p))).toBe(false);
 
-    // Renders all canonical Tool Category headings with zero search chrome
+    // Renders all canonical Tool Category headings and minimalist command search (zero inline category pills)
     for (const category of SUITE_TOOL_CATEGORIES) {
       await expect(page.getByRole('heading', { level: 2, name: category.label })).toBeVisible();
     }
-    await expect(page.getByRole('searchbox')).toHaveCount(0);
+    await expect(page.getByRole('tablist')).toHaveCount(0);
+    const searchbox = page.getByRole('searchbox', { name: /search tools/i });
+    await expect(searchbox).toBeVisible();
+    await expect(page.getByText(/⌘\/Ctrl \+ K/)).toBeVisible();
 
     // Lists every registered Tool from @suite/core
     for (const tool of SUITE_TOOLS) {
       const escaped = tool.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       await expect(page.getByRole('link', { name: new RegExp(escaped, 'i') })).toBeVisible();
     }
+
+    // Pressing / focuses the searchbox cleanly without inserting "/"
+    await page.keyboard.press('/');
+    await expect(searchbox).toBeFocused();
+    await expect(searchbox).toHaveValue('');
+
+    // Live filtering narrows matching tools and Escape restores the full grouped index
+    await searchbox.fill('secret');
+    await expect(page.getByRole('link', { name: /Secret Locker/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /PDF Organizer & Redactor/i })).toHaveCount(0);
+    await searchbox.press('Escape');
+    await expect(page.getByRole('heading', { level: 2, name: 'PDF' })).toBeVisible();
 
     // Navigate to /about via quiet footer cue
     await page.getByRole('link', { name: 'About' }).click();
@@ -170,11 +185,25 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const lightBg = await lightPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(lightBg).toBe('rgb(250, 250, 250)');
 
-    // Check touch target sizes >= 44px on mobile
+    // Check touch target sizes >= 44px on mobile (footer link, search input, and clear button)
     const aboutBox = await lightPage.getByRole('link', { name: 'About' }).boundingBox();
     expect(aboutBox).not.toBeNull();
     expect(aboutBox?.height).toBeGreaterThanOrEqual(44);
     expect(aboutBox?.width).toBeGreaterThanOrEqual(44);
+
+    const mobileSearch = lightPage.getByRole('searchbox', { name: /search tools/i });
+    const mobileSearchBox = await mobileSearch.boundingBox();
+    expect(mobileSearchBox).not.toBeNull();
+    expect(mobileSearchBox?.height).toBeGreaterThanOrEqual(44);
+
+    await mobileSearch.fill('pdf');
+    const clearButton = lightPage.getByRole('button', { name: /clear search/i });
+    const clearBox = await clearButton.boundingBox();
+    expect(clearBox).not.toBeNull();
+    expect(clearBox?.height).toBeGreaterThanOrEqual(44);
+    expect(clearBox?.width).toBeGreaterThanOrEqual(44);
+    await clearButton.click();
+    await expect(mobileSearch).toBeFocused();
 
     // Check self-hosted variable font loaded
     const loadedFonts = await lightPage.evaluate(async () => {

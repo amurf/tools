@@ -10,7 +10,7 @@ import { readHeavyAssetsManifest } from '../../scripts/fetch-heavy-assets.mjs';
 import { buildTwoTierOfflineManifest } from '../../scripts/offline-manifest.mjs';
 
 const unheadNoopPath = path.resolve(import.meta.dirname, 'src/unhead-noop.ts');
-const routesFilePath = path.resolve(import.meta.dirname, 'src/routes.ts');
+const toolLoaderFilePath = path.resolve(import.meta.dirname, 'src/toolLoaders.ts');
 const distDir = path.resolve(import.meta.dirname, 'dist');
 const TOOL_ROUTES = SUITE_TOOLS.map((tool) => tool.route);
 // Non-zero match index in full URL ensures Workbox RegExpRoute restricts matching to sameOrigin.
@@ -26,7 +26,9 @@ function writeOfflineAssetsManifest(): void {
   const assetsDir = path.join(distDir, 'assets');
   if (!existsSync(assetsDir)) return;
   const heavyAssetsManifest = readHeavyAssetsManifest();
-  const routesSource = existsSync(routesFilePath) ? readFileSync(routesFilePath, 'utf8') : '';
+  const routesSource = existsSync(toolLoaderFilePath)
+    ? readFileSync(toolLoaderFilePath, 'utf8')
+    : '';
   const manifest = buildTwoTierOfflineManifest({
     distDir,
     tools: SUITE_TOOLS,
@@ -116,7 +118,7 @@ export default defineConfig({
         globPatterns: [
           '{index,about}.html',
           'favicon.svg',
-          'assets/{app,IndexPage,AboutPage,DiagnosticsBanner,geist}*.{js,css,woff2}',
+          'assets/{app,IndexPage,AboutPage,DiagnosticsBanner,toolRoute,geist}*.{js,css,woff2}',
         ],
         globIgnores: [
           '**/tool-*.js',

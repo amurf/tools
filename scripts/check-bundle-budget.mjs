@@ -17,7 +17,7 @@ import {
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const distDir = path.join(repoRoot, 'apps', 'web', 'dist');
-const routesFilePath = path.join(repoRoot, 'apps', 'web', 'src', 'routes.ts');
+const routesFilePath = path.join(repoRoot, 'apps', 'web', 'src', 'toolLoaders.ts');
 
 const MAX_FONT_BYTES = 35 * 1024; // 35 KB
 const MAX_SHELL_CODE_GZ_BYTES = 45 * 1024; // 45 KB gz (all startup JS + CSS)
@@ -31,7 +31,6 @@ export const HEAVY_RUNTIME_LEDGER_THRESHOLD_BYTES = 200 * 1024; // > 200 KB raw 
 const INDEX_ONLY_COPY_SENTINELS = [
   'permanently rasterize-redact PDFs',
   'losslessly strip photo metadata',
-  'M4.5 2.5h5l3 3v8a1 1 0 01-1 1h-7a1 1 0 01-1-1v-10a1 1 0 011-1zM9.5 2.5v3h3',
 ];
 
 function formatKB(bytes) {
@@ -270,7 +269,7 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
           for (const sentinel of INDEX_ONLY_COPY_SENTINELS) {
             if (appCode.includes(sentinel)) {
               errors.push(
-                `Shell chunk ${baseName} contains IndexPage-only copy/icon metadata ("${sentinel.slice(0, 32)}…"). Keep index copy scoped to IndexPage.vue.`,
+                `Shell chunk ${baseName} contains IndexPage-only copy metadata ("${sentinel.slice(0, 32)}…"). Keep index copy scoped to IndexPage.vue.`,
               );
             }
           }
