@@ -73,7 +73,7 @@ function classifyWorkerError(error: unknown): PdfCompressError {
   ) {
     return new PdfCompressError(
       'WASM_UNAVAILABLE',
-      'The QPDF WebAssembly engine is not cached offline yet. Reconnect once (or warm up tools in About) and retry.',
+      "PDF compression isn't saved for offline use yet. Reconnect once (or download tools for offline use in About) and retry.",
     );
   }
 

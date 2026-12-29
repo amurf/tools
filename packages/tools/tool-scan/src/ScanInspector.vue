@@ -190,7 +190,7 @@ function onSelectPdfSize(value: string): void {
     </InspectorDisclosure>
 
     <p class="text-[11px] leading-relaxed text-ink-muted">
-      Camera EXIF/GPS and PDF Info/XMP metadata are stripped automatically on export.
+      Photo location and document metadata are stripped automatically on export.
     </p>
   </InspectorPanel>
 </template>

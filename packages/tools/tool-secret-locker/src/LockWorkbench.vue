@@ -171,7 +171,7 @@ const {
               :variant="lockedOutput ? 'outline' : 'primary'"
               :disabled="busy"
             >
-              {{ busy ? 'Deriving Argon2id key…' : 'Lock secret' }}
+              {{ busy ? 'Locking…' : 'Lock secret' }}
             </SuiteButton>
             <SuiteButton
               v-if="plaintext || passphrase || lockedOutput"

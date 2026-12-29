@@ -319,7 +319,7 @@ describe('STITCH_GUARDRAIL_POLICY', () => {
       {
         code: 'STITCH_COUNT',
         message:
-          'Large stitch batch (> 8 images) may be slow or scaled down to stay within browser canvas limits.',
+          'Large stitch batch (> 8 images) may be slow or scaled down to stay within browser size limits.',
       },
       {
         code: 'STITCH_TOTAL_SIZE',
@@ -351,7 +351,7 @@ describe('STITCH_GUARDRAIL_POLICY', () => {
       {
         code: 'STITCH_COUNT',
         message:
-          'Large stitch batch (> 20 images) may be slow or scaled down to stay within browser canvas limits.',
+          'Large stitch batch (> 20 images) may be slow or scaled down to stay within browser size limits.',
       },
       {
         code: 'STITCH_TOTAL_SIZE',

@@ -56,8 +56,8 @@ onBeforeUnmount(() => {
     >
       {{
         store.heavyTools.value.length > 0
-          ? `All ${store.standardToolCount.value} standard tools, workers, and WASM modules are cached locally for Airplane Mode.`
-          : `All ${store.standardToolCount.value} tools, workers, and WASM modules are cached locally for Airplane Mode.`
+          ? `All ${store.standardToolCount.value} standard tools are saved locally for offline use.`
+          : `All ${store.standardToolCount.value} tools are saved locally for offline use.`
       }}
     </p>
 

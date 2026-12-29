@@ -117,7 +117,7 @@ const {
 
     <FileDropzone
       title="Drop or paste an image or scanned PDF"
-      description="English text (v1)"
+      description="English text only"
       formats="PNG · JPEG · WEBP · PDF · PASTE ⌘/Ctrl+V"
       accept="image/png,image/jpeg,image/webp,application/pdf"
       enable-paste

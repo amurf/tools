@@ -130,7 +130,7 @@ const {
 
     <div v-if="assetLoadState !== 'ready'" class="mt-4 w-full">
       <HeavyAssetCue
-        asset-label="Background removal model (U2-Net-P + WASM)"
+        asset-label="Background removal model"
         :total-bytes="heavyAssetTotalBytes"
         :state="assetLoadState"
         :progress="assetDownloadProgress"
@@ -171,7 +171,7 @@ const {
     </WorkbenchHeader>
 
     <HeavyAssetCue
-      asset-label="Background removal model (U2-Net-P + WASM)"
+      asset-label="Background removal model"
       :total-bytes="heavyAssetTotalBytes"
       :state="assetLoadState"
       :progress="assetDownloadProgress"

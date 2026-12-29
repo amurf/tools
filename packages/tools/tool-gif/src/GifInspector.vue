@@ -271,8 +271,7 @@ function onMultiCountChange(val: string): void {
     <p
       class="rounded-md border border-border bg-surface-subtle/60 px-3 py-2 text-xs text-ink-secondary"
     >
-      Captures full native resolution via Canvas — automatically stripping all GPS, QuickTime device
-      tags, and EXIF metadata.
+      Captures at full video resolution and strips all location and device metadata.
     </p>
   </div>
 </template>

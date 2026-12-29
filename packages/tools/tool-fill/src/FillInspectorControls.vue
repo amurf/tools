@@ -399,7 +399,7 @@ function onNativeSelectChange(name: string, event: Event): void {
       <SuiteSwitch
         :model-value="stripMetadata"
         label="Strip PDF metadata"
-        description="Removes Info dictionary and XMP metadata on export."
+        description="Removes document metadata on export."
         :disabled
         @update:model-value="emit('update:stripMetadata', $event)"
       />

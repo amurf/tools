@@ -214,7 +214,7 @@ describe('OcrWorkbench', () => {
     render(OcrWorkbench);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Image & PDF OCR' })).toBeTruthy();
-    expect(screen.getByText(/English text \(v1\)/i)).toBeTruthy();
+    expect(screen.getByText(/English text only/i)).toBeTruthy();
 
     const fileInput = screen.getByLabelText('Choose image or PDF');
     const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'receipt.png', {

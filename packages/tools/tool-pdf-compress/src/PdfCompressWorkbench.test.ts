@@ -179,13 +179,15 @@ describe('PdfCompressWorkbench', () => {
     mockCompress.mockRejectedValueOnce(
       new PdfCompressError(
         'WASM_UNAVAILABLE',
-        'The QPDF WebAssembly engine is not cached offline yet. Reconnect once (or warm up tools in About) and retry.',
+        "PDF compression isn't saved for offline use yet. Reconnect once (or download tools for offline use in About) and retry.",
       ),
     );
 
     await user.click(screen.getByRole('radio', { name: 'Smallest' }));
     await waitFor(() => {
-      expect(screen.getByText(/not cached offline yet/i)).toBeTruthy();
+      expect(
+        screen.getByText(/not saved for offline use yet|isn't saved for offline use yet/i),
+      ).toBeTruthy();
     });
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
 

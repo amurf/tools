@@ -247,7 +247,7 @@ test.describe('Offline Background Remover (/bg)', () => {
     // Run default standard warm-up first: must NOT auto-download Heavy Assets
     await page.getByRole('button', { name: /download all tools for offline use/i }).click();
     await expect(
-      page.getByText(/all \d+ standard tools, workers, and wasm modules are cached locally/i),
+      page.getByText(/all \d+ standard tools are saved locally for offline use/i),
     ).toBeVisible({ timeout: 30_000 });
 
     // Optional Heavy Assets section must list Background Remover with exact MB readout

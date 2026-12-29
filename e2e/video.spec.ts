@@ -27,7 +27,9 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
       page.getByRole('heading', { level: 1, name: 'Video Trimmer & Compressor' }),
     ).toBeVisible();
     await expect(
-      page.getByText('Requires WebCodecs (supported in Chrome, Safari 26+, and desktop Firefox).'),
+      page.getByText(
+        'Local video encoding is supported in Chrome, Safari 26+, and desktop Firefox.',
+      ),
     ).toBeVisible();
     await expect(page.getByLabel('Choose video')).toHaveCount(0);
 
@@ -96,7 +98,7 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
 
     // Expand Advanced to set an explicit low bitrate and inspect clean metadata note (no backticks)
     await page.getByRole('button', { name: /Advanced/i }).click();
-    await expect(page.getByText(/Clean fast-start MP4 container/)).toBeVisible();
+    await expect(page.getByText(/Exported MP4s automatically strip/)).toBeVisible();
     const customBitrateInput = page.getByLabel('Custom video bitrate (kbps)', { exact: true });
     await customBitrateInput.fill('200');
     await customBitrateInput.blur();

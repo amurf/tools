@@ -99,14 +99,14 @@ const {
         {{ tool.name }}
       </h1>
       <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Fill AcroForm fields, stamp text, checkmarks, dates, and ink signatures onto any PDF
+        Fill interactive PDF forms, stamp text, checkmarks, dates, and ink signatures onto any PDF
         locally.
       </p>
     </header>
 
     <FileDropzone
       title="Drop a PDF form to fill"
-      description="Works with interactive AcroForm PDFs and flat scanned forms."
+      description="Works with fillable PDFs and flat scanned forms."
       formats="PDF"
       accept="application/pdf,.pdf"
       button-label="Choose PDF"

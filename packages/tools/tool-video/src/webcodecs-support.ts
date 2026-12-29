@@ -1,5 +1,5 @@
 export const WEBCODECS_UNSUPPORTED_NOTICE =
-  'Requires WebCodecs (supported in Chrome, Safari 26+, and desktop Firefox).';
+  'Local video encoding is supported in Chrome, Safari 26+, and desktop Firefox.';
 
 export type SupportedVideoCodec = 'avc' | 'vp9';
 export type SupportedAudioCodec = 'aac' | 'opus';

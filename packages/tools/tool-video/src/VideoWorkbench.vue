@@ -96,7 +96,7 @@ const {
           {{ tool.name }}
         </h1>
         <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-          Trim, resize, mute, and compress MP4, MOV, or WebM videos locally with WebCodecs.
+          Trim, resize, mute, and compress MP4, MOV, or WebM videos locally.
         </p>
       </header>
 
@@ -105,7 +105,9 @@ const {
         role="status"
         class="w-full space-y-2 rounded-lg border border-border bg-surface p-6 text-center"
       >
-        <p class="text-sm font-medium text-ink">WebCodecs unavailable in this browser</p>
+        <p class="text-sm font-medium text-ink">
+          Local video encoding isn't supported in this browser
+        </p>
         <p class="text-xs leading-relaxed text-ink-secondary">
           {{ capabilities.unsupportedReason || WEBCODECS_UNSUPPORTED_NOTICE }}
         </p>

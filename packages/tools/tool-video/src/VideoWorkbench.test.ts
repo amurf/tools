@@ -398,7 +398,7 @@ describe('VideoWorkbench', () => {
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
     await fireEvent.click(advancedBtn);
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
-    const containerNote = screen.getByText(/strips GPS coordinates/i);
+    const containerNote = screen.getByText(/strip GPS coordinates/i);
     expect(containerNote.textContent).not.toContain('`');
 
     // Transcode failure renders a single DiagnosticsBanner alert without a duplicate standalone alert box

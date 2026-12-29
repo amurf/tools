@@ -147,7 +147,7 @@ export function useSignWorkbench() {
       return 'Rasterizes only signed pages (180 DPI) so signatures cannot be lifted; unsigned pages stay vector.';
     }
     if (flattenMode.value === 'all-pages') {
-      return 'Rasterizes every page into flat images (180 DPI, clamped <= 16 MP on mobile).';
+      return "Flattens every page into an image so text and signatures can't be edited.";
     }
     return 'Keeps all pages vector with embedded signature images and selectable text.';
   });

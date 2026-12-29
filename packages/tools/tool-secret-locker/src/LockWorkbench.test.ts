@@ -131,11 +131,12 @@ describe('LockWorkbench', () => {
     const shareUrl = encryptedOutput.textContent.trim();
     expect(shareUrl).toContain('/lock#');
 
-    // Submit button demoted to outline; Copy link is sole primary CTA; AES-256-GCM badge removed
+    // Submit button demoted to outline; Copy link is sole primary CTA; crypto jargon omitted
     expect(lockBtn.className).toContain('bg-surface');
     expect(lockBtn.className).not.toContain('bg-accent');
     expect(screen.getByRole('button', { name: /copy link/i }).className).toContain('bg-accent');
     expect(screen.queryByText('AES-256-GCM')).toBeNull();
+    expect(screen.queryByText(/Argon2id/i)).toBeNull();
 
     // Switch to Unlock and decrypt
     await user.click(screen.getByRole('button', { name: 'Unlock' }));

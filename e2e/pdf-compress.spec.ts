@@ -217,7 +217,7 @@ test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
     });
 
     await page.getByRole('radio', { name: 'Smallest' }).click();
-    await expect(page.getByText(/qpdf webassembly engine is not cached offline yet/i)).toBeVisible({
+    await expect(page.getByText(/pdf compression isn't saved for offline use yet/i)).toBeVisible({
       timeout: 20_000,
     });
     const retryBtn = page.getByRole('button', { name: 'Retry' });

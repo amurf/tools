@@ -520,7 +520,7 @@ export function useGifWorkbench(
         throw new GifEncodeError('CANCELLED', 'GIF encoding cancelled.');
       }
 
-      statusLabel.value = 'Quantizing palette & encoding GIF in Worker…';
+      statusLabel.value = 'Encoding GIF…';
       const gifBytes = await gifRunner.encode(
         {
           width,

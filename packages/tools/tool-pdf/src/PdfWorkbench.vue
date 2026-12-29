@@ -78,7 +78,7 @@ const {
         {{ tool.name }}
       </h1>
       <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Merge, reorder, rotate, split, strip metadata, and permanently rasterize-redact PDFs.
+        Merge, reorder, rotate, split, strip metadata, and permanently redact PDFs.
       </p>
     </header>
 

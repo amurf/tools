@@ -198,8 +198,10 @@ function handleResolutionChange(value: string): void {
       <p
         class="rounded-md border border-border bg-surface-subtle px-2.5 py-2 text-[11px] text-ink-secondary"
       >
-        Clean fast-start MP4 container automatically strips GPS coordinates, camera tags, and
-        creation timestamps<span v-if="metadataTagCount > 0" class="tabular-nums">
+        Exported MP4s automatically strip GPS coordinates, camera tags, and creation timestamps<span
+          v-if="metadataTagCount > 0"
+          class="tabular-nums"
+        >
           ({{ metadataTagCount }} source tags detected)</span
         >.
       </p>
