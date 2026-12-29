@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   SUITE_NAME,
+  SUITE_ORIGIN,
   SUITE_REPO_URL,
   SUITE_ROUTES,
   SUITE_SPONSORS_URL,
@@ -323,5 +324,53 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(offlinePill).toHaveCount(0);
 
     await assertZeroStorageAndNoInlineScripts(page, record);
+  });
+
+  test('serves 404 page, robots.txt, sitemap.xml, and per-route canonical + Open Graph metadata', async ({
+    page,
+    baseURL,
+  }) => {
+    const baseOrigin = requireBaseOrigin(baseURL);
+    const record = await attachPrivacyMonitors(page, baseOrigin);
+
+    const robotsResp = await page.request.get('/robots.txt');
+    expect(robotsResp.status()).toBe(200);
+    const robotsText = await robotsResp.text();
+    expect(robotsText).toContain('Allow: /');
+    expect(robotsText).toContain(`Sitemap: ${SUITE_ORIGIN}/sitemap.xml`);
+
+    const sitemapResp = await page.request.get('/sitemap.xml');
+    expect(sitemapResp.status()).toBe(200);
+    const sitemapText = await sitemapResp.text();
+    for (const route of SUITE_ROUTES) {
+      const expectedLoc = route === '/' ? `${SUITE_ORIGIN}/` : `${SUITE_ORIGIN}${route}`;
+      expect(sitemapText).toContain(`<loc>${expectedLoc}</loc>`);
+    }
+    expect(sitemapText).not.toContain('/404');
+
+    // Tool route emits unique per-Tool meta description, canonical URL, and OG image
+    await page.goto('/lock', { waitUntil: 'networkidle' });
+    const lockMeta = await page.evaluate(() => ({
+      description: document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content,
+      canonical: document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href,
+      ogImage: document.querySelector<HTMLMetaElement>('meta[property="og:image"]')?.content,
+      ogTitle: document.querySelector<HTMLMetaElement>('meta[property="og:title"]')?.content,
+    }));
+    expect(lockMeta.description).toContain('Encrypt text');
+    expect(lockMeta.canonical).toBe(`${SUITE_ORIGIN}/lock`);
+    expect(lockMeta.ogImage).toBe(`${SUITE_ORIGIN}/og-image.png`);
+    expect(lockMeta.ogTitle).toBe(getRouteTitle('/lock'));
+
+    // Unknown route serves HTTP 404 with monochrome Not Found page and noindex
+    const notFoundResp = await page.goto('/does-not-exist-check', { waitUntil: 'networkidle' });
+    expect(notFoundResp?.status()).toBe(404);
+    await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Browse all tools' })).toBeVisible();
+    const robotsMeta = await page.evaluate(
+      () => document.querySelector<HTMLMetaElement>('meta[name="robots"]')?.content ?? null,
+    );
+    expect(robotsMeta).toBe('noindex');
+
+    await assertZeroStorageAndNoInlineScripts(page, record, { allowExpectedNotFoundError: true });
   });
 });

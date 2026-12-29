@@ -44,6 +44,8 @@ describe('DiagnosticsBanner', () => {
     const githubLink = screen.getByRole('link', { name: /report on github/i });
     const href = githubLink.getAttribute('href') ?? '';
     expect(href).toContain(`${SUITE_REPO_URL}/issues/new?`);
-    expect(new URL(href).searchParams.get('body')).toContain('- toolId: about');
+    const params = new URL(href).searchParams;
+    expect(params.get('template')).toBe('bug_report.yml');
+    expect(params.get('diagnostics')).toContain('- toolId: about');
   });
 });

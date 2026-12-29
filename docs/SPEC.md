@@ -1,8 +1,8 @@
 # Product & Architecture Spec: Privacy-Focused Zero-Cloud Web Suite (v1)
 
-> **Status**: Build-ready handoff spec (MIT open-source v1)
+> **Status**: v1.0.0 OSS release specification (MIT open-source, 18 Stateless Tools)
 > **Domain Vocabulary**: Canonical terms (**Suite**, **Shell**, **Tool**, **Stateless Tool**, **Stateful Tool**, **Tool Category**, **Engine**, **Heavy Asset**) are defined in [GLOSSARY.md](../GLOSSARY.md).
-> **Brand & Origin**: Publicly branded **amrf/Tools** on `tools.amrf.dev`; final OSS launch copy, `LICENSE`, `README.md`, and `v1.0.0` tag remain part of the **Milestone 4 pre-launch gate**.
+> **Brand & Origin**: Publicly branded **amrf/Tools** on `tools.amrf.dev`, source at `https://github.com/amurf/tools`.
 
 ---
 
@@ -37,14 +37,28 @@ Every **Tool** added to the **Suite** must satisfy all four criteria:
 
 ## 2. V1 Tool Lineup & Per-Tool Specifications
 
-v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **Native Browser APIs (`0 KB`) → Lightweight JS → Lazy Single-Threaded WASM in ephemeral Web Workers**.
+v1.0.0 ships **18 Stateless Tools** across five **Tool Categories** on a zero-`SharedArrayBuffer` execution stack: **Native Browser APIs (`0 KB`) → Lightweight JS → Lazy Single-Threaded WASM / ONNX in ephemeral Web Workers** (see [docs/HEAVY_RUNTIMES.md](HEAVY_RUNTIMES.md) for measured payloads and [ADR-0003](adr/0003-lazy-shared-engine-packages.md) / [ADR-0004](adr/0004-heavy-assets-warmup-and-sourcing.md) for shared **Engines** and opt-in **Heavy Assets**).
 
-| Route | Tool | Core Job | Execution Stack | WASM in v1? |
-| :--- | :--- | :--- | :--- | :--- |
-| `/pdf` | **PDF Organizer & Redactor** | Merge, reorder, rotate, split, metadata-strip, and true rasterized redact | `@cantoo/pdf-lib`, lazy `pdfjs-dist` Worker, native Canvas, `client-zip` | No |
-| `/compress` | **Image Compress & Convert** | Batch optimize, resize, format-convert, and strip EXIF | Native Canvas + lazy `@jsquash/{mozjpeg,oxipng,webp}` in ephemeral Worker + `client-zip` | Yes (~150–340 KB raw/codec) |
-| `/edit` | **Image Editor & Redactor** | Classic Paint-style screenshot crop/redact/markup + EXIF inspect/strip | Native Canvas, lazy `exifr`, `< 3 KB` in-house binary EXIF/XMP/PNG stripper | No |
-| `/lock` | **Secret Locker** | Passphrase-encrypted `#fragment` text links & `.enc` files | Native Web Crypto (`AES-256-GCM`), `CompressionStream`, lazy `hash-wasm` Argon2id Worker | Yes (~11 KB gz) |
+| Route | Tool | Category | Core Job | Execution Stack | Heavy Asset? |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `/pdf` | **PDF Organizer & Redactor** | PDF | Merge, reorder, rotate, split, metadata-strip, and true rasterized redact | `@suite/engine-pdf` (`@cantoo/pdf-lib`, lazy `pdfjs-dist` Worker), native Canvas, `client-zip` | No |
+| `/pdf-compress` | **PDF Size Compressor** | PDF | Lossless structural compaction or image downsampling for portal caps | `@suite/engine-pdf` + lazy `@neslinesli93/qpdf-wasm` Worker + `client-zip` | No |
+| `/pdf-to-image` | **PDF to Image** | PDF | Render PDF pages to PNG, JPEG, or WebP with ZIP export | `@suite/engine-pdf` + `@suite/engine-image` + `client-zip` | No |
+| `/pdf-to-md` | **PDF to Markdown** | PDF | Convert text-based PDFs into structured Markdown with headings and tables | `@suite/engine-pdf` (`pdfjs-dist` positional text runs) | No |
+| `/sign` | **PDF Signer & Date Stamper** | PDF | Draw, type, or stamp ink signatures and dates onto PDFs | `@suite/engine-pdf` + native Canvas | No |
+| `/fill` | **PDF Form Filler** | PDF | Fill AcroForm fields, type text, place checkmarks, and sign | `@suite/engine-pdf` + native Canvas | No |
+| `/invoice` | **Invoice & Receipt Generator** | Documents & Text | Build vector PDF invoices and receipts with portable JSON templates | `@suite/engine-pdf` | No |
+| `/resume` | **Resume / CV Builder** | Documents & Text | Author ATS-clean PDF resumes with portable JSON files | `@suite/engine-pdf` | No |
+| `/ocr` | **Image & PDF OCR** | Documents & Text | Extract English text from images and scanned PDFs locally | Lazy `tesseract.js-core` LSTM WASM + `eng_fast.traineddata` + `@suite/engine-pdf` | Yes (~6.8 MB raw) |
+| `/compress` | **Image Compress & Convert** | Images & Photos | Batch optimize, resize, format-convert, and strip EXIF | Native Canvas + `@suite/engine-image` (`@jsquash/{jpeg,oxipng,webp}`) + `client-zip` | No |
+| `/edit` | **Image Editor & Redactor** | Images & Photos | Screenshot crop/redact/markup + EXIF inspect/strip | Native Canvas, lazy `exifr`, `< 3 KB` lossless binary EXIF/XMP/PNG stripper | No |
+| `/passport` | **Passport & ID Photo Sheet Maker** | Images & Photos | Frame passport/ID photos, hit KB caps, and tile 4×6 sheets | Native Canvas + `@suite/engine-image` + `@suite/engine-pdf` | No |
+| `/stitch` | **Screenshot Stitcher & ID Sheet** | Images & Photos | Stitch scrolling screenshots, photo grids, or ID sheets | Native Canvas + `@suite/engine-pdf` | No |
+| `/scan` | **Document & Receipt Scanner** | Images & Photos | Perspective-dewarp document photos, clean shadows, and export PDFs | Native Canvas + `@suite/engine-pdf` + `client-zip` | No |
+| `/bg` | **Background Remover** | Images & Photos | Cut out portraits and objects to transparent PNG | Lazy single-threaded `onnxruntime-web` SIMD WASM + `u2netp.onnx` | Yes (~16.5 MB raw) |
+| `/gif` | **Video to GIF & Frames** | Video | Trim clips into GIFs or EXIF-free still frames | Native `<video>` + Canvas + lazy `gifenc` + `client-zip` | No |
+| `/video` | **Video Trimmer & Compressor** | Video | Trim, resize, mute, and compress MP4 clips | Hardware WebCodecs + lazy `mediabunny` ephemeral Worker (graceful fallback) | No |
+| `/lock` | **Secret Locker** | Privacy & Security | Passphrase-encrypted `#fragment` text links, armored blocks & `.enc` files | Native Web Crypto (`AES-256-GCM`), `CompressionStream`, lazy `hash-wasm` Argon2id Worker | No |
 
 ### 2.1 PDF Organizer & Redactor (`/pdf`)
 - **Input**: 1+ local `.pdf` files, plus optional JPEG/PNG images appended as pages.
@@ -54,7 +68,7 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
   - **Redact mode**: Draw solid black boxes on any page; on export, redacted pages are **rasterized & flattened** to permanently destroy underlying text and vector objects (plus an optional *"Flatten all pages"* toggle).
   - **Strip PDF Info + XMP metadata** enabled by default.
 - **Preview & Export**: Lazy sequential thumbnail rendering (`concurrency = 1`, thumbnails `<= 0.5 MP`, immediate `canvas.width = 0; height = 0` release). Export single `.pdf` (or `.zip` via `client-zip` when splitting into multiple files) via `<a download>` / `navigator.share({ files })`.
-- **Explicit v1 non-goals**: No PDF text editing, form filling, e-signatures, OCR, PDF password encryption (use **Secret Locker**), password cracking, or `qpdf-wasm` lossless structural compression (deferred to v1.1).
+- **Explicit `/pdf` non-goals**: No PDF text editing, PDF password encryption (use `/lock`), or password cracking. Dedicated sibling **Tools** handle form filling (`/fill`), signing (`/sign`), OCR (`/ocr`), and structural compression (`/pdf-compress`).
 
 ### 2.2 Image Compress & Convert (`/compress`)
 - **Input**: Single or batch local images (`JPEG`, `PNG`, `WebP`, plus static decode of browser-supported inputs; on iOS Safari, specifying `image/jpeg,image/png,image/webp` triggers native HEIC-to-JPEG conversion on pick).
@@ -87,9 +101,10 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 - **Preview & Export**: 1-click copy link or decrypted text, quick *"Clear / Wipe"* button (clears reactive state + URL fragment via `history.replaceState`), and download/share for decrypted files.
 - **Explicit v1 non-goals**: No burn-after-reading / server-enforced expiry, no passwordless "key embedded in URL" links, no PGP/public-key management, and no multi-secret vault.
 
-### 2.5 Deferred Post-v1 Candidates (v1.1+)
-- **Static QR Code Maker** (non-expiring URL/Wi-Fi/text/vCard QR generation + scan).
-- **Lossless structural PDF compression** (`qpdf-wasm`, ~1.3–1.5 MB lazy single-threaded WASM).
+### 2.5 Deferred Post-v1.0.0 Candidates (v1.1+)
+- Open backlog proposals are tracked transparently in GitHub Issues (`amurf/tools#18`–`#76`, including Static QR Code Maker `/qr`, File Checksum Verifier `/hash`, and Audio/Text **Tools**).
+
+*(Note: Once `v1.0.0` launches, all 18 shipped routes and `/lock`'s `SLK1` v1 envelope—documented in [ADR-0005](adr/0005-secret-locker-v1-envelope.md)—are permanently stable commitments.)*
 
 ---
 
@@ -205,7 +220,7 @@ Both **"Copy debug info"** and pre-filled **"Report on GitHub"** issue URLs emit
 ### 4.5 Cloudflare Pages Hosting & Security Headers (`apps/web/public/_headers`)
 ```text
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin
@@ -214,6 +229,7 @@ Both **"Copy debug info"** and pre-filled **"Report on GitHub"** issue URLs emit
   Cache-Control: no-cache
 
 /assets/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 ```
 *(Enforced strictly with `style-src 'self'` — zero inline `style`/`:style`, `v-show`, or `v-html` — via `scripts/headers.mjs` and `scripts/check-vue-templates.mjs`. `COOP` + `COEP: require-corp` works cleanly on 100% self-hosted assets, acts as a browser tripwire against accidental external embeds, and future-proofs v2.)*
@@ -269,7 +285,7 @@ iOS Safari enforces a hard `16,777,216 px` (`4096×4096`) single-canvas limit, a
 
 ## 7. Solo-Builder MVP Milestone Roadmap
 
-All 4 **Tools** launch publicly together at `v1.0.0` (Cloudflare Pages preview deploys run from Milestone 1).
+All 18 **Tools** launch publicly together at `v1.0.0` (Cloudflare Pages preview deploys ran from Milestone 1, expanding from the initial 4 core **Tools** to the full 18-**Tool** lineup prior to `v1.0.0`).
 
 ### Milestone 1 — Foundation + Secret Locker (`/`, `/about`, `/lock`)
 - **Build**: 4-tier `pnpm` monorepo, `vite-ssg` (zero inline scripts), `vite-plugin-pwa` (`registerType: 'prompt'`), Tailwind CSS v4 monochrome light/dark tokens, self-hosted variable font, core **Shell** + scrubbed manual diagnostics, `public/_headers` (CSP/COOP/COEP), Cloudflare Pages preview deploy, CI privacy/CSP/license/bundle gates, and complete **Secret Locker** (`/lock`).
@@ -281,12 +297,12 @@ All 4 **Tools** launch publicly together at `v1.0.0` (Cloudflare Pages preview d
 
 ### Milestone 3 — PDF Organizer & Redactor + Cross-Device Hardening (`/pdf` + QA)
 - **Build**: Ship **PDF Organizer & Redactor** (`/pdf`) with `@cantoo/pdf-lib` + lazy `pdfjs-dist` sequential thumbnail/rasterize-flatten pipeline + Info/XMP strip + `client-zip` split export; wire `/about`'s 1-click *"Download all tools for offline use"* cache warm-up.
-- **Exit criteria**: PDF redact-and-flatten unit tests confirm zero hidden text leaks; all 4 **Tools** pass automated Playwright + privacy gates; full real-device iOS Safari / Android Chrome / Firefox QA checklist passes cleanly.
+- **Exit criteria**: PDF redact-and-flatten unit tests confirm zero hidden text leaks; all shipped **Tools** pass automated Playwright + privacy gates; prioritized real-device iOS Safari / Android Chrome / Firefox QA checklist passes cleanly.
 
 ### Milestone 4 — OSS Launch Readiness (`v1.0.0`)
-- **Pre-launch gate**: Finalize PWA icon/wordmark, OSS launch copy, and `v1.0.0` release readiness (brand **amrf/Tools** and domain `tools.amrf.dev` are already set).
-- **Build**: Add `LICENSE` (**MIT**), `README.md`, *"How to verify zero-cloud"* guide, GitHub issue templates matching the scrubbed diagnostics Markdown block, and understated GitHub Sponsors link.
-- **Exit criteria**: Production Cloudflare Pages deploy on final domain passes full Playwright privacy/header smoke suite, `v1.0.0` tagged, and all 4 **Tools** launched publicly together.
+- **Pre-launch gate**: Finalize PWA icon/wordmark, 404/SEO/Open Graph metadata, `/lock` v1 freeze ([ADR-0005](adr/0005-secret-locker-v1-envelope.md)), OSS launch copy, and `v1.0.0` release readiness across all 18 shipped **Tools** (brand **amrf/Tools**, domain `tools.amrf.dev`, repo `https://github.com/amurf/tools`).
+- **Build**: Ship `LICENSE` (**MIT**), `THIRD_PARTY_NOTICES.md`, `README.md` with *"How to verify zero-cloud"* guide, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, GitHub issue templates matching the scrubbed diagnostics Markdown block, static `404.html` / `robots.txt` / `sitemap.xml`, and live GitHub Sponsors link.
+- **Exit criteria**: Production Cloudflare Pages deploy on `tools.amrf.dev` passes the live smoke suite + prioritized real-device QA gate (`#14`), `v1.0.0` tagged, and all 18 **Tools** launch publicly together.
 
 ---
 

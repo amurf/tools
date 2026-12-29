@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, watchEffect } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
-import { getRouteTitle } from '@suite/core';
+import { SUITE_TOOLS, getRouteTitle, normalizeRoutePath } from '@suite/core';
 import { ShellLayout } from '@suite/ui';
 import { usePwaState } from './pwa.ts';
+
+const TOOL_IDS = new Set<string>(SUITE_TOOLS.map((tool) => tool.id));
 
 const route = useRoute();
 const { status, reloadForUpdate, offlineUi, loadOfflineUi } = usePwaState();
@@ -11,7 +13,9 @@ const { status, reloadForUpdate, offlineUi, loadOfflineUi } = usePwaState();
 let cancelDeferredOfflineUi: (() => void) | null = null;
 
 function activeToolId(): string {
-  return route.path === '/' || route.path === '/about' ? '' : route.path.slice(1);
+  const normalized = normalizeRoutePath(route.path);
+  const candidate = normalized.slice(1);
+  return TOOL_IDS.has(candidate) ? candidate : '';
 }
 
 function clearDeferredOfflineUi(): void {
@@ -57,7 +61,11 @@ onBeforeUnmount(clearDeferredOfflineUi);
 </script>
 
 <template>
-  <ShellLayout :is-about-page="route.path === '/about'" :status @reload="reloadForUpdate">
+  <ShellLayout
+    :is-about-page="normalizeRoutePath(route.path) === '/about'"
+    :status
+    @reload="reloadForUpdate"
+  >
     <RouterView />
     <template #footer-action>
       <component

@@ -224,7 +224,7 @@ const {
             label="Encrypted link or armored block"
             :rows="3"
             monospace
-            placeholder="Paste a /lock#... link or -----BEGIN SUITE SECRET v1----- block"
+            placeholder="Paste a /lock#... link or -----BEGIN SECRET LOCKER v1----- block"
             @update:model-value="handleUnlockInputChange"
           />
           <p

@@ -9,6 +9,7 @@
 @source "../App.vue";
 @source "../pages/IndexPage.vue";
 @source "../pages/AboutPage.vue";
+@source "../pages/NotFoundPage.vue";
 @source "../../../../packages/ui/src/components/QuietFooter.vue";
 @source "../../../../packages/ui/src/components/ShellLayout.vue";
 @source "../../../../packages/ui/src/components/StatusPill.vue";

@@ -8,10 +8,16 @@ import {
   bytesToBase64Url,
   decryptFileSecret,
   decryptTextSecret,
+  encodeEnvelopeHeader,
   encryptFileSecret,
   encryptTextSecret,
   ENVELOPE_HEADER_BYTES,
+  ENVELOPE_KIND_TEXT,
   extractEncodedPayload,
+  MAX_ARGON2_ITERATIONS,
+  MAX_ARGON2_MEMORY_KIB,
+  parseEnvelopeHeader,
+  sanitizeDecryptedFilename,
   type Argon2Params,
   type KeyDeriver,
 } from './envelope.ts';
@@ -63,6 +69,8 @@ describe('Secret Locker version = 1 text envelope', () => {
     );
 
     expect(locked.mode).toBe('armored');
+    expect(ARMOR_BEGIN).toBe('-----BEGIN SECRET LOCKER v1-----');
+    expect(ARMOR_END).toBe('-----END SECRET LOCKER v1-----');
     expect(locked.armoredBlock.startsWith(ARMOR_BEGIN)).toBe(true);
     expect(locked.armoredBlock.endsWith(ARMOR_END)).toBe(true);
     expect(extractEncodedPayload(locked.armoredBlock)).toBe(locked.base64url);
@@ -163,5 +171,59 @@ describe('Secret Locker version = 1 encrypted .enc file envelope', () => {
     await expect(
       decryptFileSecret(tampered, 'right-file-pass', realArgon2Deriver),
     ).rejects.toMatchObject({ code: 'WRONG_PASSPHRASE' });
+  });
+
+  it('rejects excessive Argon2id parameters that could DoS mobile browsers', () => {
+    const salt = new Uint8Array(16).fill(1);
+    const iv = new Uint8Array(12).fill(2);
+    const makeEnvelope = (argon2: Argon2Params): Uint8Array => {
+      const header = encodeEnvelopeHeader(ENVELOPE_KIND_TEXT, 0, argon2, salt, iv);
+      const out = new Uint8Array(header.byteLength + 32);
+      out.set(header, 0);
+      return out;
+    };
+
+    expect(() =>
+      parseEnvelopeHeader(
+        makeEnvelope({ memoryKiB: MAX_ARGON2_MEMORY_KIB + 1, iterations: 1, parallelism: 1 }),
+      ),
+    ).toThrow(/Argon2id parameters out of safe bounds/);
+
+    expect(() =>
+      parseEnvelopeHeader(
+        makeEnvelope({ memoryKiB: 16_384, iterations: MAX_ARGON2_ITERATIONS + 1, parallelism: 1 }),
+      ),
+    ).toThrow(/Argon2id parameters out of safe bounds/);
+
+    expect(() =>
+      parseEnvelopeHeader(
+        makeEnvelope({
+          memoryKiB: MAX_ARGON2_MEMORY_KIB,
+          iterations: MAX_ARGON2_ITERATIONS,
+          parallelism: 1,
+        }),
+      ),
+    ).toThrow(/Argon2id parameters out of safe bounds/);
+  });
+
+  it('sanitizes hostile decrypted filenames against path traversal, control chars, and bidi spoofing', async () => {
+    expect(sanitizeDecryptedFilename('../../etc/passwd')).toBe('passwd');
+    expect(sanitizeDecryptedFilename('C:\\Windows\\System32\\evil.exe')).toBe('evil.exe');
+    expect(sanitizeDecryptedFilename('invoice\u202egnp.exe')).toBe('invoicegnp.exe');
+    expect(sanitizeDecryptedFilename('...hidden\u0000name.txt')).toBe('hiddenname.txt');
+    expect(sanitizeDecryptedFilename('   /..   ')).toBe('unlocked-file');
+
+    const locked = await encryptFileSecret(
+      {
+        name: '../../secret/report\u202efdp.exe',
+        mime: 'application/octet-stream',
+        bytes: new Uint8Array([1, 2, 3]),
+      },
+      'safe-pass',
+      realArgon2Deriver,
+      TEST_ARGON2,
+    );
+    const unlocked = await decryptFileSecret(locked.bytes, 'safe-pass', realArgon2Deriver);
+    expect(unlocked.filename).toBe('reportfdp.exe');
   });
 });

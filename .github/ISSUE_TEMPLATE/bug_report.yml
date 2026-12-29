@@ -1,0 +1,39 @@
+name: Bug report
+description: Report a bug or compatibility issue in amrf/Tools
+labels: ['bug', 'needs-triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Never attach sensitive personal files, passphrases, or `/lock#...` secret links.
+        You can paste the scrubbed block from **Copy debug info** inside any Tool or `/about`.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened & how to reproduce
+      description: Clear steps to reproduce the issue, plus expected vs actual behavior.
+      placeholder: |
+        1. Open /compress on iOS Safari
+        2. Select a 12 MB JPEG
+        3. Click Export
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Scrubbed Diagnostics
+      description: Paste the output of "Copy debug info" (or fill in manually).
+      placeholder: |
+        - suiteVersion: 1.0.0
+        - toolId: compress
+        - errorCode: MANUAL_REPORT
+        - message: ...
+        - browser: Safari 18.4
+        - os: iOS 18.4
+        - viewport: 390x844
+        - isOffline: false
+        - isPWA: false
+        - fileMime: image/jpeg
+        - fileSizeBucket: 1-10 MB
+    validations:
+      required: true

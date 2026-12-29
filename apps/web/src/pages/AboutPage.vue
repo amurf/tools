@@ -108,9 +108,19 @@ async function openWarmup(auto: boolean): Promise<void> {
             </a>
           </div>
 
-          <button type="button" class="suite-link cursor-pointer" @click="toggleDiagnostics">
-            {{ showDiagnostics ? 'Hide diagnostics' : 'Diagnostics & bug report' }}
-          </button>
+          <div class="flex flex-wrap items-center gap-4">
+            <button type="button" class="suite-link cursor-pointer" @click="toggleDiagnostics">
+              {{ showDiagnostics ? 'Hide diagnostics' : 'Diagnostics & bug report' }}
+            </button>
+            <a
+              :href="`${SUITE_REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md`"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="suite-link"
+            >
+              Third-party notices ↗
+            </a>
+          </div>
 
           <component
             :is="DiagnosticsBannerComp"

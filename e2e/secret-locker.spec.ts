@@ -75,8 +75,8 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
 
     await expect(page.getByText('Encrypted armored block')).toBeVisible({ timeout: 15_000 });
     const armored = (await page.getByLabel('Encrypted secret output').textContent())?.trim() ?? '';
-    expect(armored).toContain('-----BEGIN SUITE SECRET v1-----');
-    expect(armored).toContain('-----END SUITE SECRET v1-----');
+    expect(armored).toContain('-----BEGIN SECRET LOCKER v1-----');
+    expect(armored).toContain('-----END SECRET LOCKER v1-----');
 
     // Airplane Mode offline Unlock round-trip (worker + chunks already cached!)
     await setOfflineMode(context, page, true);

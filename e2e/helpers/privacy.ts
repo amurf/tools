@@ -157,7 +157,10 @@ export async function attachPrivacyMonitors(
 export async function assertZeroStorageAndNoInlineScripts(
   page: Page,
   record: TelemetryRecord,
-  options: { readonly allowExpectedOfflineFetchErrors?: boolean } = {},
+  options: {
+    readonly allowExpectedOfflineFetchErrors?: boolean;
+    readonly allowExpectedNotFoundError?: boolean;
+  } = {},
 ): Promise<void> {
   const snapshot = await page.evaluate(async () => {
     let idbCount = 0;
@@ -178,14 +181,23 @@ export async function assertZeroStorageAndNoInlineScripts(
     };
   });
 
-  const unexpectedConsoleErrors = options.allowExpectedOfflineFetchErrors
-    ? record.consoleErrors.filter(
-        (msg) =>
-          !/FetchEvent\.respondWith|Failed to load resource|Fetch API cannot load.*\.wasm|net::ERR_/i.test(
-            msg,
-          ),
+  const unexpectedConsoleErrors = record.consoleErrors.filter((msg) => {
+    if (
+      options.allowExpectedOfflineFetchErrors &&
+      /FetchEvent\.respondWith|Failed to load resource|Fetch API cannot load.*\.wasm|net::ERR_/i.test(
+        msg,
       )
-    : record.consoleErrors;
+    ) {
+      return false;
+    }
+    if (
+      options.allowExpectedNotFoundError &&
+      /Failed to load resource:.*404 \(Not Found\)/i.test(msg)
+    ) {
+      return false;
+    }
+    return true;
+  });
 
   const allCspViolations = [...new Set([...record.cspViolations, ...snapshot.cspViolations])];
   const allStorageWrites = [...new Set([...record.storageWrites, ...snapshot.storageWrites])];

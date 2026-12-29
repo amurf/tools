@@ -1,0 +1,36 @@
+name: Tool proposal
+description: Propose a new zero-cloud Tool for amrf/Tools
+labels: ['enhancement', 'needs-triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every Tool in **amrf/Tools** must be single-purpose, 100% local (zero backend, zero external requests), permissive-licensed (no GPL/LGPL/AGPL), and comfortable within the Suite's bundle budgets.
+  - type: input
+    id: route
+    attributes:
+      label: Proposed Tool name & route
+      placeholder: 'Static QR Code Maker (/qr)'
+    validations:
+      required: true
+  - type: textarea
+    id: job
+    attributes:
+      label: Core job & why it fits
+      description: What single everyday job does it solve, and how is it faster/cleaner/more private than typical web results?
+    validations:
+      required: true
+  - type: textarea
+    id: stack
+    attributes:
+      label: Client-side execution approach
+      description: Native browser APIs, lightweight JS, or lazy single-threaded WASM? Note any expected libraries and their SPDX licenses.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Inclusion bar check
+      options:
+        - label: Runs 100% client-side with zero accounts and zero network egress
+          required: true
+        - label: Uses only permissive licenses (MIT, Apache-2.0, BSD, ISC, MPL-2.0 — no GPL/LGPL/AGPL)
+          required: true
