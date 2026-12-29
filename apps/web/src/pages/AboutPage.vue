@@ -100,7 +100,7 @@ async function openWarmup(auto: boolean): Promise<void> {
             <div>
               <h2 :id="`${idPrefix}-oss`" class="text-sm font-medium text-ink">Open source</h2>
               <p class="text-xs text-ink-secondary">
-                MIT License — inspect, audit, or self-host the entire Suite.
+                MIT License — inspect, audit, or self-host all of {{ SUITE_NAME }}.
               </p>
             </div>
             <a :href="SUITE_REPO_URL" target="_blank" rel="noopener noreferrer" class="suite-link">

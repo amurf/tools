@@ -6,6 +6,7 @@ import {
   toFileSizeBucket,
   type DiagnosticsInput,
 } from './diagnostics.ts';
+import { SUITE_ORIGIN } from './tools.ts';
 
 describe('diagnostics scrubber', () => {
   it('serializes all 11 allowlisted fields cleanly into compact Markdown', () => {
@@ -56,8 +57,7 @@ describe('diagnostics scrubber', () => {
       {
         toolId: 'lock' as const,
         errorCode: 'CRYPTO_FAILED',
-        message:
-          'Failed on /Users/alice/secret-tax-return.pdf at https://suite.tld/lock#TopSecretFragmentPayload9999 with GPS 37°46\'29"N\n    at decryptEnvelope (/app/src/crypto.ts:42:11)\n    at runWorker',
+        message: `Failed on /Users/alice/secret-tax-return.pdf at ${SUITE_ORIGIN}/lock#TopSecretFragmentPayload9999 with GPS 37°46'29"N\n    at decryptEnvelope (/app/src/crypto.ts:42:11)\n    at runWorker`,
         fileMime: 'application/pdf; name=secret-tax-return.pdf',
       },
       {

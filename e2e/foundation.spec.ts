@@ -4,8 +4,10 @@ import {
   SUITE_REPO_URL,
   SUITE_ROUTES,
   SUITE_SPONSORS_URL,
+  SUITE_TAGLINE,
   SUITE_TOOLS,
   SUITE_TOOL_CATEGORIES,
+  getRouteTitle,
 } from '../packages/core/src/index.ts';
 import {
   IMMUTABLE_ASSET_CACHE_CONTROL,
@@ -80,6 +82,11 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     });
 
     await page.goto('/', { waitUntil: 'networkidle' });
+    await expect(page).toHaveTitle(getRouteTitle('/'));
+    const metaDescription = await page.evaluate(
+      () => document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content ?? null,
+    );
+    expect(metaDescription).toBe(SUITE_TAGLINE);
     await expect(page.getByRole('heading', { level: 1, name: SUITE_NAME })).toBeVisible();
     await expect(page.getByRole('status')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
@@ -121,12 +128,14 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     // Navigate to /about via quiet footer cue
     await page.getByRole('link', { name: 'About' }).click();
     await expect(page).toHaveURL(/\/about$/);
+    await expect(page).toHaveTitle(getRouteTitle('/about'));
     await expect(
       page.getByRole('heading', { level: 1, name: `About ${SUITE_NAME}` }),
     ).toBeVisible();
-    await expect(page.getByRole('link', { name: new RegExp(`← ${SUITE_NAME}`, 'i') })).toHaveCount(
-      0,
-    );
+    const escapedSuiteName = SUITE_NAME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    await expect(
+      page.getByRole('link', { name: new RegExp(`← ${escapedSuiteName}`, 'i') }),
+    ).toHaveCount(0);
 
     // Three Transparency Sheet sections only (no permanent fourth section)
     await expect(page.getByRole('article').getByRole('region')).toHaveCount(3);
@@ -152,7 +161,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(desktopWarmupBox?.height).toBeLessThanOrEqual(36);
 
     // Install button is hidden unless beforeinstallprompt fires
-    const installButton = page.getByRole('button', { name: /Install Suite/i });
+    const installButton = page.getByRole('button', { name: `Install ${SUITE_NAME}` });
     await expect(installButton).toHaveCount(0);
     await page.evaluate(() => {
       const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
@@ -290,15 +299,19 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     // Client-side SPA navigation / -> /about while offline
     await page.getByRole('link', { name: 'About' }).click();
     await expect(page).toHaveURL(/\/about$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'About Suite' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: `About ${SUITE_NAME}` }),
+    ).toBeVisible();
 
     // Full document navigation (hard reload) on /about while offline, served by Service Worker Cache Storage
     await page.reload({ waitUntil: 'load' });
-    await expect(page.getByRole('heading', { level: 1, name: 'About Suite' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: `About ${SUITE_NAME}` }),
+    ).toBeVisible();
 
     // Direct navigation back to / while offline, served by Service Worker Cache Storage
     await page.goto('/', { waitUntil: 'load' });
-    await expect(page.getByRole('heading', { level: 1, name: 'Suite' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: SUITE_NAME })).toBeVisible();
 
     // Restore online status
     await setOfflineMode(context, page, false);
