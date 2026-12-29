@@ -217,7 +217,7 @@ const {
       {{
         isXfaOnly
           ? 'Dynamic XFA-only form detected. XFA scripting is unsupported, but flat text, checkmarks, dates, and signatures still work anywhere on this PDF.'
-          : 'Dynamic XFA extensions detected. Interactive AcroForm fields and flat text/signature overlays remain available locally.'
+          : 'Dynamic XFA extensions detected. Standard form fields and flat text/signature overlays remain available locally.'
       }}
     </p>
 

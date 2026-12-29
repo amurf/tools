@@ -316,6 +316,62 @@ describe('Vue template CSP/XSS guardrail', () => {
     ).toEqual([]);
   });
 
+  it('rejects internal implementation jargon in Tool and Shell component UI copy while ignoring JS identifiers and AboutPage', () => {
+    const violating = `
+      <template>
+        <p>Encrypt locally with Argon2id and WebCodecs.</p>
+        <HeavyAssetCue asset-label="Model (U2-Net-P + WASM)" />
+        <SuiteSwitch
+          label="Strip metadata"
+          description="Remove Info dictionary and XMP tags."
+        />
+        <SuiteInput
+          label="Target"
+          :hint="capped ? 'Binary-searches JPEG quality' : ''"
+        />
+        <p>{{ busy ? 'Encoding in Worker…' : 'Done' }}</p>
+      </template>
+    `;
+    const violations = checkVueTemplateSource(
+      violating,
+      'packages/tools/tool-demo/src/DemoWorkbench.vue',
+    );
+    expect(violations.map((v) => v.match(/"([^"]+)"/)?.[1])).toEqual([
+      'Argon2id',
+      'WebCodecs',
+      'in Worker',
+      'U2-Net-P',
+      'WASM / WebAssembly',
+      'Info dictionary',
+      'binary-search',
+    ]);
+
+    const shellComponentViolating = `
+      <template>
+        <p>{{ ready ? \`All \${count} tools, workers, and WASM modules cached.\` : '' }}</p>
+      </template>
+    `;
+    expect(
+      checkVueTemplateSource(
+        shellComponentViolating,
+        'apps/web/src/components/OfflineWarmupPanel.vue',
+      ),
+    ).toHaveLength(1);
+
+    const identifierOnly = `
+      <template>
+        <div v-if="wasmUnavailableOffline">
+          <p>{{ capabilities.unsupportedReason || WEBCODECS_UNSUPPORTED_NOTICE }}</p>
+        </div>
+      </template>
+    `;
+    expect(
+      checkVueTemplateSource(identifierOnly, 'packages/tools/tool-video/src/VideoWorkbench.vue'),
+    ).toEqual([]);
+
+    expect(checkVueTemplateSource(violating, 'apps/web/src/pages/AboutPage.vue')).toEqual([]);
+  });
+
   it('verifies every apps/web/src/pages/*.vue is covered by @source in apps/web/src/styles/app.css', () => {
     expect(checkShellCssSources()).toEqual([]);
 

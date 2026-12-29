@@ -18,7 +18,7 @@ When scaffolding a **Tool**, wire all of these without breaking unidirectional b
 
 1. `packages/tools/tool-<id>` (`index.ts` exporting `<Tool>Workbench.vue` directly — `apps/web/src/ToolRouteView.vue` and `apps/web/src/toolLoaders.ts` handle lazy single-hop `ToolLazyLoader` wrapping while `apps/web/src/routes.ts` handles intent prefetching — `<Tool>Workbench.vue` `<= 520` lines, `use<Tool>Workbench.ts` composable with local `GuardrailPolicy` passed to `evaluateGuardrails(policy, input)`, `useToast()`, and unit tests) and, where shared across 2+ **Tools**, a lazy **Engine** in `packages/engines/*`.
 2. `@suite/core` (`SUITE_ROUTES`, `SUITE_TOOLS` with **Tool Category** assignment — keeping index-only copy out of `app.js`).
-3. `apps/web` (`TOOL_LOADERS` lazy entry in `apps/web/src/toolLoaders.ts`, 1-line `summary` + optional grouped `label` in `TOOL_COPY` inside `apps/web/src/pages/IndexPage.vue`, and `scripts/heavy-assets.manifest.json` if shipping external model weights).
+3. `apps/web` (`TOOL_LOADERS` lazy entry in `apps/web/src/toolLoaders.ts`, 1-line `summary` + optional grouped `label` in `TOOL_COPY` inside `apps/web/src/index-copy.ts`, and `scripts/heavy-assets.manifest.json` if shipping external model weights).
 4. `e2e/<tool>.spec.ts` (happy-path + Airplane Mode offline test; do not append new tools to `e2e/offline-warmup.spec.ts`, which tests warm-up mechanics across a representative subset).
 5. [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md) if introducing a `> 200 KB` raw lazy runtime (`scripts/check-bundle-budget.mjs` derives `expectedToolPrefixByPage` automatically from `apps/web/src/toolLoaders.ts` and `SUITE_TOOLS`).
 
