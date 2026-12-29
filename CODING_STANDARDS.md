@@ -19,8 +19,9 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 ## Single Source of Truth
 
 - Define canonical Suite names, routes, and page titles once in `@suite/core` (`SUITE_NAME`, `SUITE_ROUTES`, `SUITE_TOOLS`, `getRouteTitle`); import from `@suite/core` rather than duplicating route lists or reaching into internal package files.
+- Co-locate each Tool's declarative `GuardrailPolicy` inside its own workbench composable and pass it to `@suite/core`'s `evaluateGuardrails(policy, input)` rather than maintaining a centralized per-Tool policy switch in `@suite/core`.
 - Define expected CSP and HTTP security header assertions once in `scripts/headers.mjs` and reuse them across unit tests and Playwright E2E tests.
-- Extract shared byte/media/geometry helpers into `@suite/core` rather than duplicating helpers across Tools.
+- Extract shared byte/media/geometry helpers (`canvasToBlob`, `useToast`, `SignaturePad`) into `@suite/core` / `@suite/ui` rather than duplicating helpers across Tools.
 
 ## Dependency-Pin & Architecture Invariants
 
@@ -28,7 +29,7 @@ Before upgrading, adding, or specifying packages, query exact npm metadata (`npm
 
 - **`vue-router@^4.6.5`**: Pinned to `4.x`. `vue-router@5.x` unconditionally writes `sessionStorage['vue-router:scroll']` on `push`/`replace` with no opt-out, violating v1's zero-storage guarantee.
 - **`typescript@^6.0.3`**: Pinned to `<7` until `@volar/typescript` (`vue-tsc`) supports TypeScript 7.
-- **`workbox-window` modern ES alias**: Aliased to `workbox-window/build/workbox-window.prod.mjs` in `apps/web/vite.config.ts` to keep initial Shell JS+CSS within `<= 45 KB gz`.
+- **Native Service Worker registration in `apps/web/src/pwa.ts`**: Register `/sw.js` directly with `navigator.serviceWorker.register` instead of `workbox-window` / `virtual:pwa-register` to eliminate 2 chained startup requests and keep initial Shell headroom comfortably under `<= 45 KB gz`.
 - **No `workbox-expiration`**: Never add `expiration` options to Workbox `runtimeCaching` rules—`workbox-expiration` creates an IndexedDB database, violating v1's zero-IndexedDB gate.
 - **No `reka-ui` in `@suite/ui`** ([ADR-0001](docs/adr/0001-shell-budget-and-ui-primitives.md)): Avoid Vue component libraries that pull `reactive`/`Teleport`/`defineAsyncComponent` into the root `app.js` Shell chunk.
 - **On-demand PDF engines** ([ADR-0002](docs/adr/0002-pdf-on-demand-engine-chunking.md), [ADR-0003](docs/adr/0003-lazy-shared-engine-packages.md)): Keep `@cantoo/pdf-lib` and `pdfjs-dist/legacy/*` strictly behind dynamic `import()` inside `@suite/engine-pdf` and `tool-pdf`.

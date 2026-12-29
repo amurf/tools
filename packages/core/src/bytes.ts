@@ -56,6 +56,19 @@ export function triggerBrowserDownload(url: string, filename: string): void {
 }
 
 /**
+ * Encodes an HTMLCanvasElement to a Blob via `canvas.toBlob`, resolving to null on failure.
+ */
+export function canvasToBlob(
+  canvas: Pick<HTMLCanvasElement, 'toBlob'>,
+  type?: string,
+  quality?: number,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), type, quality);
+  });
+}
+
+/**
  * Releases Canvas backing store memory immediately (important for iOS Safari's aggregate canvas cap).
  */
 export function releaseCanvas(canvas: HTMLCanvasElement): void {

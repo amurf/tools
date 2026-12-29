@@ -95,4 +95,30 @@ describe('ToolLazyLoader', () => {
     });
     expect(load).toHaveBeenCalledTimes(2);
   });
+
+  it('mounts initialComponent synchronously without calling load or flashing loading text', async () => {
+    const load = vi.fn(async () => ({ default: StubWorkbench }));
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/pdf', component: { template: '<div />' } },
+        { path: '/about', component: { template: '<div />' } },
+      ],
+    });
+    await router.push('/pdf');
+    await router.isReady();
+
+    render(ToolLazyLoader, {
+      props: {
+        toolId: 'pdf',
+        load,
+        initialComponent: StubWorkbench,
+      },
+      global: { plugins: [router] },
+    });
+
+    expect(screen.getByRole('region', { name: 'Loaded workbench' })).toBeTruthy();
+    expect(screen.queryByText(/loading tool locally/i)).toBeNull();
+    expect(load).not.toHaveBeenCalled();
+  });
 });

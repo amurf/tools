@@ -48,8 +48,7 @@ const {
   errorMessage,
   errorCode,
   showDiagnostics,
-  toastMessage,
-  toastTone,
+  toast,
   exportedFile,
   hasDocument,
   currentPageStamps,
@@ -342,6 +341,6 @@ const {
       </InspectorPanel>
     </div>
 
-    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toast.message.value" :tone="toast.tone.value" @dismiss="toast.dismiss" />
   </section>
 </template>

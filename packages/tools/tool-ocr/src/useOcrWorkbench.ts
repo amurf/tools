@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from 'vue';
 import {
   copyTextToClipboard,
+  createImageMegapixelGuardrailRule,
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
@@ -8,6 +9,7 @@ import {
   loadHtmlImage,
   rotateClockwise90,
   rotateNormalizedBox90,
+  type GuardrailPolicy,
   type GuardrailWarning,
   type NormalizedBox,
   type QuarterTurnDegrees,
@@ -17,6 +19,7 @@ import {
   isPrimaryModifier,
   useHeavyAssets,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   useWindowFileIntake,
   type SegmentedOption,
@@ -63,6 +66,25 @@ export const OCR_EDITOR_FONT_OPTIONS: readonly SegmentedOption[] = [
   { value: 'sans', label: 'Sans' },
   { value: 'mono', label: 'Mono' },
 ];
+
+export const OCR_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [
+    createImageMegapixelGuardrailRule(
+      'OCR_MEGAPIXELS',
+      'image',
+      'may be slow or require scaling on this device.',
+    ),
+    {
+      code: 'OCR_PDF_PAGES',
+      metric: 'pageCount',
+      mobileLimit: 5,
+      desktopLimit: 20,
+      formatMessage: (limit) =>
+        `Over ${limit} PDF pages selected; OCR runs sequentially to protect memory.`,
+    },
+  ],
+  canvasFatal: 'mobile-clamp-edge-or-pixels',
+};
 
 const ACCEPTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const ACCEPTED_IMAGE_EXT_RE = /\.(?:png|jpe?g|webp)$/i;
@@ -127,16 +149,7 @@ export function useOcrWorkbench(
   const errorMessage = ref('');
   const errorCode = ref<OcrErrorCode | ''>('');
   const showDiagnostics = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
-
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
-  ): void {
-    toastTone.value = tone;
-    toastMessage.value = message;
-  }
+  const toast = useToast();
 
   const ocrRunner = session.manageWorker(createOcrRunner());
   let activeAbort: AbortController | null = null;
@@ -256,8 +269,7 @@ export function useOcrWorkbench(
       const pagesCount = pageSelectionResult.value.ok
         ? pageSelectionResult.value.pages.length
         : pdfTotalPages.value;
-      const check = evaluateGuardrails({
-        toolId: 'ocr',
+      const check = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
         device,
         totalBytes: sourceSize.value,
         pageCount: pagesCount,
@@ -267,8 +279,7 @@ export function useOcrWorkbench(
       return check.hasSoftWarning;
     }
 
-    const check = evaluateGuardrails({
-      toolId: 'ocr',
+    const check = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
       device,
       totalBytes: sourceSize.value,
       imageWidth: imageWidth.value,
@@ -574,7 +585,7 @@ export function useOcrWorkbench(
     ocrRunner.cancel();
     processing.value = false;
     processingProgress.value = null;
-    showToast('OCR cancelled.', 'default');
+    toast.show('OCR cancelled.', 'default');
   }
 
   function handleTextEdited(nextText: string): void {
@@ -586,16 +597,16 @@ export function useOcrWorkbench(
 
   function handleCopied(): void {
     session.markClean();
-    showToast('Extracted text copied to clipboard.', 'success');
+    toast.show('Extracted text copied to clipboard.', 'success');
   }
 
   function handleCopyError(): void {
-    showToast('Copy blocked by browser.', 'warning');
+    toast.show('Copy blocked by browser.', 'warning');
   }
 
   function handleDownloaded(): void {
     session.markClean();
-    showToast(`Downloaded ${downloadName.value}.`, 'success');
+    toast.show(`Downloaded ${downloadName.value}.`, 'success');
   }
 
   function handleWipe(): void {
@@ -785,8 +796,7 @@ export function useOcrWorkbench(
     errorMessage,
     errorCode,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     hasActiveFile,
     blockedByGuardrail,
     pageSelectionResult,

@@ -1,1 +1,1 @@
-export { default } from './InvoiceToolPage.vue';
+export { default } from './InvoiceWorkbench.vue';

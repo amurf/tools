@@ -8,6 +8,7 @@ import {
   BINARY_MODEL_ASSET_RE,
   MAX_SINGLE_ASSET_RAW_BYTES,
   checkSingleAssetCeiling,
+  deriveToolPackageByRoute,
   listFilesRecursive,
   routeToHtmlFile,
   verifyTwoTierOfflineManifest,
@@ -92,17 +93,7 @@ function collectTransitiveLazyJsImports(entryFilePath, assetsDir, entryChunkName
 }
 
 export function deriveExpectedToolPrefixByPage(routesSource, tools = SUITE_TOOLS) {
-  const routeToPackage = new Map();
-  const routeEntryRegex =
-    /path\s*:\s*['"]([^'"]+)['"][\s\S]*?import\(\s*['"]@suite\/(tool-[^'"]+)['"]\s*\)/g;
-  let match;
-  while ((match = routeEntryRegex.exec(routesSource)) !== null) {
-    const routePath = match[1];
-    const pkgName = match[2];
-    if (routePath && pkgName) {
-      routeToPackage.set(routePath, pkgName);
-    }
-  }
+  const routeToPackage = deriveToolPackageByRoute(routesSource);
 
   const map = {};
   for (const tool of tools) {
@@ -213,11 +204,6 @@ function checkNoInlineScriptsOrStyles(errors) {
 }
 
 function checkShellBudgets(requiredPages, assetsDir, errors) {
-  const startupPwaChunks = [
-    ...findMatchingAssets(assetsDir, /^virtual_pwa-register-.*\.js$/),
-    ...findMatchingAssets(assetsDir, /^workbox-window.*\.js$/),
-  ];
-
   const routeChunkByPage = {
     'index.html': /^IndexPage-.*\.js$/,
     'about.html': /^AboutPage-.*\.js$/,
@@ -237,7 +223,7 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
 
     const isShellOnlyPage = shellOnlyPages.has(page);
     const allowedToolPrefix = expectedToolPrefixByPage[page];
-    const jsFiles = new Set(startupPwaChunks);
+    const jsFiles = new Set();
     const cssFiles = new Set();
     const fontFiles = new Set();
 
@@ -468,12 +454,14 @@ function checkHeavyAssetGates(swPrecacheUrls, errors) {
 
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   const heavyAssetsManifest = readHeavyAssetsManifest();
+  const routesSource = existsSync(routesFilePath) ? readFileSync(routesFilePath, 'utf8') : '';
   const manifestErrors = verifyTwoTierOfflineManifest({
     distDir,
     manifest,
     tools: SUITE_TOOLS,
     heavyAssetsManifest,
     swPrecacheUrls,
+    routesSource,
   });
   errors.push(...manifestErrors);
 

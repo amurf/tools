@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { BYTES_PER_MB, evaluateGuardrails, IOS_MAX_CANVAS_PIXELS } from '@suite/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import type * as PdfEngineModule from './pdf-engine.ts';
+import { PDF_GUARDRAIL_POLICY } from './usePdfWorkbench.ts';
 
 const {
   mockGetPageCount,
@@ -105,5 +107,57 @@ describe('PdfWorkbench', () => {
     // Reset returns cleanly to Stage 1
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.getByLabelText('Choose PDFs or images')).toBeTruthy();
+  });
+
+  it('evaluates PDF_GUARDRAIL_POLICY thresholds, messages, and mobile canvas fatal limit', () => {
+    const mobile = { isMobile: true, isIosSafari: true };
+    const desktop = { isMobile: false, isIosSafari: false };
+
+    const mobileWarn = evaluateGuardrails(PDF_GUARDRAIL_POLICY, {
+      device: mobile,
+      totalBytes: 26 * BYTES_PER_MB,
+      pageCount: 41,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(mobileWarn.softWarnings).toEqual([
+      {
+        code: 'PDF_SIZE',
+        message: 'Large PDF input (> 25 MB) may be slow or exhaust memory on this device.',
+      },
+      {
+        code: 'PDF_PAGES',
+        message: 'Document has over 40 pages; processing runs sequentially to protect memory.',
+      },
+    ]);
+    expect(5000 * 4000).toBeGreaterThan(IOS_MAX_CANVAS_PIXELS);
+    expect(mobileWarn.fatalFlags.exceedsIosCanvasLimit).toBe(true);
+    expect(mobileWarn.canProceedWithOverride).toBe(false);
+
+    const desktopOk = evaluateGuardrails(PDF_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 100 * BYTES_PER_MB,
+      pageCount: 150,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(desktopOk.hasSoftWarning).toBe(false);
+    expect(desktopOk.fatalFlags.exceedsIosCanvasLimit).toBe(false);
+
+    const desktopWarn = evaluateGuardrails(PDF_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 101 * BYTES_PER_MB,
+      pageCount: 151,
+    });
+    expect(desktopWarn.softWarnings).toEqual([
+      {
+        code: 'PDF_SIZE',
+        message: 'Large PDF input (> 100 MB) may be slow or exhaust memory on this device.',
+      },
+      {
+        code: 'PDF_PAGES',
+        message: 'Document has over 150 pages; processing runs sequentially to protect memory.',
+      },
+    ]);
   });
 });

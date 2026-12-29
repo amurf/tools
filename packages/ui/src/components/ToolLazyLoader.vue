@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, shallowRef, type Component } from 'vue';
+import { computed, ref, shallowRef, watch, type Component } from 'vue';
 import { RouterLink } from 'vue-router';
 import { getToolById, type ToolId } from '@suite/core';
 
@@ -7,29 +7,48 @@ const {
   toolId,
   load,
   summary = '',
+  initialComponent = null,
 } = defineProps<{
   toolId: ToolId;
   load: () => Promise<{ readonly default: Component }>;
   summary?: string;
+  initialComponent?: Component | null;
 }>();
 
-const tool = getToolById(toolId);
-const Workbench = shallowRef<Component | null>(null);
+const tool = computed(() => getToolById(toolId));
+const Workbench = shallowRef<Component | null>(initialComponent);
 const loadFailed = ref(false);
+let loadSeq = 0;
 
 async function loadWorkbench(): Promise<void> {
+  const seq = ++loadSeq;
   loadFailed.value = false;
   try {
     const mod = await load();
+    if (seq !== loadSeq) return;
     Workbench.value = mod.default;
   } catch {
+    if (seq !== loadSeq) return;
     loadFailed.value = true;
   }
 }
 
-onMounted(() => {
-  void loadWorkbench();
-});
+watch(
+  () => toolId,
+  () => {
+    if (initialComponent) {
+      loadSeq += 1;
+      Workbench.value = initialComponent;
+      loadFailed.value = false;
+      return;
+    }
+    Workbench.value = null;
+    if (typeof window !== 'undefined') {
+      void loadWorkbench();
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>

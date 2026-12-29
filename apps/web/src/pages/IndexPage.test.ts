@@ -1,11 +1,13 @@
 import { SUITE_TOOLS, SUITE_TOOL_CATEGORIES, groupToolsByCategory } from '@suite/core';
-import { cleanup, render, screen, within } from '@testing-library/vue';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import * as routesModule from '../routes.ts';
 import IndexPage from './IndexPage.vue';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -63,5 +65,20 @@ describe('IndexPage', () => {
     expect(screen.queryByText(/save offline/i)).toBeNull();
     expect(screen.queryByText(/offline ready/i)).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('triggers intent-based route prefetch on pointerenter and focus without prefetching on initial render', async () => {
+    const prefetchSpy = vi.spyOn(routesModule, 'prefetchToolRoute').mockImplementation(() => {});
+    await renderIndexPage();
+
+    expect(prefetchSpy).not.toHaveBeenCalled();
+
+    const pdfLink = screen.getByRole('link', { name: /PDF Organizer & Redactor/i });
+    await fireEvent.pointerEnter(pdfLink);
+    expect(prefetchSpy).toHaveBeenCalledWith('pdf');
+
+    const lockLink = screen.getByRole('link', { name: /Secret Locker/i });
+    await fireEvent.focus(lockLink);
+    expect(prefetchSpy).toHaveBeenCalledWith('lock');
   });
 });

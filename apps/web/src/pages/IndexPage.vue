@@ -71,6 +71,7 @@ const TOOL_INDEX_COPY: Record<ToolId, ToolIndexCopy> = {
 import { useId } from 'vue';
 import { RouterLink } from 'vue-router';
 import { SUITE_NAME, SUITE_TAGLINE, groupToolsByCategory } from '@suite/core';
+import { prefetchToolRoute } from '../routes.ts';
 
 const categoryGroups = groupToolsByCategory();
 const headingIdPrefix = useId();
@@ -105,6 +106,9 @@ const headingIdPrefix = useId();
             <RouterLink
               :to="tool.route"
               class="suite-touch-target group flex flex-1 flex-col justify-between gap-4 rounded-lg border border-border bg-surface p-4 hover:border-border-strong"
+              @pointerenter="prefetchToolRoute(tool.id)"
+              @pointerdown="prefetchToolRoute(tool.id)"
+              @focus="prefetchToolRoute(tool.id)"
             >
               <div class="flex items-center justify-between gap-2">
                 <span

@@ -31,18 +31,26 @@ function isBeforeInstallPromptEvent(event: Event): event is BeforeInstallPromptE
   return 'prompt' in event && typeof event.prompt === 'function' && 'userChoice' in event;
 }
 
+export interface CreatePwaStateOptions {
+  readonly registerSw?: boolean;
+}
+
 /**
  * Creates an app-scoped PWA & connectivity state instance (SSR-safe for vite-ssg).
+ * Uses native Service Worker APIs instead of workbox-window to save ~1.4 KB gz
+ * and eliminate 2 chained startup network requests on initial load.
  */
-export function createPwaState(): PwaState {
+export function createPwaState(options: CreatePwaStateOptions = {}): PwaState {
+  const registerSw = options.registerSw ?? !import.meta.env.DEV;
   const isOnline = ref(true);
   const isSwReady = ref(false);
   const needRefresh = ref(false);
   const deferredInstallPrompt = ref<BeforeInstallPromptEvent | null>(null);
   const offlineUi = shallowRef<typeof OfflineUiModule | null>(null);
 
-  let updateServiceWorkerFn: ((reloadPage?: boolean) => Promise<void>) | null = null;
+  let registration: ServiceWorkerRegistration | null = null;
   let started = false;
+  let reloading = false;
 
   async function loadOfflineUi(): Promise<typeof OfflineUiModule | null> {
     if (!offlineUi.value) {
@@ -66,11 +74,23 @@ export function createPwaState(): PwaState {
   const canInstall = computed(() => deferredInstallPrompt.value !== null);
 
   async function reloadForUpdate(): Promise<void> {
-    if (updateServiceWorkerFn) {
-      await updateServiceWorkerFn(true);
-    } else if (typeof window !== 'undefined') {
-      window.location.reload();
+    if (typeof window === 'undefined') return;
+    const waiting = registration?.waiting;
+    if (waiting && 'serviceWorker' in navigator) {
+      if (!reloading) {
+        reloading = true;
+        navigator.serviceWorker.addEventListener(
+          'controllerchange',
+          () => {
+            window.location.reload();
+          },
+          { once: true },
+        );
+      }
+      waiting.postMessage({ type: 'SKIP_WAITING' });
+      return;
     }
+    window.location.reload();
   }
 
   async function promptInstall(): Promise<void> {
@@ -79,6 +99,18 @@ export function createPwaState(): PwaState {
     await promptEvent.prompt();
     await promptEvent.userChoice;
     deferredInstallPrompt.value = null;
+  }
+
+  function trackInstallingWorker(worker: ServiceWorker | null): void {
+    if (!worker) return;
+    worker.addEventListener('statechange', () => {
+      if (worker.state !== 'installed') return;
+      if (navigator.serviceWorker.controller) {
+        needRefresh.value = true;
+      } else {
+        isSwReady.value = true;
+      }
+    });
   }
 
   function start(): void {
@@ -99,21 +131,25 @@ export function createPwaState(): PwaState {
       deferredInstallPrompt.value = null;
     });
 
-    if ('serviceWorker' in navigator) {
+    if ('serviceWorker' in navigator && registerSw) {
       void navigator.serviceWorker.ready.then(() => {
         isSwReady.value = true;
       });
-      void import('virtual:pwa-register').then(({ registerSW }) => {
-        updateServiceWorkerFn = registerSW({
-          immediate: true,
-          onNeedRefresh: () => {
+      void navigator.serviceWorker
+        .register('/sw.js', { scope: '/' })
+        .then((reg) => {
+          registration = reg;
+          if (reg.waiting) {
             needRefresh.value = true;
-          },
-          onOfflineReady: () => {
-            isSwReady.value = true;
-          },
+          }
+          trackInstallingWorker(reg.installing);
+          reg.addEventListener('updatefound', () => {
+            trackInstallingWorker(reg.installing);
+          });
+        })
+        .catch(() => {
+          // Ignore SW registration errors in restricted browsing contexts.
         });
-      });
     }
   }
 

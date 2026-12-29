@@ -1,4 +1,5 @@
 export {
+  canvasToBlob,
   copyTextToClipboard,
   formatByteSize,
   loadHtmlImage,
@@ -72,13 +73,22 @@ export {
   IOS_MAX_CANVAS_PIXELS,
   LOCK_FRAGMENT_MAX_BYTES,
   MOBILE_EDIT_MAX_EDGE_PX,
+  PDF_SIZE_GUARDRAIL_RULE,
+  STANDARD_PDF_GUARDRAIL_POLICY,
+  createImageMegapixelGuardrailRule,
+  createImageSizeGuardrailRule,
+  createPdfPagesGuardrailRule,
   detectDeviceProfile,
   evaluateGuardrails,
+  type CanvasFatalMode,
   type DeviceProfile,
   type GuardrailFatalFlags,
   type GuardrailInput,
+  type GuardrailMetric,
+  type GuardrailPolicy,
   type GuardrailResult,
   type GuardrailWarning,
+  type SoftGuardrailRule,
 } from './guardrails.ts';
 
 export {

@@ -1,1 +1,1 @@
-export { default } from './BgToolPage.vue';
+export { default } from './BgWorkbench.vue';

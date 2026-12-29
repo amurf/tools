@@ -1,4 +1,5 @@
 import {
+  canvasToBlob,
   loadHtmlImage,
   releaseCanvas,
   rotateClockwise90,
@@ -162,9 +163,7 @@ export async function renderPdfPagePreview(
         ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
         ctx.restore();
 
-        return await new Promise<Blob | null>((resolve) =>
-          canvas.toBlob((b) => resolve(b), 'image/png'),
-        );
+        return await canvasToBlob(canvas, 'image/png');
       } finally {
         canvas.width = 0;
         canvas.height = 0;
@@ -198,9 +197,7 @@ export async function renderImageThumbnail(file: Blob): Promise<Blob | null> {
       const ctx = canvas.getContext('2d');
       if (!ctx) return null;
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      return await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.8),
-      );
+      return await canvasToBlob(canvas, 'image/jpeg', 0.8);
     } finally {
       canvas.width = 0;
       canvas.height = 0;
@@ -265,12 +262,10 @@ async function rasterizeImageAsset(
 
       paintRedactionsOnContext(ctx, pageItem.redactions, w, h);
 
-      const pngBlob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error('Raster encode failed.'))),
-          'image/png',
-        );
-      });
+      const pngBlob = await canvasToBlob(canvas, 'image/png');
+      if (!pngBlob) {
+        throw new Error('Raster encode failed.');
+      }
       return {
         bytes: new Uint8Array(await pngBlob.arrayBuffer()),
         mime: 'image/png',
@@ -323,12 +318,10 @@ async function createBrowserPdfRasterizer(signal?: AbortSignal): Promise<{
       await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' }).promise;
       paintRedactionsOnContext(ctx, pageItem.redactions, canvas.width, canvas.height);
 
-      const pngBlob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error('Failed to encode flattened page.'))),
-          'image/png',
-        );
-      });
+      const pngBlob = await canvasToBlob(canvas, 'image/png');
+      if (!pngBlob) {
+        throw new Error('Failed to encode flattened page.');
+      }
       return {
         bytes: new Uint8Array(await pngBlob.arrayBuffer()),
         mime: 'image/png',

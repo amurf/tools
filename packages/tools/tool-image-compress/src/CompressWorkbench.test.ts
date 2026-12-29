@@ -1,7 +1,9 @@
+import { BYTES_PER_MB, evaluateGuardrails, type DeviceProfile } from '@suite/core';
 import { cleanup, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import CompressWorkbench from './CompressWorkbench.vue';
+import { COMPRESS_GUARDRAIL_POLICY } from './useCompressWorkbench.ts';
 
 vi.mock('vue-router', () => ({
   onBeforeRouteLeave: vi.fn(),
@@ -166,5 +168,60 @@ describe('CompressWorkbench batch resilience and preset concurrency', () => {
       }
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('COMPRESS_GUARDRAIL_POLICY', () => {
+  const mobileIos: DeviceProfile = { isMobile: true, isIosSafari: true };
+  const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
+
+  it('preserves mobile and desktop batch count, total size, and iOS canvas fatal thresholds', () => {
+    expect(
+      evaluateGuardrails(COMPRESS_GUARDRAIL_POLICY, {
+        device: mobileIos,
+        fileCount: 20,
+        totalBytes: 50 * BYTES_PER_MB,
+      }).hasSoftWarning,
+    ).toBe(false);
+
+    const mobileOver = evaluateGuardrails(COMPRESS_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      fileCount: 21,
+      totalBytes: 51 * BYTES_PER_MB,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(mobileOver.softWarnings).toEqual([
+      {
+        code: 'COMPRESS_COUNT',
+        message: 'Large batch (> 20 images) will process one at a time and may take a moment.',
+      },
+      {
+        code: 'COMPRESS_TOTAL_SIZE',
+        message: 'Large total batch size (> 50 MB) may pressure browser memory.',
+      },
+    ]);
+    expect(mobileOver.fatalFlags.exceedsIosCanvasLimit).toBe(true);
+    expect(mobileOver.canProceedWithOverride).toBe(false);
+
+    const desktopOver = evaluateGuardrails(COMPRESS_GUARDRAIL_POLICY, {
+      device: desktop,
+      fileCount: 51,
+      totalBytes: 251 * BYTES_PER_MB,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(desktopOver.softWarnings).toEqual([
+      {
+        code: 'COMPRESS_COUNT',
+        message: 'Large batch (> 50 images) will process one at a time and may take a moment.',
+      },
+      {
+        code: 'COMPRESS_TOTAL_SIZE',
+        message: 'Large total batch size (> 250 MB) may pressure browser memory.',
+      },
+    ]);
+    expect(desktopOver.fatalFlags.exceedsIosCanvasLimit).toBe(false);
+    expect(desktopOver.canProceedWithOverride).toBe(true);
   });
 });

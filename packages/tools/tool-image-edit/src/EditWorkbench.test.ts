@@ -1,8 +1,15 @@
-import { toExactArrayBuffer } from '@suite/core';
+import {
+  BYTES_PER_MB,
+  evaluateGuardrails,
+  MOBILE_EDIT_MAX_EDGE_PX,
+  toExactArrayBuffer,
+  type DeviceProfile,
+} from '@suite/core';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import EditWorkbench from './EditWorkbench.vue';
+import { EDIT_GUARDRAIL_POLICY } from './useEditWorkbench.ts';
 
 vi.mock('vue-router', () => ({
   onBeforeRouteLeave: vi.fn(),
@@ -412,5 +419,63 @@ describe('EditWorkbench runtime fixes', () => {
       expect(unsupportedToast.className).toContain('border-warning/60');
       expect(unsupportedToast.innerHTML).not.toContain('bg-success');
     });
+  });
+});
+
+describe('EDIT_GUARDRAIL_POLICY', () => {
+  const mobileIos: DeviceProfile = { isMobile: true, isIosSafari: true };
+  const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
+
+  it('preserves megapixel, file size, and lossless-aware canvas fatal thresholds', () => {
+    const mobileLossless = evaluateGuardrails(EDIT_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      totalBytes: 21 * BYTES_PER_MB,
+      imageWidth: 5000,
+      imageHeight: 3000,
+      isLosslessMetadataOnly: true,
+    });
+    expect(mobileLossless.softWarnings).toEqual([
+      {
+        code: 'EDIT_MEGAPIXELS',
+        message: 'High-resolution image (> 12 MP) may require scaling on this device.',
+      },
+      {
+        code: 'EDIT_SIZE',
+        message: 'Large image file (> 20 MB) may pressure browser memory.',
+      },
+    ]);
+    expect(mobileLossless.fatalFlags.exceedsLosslessBypassLimit).toBe(false);
+    expect(mobileLossless.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(mobileLossless.fatalFlags.exceedsIosCanvasLimit).toBe(false);
+
+    const mobileVisual = evaluateGuardrails(EDIT_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      totalBytes: 10 * BYTES_PER_MB,
+      imageWidth: 5000,
+      imageHeight: 4000,
+      isLosslessMetadataOnly: false,
+    });
+    expect(mobileVisual.fatalFlags.shouldClampCanvasEdge).toBe(true);
+    expect(mobileVisual.fatalFlags.clampMaxEdgePx).toBe(MOBILE_EDIT_MAX_EDGE_PX);
+    expect(mobileVisual.fatalFlags.exceedsIosCanvasLimit).toBe(true);
+
+    const desktopOver = evaluateGuardrails(EDIT_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 51 * BYTES_PER_MB,
+      imageWidth: 8000,
+      imageHeight: 5500,
+      isLosslessMetadataOnly: true,
+    });
+    expect(desktopOver.softWarnings).toEqual([
+      {
+        code: 'EDIT_MEGAPIXELS',
+        message: 'High-resolution image (> 40 MP) may require scaling on this device.',
+      },
+      {
+        code: 'EDIT_SIZE',
+        message: 'Large image file (> 50 MB) may pressure browser memory.',
+      },
+    ]);
+    expect(desktopOver.fatalFlags.exceedsLosslessBypassLimit).toBe(true);
   });
 });
