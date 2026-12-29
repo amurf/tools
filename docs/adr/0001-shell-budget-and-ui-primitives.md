@@ -11,3 +11,4 @@ status: accepted
 - Do not install `reka-ui` (or any Vue component library importing `reactive`, `Teleport`, or `defineAsyncComponent` in lazy chunks) without verifying `pnpm check:bundle` keeps every route `<= 45.00 KB gz`.
 - `InspectorPanel` mobile bottom sheet relies on evergreen `<dialog>.showModal()` (supported across all target Chrome, Firefox, and Safari versions in `SPEC.md` §1.4).
 - Avoid adding floating positioning libraries (`@floating-ui/dom`, Popper) for simple header dropdowns; prefer static CSS positioning relative to the trigger container.
+- Keep `ToolLazyLoader` and `TOOL_LOADERS` split behind the lazy `apps/web/src/toolRoute.ts` / `toolLoaders.ts` chunk (outside `app.js`) so `/` and `/about` never pay per-**Tool** loader or `__vite__mapDeps` overhead as the **Suite** scales toward 100 **Tools**.

@@ -1,4 +1,7 @@
 import { onBeforeUnmount, onMounted } from 'vue';
+import { isComposingEvent, isEditableTarget, isPrimaryModifier } from '@suite/core';
+
+export { isComposingEvent, isEditableTarget, isPrimaryModifier };
 
 export interface ShortcutDefinition {
   readonly id: string;
@@ -12,26 +15,11 @@ export interface ShortcutDefinition {
   readonly requireEmptySelection?: boolean;
 }
 
-export function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  const tag = target.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
-    return true;
-  }
-  return target.isContentEditable;
-}
-
 export function hasNonEmptySelection(): boolean {
   if (typeof window === 'undefined' || typeof window.getSelection !== 'function') {
     return false;
   }
   return (window.getSelection()?.toString().length ?? 0) > 0;
-}
-
-export function isPrimaryModifier(event: KeyboardEvent): boolean {
-  return (event.metaKey || event.ctrlKey) && !event.altKey;
 }
 
 /**
@@ -40,6 +28,10 @@ export function isPrimaryModifier(event: KeyboardEvent): boolean {
  */
 export function useKeyboardShortcuts(getShortcuts: () => readonly ShortcutDefinition[]): void {
   function onKeydown(event: KeyboardEvent): void {
+    if (isComposingEvent(event)) {
+      return;
+    }
+
     const inEditable = isEditableTarget(event.target);
 
     for (const shortcut of getShortcuts()) {

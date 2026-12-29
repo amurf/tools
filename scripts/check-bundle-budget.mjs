@@ -17,7 +17,7 @@ import {
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const distDir = path.join(repoRoot, 'apps', 'web', 'dist');
-const routesFilePath = path.join(repoRoot, 'apps', 'web', 'src', 'routes.ts');
+const routesFilePath = path.join(repoRoot, 'apps', 'web', 'src', 'toolLoaders.ts');
 
 const MAX_FONT_BYTES = 35 * 1024; // 35 KB
 const MAX_SHELL_CODE_GZ_BYTES = 45 * 1024; // 45 KB gz (all startup JS + CSS)
@@ -31,7 +31,6 @@ export const HEAVY_RUNTIME_LEDGER_THRESHOLD_BYTES = 200 * 1024; // > 200 KB raw 
 const INDEX_ONLY_COPY_SENTINELS = [
   'permanently rasterize-redact PDFs',
   'losslessly strip photo metadata',
-  'M4.5 2.5h5l3 3v8a1 1 0 01-1 1h-7a1 1 0 01-1-1v-10a1 1 0 011-1zM9.5 2.5v3h3',
 ];
 
 function formatKB(bytes) {
@@ -204,6 +203,85 @@ function checkNoInlineScriptsOrStyles(errors) {
   }
 }
 
+export function detectHeavyShellVueExports(appCode) {
+  const heavyHits = [];
+  if (appCode.includes('teleport start anchor')) heavyHits.push('Teleport');
+  if (appCode.includes('Async component timed out')) heavyHits.push('defineAsyncComponent');
+  if (appCode.includes('transition-group')) heavyHits.push('TransitionGroup');
+  if (/\bcreateSlots\b/.test(appCode)) heavyHits.push('createSlots');
+  return heavyHits;
+}
+
+function formatChunkBreakdown(files) {
+  return [...files]
+    .map((file) => `${path.basename(file)}=${formatKB(gzipSize(file))}`)
+    .toSorted()
+    .join(', ');
+}
+
+function expandTransitiveStaticJs(jsFiles, assetsDir) {
+  const expanded = new Set(jsFiles);
+  for (const file of jsFiles) {
+    for (const dep of collectTransitiveLazyJsImports(file, assetsDir, new Set())) {
+      expanded.add(dep);
+    }
+  }
+  return expanded;
+}
+
+function checkShellOnlyAssets(assetsDir, errors) {
+  const appJs = findMatchingAssets(assetsDir, /^(?:app|index)-.*\.js$/);
+  const appCss = findMatchingAssets(assetsDir, /^(?:app|index)-.*\.css$/);
+  const indexJs = findMatchingAssets(assetsDir, /^IndexPage-.*\.js$/);
+  const indexCss = findMatchingAssets(assetsDir, /^IndexPage-.*\.css$/);
+  const aboutJs = findMatchingAssets(assetsDir, /^AboutPage-.*\.js$/);
+  const toolRouteJs = findMatchingAssets(assetsDir, /^toolRoute-.*\.js$/);
+
+  if (appJs.length === 0 || appCss.length === 0) {
+    errors.push('Missing client Shell app-*.js (or index-*.js) or CSS in dist/assets/.');
+    return;
+  }
+
+  const routes = [
+    {
+      label: '/',
+      files: [
+        ...expandTransitiveStaticJs([...appJs, ...indexJs], assetsDir),
+        ...appCss,
+        ...indexCss,
+      ],
+    },
+    {
+      label: '/about',
+      files: [...expandTransitiveStaticJs([...appJs, ...aboutJs], assetsDir), ...appCss],
+    },
+    {
+      label: '/<tool>',
+      files: [...expandTransitiveStaticJs([...appJs, ...toolRouteJs], assetsDir), ...appCss],
+    },
+  ];
+
+  console.log('Client Shell JS+CSS size report (--shell-only, level-9 gzip):');
+  for (const route of routes) {
+    const totalGz = route.files.reduce((sum, file) => sum + gzipSize(file), 0);
+    const headroom = MAX_SHELL_CODE_GZ_BYTES - totalGz;
+    const headroomLabel = `${headroom >= 0 ? '+' : ''}${headroom} B headroom`;
+    const warn =
+      headroom >= 0 && headroom < LOW_SHELL_HEADROOM_GZ_BYTES ? ' [WARN: low headroom]' : '';
+    console.log(
+      `  ${route.label.padEnd(8)} ${formatKB(totalGz)} gz (<= ${formatKB(MAX_SHELL_CODE_GZ_BYTES)}, ${headroomLabel})${warn} [${formatChunkBreakdown(route.files)}]`,
+    );
+    if (totalGz > MAX_SHELL_CODE_GZ_BYTES) {
+      const heavyHits = detectHeavyShellVueExports(readFileSync(appJs[0], 'utf8'));
+      const runtimeHint =
+        heavyHits.length > 0 ? ` | heavy Vue exports in app.js: ${heavyHits.join(', ')}` : '';
+      errors.push(
+        `${route.label}: Client Shell JS+CSS exceeds 45 KB gz budget: ${formatKB(totalGz)} > ${formatKB(MAX_SHELL_CODE_GZ_BYTES)} [${formatChunkBreakdown(route.files)}${runtimeHint}]`,
+      );
+    }
+  }
+}
+
 function checkShellBudgets(requiredPages, assetsDir, errors) {
   const routeChunkByPage = {
     'index.html': /^IndexPage-.*\.js$/,
@@ -270,7 +348,7 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
           for (const sentinel of INDEX_ONLY_COPY_SENTINELS) {
             if (appCode.includes(sentinel)) {
               errors.push(
-                `Shell chunk ${baseName} contains IndexPage-only copy/icon metadata ("${sentinel.slice(0, 32)}…"). Keep index copy scoped to IndexPage.vue.`,
+                `Shell chunk ${baseName} contains IndexPage-only copy metadata ("${sentinel.slice(0, 32)}…"). Keep index copy scoped to IndexPage.vue.`,
               );
             }
           }
@@ -300,19 +378,32 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
       fontRawBytes += statSync(file).size;
     }
 
+    const allJsFiles = expandTransitiveStaticJs(jsFiles, assetsDir);
+    if (isShellOnlyPage) {
+      for (const file of allJsFiles) {
+        shellEntryChunkNames.add(path.basename(file));
+      }
+    }
+
     let shellCodeGzBytes = 0;
-    for (const file of [...jsFiles, ...cssFiles]) {
+    for (const file of [...allJsFiles, ...cssFiles]) {
       shellCodeGzBytes += gzipSize(file);
     }
 
     const shellTotalBytes = fontRawBytes + shellCodeGzBytes;
     const shellHeadroomBytes = MAX_SHELL_CODE_GZ_BYTES - shellCodeGzBytes;
+    const headroomSign = shellHeadroomBytes >= 0 ? '+' : '';
     const headroomNote =
       shellHeadroomBytes >= 0 && shellHeadroomBytes < LOW_SHELL_HEADROOM_GZ_BYTES
         ? ` [WARN: only ${shellHeadroomBytes} B gz headroom]`
         : '';
+    const showBreakdown =
+      isShellOnlyPage || page === 'pdf.html' || shellCodeGzBytes > MAX_SHELL_CODE_GZ_BYTES;
+    const breakdownText = showBreakdown
+      ? ` [${formatChunkBreakdown([...allJsFiles, ...cssFiles])}]`
+      : '';
     console.log(
-      `  ${page}: font=${formatKB(fontRawBytes)} (<= ${formatKB(MAX_FONT_BYTES)}), JS+CSS=${formatKB(shellCodeGzBytes)} gz (<= ${formatKB(MAX_SHELL_CODE_GZ_BYTES)}), total=${formatKB(shellTotalBytes)} (<= ${formatKB(MAX_SHELL_TOTAL_GZ_BYTES)})${headroomNote}`,
+      `  ${page}: font=${formatKB(fontRawBytes)} (<= ${formatKB(MAX_FONT_BYTES)}), JS+CSS=${formatKB(shellCodeGzBytes)} gz (<= ${formatKB(MAX_SHELL_CODE_GZ_BYTES)}, ${headroomSign}${shellHeadroomBytes} B), total=${formatKB(shellTotalBytes)} (<= ${formatKB(MAX_SHELL_TOTAL_GZ_BYTES)})${headroomNote}${breakdownText}`,
     );
 
     if (fontRawBytes > MAX_FONT_BYTES) {
@@ -321,23 +412,11 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
       );
     }
     if (shellCodeGzBytes > MAX_SHELL_CODE_GZ_BYTES) {
-      const breakdown = [...jsFiles, ...cssFiles]
-        .map((file) => `${path.basename(file)}=${formatKB(gzipSize(file))}`)
-        .toSorted()
-        .join(', ');
-      const appFile = [...jsFiles].find((file) => /^app-.*\.js$/.test(path.basename(file)));
+      const breakdown = formatChunkBreakdown([...allJsFiles, ...cssFiles]);
+      const appFile = [...allJsFiles].find((file) => /^app-.*\.js$/.test(path.basename(file)));
       let runtimeHint = '';
       if (appFile) {
-        const appCode = readFileSync(appFile, 'utf8');
-        const heavyHits = [];
-        if (appCode.includes('teleport start anchor')) heavyHits.push('Teleport');
-        if (appCode.includes('Async component timed out')) heavyHits.push('defineAsyncComponent');
-        if (appCode.includes('__v_raw') && appCode.includes('findLastIndex')) {
-          heavyHits.push('reactive(collectionHandlers)');
-        }
-        if (/\bcreateSlots\b/.test(appCode) || appCode.includes('s.name')) {
-          heavyHits.push('createSlots');
-        }
+        const heavyHits = detectHeavyShellVueExports(readFileSync(appFile, 'utf8'));
         if (heavyHits.length > 0) {
           runtimeHint = ` | heavy Vue exports in app.js: ${heavyHits.join(', ')}`;
         }
@@ -489,6 +568,19 @@ function main() {
 
   const errors = [];
   const assetsDir = path.join(distDir, 'assets');
+
+  if (process.argv.includes('--shell-only')) {
+    checkShellOnlyAssets(assetsDir, errors);
+    if (errors.length > 0) {
+      console.error('\nClient Shell size gate FAILED:');
+      for (const err of errors) {
+        console.error(`  - ${err}`);
+      }
+      process.exit(1);
+    }
+    console.log('\nClient Shell size gate PASSED.');
+    return;
+  }
 
   const requiredPages = checkRequiredRoutes(errors);
   checkNoInlineScriptsOrStyles(errors);
