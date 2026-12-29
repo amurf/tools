@@ -16,10 +16,11 @@ Every new **Tool** must satisfy [docs/SPEC.md](../SPEC.md) §1.2 and these stand
 
 When scaffolding a **Tool**, wire all of these without breaking unidirectional boundaries (`packages/tools/*` imports only `@suite/ui`, `@suite/core`, and dynamically imported `packages/engines/*` — never sibling tools):
 
-1. `packages/tools/tool-<id>` (`<Tool>ToolPage.vue`, `<Tool>Workbench.vue` `<= 520` lines, `use<Tool>Workbench.ts` composable, and unit tests) and, where shared across 2+ **Tools**, a lazy **Engine** in `packages/engines/*`.
+1. `packages/tools/tool-<id>` (`index.ts` exporting `<Tool>Workbench.vue` directly — `apps/web/src/routes.ts` handles lazy single-hop `ToolLazyLoader` wrapping and intent prefetching — `<Tool>Workbench.vue` `<= 520` lines, `use<Tool>Workbench.ts` composable with local `GuardrailPolicy` passed to `evaluateGuardrails(policy, input)`, `useToast()`, and unit tests) and, where shared across 2+ **Tools**, a lazy **Engine** in `packages/engines/*`.
 2. `@suite/core` (`SUITE_ROUTES`, `SUITE_TOOLS` with **Tool Category** assignment — keeping index-only copy/icons out of `app.js`).
-3. `apps/web` (lazy route entry + two-tier `offline-assets.json` classification if shipping on-demand engines/WASM/**Heavy Assets**).
-4. [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md) if introducing a `> 200 KB` raw lazy runtime (`scripts/check-bundle-budget.mjs` derives `expectedToolPrefixByPage` automatically from `routes.ts` and `SUITE_TOOLS`).
+3. `apps/web` (`TOOL_ROUTE_DEFS` lazy route entry in `routes.ts`, card summary/icon in `IndexPage.vue`, and `scripts/heavy-assets.manifest.json` if shipping external model weights).
+4. `e2e/<tool>.spec.ts` (happy-path + Airplane Mode offline test; do not append new tools to `e2e/offline-warmup.spec.ts`, which tests warm-up mechanics across a representative subset).
+5. [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md) if introducing a `> 200 KB` raw lazy runtime (`scripts/check-bundle-budget.mjs` derives `expectedToolPrefixByPage` automatically from `routes.ts` and `SUITE_TOOLS`).
 
 ## GitHub Issue Template (Tool Proposals)
 

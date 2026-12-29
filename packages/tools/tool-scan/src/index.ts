@@ -1,1 +1,1 @@
-export { default } from './ScanToolPage.vue';
+export { default } from './ScanWorkbench.vue';

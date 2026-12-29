@@ -1,14 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
+import { computed, ref, useId } from 'vue';
 import type * as PdfEngineNs from '@suite/engine-pdf';
 import type {
-  InkPoint,
-  InkStroke,
   RenderedSignatureAsset,
   SignatureDatePreset,
   SignatureInkColor,
 } from '@suite/engine-pdf';
-import { SegmentedControl, SuiteButton, SuiteInput, type SegmentedOption } from '@suite/ui';
+import {
+  SegmentedControl,
+  SignaturePad,
+  SuiteButton,
+  SuiteInput,
+  type SegmentedOption,
+  type SignaturePadStroke,
+} from '@suite/ui';
 import type { SessionStampAsset } from './sign-types.ts';
 
 type CreatorMode = 'draw' | 'type' | 'upload' | 'date';
@@ -40,15 +45,11 @@ const emit = defineEmits<{
 
 const mode = ref<CreatorMode>('draw');
 const inkColor = ref<SignatureInkColor>('black');
-const typedName = ref('');
 const dateChoice = ref<DateOrTextChoice>('iso');
 const customStampText = ref('');
 const uploadInputId = useId();
+const signaturePadRef = ref<InstanceType<typeof SignaturePad> | null>(null);
 
-const drawCanvasRef = ref<HTMLCanvasElement | null>(null);
-const typedPreviewCanvasRef = ref<HTMLCanvasElement | null>(null);
-const strokes = ref<InkStroke[]>([]);
-let activeStroke: InkPoint[] | null = null;
 let engineMod: typeof PdfEngineNs | null = null;
 
 async function ensureEngine(): Promise<typeof PdfEngineNs> {
@@ -106,95 +107,15 @@ function setDateChoice(next: string): void {
   }
 }
 
-function paintDrawPad(): void {
-  const canvas = drawCanvasRef.value;
-  if (!canvas) return;
-  const targetW = 460;
-  const targetH = 190;
-  if (canvas.width !== targetW || canvas.height !== targetH) {
-    canvas.width = targetW;
-    canvas.height = targetH;
-  }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  // Subtle baseline guide on the ink pad only (not exported)
-  ctx.save();
-  ctx.strokeStyle = 'rgba(113, 113, 122, 0.25)';
-  ctx.lineWidth = 1;
-  ctx.setLineDash([4, 4]);
-  ctx.beginPath();
-  ctx.moveTo(20, canvas.height - 34);
-  ctx.lineTo(canvas.width - 20, canvas.height - 34);
-  ctx.stroke();
-  ctx.restore();
-
-  const allStrokes: readonly InkStroke[] = activeStroke
-    ? [...strokes.value, activeStroke]
-    : strokes.value;
-  if (allStrokes.length === 0) return;
-
-  if (engineMod) {
-    engineMod.paintQuadraticBezierStrokes(ctx, allStrokes, {
-      color: inkColor.value,
-      lineWidth: 3.2,
-    });
-  } else {
-    void ensureEngine().then(() => {
-      paintDrawPad();
-    });
-  }
-}
-
-function getPadPoint(event: PointerEvent): InkPoint | null {
-  const canvas = drawCanvasRef.value;
-  if (!canvas) return null;
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  return {
-    x: ((event.clientX - rect.left) / rect.width) * canvas.width,
-    y: ((event.clientY - rect.top) / rect.height) * canvas.height,
-  };
-}
-
-function onPadPointerDown(event: PointerEvent): void {
-  if (disabled) return;
-  const pt = getPadPoint(event);
-  if (!pt) return;
-  activeStroke = [pt];
-  drawCanvasRef.value?.setPointerCapture(event.pointerId);
-  paintDrawPad();
-}
-
-function onPadPointerMove(event: PointerEvent): void {
-  if (!activeStroke) return;
-  const pt = getPadPoint(event);
-  if (!pt) return;
-  activeStroke.push(pt);
-  paintDrawPad();
-}
-
-function finishPadStroke(): void {
-  if (!activeStroke) return;
-  if (activeStroke.length > 0) {
-    strokes.value = [...strokes.value, [...activeStroke]];
-  }
-  activeStroke = null;
-  paintDrawPad();
-}
-
 function clearInkPad(): void {
-  strokes.value = [];
-  activeStroke = null;
-  paintDrawPad();
+  signaturePadRef.value?.clearInkPad();
 }
 
-async function addDrawnSignature(): Promise<void> {
-  if (strokes.value.length === 0) return;
+async function addDrawnSignature(strokes: readonly SignaturePadStroke[]): Promise<void> {
+  if (strokes.length === 0) return;
   try {
     const engine = await ensureEngine();
-    const rendered = await engine.renderInkSignatureToPng(strokes.value, {
+    const rendered = await engine.renderInkSignatureToPng(strokes, {
       color: inkColor.value,
       lineWidth: 3.2,
       scale: 3,
@@ -211,47 +132,19 @@ async function addDrawnSignature(): Promise<void> {
   }
 }
 
-function paintTypedPreview(): void {
-  const canvas = typedPreviewCanvasRef.value;
-  if (!canvas) return;
-  const targetW = 460;
-  const targetH = 120;
-  if (canvas.width !== targetW || canvas.height !== targetH) {
-    canvas.width = targetW;
-    canvas.height = targetH;
-  }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  const text = typedName.value.trim();
-  if (!text) return;
-
-  const fontStack =
-    engineMod?.TYPED_SIGNATURE_FONT_STACK ??
-    "'Snell Roundhand', 'Apple Chancery', 'Brush Script MT', 'Segoe Script', Georgia, serif";
-  ctx.save();
-  ctx.font = `italic 500 44px ${fontStack}`;
-  ctx.fillStyle = inkColor.value === 'navy' ? '#16336e' : '#111114';
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'center';
-  ctx.fillText(text, canvas.width / 2, canvas.height / 2, canvas.width - 28);
-  ctx.restore();
-}
-
-async function addTypedSignature(): Promise<void> {
-  const text = typedName.value.trim();
-  if (!text) return;
+async function addTypedSignature(text: string): Promise<void> {
+  const trimmed = text.trim();
+  if (!trimmed) return;
   try {
     const engine = await ensureEngine();
-    const rendered = await engine.renderTypedSignatureToPng(text, {
+    const rendered = await engine.renderTypedSignatureToPng(trimmed, {
       color: inkColor.value,
       scale: 3,
     });
     if (!rendered) return;
     emit('createImageAsset', {
       source: 'type',
-      label: text.slice(0, 24),
+      label: trimmed.slice(0, 24),
       asset: rendered,
     });
   } catch {
@@ -289,48 +182,6 @@ function addDateOrTextStamp(): void {
   });
 }
 
-watch(
-  [mode, inkColor],
-  () => {
-    if (mode.value === 'draw') {
-      paintDrawPad();
-    } else if (mode.value === 'type') {
-      paintTypedPreview();
-    }
-  },
-  { flush: 'post' },
-);
-
-watch(
-  typedName,
-  () => {
-    if (mode.value === 'type') {
-      paintTypedPreview();
-    }
-  },
-  { flush: 'post' },
-);
-
-onMounted(() => {
-  void ensureEngine().then(() => {
-    paintDrawPad();
-    paintTypedPreview();
-  });
-});
-
-onBeforeUnmount(() => {
-  const drawCanvas = drawCanvasRef.value;
-  if (drawCanvas) {
-    drawCanvas.width = 0;
-    drawCanvas.height = 0;
-  }
-  const typedCanvas = typedPreviewCanvasRef.value;
-  if (typedCanvas) {
-    typedCanvas.width = 0;
-    typedCanvas.height = 0;
-  }
-});
-
 defineExpose({
   clearInkPad,
 });
@@ -358,63 +209,16 @@ defineExpose({
       />
     </div>
 
-    <!-- Draw ink pad -->
-    <div v-if="mode === 'draw'" class="space-y-2">
-      <canvas
-        ref="drawCanvasRef"
-        role="img"
-        aria-label="Signature drawing pad"
-        class="block h-28 w-full touch-none rounded-md border border-border bg-paper cursor-crosshair"
-        @pointerdown="onPadPointerDown"
-        @pointermove="onPadPointerMove"
-        @pointerup="finishPadStroke"
-        @pointercancel="finishPadStroke"
-      />
-      <div class="flex items-center gap-2">
-        <SuiteButton
-          variant="primary"
-          compact
-          class="flex-1"
-          :disabled="disabled || strokes.length === 0"
-          @click="addDrawnSignature"
-        >
-          Place signature
-        </SuiteButton>
-        <SuiteButton
-          variant="outline"
-          compact
-          :disabled="disabled || strokes.length === 0"
-          @click="clearInkPad"
-        >
-          Clear
-        </SuiteButton>
-      </div>
-    </div>
-
-    <!-- Type cursive signature -->
-    <div v-else-if="mode === 'type'" class="space-y-2">
-      <SuiteInput
-        v-model="typedName"
-        label="Full name or initials"
-        placeholder="Alex Rivera"
-        :disabled
-      />
-      <canvas
-        ref="typedPreviewCanvasRef"
-        role="img"
-        aria-label="Typed signature preview"
-        class="block h-16 w-full rounded-md border border-border bg-paper"
-      />
-      <SuiteButton
-        variant="primary"
-        compact
-        class="w-full"
-        :disabled="disabled || typedName.trim().length === 0"
-        @click="addTypedSignature"
-      >
-        Place typed signature
-      </SuiteButton>
-    </div>
+    <!-- Draw ink pad or type cursive signature -->
+    <SignaturePad
+      v-if="mode === 'draw' || mode === 'type'"
+      ref="signaturePadRef"
+      :mode
+      :ink-color
+      :disabled
+      @submit-strokes="addDrawnSignature"
+      @submit-typed="addTypedSignature"
+    />
 
     <!-- Upload transparent signature PNG -->
     <div v-else-if="mode === 'upload'" class="space-y-2">

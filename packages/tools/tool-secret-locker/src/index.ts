@@ -1,1 +1,1 @@
-export { default } from './LockToolPage.vue';
+export { default } from './LockWorkbench.vue';

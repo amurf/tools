@@ -1,1 +1,1 @@
-export { default } from './PdfCompressToolPage.vue';
+export { default } from './PdfCompressWorkbench.vue';

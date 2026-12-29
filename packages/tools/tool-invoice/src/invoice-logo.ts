@@ -1,4 +1,4 @@
-import { loadHtmlImage } from '@suite/core';
+import { canvasToBlob, loadHtmlImage } from '@suite/core';
 
 export const LOGO_MAX_WIDTH_PX = 640;
 export const LOGO_MAX_HEIGHT_PX = 240;
@@ -115,13 +115,10 @@ export async function processLogoImage(
 
     ctx.drawImage(image, 0, 0, width, height);
 
-    const cleanBlob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (blob) =>
-          blob ? resolve(blob) : reject(new Error('Could not re-encode logo as clean PNG.')),
-        'image/png',
-      );
-    });
+    const cleanBlob = await canvasToBlob(canvas, 'image/png');
+    if (!cleanBlob) {
+      throw new Error('Could not re-encode logo as clean PNG.');
+    }
 
     const cleanBytes = new Uint8Array(await cleanBlob.arrayBuffer());
     return {

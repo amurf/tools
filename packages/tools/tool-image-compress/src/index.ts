@@ -1,1 +1,1 @@
-export { default } from './CompressToolPage.vue';
+export { default } from './CompressWorkbench.vue';

@@ -107,7 +107,34 @@ function collectToolGraphAssets(entryChunks, assetsDir, assetSizes, shellEntryCh
   return reached;
 }
 
-function findEntryChunksForTool(distDir, tool, assetSizes) {
+export function deriveToolPackageByRoute(routesSource) {
+  const routeToPackage = new Map();
+  if (typeof routesSource !== 'string' || !routesSource) return routeToPackage;
+  const routeEntryRegex =
+    /path\s*:\s*['"]([^'"]+)['"][\s\S]*?import\(\s*['"]@suite\/(tool-[^'"]+)['"]\s*\)/g;
+  let match;
+  while ((match = routeEntryRegex.exec(routesSource)) !== null) {
+    const routePath = match[1];
+    const pkgName = match[2];
+    if (routePath && pkgName) {
+      routeToPackage.set(routePath, pkgName);
+    }
+  }
+  return routeToPackage;
+}
+
+function findEntryChunksForTool(distDir, tool, assetSizes, routeToPackage) {
+  const pkgName = routeToPackage?.get(tool.route);
+  if (pkgName) {
+    const pkgPrefix = `${pkgName}-`;
+    const fromRoutes = [...assetSizes.keys()].filter(
+      (fileName) => fileName.startsWith(pkgPrefix) && JS_LIKE_ASSET_RE.test(fileName),
+    );
+    if (fromRoutes.length > 0) {
+      return fromRoutes;
+    }
+  }
+
   const htmlPath = path.join(distDir, routeToHtmlFile(tool.route));
   const fromHtml = extractHtmlAssets(htmlPath)
     .map((url) => path.basename(url))
@@ -133,7 +160,7 @@ function collectSharedToolHelperAssets(assetsDir, assetSizes, shellEntryChunks) 
   return collectToolGraphAssets(helperEntries, assetsDir, assetSizes, shellEntryChunks);
 }
 
-function analyzeTools(distDir, tools, heavyAssetsManifest) {
+function analyzeTools(distDir, tools, heavyAssetsManifest, routesSource = '') {
   const assetsDir = path.join(distDir, 'assets');
   const assetSizes = listDistCacheableAssets(distDir);
   const shellEntryChunks = collectShellEntryChunks(distDir);
@@ -142,6 +169,7 @@ function analyzeTools(distDir, tools, heavyAssetsManifest) {
     assetSizes,
     shellEntryChunks,
   );
+  const routeToPackage = deriveToolPackageByRoute(routesSource);
   const manifestAssetsByTool = new Map();
 
   for (const entry of heavyAssetsManifest?.assets ?? []) {
@@ -151,7 +179,7 @@ function analyzeTools(distDir, tools, heavyAssetsManifest) {
   }
 
   const toolReports = tools.map((tool) => {
-    const entryChunks = findEntryChunksForTool(distDir, tool, assetSizes);
+    const entryChunks = findEntryChunksForTool(distDir, tool, assetSizes, routeToPackage);
     const reached = collectToolGraphAssets(entryChunks, assetsDir, assetSizes, shellEntryChunks);
 
     for (const helperFile of sharedToolHelperAssets) {
@@ -209,8 +237,18 @@ function toToolOfflineEntry(report, assetSizes) {
   };
 }
 
-export function buildTwoTierOfflineManifest({ distDir, tools, heavyAssetsManifest }) {
-  const { assetSizes, toolReports } = analyzeTools(distDir, tools, heavyAssetsManifest);
+export function buildTwoTierOfflineManifest({
+  distDir,
+  tools,
+  heavyAssetsManifest,
+  routesSource = '',
+}) {
+  const { assetSizes, toolReports } = analyzeTools(
+    distDir,
+    tools,
+    heavyAssetsManifest,
+    routesSource,
+  );
 
   const standardReports = toolReports.filter((report) => !report.isHeavy);
   const heavyReports = toolReports.filter((report) => report.isHeavy);
@@ -318,6 +356,7 @@ export function verifyTwoTierOfflineManifest({
   tools,
   heavyAssetsManifest,
   swPrecacheUrls = [],
+  routesSource = '',
 }) {
   const errors = [];
   if (typeof manifest !== 'object' || manifest === null) {
@@ -400,7 +439,7 @@ export function verifyTwoTierOfflineManifest({
   }
 
   // Independently verify every Tool's Standard vs Heavy classification
-  const { toolReports } = analyzeTools(distDir, tools, heavyAssetsManifest);
+  const { toolReports } = analyzeTools(distDir, tools, heavyAssetsManifest, routesSource);
   const standardRoutes = new Set(
     Array.isArray(manifest.standard.routes) ? manifest.standard.routes : [],
   );

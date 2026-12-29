@@ -1,17 +1,20 @@
 import { computed, ref, shallowRef, useId, watch, type Ref } from 'vue';
 import {
+  BYTES_PER_MB,
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
   getToolById,
   rotateClockwise90,
   triggerBrowserDownload,
+  type GuardrailPolicy,
   type GuardrailWarning,
   type QuarterTurnDegrees,
 } from '@suite/core';
 import {
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   type SegmentedOption,
   type ShortcutDisplayItem,
@@ -82,6 +85,27 @@ const FILTER_LABELS: Readonly<Record<ScanFilterMode, string>> = {
   original: 'Original',
 };
 
+export const SCAN_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [
+    {
+      code: 'SCAN_PAGES',
+      metric: 'pageCount',
+      mobileLimit: 12,
+      desktopLimit: 30,
+      formatMessage: (limit) =>
+        `Over ${limit} scanned pages will process sequentially and may pressure device memory.`,
+    },
+    {
+      code: 'SCAN_TOTAL_SIZE',
+      metric: 'totalBytes',
+      mobileLimit: 30 * BYTES_PER_MB,
+      desktopLimit: 100 * BYTES_PER_MB,
+      formatMessage: (_limit, isMobile) =>
+        `Large photo batch (> ${isMobile ? '30 MB' : '100 MB'}) may be slow or pressure memory on this device.`,
+    },
+  ],
+};
+
 export function useScanWorkbench(refs?: {
   readonly quadCanvasRef?: Ref<ScanQuadCanvasHandle | null>;
 }) {
@@ -119,8 +143,7 @@ export function useScanWorkbench(refs?: {
   const errorMessage = ref('');
   const errorCode = ref<ScanEngineErrorCode | ''>('');
   const showDiagnostics = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
+  const toast = useToast();
 
   let nextPageSeq = 1;
   let cancelExportFlag = false;
@@ -174,8 +197,7 @@ export function useScanWorkbench(refs?: {
 
   function refreshGuardrails(): void {
     const device = detectDeviceProfile();
-    const evaluation = evaluateGuardrails({
-      toolId: 'scan',
+    const evaluation = evaluateGuardrails(SCAN_GUARDRAIL_POLICY, {
       device,
       pageCount: pages.value.length,
       totalBytes: totalInputBytes.value,
@@ -184,14 +206,6 @@ export function useScanWorkbench(refs?: {
     if (!evaluation.hasSoftWarning) {
       guardrailAccepted.value = false;
     }
-  }
-
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
-  ): void {
-    toastTone.value = tone;
-    toastMessage.value = message;
   }
 
   function clearExportArtifact(): void {
@@ -431,7 +445,7 @@ export function useScanWorkbench(refs?: {
     page.quad = suggestDocumentQuad(page.srcRgba, page.srcWidth, page.srcHeight);
     session.markDirty();
     clearExportArtifact();
-    showToast('Suggested document corners');
+    toast.show('Suggested document corners');
     if (viewMode.value === 'preview') {
       schedulePreviewRender();
     }
@@ -639,13 +653,13 @@ export function useScanWorkbench(refs?: {
       session.markClean();
 
       triggerBrowserDownload(url, result.filename);
-      showToast(
+      toast.show(
         `Exported ${result.filename} (${formatByteSize(result.bytes.byteLength)})`,
         'success',
       );
     } catch (error: unknown) {
       if (error instanceof ScanEngineError && error.code === 'CANCELLED') {
-        showToast('Export cancelled', 'warning');
+        toast.show('Export cancelled', 'warning');
         return;
       }
       const code = error instanceof ScanEngineError ? error.code : 'EXPORT_FAILED';
@@ -670,7 +684,7 @@ export function useScanWorkbench(refs?: {
     guardrailAccepted.value = false;
     clearError();
     session.reset();
-    showToast('Session cleared');
+    toast.show('Session cleared');
   }
 
   watch([filterMode, pagePreset, contrast], () => {
@@ -807,8 +821,7 @@ export function useScanWorkbench(refs?: {
     errorMessage,
     errorCode,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     activeIndex,
     activePage,
     totalInputBytes,

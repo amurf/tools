@@ -12,7 +12,6 @@
     "./styles/workbench.css": "./src/styles/workbench.css"
   },
   "dependencies": {
-    "@floating-ui/dom": "^1.7.0",
     "@fontsource-variable/geist": "^5.3.1",
     "@suite/core": "workspace:*"
   },

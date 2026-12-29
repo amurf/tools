@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef } from 'vue';
 import {
+  STANDARD_PDF_GUARDRAIL_POLICY,
   detectDeviceProfile,
   evaluateGuardrails,
   getToolById,
@@ -14,6 +15,7 @@ import type { PdfPageGeometry, RenderedSignatureAsset, SignatureInkColor } from 
 import {
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   useWindowFileIntake,
   type SegmentedOption,
@@ -122,8 +124,7 @@ export function useFillWorkbench() {
   const errorMessage = ref('');
   const errorCode = ref('FILL_ERROR');
   const showDiagnostics = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
+  const toast = useToast('success');
   const unsupportedChars = ref<readonly string[]>([]);
 
   const exportedUrl = ref('');
@@ -387,8 +388,7 @@ export function useFillWorkbench() {
       fieldValues.value = initialValues;
       inspectorTab.value = inspection.fields.length > 0 ? 'fields' : 'annotate';
 
-      const evaluation = evaluateGuardrails({
-        toolId: 'fill',
+      const evaluation = evaluateGuardrails(STANDARD_PDF_GUARDRAIL_POLICY, {
         device: detectDeviceProfile(),
         totalBytes: file.size,
         pageCount: inspection.pageCount,
@@ -597,8 +597,7 @@ export function useFillWorkbench() {
     toolMode.value = 'select';
     clearExportArtifact();
     session.markDirty();
-    toastTone.value = 'success';
-    toastMessage.value = 'Signature placed on page.';
+    toast.show('Signature placed on page.', 'success');
   }
 
   function handlePreviewRect(payload: {
@@ -733,10 +732,10 @@ export function useFillWorkbench() {
       exportedFile.value = new File([blob], outName, { type: 'application/pdf' });
       triggerBrowserDownload(url, outName);
       session.markClean();
-      toastTone.value = 'success';
-      toastMessage.value = flattenForm.value
-        ? `Exported flattened ${outName}.`
-        : `Exported editable ${outName}.`;
+      toast.show(
+        flattenForm.value ? `Exported flattened ${outName}.` : `Exported editable ${outName}.`,
+        'success',
+      );
     } catch (error: unknown) {
       if (!isExportAborted(signal)) {
         errorCode.value = 'PDF_EXPORT_FAILED';
@@ -757,8 +756,7 @@ export function useFillWorkbench() {
     activeAbort?.abort();
     processing.value = false;
     processingProgress.value = null;
-    toastTone.value = 'default';
-    toastMessage.value = 'Cancelled.';
+    toast.show('Cancelled.', 'default');
   }
 
   useKeyboardShortcuts(() => [
@@ -976,8 +974,7 @@ export function useFillWorkbench() {
     errorMessage,
     errorCode,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     unsupportedChars,
     exportedFile,
     hasDocument,

@@ -58,8 +58,7 @@ const {
   errorMessage,
   errorCode,
   showDiagnostics,
-  toastMessage,
-  toastTone,
+  toast,
   outputDimensions,
   effectiveMute,
   bitratePlan,
@@ -74,7 +73,6 @@ const {
   dismissError,
   wipeSession,
   handlePreviewModeChange,
-  showToast,
 } = useVideoWorkbench({
   detectCapabilities,
   createEngine,
@@ -225,7 +223,7 @@ const {
             :share-file="exportedFile"
             clear-label="Reset"
             :disabled="processing"
-            @downloaded="showToast('MP4 download started')"
+            @downloaded="toast.show('MP4 download started')"
             @clear="wipeSession"
           >
             <SuiteButton
@@ -268,6 +266,6 @@ const {
       </div>
     </div>
 
-    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
+    <SuiteToast :message="toast.message.value" :tone="toast.tone.value" @dismiss="toast.dismiss" />
   </section>
 </template>

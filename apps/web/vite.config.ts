@@ -1,5 +1,5 @@
 /// <reference types="vite-ssg" />
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
@@ -10,6 +10,7 @@ import { readHeavyAssetsManifest } from '../../scripts/fetch-heavy-assets.mjs';
 import { buildTwoTierOfflineManifest } from '../../scripts/offline-manifest.mjs';
 
 const unheadNoopPath = path.resolve(import.meta.dirname, 'src/unhead-noop.ts');
+const routesFilePath = path.resolve(import.meta.dirname, 'src/routes.ts');
 const distDir = path.resolve(import.meta.dirname, 'dist');
 const TOOL_ROUTES = SUITE_TOOLS.map((tool) => tool.route);
 // Non-zero match index in full URL ensures Workbox RegExpRoute restricts matching to sameOrigin.
@@ -25,10 +26,12 @@ function writeOfflineAssetsManifest(): void {
   const assetsDir = path.join(distDir, 'assets');
   if (!existsSync(assetsDir)) return;
   const heavyAssetsManifest = readHeavyAssetsManifest();
+  const routesSource = existsSync(routesFilePath) ? readFileSync(routesFilePath, 'utf8') : '';
   const manifest = buildTwoTierOfflineManifest({
     distDir,
     tools: SUITE_TOOLS,
     heavyAssetsManifest,
+    routesSource,
   });
   writeFileSync(path.join(distDir, 'offline-assets.json'), JSON.stringify(manifest));
 }
@@ -48,6 +51,9 @@ function suiteOfflineManifestPlugin(): Plugin {
   };
 }
 
+const WORKBENCH_UI_MODULE_RE =
+  /\/packages\/ui\/src\/(?:components\/(?:ActionExportBar|FileDropzone|InspectorDisclosure|InspectorPanel|ProcessingGuardrailStrip|SegmentedControl|ShortcutsPopover|SignaturePad|StagePreviewFrame|SuiteButton|SuiteInput|SuiteSlider|SuiteSwitch|SuiteTextarea|SuiteToast|WorkbenchHeader)\.vue|composables\/(?:useKeyboardShortcuts|useToast|useToolSession|useWindowFileIntake)\.ts)|\/packages\/core\/src\/(?:guardrails|object-url-registry|overlay-geometry|page-range|worker-runner)\.ts/;
+
 export default defineConfig({
   define: {
     __VUE_OPTIONS_API__: false,
@@ -61,7 +67,6 @@ export default defineConfig({
     alias: {
       '@unhead/vue/client': unheadNoopPath,
       '@unhead/vue/server': unheadNoopPath,
-      'workbox-window': 'workbox-window/build/workbox-window.prod.mjs',
     },
   },
   plugins: [
@@ -98,12 +103,13 @@ export default defineConfig({
         globPatterns: [
           '{index,about}.html',
           'favicon.svg',
-          'assets/{app,IndexPage,AboutPage,DiagnosticsBanner,geist,virtual_pwa,workbox}*.{js,css,woff2}',
+          'assets/{app,IndexPage,AboutPage,DiagnosticsBanner,geist}*.{js,css,woff2}',
         ],
         globIgnores: [
           '**/tool-*.js',
           '**/tool-*.css',
           '**/engine-*.js',
+          '**/ui-workbench-*.js',
           '**/*.wasm',
           '**/*.onnx',
           '**/*.traineddata',
@@ -141,6 +147,21 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         comments: { legal: false },
+        codeSplitting: {
+          groups: [
+            {
+              name: 'ui-workbench',
+              test: (id: string) => WORKBENCH_UI_MODULE_RE.test(normalizeId(id)),
+              includeDependenciesRecursively: false,
+              priority: 20,
+            },
+            {
+              name: 'app',
+              tags: ['$initial'],
+              priority: 30,
+            },
+          ],
+        },
         chunkFileNames(chunkInfo) {
           const facade = chunkInfo.facadeModuleId ? normalizeId(chunkInfo.facadeModuleId) : '';
           const toolMatch = facade.match(/\/packages\/tools\/(tool-[^/]+)\//);

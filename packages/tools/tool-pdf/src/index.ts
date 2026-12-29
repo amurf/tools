@@ -1,1 +1,1 @@
-export { default } from './PdfToolPage.vue';
+export { default } from './PdfWorkbench.vue';

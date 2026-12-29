@@ -1,1 +1,1 @@
-export { default } from './EditToolPage.vue';
+export { default } from './EditWorkbench.vue';

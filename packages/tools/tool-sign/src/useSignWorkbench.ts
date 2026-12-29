@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
+  STANDARD_PDF_GUARDRAIL_POLICY,
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
@@ -20,6 +21,7 @@ import type {
 import {
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   useWindowFileIntake,
   type SegmentedOption,
@@ -99,8 +101,7 @@ export function useSignWorkbench() {
   const errorMessage = ref('');
   const errorCode = ref('SIGN_ERROR');
   const showDiagnostics = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
+  const toast = useToast('success');
 
   const exportedUrl = ref('');
   const exportedFile = shallowRef<File | null>(null);
@@ -271,8 +272,7 @@ export function useSignWorkbench() {
       currentPageIndex.value = 0;
       existingSignatureCount.value = inspection.signatures.signatureCount;
 
-      const evaluation = evaluateGuardrails({
-        toolId: 'sign',
+      const evaluation = evaluateGuardrails(STANDARD_PDF_GUARDRAIL_POLICY, {
         device: detectDeviceProfile(),
         totalBytes: file.size,
         pageCount: inspection.pageCount,
@@ -359,8 +359,7 @@ export function useSignWorkbench() {
     sessionAssets.value = [...sessionAssets.value, entry];
     placeSessionAssetOnCurrentPage(entry);
     mobileInspectorOpen.value = false;
-    toastTone.value = 'success';
-    toastMessage.value = `${payload.label} placed on page ${currentPageIndex.value + 1}.`;
+    toast.show(`${payload.label} placed on page ${currentPageIndex.value + 1}.`, 'success');
   }
 
   function onCreateTextAsset(payload: {
@@ -381,8 +380,7 @@ export function useSignWorkbench() {
     sessionAssets.value = [...sessionAssets.value, entry];
     placeSessionAssetOnCurrentPage(entry);
     mobileInspectorOpen.value = false;
-    toastTone.value = 'success';
-    toastMessage.value = `Placed "${payload.text}" on page ${currentPageIndex.value + 1}.`;
+    toast.show(`Placed "${payload.text}" on page ${currentPageIndex.value + 1}.`, 'success');
   }
 
   function onPlaceExistingAsset(assetId: string): void {
@@ -504,8 +502,7 @@ export function useSignWorkbench() {
 
       triggerBrowserDownload(url, outName);
       session.markClean();
-      toastTone.value = 'success';
-      toastMessage.value = `Downloaded ${outName} (${formatByteSize(outBytes.byteLength)})`;
+      toast.show(`Downloaded ${outName} (${formatByteSize(outBytes.byteLength)})`, 'success');
     } catch (error: unknown) {
       if (!isExportAborted(signal)) {
         errorCode.value = 'PDF_EXPORT_FAILED';
@@ -525,8 +522,7 @@ export function useSignWorkbench() {
     activeAbort?.abort();
     processing.value = false;
     processingProgress.value = null;
-    toastTone.value = 'default';
-    toastMessage.value = 'Export cancelled.';
+    toast.show('Export cancelled.', 'default');
   }
 
   function wipeAllState(): void {
@@ -708,8 +704,7 @@ export function useSignWorkbench() {
     errorMessage,
     errorCode,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     exportedFile,
     hasDocument,
     currentPageStamps,

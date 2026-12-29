@@ -1,11 +1,14 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
+  createImageMegapixelGuardrailRule,
+  createImageSizeGuardrailRule,
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
   getToolById,
   triggerBrowserDownload,
   type DeviceProfile,
+  type GuardrailPolicy,
   type GuardrailWarning,
   type HeavyAssetDescriptor,
 } from '@suite/core';
@@ -13,6 +16,7 @@ import {
   isPrimaryModifier,
   useHeavyAssets,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   useWindowFileIntake,
   type ShortcutDisplayItem,
@@ -64,6 +68,18 @@ export const BG_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: 'Esc', label: 'Cancel / close sheet' },
   { keys: '?', label: 'Toggle shortcuts' },
 ];
+
+export const BG_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [
+    createImageMegapixelGuardrailRule(
+      'BG_MEGAPIXELS',
+      'image',
+      'may require scaling on this device.',
+    ),
+    createImageSizeGuardrailRule('BG_SIZE'),
+  ],
+  canvasFatal: 'mobile-clamp-edge-or-pixels',
+};
 
 export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
   const heavyAssets = options.heavyAssets ?? getBgHeavyAssetDescriptors();
@@ -119,8 +135,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
   const showDiagnostics = ref(false);
   const mobileInspectorOpen = ref(false);
   const showShortcuts = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
+  const toast = useToast();
 
   let previewSeq = 0;
   let pickSeq = 0;
@@ -151,14 +166,6 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     if (exporting.value) return 'Exporting…';
     return `Download ${format.value.toUpperCase()}`;
   });
-
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
-  ): void {
-    toastTone.value = tone;
-    toastMessage.value = message;
-  }
 
   function cancelAssetDownload(): void {
     heavyAssetCtrl.cancel();
@@ -274,7 +281,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     } catch (error: unknown) {
       if (error instanceof BgInferenceError) {
         if (error.code === 'CANCELLED') {
-          showToast('Background removal cancelled.');
+          toast.show('Background removal cancelled.');
           return;
         }
         if (error.code === 'OFFLINE_UNCACHED') {
@@ -336,8 +343,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     if (prevOriginalUrl) session.urls.revoke(prevOriginalUrl);
     if (prevProcessedUrl) session.urls.revoke(prevProcessedUrl);
 
-    const check = evaluateGuardrails({
-      toolId: 'bg',
+    const check = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
       device,
       totalBytes: file.size,
       imageWidth: decoded.naturalWidth,
@@ -395,7 +401,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
 
       shareFile.value = new File([exported.blob], fileName, { type: exported.mime });
       session.markClean();
-      showToast(
+      toast.show(
         `Downloaded ${fileName} (${formatByteSize(exported.bytes.byteLength)}).`,
         'success',
       );
@@ -416,7 +422,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
       typeof navigator.clipboard.write !== 'function' ||
       typeof ClipboardItem === 'undefined'
     ) {
-      showToast('Image clipboard copy is not supported in this browser.', 'warning');
+      toast.show('Image clipboard copy is not supported in this browser.', 'warning');
       return;
     }
 
@@ -436,9 +442,9 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
       session.markClean();
-      showToast('Cutout copied to clipboard.', 'success');
+      toast.show('Cutout copied to clipboard.', 'success');
     } catch {
-      showToast('Could not copy image to clipboard.', 'danger');
+      toast.show('Could not copy image to clipboard.', 'danger');
     }
   }
 
@@ -609,8 +615,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     showDiagnostics,
     mobileInspectorOpen,
     showShortcuts,
-    toastMessage,
-    toastTone,
+    toast,
     hasImage,
     hasMask,
     busy,

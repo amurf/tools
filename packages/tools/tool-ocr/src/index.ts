@@ -1,1 +1,1 @@
-export { default } from './OcrToolPage.vue';
+export { default } from './OcrWorkbench.vue';
