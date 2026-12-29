@@ -108,7 +108,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, webkit]
+        # WebKit stays in playwright.config.ts for local macOS runs; Linux WebKit
+        # adds significant CI runtime without covering real macOS/iOS Safari quirks.
+        browser: [chromium]
     steps:
       - uses: actions/checkout@v7
 
