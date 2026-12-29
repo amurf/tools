@@ -104,11 +104,20 @@
     text-decoration: inherit;
   }
 
-  button {
+  button,
+  input {
     font: inherit;
     color: inherit;
     background-color: transparent;
     margin: 0;
+  }
+
+  input::placeholder {
+    color: var(--suite-ink-muted);
+  }
+
+  input[type='search']::-webkit-search-cancel-button {
+    -webkit-appearance: none;
   }
 
   svg {

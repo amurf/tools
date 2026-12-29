@@ -80,8 +80,14 @@ function listDistCacheableAssets(distDir) {
  */
 function extractVitePreloadDepsFromShell(assetsDir, shellEntryChunks, assetSizes) {
   const depsByChunk = new Map();
+  const scanChunks = new Set(shellEntryChunks);
+  for (const fileName of assetSizes.keys()) {
+    if (/^toolRoute-.*\.m?js$/i.test(fileName)) {
+      scanChunks.add(fileName);
+    }
+  }
 
-  for (const shellChunk of shellEntryChunks) {
+  for (const shellChunk of scanChunks) {
     const fullPath = path.join(assetsDir, shellChunk);
     if (!existsSync(fullPath)) continue;
     const source = readFileSync(fullPath, 'utf8');

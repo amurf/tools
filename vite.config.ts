@@ -304,7 +304,7 @@ export default defineConfig({
                 {
                   group: ['@suite/tool-*', '@suite/tool-*/*'],
                   message:
-                    'Only apps/web/src/routes.ts may lazily import Tool packages via () => import(...).',
+                    'Only apps/web/src/toolLoaders.ts (or routes.ts) may lazily import Tool packages via () => import(...).',
                 },
                 {
                   group: ['@suite/engine-*', '@suite/engine-*/*'],
@@ -321,7 +321,7 @@ export default defineConfig({
         },
       },
       {
-        files: ['apps/web/src/routes.ts'],
+        files: ['apps/web/src/routes.ts', 'apps/web/src/toolLoaders.ts'],
         rules: {
           'no-restricted-imports': [
             'error',

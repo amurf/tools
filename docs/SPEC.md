@@ -97,7 +97,7 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 
 ### 3.1 Zero-Enterprise-Chrome Navigation
 - **No Tool switcher, sidebar, or cross-Tool command palette**: Each **Tool** presents as an independent, focused single-purpose web app.
-- **Root Index (`/`)**: Minimalist typographic index—**Suite** name, one crisp positioning sentence, clean plain list/grid of **Tools** (a flat 2×2 grid for the 4 v1 **Tools**, scaling post-v1 into calm hairline-headed static **Tool Categories**: *PDF*, *Documents & Text*, *Images & Photos*, *Video*, and *Privacy & Security* with zero search bar or navigation chrome, keeping index-only copy/icons out of `app.js`), and quiet footer. Zero marketing hero blocks or promo cards.
+- **Root Index (`/`)**: Minimalist Command Index (`max-w-3xl`)—**Suite** name, one crisp positioning sentence, sticky instant search input (`/` or `⌘/Ctrl + K`, `↑`/`↓`, `↵`, `Esc`) with zero inline category pill chrome, compact single-line hairline rows grouped under static **Tool Categories** (*PDF*, *Documents & Text*, *Images & Photos*, *Video*, and *Privacy & Security*, scaling cleanly to 100+ **Tools** while keeping index-only copy out of `app.js`), and quiet footer. Zero marketing hero blocks or promo cards.
 - **Inside a Tool (`suite.tld/<tool>`)**:
   - **Top row**: Zero navigation chrome or back-arrow header links so each **Tool** feels genuinely independent; surface only, strictly when applicable, a conditional `Offline · Ready` or `Update available · Reload` pill in the top-right corner (invisible while online and up-to-date).
   - **Bottom cue**: Quiet static `Local · Open Source · About` cue tucked unobtrusively below the workspace without competing with sticky mobile action bars.
