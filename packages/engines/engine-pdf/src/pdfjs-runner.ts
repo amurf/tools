@@ -1,5 +1,5 @@
 import type * as PdfJsNs from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { releaseCanvas, type QuarterTurnDegrees } from '@suite/core';
+import { canvasToBlob, releaseCanvas, type QuarterTurnDegrees } from '@suite/core';
 
 export const PDF_MAX_THUMBNAIL_PIXELS = 500_000; // <= 0.5 MP per SPEC §2.1 & §5.1
 export const PDF_MOBILE_MAX_RASTER_PIXELS = 16_000_000; // <= 16 MP mobile Safari safety ceiling
@@ -350,8 +350,10 @@ export async function renderPdfPageToBlob(
 
       if (options.signal?.aborted) return null;
 
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), mime, mime === 'image/jpeg' ? options.quality : undefined),
+      const blob = await canvasToBlob(
+        canvas,
+        mime,
+        mime === 'image/jpeg' ? options.quality : undefined,
       );
       if (!blob) return null;
 
@@ -400,9 +402,7 @@ export async function renderPdfThumbnailsSequential(
           prepareCanvasBackdrop(ctx, canvas.width, canvas.height, '#ffffff');
           await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' })
             .promise;
-          const blob = await new Promise<Blob | null>((resolve) =>
-            canvas.toBlob((b) => resolve(b), 'image/jpeg', options.quality ?? 0.78),
-          );
+          const blob = await canvasToBlob(canvas, 'image/jpeg', options.quality ?? 0.78);
           if (blob && !options.shouldCancel?.() && !options.signal?.aborted) {
             onThumbnail(pageIndex, blob);
           }

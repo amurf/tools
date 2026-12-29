@@ -1,4 +1,5 @@
 export {
+  canvasToBlob,
   copyTextToClipboard,
   formatByteSize,
   loadHtmlImage,
@@ -28,6 +29,17 @@ export {
 } from './overlay-geometry.ts';
 
 export { parsePageRange, type PageRangeResult, type ParsePageRangeOptions } from './page-range.ts';
+
+export {
+  SIGNATURE_INK_STYLES,
+  TYPED_SIGNATURE_FONT_STACK,
+  paintQuadraticBezierStrokes,
+  type InkPoint,
+  type InkStroke,
+  type PaintQuadraticBezierOptions,
+  type SignatureInkColor,
+  type SignatureInkStyle,
+} from './signature.ts';
 
 export {
   SUITE_NAME,
@@ -72,13 +84,22 @@ export {
   IOS_MAX_CANVAS_PIXELS,
   LOCK_FRAGMENT_MAX_BYTES,
   MOBILE_EDIT_MAX_EDGE_PX,
+  PDF_SIZE_GUARDRAIL_RULE,
+  STANDARD_PDF_GUARDRAIL_POLICY,
+  createImageMegapixelGuardrailRule,
+  createImageSizeGuardrailRule,
+  createPdfPagesGuardrailRule,
   detectDeviceProfile,
   evaluateGuardrails,
+  type CanvasFatalMode,
   type DeviceProfile,
   type GuardrailFatalFlags,
   type GuardrailInput,
+  type GuardrailMetric,
+  type GuardrailPolicy,
   type GuardrailResult,
   type GuardrailWarning,
+  type SoftGuardrailRule,
 } from './guardrails.ts';
 
 export {

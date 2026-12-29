@@ -42,8 +42,7 @@ const {
   errorMessage,
   errorCode,
   showDiagnostics,
-  toastMessage,
-  toastTone,
+  toast,
   selectedPageNumbers,
   activePage,
   activeDimensions,
@@ -344,6 +343,11 @@ const {
       />
     </div>
 
-    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
+    <SuiteToast
+      :message="toast.message.value"
+      :tone="toast.tone.value"
+      :trigger="toast.trigger.value"
+      @dismiss="toast.dismiss"
+    />
   </section>
 </template>

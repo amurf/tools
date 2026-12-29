@@ -8,7 +8,9 @@ import {
   BINARY_MODEL_ASSET_RE,
   MAX_SINGLE_ASSET_RAW_BYTES,
   checkSingleAssetCeiling,
+  deriveToolPackageByRoute,
   listFilesRecursive,
+  matchesToolChunkForPackage,
   routeToHtmlFile,
   verifyTwoTierOfflineManifest,
 } from './offline-manifest.mjs';
@@ -92,17 +94,7 @@ function collectTransitiveLazyJsImports(entryFilePath, assetsDir, entryChunkName
 }
 
 export function deriveExpectedToolPrefixByPage(routesSource, tools = SUITE_TOOLS) {
-  const routeToPackage = new Map();
-  const routeEntryRegex =
-    /path\s*:\s*['"]([^'"]+)['"][\s\S]*?import\(\s*['"]@suite\/(tool-[^'"]+)['"]\s*\)/g;
-  let match;
-  while ((match = routeEntryRegex.exec(routesSource)) !== null) {
-    const routePath = match[1];
-    const pkgName = match[2];
-    if (routePath && pkgName) {
-      routeToPackage.set(routePath, pkgName);
-    }
-  }
+  const routeToPackage = deriveToolPackageByRoute(routesSource, tools);
 
   const map = {};
   for (const tool of tools) {
@@ -213,11 +205,6 @@ function checkNoInlineScriptsOrStyles(errors) {
 }
 
 function checkShellBudgets(requiredPages, assetsDir, errors) {
-  const startupPwaChunks = [
-    ...findMatchingAssets(assetsDir, /^virtual_pwa-register-.*\.js$/),
-    ...findMatchingAssets(assetsDir, /^workbox-window.*\.js$/),
-  ];
-
   const routeChunkByPage = {
     'index.html': /^IndexPage-.*\.js$/,
     'about.html': /^AboutPage-.*\.js$/,
@@ -226,6 +213,9 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
   const shellOnlyPages = new Set(['index.html', 'about.html']);
   const routesSource = existsSync(routesFilePath) ? readFileSync(routesFilePath, 'utf8') : '';
   const expectedToolPrefixByPage = deriveExpectedToolPrefixByPage(routesSource, SUITE_TOOLS);
+  const allToolPkgNames = Object.values(expectedToolPrefixByPage).map((prefix) =>
+    prefix.replace(/-$/, ''),
+  );
   const shellEntryChunkNames = new Set();
   const checkedAppChunks = new Set();
 
@@ -237,7 +227,7 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
 
     const isShellOnlyPage = shellOnlyPages.has(page);
     const allowedToolPrefix = expectedToolPrefixByPage[page];
-    const jsFiles = new Set(startupPwaChunks);
+    const jsFiles = new Set();
     const cssFiles = new Set();
     const fontFiles = new Set();
 
@@ -262,8 +252,11 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
       if (/^tool-.*\.(?:js|css)$/i.test(baseName)) {
         if (isShellOnlyPage) {
           errors.push(`Shell page ${page} eagerly references Tool chunk: ${assetPath}`);
-        } else if (allowedToolPrefix && !baseName.startsWith(allowedToolPrefix)) {
-          errors.push(`Tool page ${page} references sibling Tool chunk: ${assetPath}`);
+        } else if (allowedToolPrefix) {
+          const allowedPkg = allowedToolPrefix.replace(/-$/, '');
+          if (!matchesToolChunkForPackage(baseName, allowedPkg, allToolPkgNames)) {
+            errors.push(`Tool page ${page} references sibling Tool chunk: ${assetPath}`);
+          }
         }
       }
       if (assetPath.endsWith('.js')) {
@@ -468,12 +461,14 @@ function checkHeavyAssetGates(swPrecacheUrls, errors) {
 
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   const heavyAssetsManifest = readHeavyAssetsManifest();
+  const routesSource = existsSync(routesFilePath) ? readFileSync(routesFilePath, 'utf8') : '';
   const manifestErrors = verifyTwoTierOfflineManifest({
     distDir,
     manifest,
     tools: SUITE_TOOLS,
     heavyAssetsManifest,
     swPrecacheUrls,
+    routesSource,
   });
   errors.push(...manifestErrors);
 
@@ -481,7 +476,7 @@ function checkHeavyAssetGates(swPrecacheUrls, errors) {
     const standardCount = manifest.standard.routes.length;
     const heavyCount = manifest.heavy.length;
     console.log(
-      `  Offline manifest (v2): standard=${standardCount} tool${standardCount === 1 ? '' : 's'} (${formatKB(manifest.standard.totalBytes)}), heavy=${heavyCount} tool${heavyCount === 1 ? '' : 's'}`,
+      `  Offline manifest (v${manifest.version}): standard=${standardCount} tool${standardCount === 1 ? '' : 's'} (${formatKB(manifest.standard.totalBytes)}), heavy=${heavyCount} tool${heavyCount === 1 ? '' : 's'}`,
     );
   }
 }

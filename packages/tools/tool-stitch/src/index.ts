@@ -1,1 +1,1 @@
-export { default } from './StitchToolPage.vue';
+export { default } from './StitchWorkbench.vue';

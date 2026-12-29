@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import type * as SuiteCore from '@suite/core';
+import * as SuiteCore from '@suite/core';
 import PassportWorkbench from './PassportWorkbench.vue';
+import { PASSPORT_GUARDRAIL_POLICY } from './usePassportWorkbench.ts';
 
 const { detectDeviceProfileMock } = vi.hoisted(() => ({
   detectDeviceProfileMock: vi.fn<() => SuiteCore.DeviceProfile>(),
@@ -272,5 +273,121 @@ describe('PassportWorkbench', () => {
     const reportedDpi = Number(dpiMatch?.[1] ?? 0);
     expect(reportedDpi).toBeGreaterThan(0);
     expect(reportedDpi).toBeLessThan(2500);
+  });
+});
+
+describe('PASSPORT_GUARDRAIL_POLICY', () => {
+  const mobileIos: SuiteCore.DeviceProfile = { isMobile: true, isIosSafari: true };
+  const desktop: SuiteCore.DeviceProfile = { isMobile: false, isIosSafari: false };
+
+  it('verifies mobile/desktop megapixel and size thresholds, messages, and mobile-clamp-edge-or-pixels fatal flags', () => {
+    const mobileAtLimit = SuiteCore.evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      totalBytes: 20 * SuiteCore.BYTES_PER_MB,
+      imageWidth: 4000,
+      imageHeight: 3000,
+    });
+    expect(mobileAtLimit.hasSoftWarning).toBe(false);
+    expect(mobileAtLimit.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileAtLimit.canProceedWithOverride).toBe(true);
+
+    const mobileOverSoft = SuiteCore.evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      totalBytes: 20 * SuiteCore.BYTES_PER_MB + 1,
+      imageWidth: 4000,
+      imageHeight: 3001,
+    });
+    expect(mobileOverSoft.softWarnings).toEqual([
+      {
+        code: 'PASSPORT_MEGAPIXELS',
+        message: 'High-resolution photo (> 12 MP) may require scaling on this device.',
+      },
+      {
+        code: 'PASSPORT_SIZE',
+        message: 'Large image file (> 20 MB) may pressure browser memory.',
+      },
+    ]);
+    expect(mobileOverSoft.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(mobileOverSoft.fatalFlags.clampMaxEdgePx).toBeNull();
+    expect(mobileOverSoft.canProceedWithOverride).toBe(true);
+
+    // Exact 4096x4096 boundary equals IOS_MAX_CANVAS_PIXELS and does not clamp
+    expect(4096 * 4096).toBe(SuiteCore.IOS_MAX_CANVAS_PIXELS);
+    const mobileAtClampEdge = SuiteCore.evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      imageWidth: SuiteCore.MOBILE_EDIT_MAX_EDGE_PX,
+      imageHeight: SuiteCore.MOBILE_EDIT_MAX_EDGE_PX,
+    });
+    expect(mobileAtClampEdge.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(mobileAtClampEdge.fatalFlags.clampMaxEdgePx).toBeNull();
+
+    // Exceeding max edge clamps on mobile even when total pixels are under 12 MP
+    const mobileEdgeClamp = SuiteCore.evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      imageWidth: SuiteCore.MOBILE_EDIT_MAX_EDGE_PX + 1,
+      imageHeight: 1000,
+    });
+    expect(mobileEdgeClamp.hasSoftWarning).toBe(false);
+    expect(mobileEdgeClamp.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: true,
+      clampMaxEdgePx: SuiteCore.MOBILE_EDIT_MAX_EDGE_PX,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileEdgeClamp.canProceedWithOverride).toBe(true);
+
+    // Exceeding iOS pixel budget also sets mobile clamp (never hard-blocking exceedsIosCanvasLimit)
+    const mobilePixelsClamp = SuiteCore.evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(5000 * 4000).toBeGreaterThan(SuiteCore.IOS_MAX_CANVAS_PIXELS);
+    expect(mobilePixelsClamp.fatalFlags.shouldClampCanvasEdge).toBe(true);
+    expect(mobilePixelsClamp.fatalFlags.clampMaxEdgePx).toBe(SuiteCore.MOBILE_EDIT_MAX_EDGE_PX);
+    expect(mobilePixelsClamp.fatalFlags.exceedsIosCanvasLimit).toBe(false);
+    expect(mobilePixelsClamp.canProceedWithOverride).toBe(true);
+
+    const desktopAtLimit = SuiteCore.evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 50 * SuiteCore.BYTES_PER_MB,
+      imageWidth: 8000,
+      imageHeight: 5000,
+    });
+    expect(desktopAtLimit.hasSoftWarning).toBe(false);
+    expect(desktopAtLimit.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(desktopAtLimit.fatalFlags.clampMaxEdgePx).toBeNull();
+
+    const desktopOver = SuiteCore.evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 50 * SuiteCore.BYTES_PER_MB + 1,
+      imageWidth: 8000,
+      imageHeight: 5001,
+    });
+    expect(desktopOver.softWarnings).toEqual([
+      {
+        code: 'PASSPORT_MEGAPIXELS',
+        message: 'High-resolution photo (> 40 MP) may require scaling on this device.',
+      },
+      {
+        code: 'PASSPORT_SIZE',
+        message: 'Large image file (> 50 MB) may pressure browser memory.',
+      },
+    ]);
+    expect(desktopOver.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(desktopOver.canProceedWithOverride).toBe(true);
   });
 });

@@ -1,3 +1,4 @@
+import { BYTES_PER_MB } from '@suite/core';
 import type * as CoreNs from '@suite/core';
 import type * as PdfEngineNs from '@suite/engine-pdf';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
@@ -40,15 +41,21 @@ afterEach(() => {
 
 async function makeFormPdfFile(options: {
   readonly name: string;
+  readonly pages?: number;
   readonly withFields?: boolean;
   readonly signed?: boolean;
   readonly xfaOnly?: boolean;
   readonly encrypted?: boolean;
+  readonly reportedBytes?: number;
 }): Promise<File> {
   const engine = await import('@suite/engine-pdf');
   const { PDFDocument, PDFName, PDFString } = await engine.loadPdfLib();
   const doc = await PDFDocument.create();
   const page = doc.addPage([600, 800]);
+  const totalPages = options.pages ?? 1;
+  for (let i = 1; i < totalPages; i += 1) {
+    doc.addPage([600, 800]);
+  }
 
   if (options.withFields) {
     const form = doc.getForm();
@@ -97,7 +104,23 @@ async function makeFormPdfFile(options: {
   const bytes = await doc.save();
   const ab = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(ab).set(bytes);
-  return new File([ab], options.name, { type: 'application/pdf' });
+  const file = new File([ab], options.name, { type: 'application/pdf' });
+  if (options.reportedBytes !== undefined) {
+    Object.defineProperty(file, 'size', { value: options.reportedBytes, configurable: true });
+  }
+  return file;
+}
+
+function setViewportWidth(width: number): () => void {
+  const prev = Object.getOwnPropertyDescriptor(window, 'innerWidth');
+  Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+  return () => {
+    if (prev) {
+      Object.defineProperty(window, 'innerWidth', prev);
+    } else {
+      Reflect.deleteProperty(window, 'innerWidth');
+    }
+  };
 }
 
 function mockCanvasRect(canvas: HTMLElement): void {
@@ -311,5 +334,119 @@ describe('FillWorkbench component integration', () => {
     // Undo must restore the pre-drag originalRect, NOT finalRect
     activeWb.undo();
     expect(activeWb.annotations.value[0]?.rect).toEqual(originalRect);
+  });
+
+  it('enforces STANDARD_PDF_GUARDRAIL_POLICY mobile (>25 MB / >40 pages) and desktop (>100 MB / >150 pages) thresholds', async () => {
+    const user = userEvent.setup();
+
+    // Mobile: at threshold (25 MB, 40 pages) => no warning
+    const restoreMobileOk = setViewportWidth(390);
+    try {
+      render(FillWorkbench);
+      const mobileOkFile = await makeFormPdfFile({
+        name: 'mobile-ok.pdf',
+        pages: 40,
+        reportedBytes: 25 * BYTES_PER_MB,
+      });
+      await user.upload(screen.getByLabelText('Choose PDF'), mobileOkFile);
+      await waitFor(() => {
+        expect(screen.getByText(/mobile-ok\.pdf/i)).toBeTruthy();
+      });
+      expect(screen.queryByText('Large local input')).toBeNull();
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: /export flattened pdf/i }).disabled,
+      ).toBe(false);
+    } finally {
+      cleanup();
+      restoreMobileOk();
+    }
+
+    // Mobile: over threshold (26 MB, 41 pages) => warns and blocks until override
+    const restoreMobileOver = setViewportWidth(390);
+    try {
+      render(FillWorkbench);
+      const mobileOverFile = await makeFormPdfFile({
+        name: 'mobile-large.pdf',
+        pages: 41,
+        reportedBytes: 26 * BYTES_PER_MB,
+      });
+      await user.upload(screen.getByLabelText('Choose PDF'), mobileOverFile);
+      await waitFor(() => {
+        expect(screen.getByText(/mobile-large\.pdf/i)).toBeTruthy();
+      });
+      expect(
+        screen.getByText('Large PDF input (> 25 MB) may be slow or exhaust memory on this device.'),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          'Document has over 40 pages; processing runs sequentially to protect memory.',
+        ),
+      ).toBeTruthy();
+      const exportBtn = screen.getByRole<HTMLButtonElement>('button', {
+        name: /export flattened pdf/i,
+      });
+      expect(exportBtn.disabled).toBe(true);
+      await user.click(screen.getByRole('button', { name: 'Continue anyway' }));
+      expect(exportBtn.disabled).toBe(false);
+    } finally {
+      cleanup();
+      restoreMobileOver();
+    }
+
+    // Desktop: at threshold (100 MB, 150 pages) => no warning
+    const restoreDesktopOk = setViewportWidth(1280);
+    try {
+      render(FillWorkbench);
+      const desktopOkFile = await makeFormPdfFile({
+        name: 'desktop-ok.pdf',
+        pages: 150,
+        reportedBytes: 100 * BYTES_PER_MB,
+      });
+      await user.upload(screen.getByLabelText('Choose PDF'), desktopOkFile);
+      await waitFor(() => {
+        expect(screen.getByText(/desktop-ok\.pdf/i)).toBeTruthy();
+      });
+      expect(screen.queryByText('Large local input')).toBeNull();
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: /export flattened pdf/i }).disabled,
+      ).toBe(false);
+    } finally {
+      cleanup();
+      restoreDesktopOk();
+    }
+
+    // Desktop: over threshold (101 MB, 151 pages) => warns and blocks until override
+    const restoreDesktopOver = setViewportWidth(1280);
+    try {
+      render(FillWorkbench);
+      const desktopOverFile = await makeFormPdfFile({
+        name: 'desktop-large.pdf',
+        pages: 151,
+        reportedBytes: 101 * BYTES_PER_MB,
+      });
+      await user.upload(screen.getByLabelText('Choose PDF'), desktopOverFile);
+      await waitFor(() => {
+        expect(screen.getByText(/desktop-large\.pdf/i)).toBeTruthy();
+      });
+      expect(
+        screen.getByText(
+          'Large PDF input (> 100 MB) may be slow or exhaust memory on this device.',
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          'Document has over 150 pages; processing runs sequentially to protect memory.',
+        ),
+      ).toBeTruthy();
+      const exportBtn = screen.getByRole<HTMLButtonElement>('button', {
+        name: /export flattened pdf/i,
+      });
+      expect(exportBtn.disabled).toBe(true);
+      await user.click(screen.getByRole('button', { name: 'Continue anyway' }));
+      expect(exportBtn.disabled).toBe(false);
+    } finally {
+      cleanup();
+      restoreDesktopOver();
+    }
   });
 });

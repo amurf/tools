@@ -45,8 +45,7 @@ const {
   guardrailAccepted,
   errorMessage,
   showDiagnostics,
-  toastMessage,
-  toastTone,
+  toast,
   activePreset,
   activeDims,
   sheetLayout,
@@ -229,6 +228,11 @@ const {
       </div>
     </div>
 
-    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
+    <SuiteToast
+      :message="toast.message.value"
+      :tone="toast.tone.value"
+      :trigger="toast.trigger.value"
+      @dismiss="toast.dismiss"
+    />
   </section>
 </template>

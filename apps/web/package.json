@@ -30,8 +30,7 @@
     "@suite/tool-video": "workspace:*",
     "@suite/ui": "workspace:*",
     "vue": "^3.5.48",
-    "vue-router": "^4.6.5",
-    "workbox-window": "^7.4.1"
+    "vue-router": "^4.6.5"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

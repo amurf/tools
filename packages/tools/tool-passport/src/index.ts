@@ -1,1 +1,1 @@
-export { default } from './PassportToolPage.vue';
+export { default } from './PassportWorkbench.vue';

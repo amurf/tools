@@ -1,14 +1,17 @@
 import { computed, onMounted, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue';
 import {
+  BYTES_PER_MB,
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
   getToolById,
+  type GuardrailPolicy,
   type GuardrailWarning,
 } from '@suite/core';
 import {
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   useWindowFileIntake,
   type SegmentedOption,
@@ -66,6 +69,27 @@ export interface VideoWorkbenchOptions {
   readonly downloadAnchorRef?: ShallowRef<HTMLAnchorElement | null>;
 }
 
+export const VIDEO_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [
+    {
+      code: 'VIDEO_SIZE',
+      metric: 'totalBytes',
+      mobileLimit: 100 * BYTES_PER_MB,
+      desktopLimit: 500 * BYTES_PER_MB,
+      formatMessage: (_limit, isMobile) =>
+        `Large video file (> ${isMobile ? '100 MB' : '500 MB'}) may be slow or pressure memory on this device.`,
+    },
+    {
+      code: 'VIDEO_DURATION',
+      metric: 'durationSeconds',
+      mobileLimit: 60,
+      desktopLimit: 300,
+      formatMessage: (_limit, isMobile) =>
+        `Trimmed clip exceeds ${isMobile ? '60 seconds' : '5 minutes'}; local encoding may take a moment.`,
+    },
+  ],
+};
+
 export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   const detectCapabilities = options.detectCapabilities ?? detectWebCodecsCapabilities;
   const createEngine = options.createEngine ?? createVideoEngine;
@@ -115,8 +139,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   const errorMessage = ref('');
   const errorCode = ref<VideoEngineErrorCode | ''>('');
   const showDiagnostics = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
+  const toast = useToast('success');
 
   const engine: VideoEngine = session.manageWorker(createEngine());
   let exportStartTimeMs = 0;
@@ -200,8 +223,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
       guardrailWarnings.value = [];
       return;
     }
-    const result = evaluateGuardrails({
-      toolId: 'video',
+    const result = evaluateGuardrails(VIDEO_GUARDRAIL_POLICY, {
       device: detectDeviceProfile(),
       totalBytes: file.size,
       durationSeconds: trimmedDuration.value,
@@ -222,17 +244,6 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     if (oldUrl) {
       session.urls.revoke(oldUrl);
     }
-  }
-
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'success',
-  ): void {
-    toastTone.value = tone;
-    toastMessage.value = '';
-    queueMicrotask(() => {
-      toastMessage.value = message;
-    });
   }
 
   async function handleFiles(files: File[]): Promise<void> {
@@ -369,16 +380,16 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
       session.markClean();
       triggerImmediateDownload(url, filename);
       if (!effectiveMute.value && !result.audioIncluded) {
-        showToast(
+        toast.show(
           `Exported ${formatByteSize(result.bytes.byteLength)} MP4 without audio — this browser could not encode the audio track.`,
           'warning',
         );
       } else {
-        showToast(`Exported ${formatByteSize(result.bytes.byteLength)} MP4`, 'success');
+        toast.show(`Exported ${formatByteSize(result.bytes.byteLength)} MP4`, 'success');
       }
     } catch (err) {
       if (err instanceof VideoEngineError && err.code === 'CANCELLED') {
-        showToast('Export cancelled', 'default');
+        toast.show('Export cancelled', 'default');
         return;
       }
       const code: VideoEngineErrorCode =
@@ -578,8 +589,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     errorMessage,
     errorCode,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     outputDimensions,
     effectiveMute,
     bitratePlan,
@@ -594,6 +604,5 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     dismissError,
     wipeSession,
     handlePreviewModeChange,
-    showToast,
   };
 }

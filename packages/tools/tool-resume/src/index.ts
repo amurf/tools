@@ -1,1 +1,1 @@
-export { default } from './ResumeToolPage.vue';
+export { default } from './ResumeWorkbench.vue';

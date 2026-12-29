@@ -123,8 +123,56 @@ const SAMPLE_MANIFEST: OfflineAssetsManifest = {
 };
 
 describe('two-tier offline-warmup', () => {
-  it('parses v2 manifests and rejects malformed structures', () => {
+  it('parses v2 and deduplicated v3 manifests and rejects malformed structures', () => {
     expect(parseOfflineAssetsManifest(SAMPLE_MANIFEST)).toEqual(SAMPLE_MANIFEST);
+
+    const v3Raw = {
+      version: 3,
+      heavyThresholdBytes: 2 * 1024 * 1024,
+      assets: [
+        { url: '/assets/tool-pdf-1.js', bytes: 20_000 },
+        { url: '/assets/mozjpeg-1.wasm', bytes: 250_000 },
+        { url: '/assets/tool-bg-1.js', bytes: 15_000 },
+      ],
+      standard: {
+        routes: ['/pdf'],
+        assetIndexes: [0, 1],
+        totalBytes: 270_000,
+        tools: [
+          {
+            toolId: 'pdf',
+            name: 'PDF Organizer & Redactor',
+            route: '/pdf',
+            assetIndexes: [0],
+            binaryBytes: 0,
+            totalBytes: 20_000,
+          },
+        ],
+      },
+      heavy: [
+        {
+          toolId: 'bg',
+          name: 'Background Remover',
+          route: '/bg',
+          assetIndexes: [2],
+          binaryBytes: 0,
+          totalBytes: 15_000,
+        },
+      ],
+    };
+    const parsedV3 = parseOfflineAssetsManifest(v3Raw);
+    expect(parsedV3.version).toBe(2);
+    expect(parsedV3.standard.assets).toEqual([
+      { url: '/assets/tool-pdf-1.js', bytes: 20_000 },
+      { url: '/assets/mozjpeg-1.wasm', bytes: 250_000 },
+    ]);
+    expect(parsedV3.standard.tools[0]?.assets).toEqual([
+      { url: '/assets/tool-pdf-1.js', bytes: 20_000 },
+    ]);
+    expect(parsedV3.heavy[0]?.assets).toEqual([{ url: '/assets/tool-bg-1.js', bytes: 15_000 }]);
+    // Expanded manifest round-trips cleanly through JSON serialization (used by Cache Storage)
+    expect(parseOfflineAssetsManifest(JSON.parse(JSON.stringify(parsedV3)))).toEqual(parsedV3);
+
     expect(() => parseOfflineAssetsManifest({ routes: [], assets: [] })).toThrow(/manifest/i);
   });
 
@@ -324,10 +372,34 @@ describe('two-tier offline-warmup', () => {
     expect(await isToolCachedOffline(compressTool, { cacheStorage })).toBe(false);
   });
 
-  it('caches /offline-assets.json on online fetch and reads it from Cache Storage when offline without calling fetch', async () => {
+  it('caches /offline-assets.json (v2 and v3) on online fetch and reads it from Cache Storage when offline without calling fetch', async () => {
     const { cacheStorage } = createMockCaches();
+    const v3Wire = {
+      version: 3,
+      heavyThresholdBytes: SAMPLE_MANIFEST.heavyThresholdBytes,
+      assets: [
+        { url: '/assets/tool-pdf-1.js', bytes: 20_000 },
+        { url: '/assets/mozjpeg-1.wasm', bytes: 250_000 },
+      ],
+      standard: {
+        routes: ['/pdf', '/compress'],
+        assetIndexes: [0, 1],
+        totalBytes: 270_000,
+        tools: [
+          {
+            toolId: 'pdf',
+            name: 'PDF Organizer & Redactor',
+            route: '/pdf',
+            assetIndexes: [0],
+            binaryBytes: 0,
+            totalBytes: 20_000,
+          },
+        ],
+      },
+      heavy: [],
+    };
     const fetchImpl = vi.fn<typeof fetch>(async () => {
-      return new Response(JSON.stringify(SAMPLE_MANIFEST), { status: 200 });
+      return new Response(JSON.stringify(v3Wire), { status: 200 });
     });
 
     const onlineLoaded = await fetchOfflineAssetsManifest({
@@ -335,7 +407,10 @@ describe('two-tier offline-warmup', () => {
       fetchImpl,
       isOffline: () => false,
     });
-    expect(onlineLoaded).toEqual(SAMPLE_MANIFEST);
+    expect(onlineLoaded.standard.assets).toEqual([
+      { url: '/assets/tool-pdf-1.js', bytes: 20_000 },
+      { url: '/assets/mozjpeg-1.wasm', bytes: 250_000 },
+    ]);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
 
     const offlineLoaded = await fetchOfflineAssetsManifest({
@@ -343,7 +418,7 @@ describe('two-tier offline-warmup', () => {
       fetchImpl,
       isOffline: () => true,
     });
-    expect(offlineLoaded).toEqual(SAMPLE_MANIFEST);
+    expect(offlineLoaded).toEqual(onlineLoaded);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });

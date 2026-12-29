@@ -1,16 +1,20 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
+  PDF_SIZE_GUARDRAIL_RULE,
+  createPdfPagesGuardrailRule,
   detectDeviceProfile,
   evaluateGuardrails,
   formatByteSize,
   getToolById,
   triggerBrowserDownload,
+  type GuardrailPolicy,
   type GuardrailWarning,
   type QuarterTurnDegrees,
 } from '@suite/core';
 import {
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   type SegmentedOption,
   type ShortcutDisplayItem,
@@ -54,6 +58,10 @@ export const PDF_TO_IMAGE_VIEW_OPTIONS: readonly SegmentedOption[] = [
   { value: 'preview', label: 'Preview' },
 ];
 
+export const PDF_TO_IMAGE_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [PDF_SIZE_GUARDRAIL_RULE, createPdfPagesGuardrailRule(30, 150)],
+};
+
 export function usePdfToImageWorkbench() {
   const tool = getToolById('pdf-to-image');
   const session = useToolSession();
@@ -91,16 +99,7 @@ export function usePdfToImageWorkbench() {
   const errorMessage = ref('');
   const errorCode = ref<PdfToImageErrorCode | ''>('');
   const showDiagnostics = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('success');
-
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'success',
-  ): void {
-    toastTone.value = tone;
-    toastMessage.value = message;
-  }
+  const toast = useToast('success');
 
   let cancelFlag = false;
   let activeAbort: AbortController | null = null;
@@ -203,8 +202,7 @@ export function usePdfToImageWorkbench() {
   }
 
   function evaluateCurrentGuardrails(): void {
-    const check = evaluateGuardrails({
-      toolId: 'pdf-to-image',
+    const check = evaluateGuardrails(PDF_TO_IMAGE_GUARDRAIL_POLICY, {
       device: detectDeviceProfile(),
       totalBytes: inputBytes.value,
       pageCount: pages.value.length,
@@ -442,7 +440,7 @@ export function usePdfToImageWorkbench() {
       triggerBrowserDownload(url, result.filename);
       lastFailedAction = null;
       session.markClean();
-      showToast(
+      toast.show(
         result.kind === 'zip'
           ? `Downloaded ${result.filename} (${result.pageCount} images, ${formatByteSize(result.blob.size)}).`
           : `Downloaded ${result.filename} (${formatByteSize(result.blob.size)}).`,
@@ -471,7 +469,7 @@ export function usePdfToImageWorkbench() {
     activeAbort = null;
     processing.value = false;
     processingProgress.value = null;
-    showToast('PDF conversion cancelled.', 'default');
+    toast.show('PDF conversion cancelled.', 'default');
   }
 
   function handleRetryFailedAction(): void {
@@ -654,8 +652,7 @@ export function usePdfToImageWorkbench() {
     errorMessage,
     errorCode,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     selectedPageNumbers,
     activePage,
     activeDimensions,

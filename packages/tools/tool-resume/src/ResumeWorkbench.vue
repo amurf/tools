@@ -38,8 +38,7 @@ const {
   importError,
   exportError,
   showDiagnostics,
-  toastMessage,
-  toastTone,
+  toast,
   atsPageWarningAccepted,
   layoutPlan,
   emptyResume,
@@ -269,6 +268,11 @@ const {
       </InspectorPanel>
     </div>
 
-    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="toastMessage = ''" />
+    <SuiteToast
+      :message="toast.message.value"
+      :tone="toast.tone.value"
+      :trigger="toast.trigger.value"
+      @dismiss="toast.dismiss"
+    />
   </section>
 </template>

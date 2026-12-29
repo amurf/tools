@@ -5,10 +5,12 @@ import {
   getToolById,
   toExactArrayBuffer,
   triggerBrowserDownload,
+  type GuardrailPolicy,
 } from '@suite/core';
 import {
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   useWindowFileIntake,
   type SegmentedOption,
@@ -68,6 +70,19 @@ const TEMPLATE_LABELS: Readonly<Record<ResumeTemplateId, string>> = {
   compact: 'Compact',
 };
 
+export const RESUME_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [
+    {
+      code: 'RESUME_PAGES',
+      metric: 'pageCount',
+      mobileLimit: 3,
+      desktopLimit: 3,
+      formatMessage: () =>
+        'Resume exceeds 3 pages; most ATS parsers and recruiters prefer 1–2 pages.',
+    },
+  ],
+};
+
 export function useResumeWorkbench() {
   const tool = getToolById('resume');
   const session = useToolSession();
@@ -82,8 +97,7 @@ export function useResumeWorkbench() {
   const importError = ref('');
   const exportError = ref('');
   const showDiagnostics = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
+  const toast = useToast();
   const atsPageWarningAccepted = ref(false);
 
   const layoutPlan = computed(() => planResumeLayout(doc.value));
@@ -98,20 +112,11 @@ export function useResumeWorkbench() {
   });
 
   const guardrailResult = computed(() =>
-    evaluateGuardrails({
-      toolId: 'resume',
+    evaluateGuardrails(RESUME_GUARDRAIL_POLICY, {
       device: detectDeviceProfile(),
       pageCount: layoutPlan.value.pages.length,
     }),
   );
-
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
-  ): void {
-    toastMessage.value = message;
-    toastTone.value = tone;
-  }
 
   function updateDocument(next: ResumeDocument): void {
     doc.value = next;
@@ -156,7 +161,7 @@ export function useResumeWorkbench() {
     showDiagnostics.value = false;
     atsPageWarningAccepted.value = false;
     session.markDirty();
-    showToast('Sample resume loaded locally.', 'success');
+    toast.show('Sample resume loaded locally.', 'success');
   }
 
   async function importResumeFile(file: File): Promise<void> {
@@ -175,7 +180,7 @@ export function useResumeWorkbench() {
       doc.value = imported;
       atsPageWarningAccepted.value = false;
       session.markDirty();
-      showToast('Imported .resume.json locally.', 'success');
+      toast.show('Imported .resume.json locally.', 'success');
     } catch (error: unknown) {
       if (error instanceof ResumeImportError) {
         importError.value = error.message;
@@ -229,7 +234,7 @@ export function useResumeWorkbench() {
       lastExportedFile.value = new File([blob], filename, { type: 'application/pdf' });
       triggerBlobDownload(blob, filename);
       session.markClean();
-      showToast(
+      toast.show(
         `Downloaded ${filename} (${pageCount} ${pageCount === 1 ? 'page' : 'pages'}).`,
         'success',
       );
@@ -249,7 +254,7 @@ export function useResumeWorkbench() {
     const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
     triggerBlobDownload(blob, filename);
     session.markClean();
-    showToast(`Exported ${filename}.`, 'success');
+    toast.show(`Exported ${filename}.`, 'success');
   }
 
   function handleReset(): void {
@@ -262,7 +267,7 @@ export function useResumeWorkbench() {
     lastExportedFile.value = null;
     lastExportUrl = '';
     session.reset();
-    showToast('Resume fields reset.', 'default');
+    toast.show('Resume fields reset.', 'default');
   }
 
   useWindowFileIntake({
@@ -328,8 +333,7 @@ export function useResumeWorkbench() {
     importError,
     exportError,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     atsPageWarningAccepted,
     layoutPlan,
     emptyResume,

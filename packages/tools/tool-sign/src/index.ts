@@ -1,1 +1,1 @@
-export { default } from './SignToolPage.vue';
+export { default } from './SignWorkbench.vue';

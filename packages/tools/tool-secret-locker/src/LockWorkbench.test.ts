@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { BYTES_PER_MB, evaluateGuardrails, LOCK_FRAGMENT_MAX_BYTES } from '@suite/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import LockWorkbench from './LockWorkbench.vue';
+import { LOCK_GUARDRAIL_POLICY } from './useLockWorkbench.ts';
 
 let autoResolveKdf = true;
 
@@ -294,5 +296,42 @@ describe('LockWorkbench', () => {
     } finally {
       restoreProp(globalThis, 'CompressionStream', origCompressionDescriptor);
     }
+  });
+
+  it('evaluates LOCK_GUARDRAIL_POLICY file-size thresholds, exact messages, and armored fragment limit', () => {
+    const mobile = { isMobile: true, isIosSafari: true };
+    const desktop = { isMobile: false, isIosSafari: false };
+
+    const mobileOk = evaluateGuardrails(LOCK_GUARDRAIL_POLICY, {
+      device: mobile,
+      totalBytes: 50 * BYTES_PER_MB,
+      plaintextBytes: LOCK_FRAGMENT_MAX_BYTES,
+    });
+    expect(mobileOk.hasSoftWarning).toBe(false);
+    expect(mobileOk.fatalFlags.useArmoredTextBlock).toBe(false);
+
+    const mobileWarn = evaluateGuardrails(LOCK_GUARDRAIL_POLICY, {
+      device: mobile,
+      totalBytes: 51 * BYTES_PER_MB,
+      plaintextBytes: LOCK_FRAGMENT_MAX_BYTES + 1,
+    });
+    expect(mobileWarn.softWarnings).toEqual([
+      {
+        code: 'LOCK_FILE_SIZE',
+        message: 'Large encrypted file (> 50 MB) may require substantial memory on this device.',
+      },
+    ]);
+    expect(mobileWarn.fatalFlags.useArmoredTextBlock).toBe(true);
+
+    const desktopWarn = evaluateGuardrails(LOCK_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 201 * BYTES_PER_MB,
+    });
+    expect(desktopWarn.softWarnings).toEqual([
+      {
+        code: 'LOCK_FILE_SIZE',
+        message: 'Large encrypted file (> 200 MB) may require substantial memory on this device.',
+      },
+    ]);
   });
 });

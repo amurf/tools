@@ -12,7 +12,6 @@ const StubWorkbench = defineComponent({
 
 async function renderLoader(props: {
   toolId: 'pdf' | 'lock';
-  summary?: string;
   load: () => Promise<{ readonly default: typeof StubWorkbench }>;
 }) {
   const router = createRouter({
@@ -38,7 +37,7 @@ afterEach(() => {
 });
 
 describe('ToolLazyLoader', () => {
-  it('renders Tool heading and summary on the canvas above the loading card, then mounts the loaded workbench', async () => {
+  it('renders Tool heading on the canvas above the loading card, then mounts the loaded workbench', async () => {
     let resolveLoad!: (mod: { readonly default: typeof StubWorkbench }) => void;
     const load = vi.fn(
       () =>
@@ -49,15 +48,12 @@ describe('ToolLazyLoader', () => {
 
     await renderLoader({
       toolId: 'pdf',
-      summary: 'Organize and redact PDFs locally.',
       load,
     });
 
     const heading = screen.getByRole('heading', { level: 1, name: 'PDF Organizer & Redactor' });
-    const summary = screen.getByText('Organize and redact PDFs locally.');
     const header = heading.closest('header');
     expect(header).not.toBeNull();
-    expect(header?.contains(summary)).toBe(true);
     // Heading sits on the canvas above the loading card (not boxed inside a bg-surface card)
     expect(heading.closest('.bg-surface')).toBeNull();
     expect(screen.getByText(/stays on your device/i)).toBeTruthy();
@@ -78,7 +74,6 @@ describe('ToolLazyLoader', () => {
 
     await renderLoader({
       toolId: 'lock',
-      summary: 'Encrypt text or files locally.',
       load,
     });
 
@@ -94,5 +89,31 @@ describe('ToolLazyLoader', () => {
       expect(screen.getByRole('region', { name: 'Loaded workbench' })).toBeTruthy();
     });
     expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('mounts initialComponent synchronously without calling load or flashing loading text', async () => {
+    const load = vi.fn(async () => ({ default: StubWorkbench }));
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/pdf', component: { template: '<div />' } },
+        { path: '/about', component: { template: '<div />' } },
+      ],
+    });
+    await router.push('/pdf');
+    await router.isReady();
+
+    render(ToolLazyLoader, {
+      props: {
+        toolId: 'pdf',
+        load,
+        initialComponent: StubWorkbench,
+      },
+      global: { plugins: [router] },
+    });
+
+    expect(screen.getByRole('region', { name: 'Loaded workbench' })).toBeTruthy();
+    expect(screen.queryByText(/loading tool locally/i)).toBeNull();
+    expect(load).not.toHaveBeenCalled();
   });
 });

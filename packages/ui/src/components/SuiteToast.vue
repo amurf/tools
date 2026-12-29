@@ -5,10 +5,12 @@ const {
   message = '',
   tone = 'default',
   durationMs = 2600,
+  trigger = 0,
 } = defineProps<{
   message?: string;
   tone?: 'default' | 'success' | 'warning' | 'danger';
   durationMs?: number;
+  trigger?: number;
 }>();
 
 const emit = defineEmits<{
@@ -25,8 +27,8 @@ function clearTimer(): void {
 }
 
 watch(
-  () => message,
-  (next) => {
+  [() => message, () => trigger],
+  ([next]) => {
     clearTimer();
     if (next && durationMs > 0) {
       timerId = setTimeout(() => {

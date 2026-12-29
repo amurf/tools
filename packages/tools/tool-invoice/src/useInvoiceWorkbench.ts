@@ -1,14 +1,17 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
+  BYTES_PER_MB,
   detectDeviceProfile,
   evaluateGuardrails,
   getToolById,
   toExactArrayBuffer,
   triggerBrowserDownload,
+  type GuardrailPolicy,
 } from '@suite/core';
 import {
   isPrimaryModifier,
   useKeyboardShortcuts,
+  useToast,
   useToolSession,
   useWindowFileIntake,
   type SegmentedOption,
@@ -65,6 +68,27 @@ export const INVOICE_DISCOUNT_TYPE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'fixed', label: 'Fixed' },
 ];
 
+export const INVOICE_GUARDRAIL_POLICY: GuardrailPolicy = {
+  rules: [
+    {
+      code: 'INVOICE_LINE_ITEMS',
+      metric: 'itemCount',
+      mobileLimit: 100,
+      desktopLimit: 100,
+      formatMessage: () =>
+        'Over 100 line items will span multiple PDF pages and may take a moment to render.',
+    },
+    {
+      code: 'INVOICE_LOGO_SIZE',
+      metric: 'totalBytes',
+      mobileLimit: 5 * BYTES_PER_MB,
+      desktopLimit: 5 * BYTES_PER_MB,
+      formatMessage: () =>
+        'Logo image exceeds 5 MB; it will be downscaled and EXIF-stripped before embedding.',
+    },
+  ],
+};
+
 export function useInvoiceWorkbench() {
   const tool = getToolById('invoice');
   const session = useToolSession();
@@ -88,8 +112,7 @@ export function useInvoiceWorkbench() {
   const errorMessage = ref('');
   const errorCode = ref('INVOICE_ERROR');
   const showDiagnostics = ref(false);
-  const toastMessage = ref('');
-  const toastTone = ref<'default' | 'success' | 'warning' | 'danger'>('default');
+  const toast = useToast();
 
   const totals = computed(() =>
     calculateInvoiceTotals({
@@ -104,8 +127,7 @@ export function useInvoiceWorkbench() {
   const unsupportedWinAnsiChars = computed(() => findUnsupportedInvoiceWinAnsiChars(draft.value));
 
   const guardrailResult = computed(() =>
-    evaluateGuardrails({
-      toolId: 'invoice',
+    evaluateGuardrails(INVOICE_GUARDRAIL_POLICY, {
       device: detectDeviceProfile(),
       itemCount: draft.value.lineItems.length,
       totalBytes: logoRawBytes.value,
@@ -151,14 +173,6 @@ export function useInvoiceWorkbench() {
   const selectedCurrencyPreset = computed(() =>
     isCustomCurrency.value ? 'CUSTOM' : (matchedCurrencyPreset.value?.code ?? 'CUSTOM'),
   );
-
-  function showToast(
-    message: string,
-    tone: 'default' | 'success' | 'warning' | 'danger' = 'default',
-  ): void {
-    toastMessage.value = message;
-    toastTone.value = tone;
-  }
 
   function updateDraft(next: InvoiceDraft): void {
     draft.value = next;
@@ -259,7 +273,7 @@ export function useInvoiceWorkbench() {
       const blob = new Blob([toExactArrayBuffer(processed.bytes)], { type: processed.mime });
       logoUrl.value = session.urls.create(blob);
       session.markDirty();
-      showToast('Logo cleaned (EXIF stripped)', 'success');
+      toast.show('Logo cleaned (EXIF stripped)', 'success');
     } catch {
       if (!logoAsset.value) {
         logoRawBytes.value = 0;
@@ -297,7 +311,7 @@ export function useInvoiceWorkbench() {
 
       const pageNote = result.pageCount > 1 ? ` (${result.pageCount} pages)` : '';
       const glyphNote = result.hadWinAnsiSubstitutions ? ' · non-Latin chars normalized' : '';
-      showToast(`Downloaded ${filename}${pageNote}${glyphNote}`, 'success');
+      toast.show(`Downloaded ${filename}${pageNote}${glyphNote}`, 'success');
     } catch {
       errorCode.value = 'PDF_EXPORT_FAILED';
       errorMessage.value = 'Could not generate the invoice PDF. Please review fields and retry.';
@@ -316,7 +330,7 @@ export function useInvoiceWorkbench() {
     const blob = new Blob([json], { type: 'application/json' });
     triggerBlobDownload(blob, filename);
     session.markClean();
-    showToast(`Exported ${filename}`, 'success');
+    toast.show(`Exported ${filename}`, 'success');
   }
 
   async function importTemplateFile(file: File): Promise<void> {
@@ -336,7 +350,7 @@ export function useInvoiceWorkbench() {
       customCurrencyOpen.value = false;
       draft.value = { ...parsed.draft, lineItems: hydratedItems };
       session.markDirty();
-      showToast('Template imported locally', 'success');
+      toast.show('Template imported locally', 'success');
     } catch {
       errorCode.value = 'TEMPLATE_READ_FAILED';
       errorMessage.value = 'Could not read the selected .invoice.json file.';
@@ -381,7 +395,7 @@ export function useInvoiceWorkbench() {
     showDiagnostics.value = false;
     session.urls.revokeAll();
     session.markClean();
-    showToast('Invoice fields reset', 'default');
+    toast.show('Invoice fields reset', 'default');
   }
 
   useWindowFileIntake({
@@ -465,8 +479,7 @@ export function useInvoiceWorkbench() {
     errorMessage,
     errorCode,
     showDiagnostics,
-    toastMessage,
-    toastTone,
+    toast,
     totals,
     unsupportedWinAnsiChars,
     guardrailResult,

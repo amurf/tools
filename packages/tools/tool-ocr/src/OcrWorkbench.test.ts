@@ -1,7 +1,9 @@
+import { evaluateGuardrails, MOBILE_EDIT_MAX_EDGE_PX, type DeviceProfile } from '@suite/core';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import OcrWorkbench from './OcrWorkbench.vue';
+import { OCR_GUARDRAIL_POLICY } from './useOcrWorkbench.ts';
 
 const ROUTER_LINK_STUB = {
   stubs: {
@@ -513,5 +515,120 @@ describe('OcrWorkbench', () => {
     for (const url of createdUrls) {
       expect(revokedUrls).toContain(url);
     }
+  });
+});
+
+describe('OCR_GUARDRAIL_POLICY', () => {
+  const mobile: DeviceProfile = { isMobile: true, isIosSafari: true };
+  const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
+
+  it('evaluates exact mobile and desktop megapixel, PDF page, and mobile-clamp-edge-or-pixels thresholds', () => {
+    const mobileAtLimit = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
+      device: mobile,
+      imageWidth: 4000,
+      imageHeight: 3000,
+      pageCount: 5,
+    });
+    expect(mobileAtLimit.hasSoftWarning).toBe(false);
+    expect(mobileAtLimit.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileAtLimit.canProceedWithOverride).toBe(true);
+
+    const mobileSoftOver = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
+      device: mobile,
+      imageWidth: 4000,
+      imageHeight: 3001,
+      pageCount: 6,
+    });
+    expect(mobileSoftOver.softWarnings).toEqual([
+      {
+        code: 'OCR_MEGAPIXELS',
+        message: 'High-resolution image (> 12 MP) may be slow or require scaling on this device.',
+      },
+      {
+        code: 'OCR_PDF_PAGES',
+        message: 'Over 5 PDF pages selected; OCR runs sequentially to protect memory.',
+      },
+    ]);
+    expect(mobileSoftOver.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(mobileSoftOver.fatalFlags.clampMaxEdgePx).toBeNull();
+    expect(mobileSoftOver.fatalFlags.exceedsIosCanvasLimit).toBe(false);
+    expect(mobileSoftOver.canProceedWithOverride).toBe(true);
+
+    // mobile-clamp-edge-or-pixels: at exact 4096x4096 boundary does not clamp; exceeding edge or pixels clamps to 4096
+    const mobileAtCanvasLimit = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
+      device: mobile,
+      imageWidth: MOBILE_EDIT_MAX_EDGE_PX,
+      imageHeight: MOBILE_EDIT_MAX_EDGE_PX,
+    });
+    expect(mobileAtCanvasLimit.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(mobileAtCanvasLimit.fatalFlags.clampMaxEdgePx).toBeNull();
+    expect(mobileAtCanvasLimit.canProceedWithOverride).toBe(true);
+
+    const mobileWideEdge = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
+      device: mobile,
+      imageWidth: MOBILE_EDIT_MAX_EDGE_PX + 1,
+      imageHeight: 1000,
+    });
+    expect(mobileWideEdge.hasSoftWarning).toBe(false);
+    expect(mobileWideEdge.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: true,
+      clampMaxEdgePx: MOBILE_EDIT_MAX_EDGE_PX,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileWideEdge.canProceedWithOverride).toBe(true);
+
+    const mobileOverPixels = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
+      device: mobile,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(mobileOverPixels.fatalFlags.shouldClampCanvasEdge).toBe(true);
+    expect(mobileOverPixels.fatalFlags.clampMaxEdgePx).toBe(MOBILE_EDIT_MAX_EDGE_PX);
+    expect(mobileOverPixels.fatalFlags.exceedsIosCanvasLimit).toBe(false);
+    expect(mobileOverPixels.canProceedWithOverride).toBe(true);
+
+    // Desktop thresholds (40 MP, 20 pages) and no mobile canvas clamp
+    const desktopAtLimit = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
+      device: desktop,
+      imageWidth: 8000,
+      imageHeight: 5000,
+      pageCount: 20,
+    });
+    expect(desktopAtLimit.hasSoftWarning).toBe(false);
+    expect(desktopAtLimit.fatalFlags.shouldClampCanvasEdge).toBe(false);
+    expect(desktopAtLimit.fatalFlags.clampMaxEdgePx).toBeNull();
+
+    const desktopOver = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
+      device: desktop,
+      imageWidth: 8000,
+      imageHeight: 5001,
+      pageCount: 21,
+    });
+    expect(desktopOver.softWarnings).toEqual([
+      {
+        code: 'OCR_MEGAPIXELS',
+        message: 'High-resolution image (> 40 MP) may be slow or require scaling on this device.',
+      },
+      {
+        code: 'OCR_PDF_PAGES',
+        message: 'Over 20 PDF pages selected; OCR runs sequentially to protect memory.',
+      },
+    ]);
+    expect(desktopOver.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(desktopOver.canProceedWithOverride).toBe(true);
   });
 });
