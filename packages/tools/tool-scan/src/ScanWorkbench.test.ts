@@ -1,6 +1,7 @@
 import { nextTick } from 'vue';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { BYTES_PER_MB, evaluateGuardrails, type DeviceProfile } from '@suite/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import type * as ScanEngineModule from './scan-engine.ts';
 import type { ScanWorkerRequest, ScanWorkerResult } from './scan.worker.ts';
@@ -59,6 +60,7 @@ vi.mock('./scan-engine.ts', async (importOriginal) => {
 });
 
 import ScanWorkbench from './ScanWorkbench.vue';
+import { SCAN_GUARDRAIL_POLICY } from './useScanWorkbench.ts';
 
 describe('ScanWorkbench', () => {
   beforeEach(() => {
@@ -279,5 +281,84 @@ describe('ScanWorkbench', () => {
     await Promise.resolve();
     expect(decodeMock).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/1 page · Document B&W/i)).toBeTruthy();
+  });
+});
+
+describe('SCAN_GUARDRAIL_POLICY', () => {
+  const mobileIos: DeviceProfile = { isMobile: true, isIosSafari: true };
+  const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
+
+  it('verifies mobile/desktop page count and total size thresholds, messages, and fatal flags', () => {
+    const mobileAtLimit = evaluateGuardrails(SCAN_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      pageCount: 12,
+      totalBytes: 30 * BYTES_PER_MB,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(mobileAtLimit.hasSoftWarning).toBe(false);
+    expect(mobileAtLimit.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileAtLimit.canProceedWithOverride).toBe(true);
+
+    const mobileOver = evaluateGuardrails(SCAN_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      pageCount: 13,
+      totalBytes: 30 * BYTES_PER_MB + 1,
+    });
+    expect(mobileOver.softWarnings).toEqual([
+      {
+        code: 'SCAN_PAGES',
+        message: 'Over 12 scanned pages will process sequentially and may pressure device memory.',
+      },
+      {
+        code: 'SCAN_TOTAL_SIZE',
+        message: 'Large photo batch (> 30 MB) may be slow or pressure memory on this device.',
+      },
+    ]);
+    expect(mobileOver.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileOver.canProceedWithOverride).toBe(true);
+
+    const desktopAtLimit = evaluateGuardrails(SCAN_GUARDRAIL_POLICY, {
+      device: desktop,
+      pageCount: 30,
+      totalBytes: 100 * BYTES_PER_MB,
+    });
+    expect(desktopAtLimit.hasSoftWarning).toBe(false);
+
+    const desktopOver = evaluateGuardrails(SCAN_GUARDRAIL_POLICY, {
+      device: desktop,
+      pageCount: 31,
+      totalBytes: 100 * BYTES_PER_MB + 1,
+    });
+    expect(desktopOver.softWarnings).toEqual([
+      {
+        code: 'SCAN_PAGES',
+        message: 'Over 30 scanned pages will process sequentially and may pressure device memory.',
+      },
+      {
+        code: 'SCAN_TOTAL_SIZE',
+        message: 'Large photo batch (> 100 MB) may be slow or pressure memory on this device.',
+      },
+    ]);
+    expect(desktopOver.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(desktopOver.canProceedWithOverride).toBe(true);
   });
 });

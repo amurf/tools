@@ -124,7 +124,7 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 - **Exit Cleanup**: Navigating away from a **Tool** or closing/reloading immediately unmounts the **Tool**, terminates active Web Workers, and revokes all `ObjectURL`s (prompting *"Discard unsaved changes?"* only when unexported edits exist).
 
 ### 3.4 Shared UI Kit (9 Strict Monochrome Primitives in `packages/ui`)
-*(Implemented with native `<dialog>` and `@floating-ui/dom` instead of `reka-ui` to stay within the `<= 45 KB gz` Shell JS+CSS budget; see [ADR-0001](adr/0001-shell-budget-and-ui-primitives.md).)*
+*(Implemented with native `<dialog>` and pure-CSS positioning instead of `reka-ui` or `@floating-ui/dom` to stay within the `<= 45 KB gz` Shell JS+CSS budget and keep lazy Tool payloads lean; see [ADR-0001](adr/0001-shell-budget-and-ui-primitives.md).)*
 1. **Dropzone / File Intake**: Centered idle dropzone, full-window drag-over veil, `<input type="file">`, and clipboard paste.
 2. **Action / Export Bar**: `<a download>`, feature-detected mobile `navigator.share({ files })`, 1-click Copy (with checkmark morph), and Clear/Reset.
 3. **Inspector / Bottom Sheet**: `1px`-bordered desktop side panel / swipe-dismissible mobile bottom sheet (`reka-ui` Dialog/Sheet).
@@ -147,7 +147,7 @@ v1 ships **4 Stateless Tools** on a zero-`SharedArrayBuffer` execution stack: **
 - **Stack**: **Vue 3 + TypeScript + `vue-router` + Vite + `vite-ssg`** deployed as 100% pure static files to **Cloudflare Pages** (zero runtime SSR, zero Nuxt/Nitro overhead).
 - **Zero inline `<script>` guarantee**:
   - Strip empty `window.__INITIAL_STATE__` via `vite-ssg`'s `transformState` / `onPageRendered` hook so pre-rendered HTML contains zero inline `<script>` blocks.
-  - Configure `vite-plugin-pwa` with `injectRegister: false` and register the Service Worker from bundled JS via `virtual:pwa-register`.
+  - Configure `vite-plugin-pwa` with `injectRegister: false` and register `/sw.js` natively from bundled JS (`apps/web/src/pwa.ts`).
 - **6 Canonical Static Routes**: `/`, `/about`, `/pdf`, `/compress`, `/edit`, `/lock`.
 
 ### 4.2 Monorepo Layout (`pnpm` Workspaces)

@@ -33,6 +33,7 @@ function isBeforeInstallPromptEvent(event: Event): event is BeforeInstallPromptE
 
 export interface CreatePwaStateOptions {
   readonly registerSw?: boolean;
+  readonly reloadFallbackMs?: number;
 }
 
 /**
@@ -42,6 +43,7 @@ export interface CreatePwaStateOptions {
  */
 export function createPwaState(options: CreatePwaStateOptions = {}): PwaState {
   const registerSw = options.registerSw ?? !import.meta.env.DEV;
+  const reloadFallbackMs = options.reloadFallbackMs ?? 1500;
   const isOnline = ref(true);
   const isSwReady = ref(false);
   const needRefresh = ref(false);
@@ -73,24 +75,31 @@ export function createPwaState(options: CreatePwaStateOptions = {}): PwaState {
 
   const canInstall = computed(() => deferredInstallPrompt.value !== null);
 
+  function triggerReloadOnce(): void {
+    if (reloading || typeof window === 'undefined') return;
+    reloading = true;
+    window.location.reload();
+  }
+
   async function reloadForUpdate(): Promise<void> {
     if (typeof window === 'undefined') return;
     const waiting = registration?.waiting;
-    if (waiting && 'serviceWorker' in navigator) {
-      if (!reloading) {
-        reloading = true;
-        navigator.serviceWorker.addEventListener(
-          'controllerchange',
-          () => {
-            window.location.reload();
-          },
-          { once: true },
-        );
-      }
+    if (waiting && waiting.state !== 'redundant' && 'serviceWorker' in navigator) {
+      const fallbackTimer = setTimeout(triggerReloadOnce, reloadFallbackMs);
+      const finalize = (): void => {
+        clearTimeout(fallbackTimer);
+        triggerReloadOnce();
+      };
+      navigator.serviceWorker.addEventListener('controllerchange', finalize, { once: true });
+      waiting.addEventListener('statechange', () => {
+        if (waiting.state === 'redundant') {
+          finalize();
+        }
+      });
       waiting.postMessage({ type: 'SKIP_WAITING' });
       return;
     }
-    window.location.reload();
+    triggerReloadOnce();
   }
 
   async function promptInstall(): Promise<void> {
@@ -101,14 +110,23 @@ export function createPwaState(options: CreatePwaStateOptions = {}): PwaState {
     deferredInstallPrompt.value = null;
   }
 
+  function handleInstalledWorker(): void {
+    if (navigator.serviceWorker.controller) {
+      needRefresh.value = true;
+    } else {
+      isSwReady.value = true;
+    }
+  }
+
   function trackInstallingWorker(worker: ServiceWorker | null): void {
     if (!worker) return;
+    if (worker.state === 'installed') {
+      handleInstalledWorker();
+      return;
+    }
     worker.addEventListener('statechange', () => {
-      if (worker.state !== 'installed') return;
-      if (navigator.serviceWorker.controller) {
-        needRefresh.value = true;
-      } else {
-        isSwReady.value = true;
+      if (worker.state === 'installed') {
+        handleInstalledWorker();
       }
     });
   }

@@ -1,8 +1,10 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
+import { BYTES_PER_MB, evaluateGuardrails, type DeviceProfile } from '@suite/core';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import GifStage from './GifStage.vue';
 import GifWorkbench from './GifWorkbench.vue';
+import { GIF_GUARDRAIL_POLICY } from './useGifWorkbench.ts';
 
 vi.mock('vue-router', () => ({
   onBeforeRouteLeave: vi.fn(),
@@ -329,5 +331,100 @@ describe('GifWorkbench', () => {
       await user.click(firstSave);
     }
     expect(downloadSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GIF_GUARDRAIL_POLICY', () => {
+  const mobileIos: DeviceProfile = { isMobile: true, isIosSafari: true };
+  const desktop: DeviceProfile = { isMobile: false, isIosSafari: false };
+
+  it('verifies mobile/desktop video size, clip duration, and frame count thresholds, messages, and fatal flags', () => {
+    const mobileAtLimit = evaluateGuardrails(GIF_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      totalBytes: 50 * BYTES_PER_MB,
+      clipDurationSeconds: 10,
+      frameCount: 120,
+      imageWidth: 5000,
+      imageHeight: 4000,
+    });
+    expect(mobileAtLimit.hasSoftWarning).toBe(false);
+    expect(mobileAtLimit.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileAtLimit.canProceedWithOverride).toBe(true);
+
+    const mobileOver = evaluateGuardrails(GIF_GUARDRAIL_POLICY, {
+      device: mobileIos,
+      totalBytes: 50 * BYTES_PER_MB + 1,
+      clipDurationSeconds: 10.1,
+      frameCount: 121,
+    });
+    expect(mobileOver.softWarnings).toEqual([
+      {
+        code: 'GIF_VIDEO_SIZE',
+        message: 'Large video file (> 50 MB) may pressure browser memory on this device.',
+      },
+      {
+        code: 'GIF_CLIP_DURATION',
+        message:
+          'Trimmed clip exceeds 10s; shorter clips produce much smaller GIFs and encode faster.',
+      },
+      {
+        code: 'GIF_FRAME_COUNT',
+        message:
+          'Clip exceeds 120 frames; lower FPS or trim shorter to keep GIF size and RAM safe.',
+      },
+    ]);
+    expect(mobileOver.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(mobileOver.canProceedWithOverride).toBe(true);
+
+    const desktopAtLimit = evaluateGuardrails(GIF_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 200 * BYTES_PER_MB,
+      clipDurationSeconds: 20,
+      frameCount: 250,
+    });
+    expect(desktopAtLimit.hasSoftWarning).toBe(false);
+
+    const desktopOver = evaluateGuardrails(GIF_GUARDRAIL_POLICY, {
+      device: desktop,
+      totalBytes: 200 * BYTES_PER_MB + 1,
+      clipDurationSeconds: 20.1,
+      frameCount: 251,
+    });
+    expect(desktopOver.softWarnings).toEqual([
+      {
+        code: 'GIF_VIDEO_SIZE',
+        message: 'Large video file (> 200 MB) may pressure browser memory on this device.',
+      },
+      {
+        code: 'GIF_CLIP_DURATION',
+        message:
+          'Trimmed clip exceeds 20s; shorter clips produce much smaller GIFs and encode faster.',
+      },
+      {
+        code: 'GIF_FRAME_COUNT',
+        message:
+          'Clip exceeds 250 frames; lower FPS or trim shorter to keep GIF size and RAM safe.',
+      },
+    ]);
+    expect(desktopOver.fatalFlags).toEqual({
+      exceedsIosCanvasLimit: false,
+      shouldClampCanvasEdge: false,
+      clampMaxEdgePx: null,
+      useArmoredTextBlock: false,
+      exceedsLosslessBypassLimit: false,
+    });
+    expect(desktopOver.canProceedWithOverride).toBe(true);
   });
 });

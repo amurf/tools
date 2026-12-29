@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue';
+import type { InkStroke } from '@suite/core';
 import type * as PdfEngineNs from '@suite/engine-pdf';
 import type {
   RenderedSignatureAsset,
@@ -45,6 +46,8 @@ const emit = defineEmits<{
 
 const mode = ref<CreatorMode>('draw');
 const inkColor = ref<SignatureInkColor>('black');
+const strokes = ref<readonly InkStroke[]>([]);
+const typedName = ref('');
 const dateChoice = ref<DateOrTextChoice>('iso');
 const customStampText = ref('');
 const uploadInputId = useId();
@@ -108,14 +111,15 @@ function setDateChoice(next: string): void {
 }
 
 function clearInkPad(): void {
+  strokes.value = [];
   signaturePadRef.value?.clearInkPad();
 }
 
-async function addDrawnSignature(strokes: readonly SignaturePadStroke[]): Promise<void> {
-  if (strokes.length === 0) return;
+async function addDrawnSignature(drawnStrokes: readonly SignaturePadStroke[]): Promise<void> {
+  if (drawnStrokes.length === 0) return;
   try {
     const engine = await ensureEngine();
-    const rendered = await engine.renderInkSignatureToPng(strokes, {
+    const rendered = await engine.renderInkSignatureToPng(drawnStrokes, {
       color: inkColor.value,
       lineWidth: 3.2,
       scale: 3,
@@ -213,6 +217,8 @@ defineExpose({
     <SignaturePad
       v-if="mode === 'draw' || mode === 'type'"
       ref="signaturePadRef"
+      v-model:strokes="strokes"
+      v-model:typed-name="typedName"
       :mode
       :ink-color
       :disabled

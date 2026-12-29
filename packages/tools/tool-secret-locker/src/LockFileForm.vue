@@ -8,6 +8,7 @@ import {
   SuiteButton,
   SuiteInput,
 } from '@suite/ui';
+import type { ExportedFileArtifact } from './useLockWorkbench.ts';
 
 const {
   mode,
@@ -19,12 +20,7 @@ const {
   guardrailWarnings,
   guardrailAccepted,
   blockedByGuardrail,
-  encryptedFileUrl,
-  encryptedFileName,
-  encryptedShareFile,
-  decryptedFileUrl,
-  decryptedFileName,
-  decryptedShareFile,
+  artifact,
 } = defineProps<{
   mode: 'lock' | 'unlock';
   selectedFile: File | null;
@@ -35,12 +31,7 @@ const {
   guardrailWarnings: readonly GuardrailWarning[];
   guardrailAccepted: boolean;
   blockedByGuardrail: boolean;
-  encryptedFileUrl: string;
-  encryptedFileName: string;
-  encryptedShareFile: File | null;
-  decryptedFileUrl: string;
-  decryptedFileName: string;
-  decryptedShareFile: File | null;
+  artifact: ExportedFileArtifact | null;
 }>();
 
 const emit = defineEmits<{
@@ -136,17 +127,17 @@ defineExpose({ focusUnlockPassphrase });
         {{ busy ? 'Working…' : mode === 'lock' ? 'Lock file (.enc)' : 'Unlock file' }}
       </SuiteButton>
       <ActionExportBar
-        v-if="encryptedFileUrl || decryptedFileUrl || encryptedShareFile || decryptedShareFile"
+        v-if="artifact"
         :framed="false"
-        :download-url="mode === 'lock' ? encryptedFileUrl : decryptedFileUrl"
-        :download-name="mode === 'lock' ? encryptedFileName : decryptedFileName"
+        :download-url="artifact.url"
+        :download-name="artifact.name"
         :download-label="mode === 'lock' ? 'Download .enc' : 'Download file'"
         download-variant="outline"
-        :share-file="mode === 'lock' ? encryptedShareFile : decryptedShareFile"
+        :share-file="artifact.shareFile"
         :show-clear="false"
       />
       <SuiteButton
-        v-if="selectedFile || encryptedFileUrl || decryptedFileUrl"
+        v-if="selectedFile || artifact"
         variant="ghost"
         :disabled="busy"
         class="ml-auto"

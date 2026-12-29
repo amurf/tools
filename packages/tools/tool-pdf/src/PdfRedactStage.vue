@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { releaseCanvas } from '@suite/core';
 import { SuiteButton } from '@suite/ui';
 import type { RedactionBox } from './pdf-engine.ts';
 import type { PageDisplayItem } from './usePdfWorkbench.ts';
@@ -130,6 +131,13 @@ function onRedactPointerUp(event: PointerEvent): void {
   drawRedactCanvas();
 }
 
+function onRedactPointerCancel(): void {
+  if (!redactDragStart && !draftBox.value) return;
+  redactDragStart = null;
+  draftBox.value = null;
+  drawRedactCanvas();
+}
+
 watch(
   () => [loading, previewImage, page.redactions, draftBox.value] as const,
   async () => {
@@ -143,8 +151,7 @@ watch(
 onBeforeUnmount(() => {
   const canvas = redactCanvasRef.value;
   if (canvas) {
-    canvas.width = 0;
-    canvas.height = 0;
+    releaseCanvas(canvas);
   }
 });
 </script>
@@ -208,7 +215,7 @@ onBeforeUnmount(() => {
         @pointerdown="onRedactPointerDown"
         @pointermove="onRedactPointerMove"
         @pointerup="onRedactPointerUp"
-        @pointercancel="onRedactPointerUp"
+        @pointercancel="onRedactPointerCancel"
       />
     </div>
 

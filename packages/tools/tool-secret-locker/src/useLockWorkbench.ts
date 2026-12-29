@@ -56,6 +56,12 @@ export const LOCK_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: '?', label: 'Toggle shortcuts' },
 ];
 
+export interface ExportedFileArtifact {
+  readonly url: string;
+  readonly name: string;
+  readonly shareFile: File | null;
+}
+
 export interface LockWorkbenchFocusOptions {
   readonly onFocusTextUnlockPassphrase?: () => void;
   readonly onFocusFileUnlockPassphrase?: () => void;
@@ -86,12 +92,8 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
   const selectedFile = shallowRef<File | null>(null);
   const fileGuardrailWarnings = ref<readonly GuardrailWarning[]>([]);
   const fileGuardrailAccepted = ref(false);
-  const encryptedFileUrl = ref('');
-  const encryptedFileName = ref('');
-  const encryptedShareFile = shallowRef<File | null>(null);
-  const decryptedFileUrl = ref('');
-  const decryptedFileName = ref('');
-  const decryptedShareFile = shallowRef<File | null>(null);
+  const encryptedArtifact = shallowRef<ExportedFileArtifact | null>(null);
+  const decryptedArtifact = shallowRef<ExportedFileArtifact | null>(null);
 
   // Shared status state
   const busy = ref(false);
@@ -170,6 +172,10 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     () => fileGuardrailWarnings.value.length > 0 && !fileGuardrailAccepted.value,
   );
 
+  const fileArtifact = computed<ExportedFileArtifact | null>(() =>
+    mode.value === 'lock' ? encryptedArtifact.value : decryptedArtifact.value,
+  );
+
   const activeCopyableText = computed(() => {
     if (targetKind.value !== 'text') return '';
     return mode.value === 'lock' ? lockedOutput.value : decryptedText.value;
@@ -199,18 +205,14 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
   }
 
   function resetFileExports(): void {
-    if (encryptedFileUrl.value) {
-      session.urls.revoke(encryptedFileUrl.value);
-      encryptedFileUrl.value = '';
+    if (encryptedArtifact.value) {
+      session.urls.revoke(encryptedArtifact.value.url);
+      encryptedArtifact.value = null;
     }
-    if (decryptedFileUrl.value) {
-      session.urls.revoke(decryptedFileUrl.value);
-      decryptedFileUrl.value = '';
+    if (decryptedArtifact.value) {
+      session.urls.revoke(decryptedArtifact.value.url);
+      decryptedArtifact.value = null;
     }
-    encryptedFileName.value = '';
-    encryptedShareFile.value = null;
-    decryptedFileName.value = '';
-    decryptedShareFile.value = null;
   }
 
   function handleFilePicked(files: File[]): void {
@@ -306,14 +308,11 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     const exact = toExactArrayBuffer(bytes);
     const url = session.urls.create(new Blob([exact], { type: 'application/octet-stream' }));
     const file = new File([new Blob([exact], { type: shareMime })], filename, { type: shareMime });
+    const artifact: ExportedFileArtifact = { url, name: filename, shareFile: file };
     if (kind === 'encrypted') {
-      encryptedFileUrl.value = url;
-      encryptedFileName.value = filename;
-      encryptedShareFile.value = file;
+      encryptedArtifact.value = artifact;
     } else {
-      decryptedFileUrl.value = url;
-      decryptedFileName.value = filename;
-      decryptedShareFile.value = file;
+      decryptedArtifact.value = artifact;
     }
     triggerBrowserDownload(url, filename);
     toast.show(`Downloaded ${filename}.`, 'success');
@@ -582,12 +581,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     selectedFile,
     fileGuardrailWarnings,
     fileGuardrailAccepted,
-    encryptedFileUrl,
-    encryptedFileName,
-    encryptedShareFile,
-    decryptedFileUrl,
-    decryptedFileName,
-    decryptedShareFile,
+    fileArtifact,
     busy,
     statusLabel,
     errorMessage,
@@ -595,9 +589,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     showRetryKdf,
     showDiagnostics,
     showShortcuts,
-    toastMessage: toast.message,
-    toastTone: toast.tone,
-    dismissToast: toast.dismiss,
+    toast,
     headerSubtitle,
     cardTitle,
     plaintextByteCount,

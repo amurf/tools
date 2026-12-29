@@ -16,6 +16,7 @@ import {
   formatByteSize,
   getToolById,
   loadHtmlImage,
+  releaseCanvas,
   toExactArrayBuffer,
   triggerBrowserDownload,
   type GuardrailPolicy,
@@ -186,6 +187,19 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     }
     exportedName.value = '';
     exportedFile.value = null;
+  }
+
+  function publishExportBlob(blob: Blob, filename: string, mime: string, toastText: string): void {
+    if (exportedUrl.value) {
+      session.urls.revoke(exportedUrl.value);
+    }
+    const url = session.urls.create(blob);
+    exportedUrl.value = url;
+    exportedName.value = filename;
+    exportedFile.value = new File([blob], filename, { type: mime });
+    triggerBrowserDownload(url, filename);
+    session.markClean();
+    toast.show(toastText, 'success');
   }
 
   function redrawCanvas(): void {
@@ -617,15 +631,11 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
           // so stripping APP1 never rotates the photo sideways.
           const blob = await renderCanvasToBlob('jpeg');
           const outName = buildOutputFilename(file.name, 'jpg');
-          const url = session.urls.create(blob);
-          exportedUrl.value = url;
-          exportedName.value = outName;
-          exportedFile.value = new File([blob], outName, { type: 'image/jpeg' });
-          triggerBrowserDownload(url, outName);
-          session.markClean();
-          toast.show(
+          publishExportBlob(
+            blob,
+            outName,
+            'image/jpeg',
             `Downloaded ${outName} (orientation baked upright & metadata stripped).`,
-            'success',
           );
           return;
         }
@@ -639,27 +649,24 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
         const mime = file.type || 'application/octet-stream';
         const blob = new Blob([toExactArrayBuffer(stripped.bytes)], { type: mime });
         const outName = buildOutputFilename(file.name);
-        const url = session.urls.create(blob);
-
-        exportedUrl.value = url;
-        exportedName.value = outName;
-        exportedFile.value = new File([blob], outName, { type: mime });
-        triggerBrowserDownload(url, outName);
-        session.markClean();
-        toast.show(`Downloaded ${outName} (metadata stripped losslessly).`, 'success');
+        publishExportBlob(
+          blob,
+          outName,
+          mime,
+          `Downloaded ${outName} (metadata stripped losslessly).`,
+        );
         return;
       }
 
       const blob = await renderCanvasToBlob(exportFormat.value);
       const ext = exportFormat.value === 'jpeg' ? 'jpg' : 'png';
       const outName = buildOutputFilename(file.name, ext);
-      const url = session.urls.create(blob);
-      exportedUrl.value = url;
-      exportedName.value = outName;
-      exportedFile.value = new File([blob], outName, { type: blob.type });
-      triggerBrowserDownload(url, outName);
-      session.markClean();
-      toast.show(`Downloaded ${outName} (${formatByteSize(blob.size)}).`, 'success');
+      publishExportBlob(
+        blob,
+        outName,
+        blob.type,
+        `Downloaded ${outName} (${formatByteSize(blob.size)}).`,
+      );
     } catch {
       errorMessage.value = 'Could not export edited image locally.';
       showDiagnostics.value = true;
@@ -694,8 +701,7 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     }
     const canvas = canvasRef.value;
     if (canvas) {
-      canvas.width = 0;
-      canvas.height = 0;
+      releaseCanvas(canvas);
     }
     sourceFile.value = null;
     sourceImage.value = null;
@@ -720,8 +726,7 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     fatalGuardrailMessage.value = '';
     errorMessage.value = '';
     showDiagnostics.value = false;
-    session.urls.revokeAll();
-    session.markClean();
+    session.reset();
   }
 
   watch([editorState, canvasActivated], () => {
@@ -734,8 +739,7 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     cancelPendingPointerActivation?.();
     const canvas = canvasRef.value;
     if (canvas) {
-      canvas.width = 0;
-      canvas.height = 0;
+      releaseCanvas(canvas);
     }
     sourceImage.value = null;
   });
@@ -890,9 +894,7 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     fatalGuardrailMessage,
     errorMessage,
     showDiagnostics,
-    toastMessage: toast.message,
-    toastTone: toast.tone,
-    dismissToast: toast.dismiss,
+    toast,
     hasVisualEdits,
     needsOrientationBake,
     canUndo,

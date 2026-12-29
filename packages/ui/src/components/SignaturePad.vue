@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { releaseCanvas } from '@suite/core';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  paintQuadraticBezierStrokes,
+  releaseCanvas,
+  SIGNATURE_INK_STYLES,
+  TYPED_SIGNATURE_FONT_STACK,
+  type InkPoint,
+  type InkStroke,
+  type SignatureInkColor,
+} from '@suite/core';
 import SuiteButton from './SuiteButton.vue';
 import SuiteInput from './SuiteInput.vue';
 
-export interface SignaturePadPoint {
-  readonly x: number;
-  readonly y: number;
-}
-
-export type SignaturePadStroke = readonly SignaturePadPoint[];
-export type SignaturePadInkColor = 'black' | 'navy';
-
-const DEFAULT_TYPED_FONT_STACK =
-  "'Snell Roundhand', 'Apple Chancery', 'Brush Script MT', 'Segoe Script', Georgia, serif";
+export type SignaturePadPoint = InkPoint;
+export type SignaturePadStroke = InkStroke;
+export type SignaturePadInkColor = SignatureInkColor;
 
 const {
   mode,
@@ -23,9 +24,8 @@ const {
   canvasHeight = 190,
   typedCanvasHeight = 120,
   strokeWidth = 3.2,
-  drawSubmitLabel = 'Place signature',
-  typeSubmitLabel = 'Place typed signature',
-  typedFontStack = DEFAULT_TYPED_FONT_STACK,
+  strokes = undefined,
+  typedName = undefined,
 } = defineProps<{
   mode: 'draw' | 'type';
   inkColor?: SignaturePadInkColor;
@@ -34,65 +34,44 @@ const {
   canvasHeight?: number;
   typedCanvasHeight?: number;
   strokeWidth?: number;
-  drawSubmitLabel?: string;
-  typeSubmitLabel?: string;
-  typedFontStack?: string;
+  strokes?: readonly SignaturePadStroke[];
+  typedName?: string;
 }>();
 
 const emit = defineEmits<{
+  'update:strokes': [strokes: readonly SignaturePadStroke[]];
+  'update:typedName': [value: string];
   submitStrokes: [strokes: readonly SignaturePadStroke[]];
   submitTyped: [text: string];
 }>();
 
-const typedName = ref('');
-const strokes = ref<SignaturePadStroke[]>([]);
+const localStrokes = ref<readonly SignaturePadStroke[]>([]);
+const localTypedName = ref('');
+
+const currentStrokes = computed<readonly SignaturePadStroke[]>(() => strokes ?? localStrokes.value);
+const currentTypedName = computed<string>(() => typedName ?? localTypedName.value);
+
+function setStrokes(next: readonly SignaturePadStroke[]): void {
+  localStrokes.value = next;
+  emit('update:strokes', next);
+}
+
+function setTypedName(next: string): void {
+  localTypedName.value = next;
+  emit('update:typedName', next);
+}
+
 const drawCanvasRef = ref<HTMLCanvasElement | null>(null);
 const typedCanvasRef = ref<HTMLCanvasElement | null>(null);
 
 let activeStroke: SignaturePadPoint[] | null = null;
-
-function resolveInkHex(): string {
-  return inkColor === 'navy' ? '#16336e' : '#111114';
-}
-
-function paintSmoothStrokes(
-  ctx: CanvasRenderingContext2D,
-  allStrokes: readonly SignaturePadStroke[],
-): void {
-  ctx.save();
-  ctx.strokeStyle = resolveInkHex();
-  ctx.fillStyle = resolveInkHex();
-  ctx.lineWidth = strokeWidth;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  for (const stroke of allStrokes) {
-    const first = stroke[0];
-    if (!first) continue;
-    if (stroke.length === 1) {
-      ctx.beginPath();
-      ctx.arc(first.x, first.y, strokeWidth * 0.55, 0, Math.PI * 2);
-      ctx.fill();
-      continue;
-    }
-    ctx.beginPath();
-    ctx.moveTo(first.x, first.y);
-    for (let i = 1; i < stroke.length - 1; i += 1) {
-      const curr = stroke[i];
-      const next = stroke[i + 1];
-      if (!curr || !next) continue;
-      ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) / 2, (curr.y + next.y) / 2);
-    }
-    const last = stroke[stroke.length - 1];
-    if (last) ctx.lineTo(last.x, last.y);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
+let lastDrawCanvas: HTMLCanvasElement | null = null;
+let lastTypedCanvas: HTMLCanvasElement | null = null;
 
 function paintDrawPad(): void {
   const canvas = drawCanvasRef.value;
   if (!canvas) return;
+  lastDrawCanvas = canvas;
   if (canvas.width !== canvasWidth || canvas.height !== canvasHeight) {
     canvas.width = canvasWidth;
     canvas.height = canvasHeight;
@@ -113,16 +92,20 @@ function paintDrawPad(): void {
   ctx.restore();
 
   const allStrokes: readonly SignaturePadStroke[] = activeStroke
-    ? [...strokes.value, activeStroke]
-    : strokes.value;
+    ? [...currentStrokes.value, activeStroke]
+    : currentStrokes.value;
   if (allStrokes.length > 0) {
-    paintSmoothStrokes(ctx, allStrokes);
+    paintQuadraticBezierStrokes(ctx, allStrokes, {
+      color: inkColor,
+      lineWidth: strokeWidth,
+    });
   }
 }
 
 function paintTypedPreview(): void {
   const canvas = typedCanvasRef.value;
   if (!canvas) return;
+  lastTypedCanvas = canvas;
   if (canvas.width !== canvasWidth || canvas.height !== typedCanvasHeight) {
     canvas.width = canvasWidth;
     canvas.height = typedCanvasHeight;
@@ -131,12 +114,12 @@ function paintTypedPreview(): void {
   if (!ctx) return;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  const text = typedName.value.trim();
+  const text = currentTypedName.value.trim();
   if (!text) return;
 
   ctx.save();
-  ctx.font = `italic 500 44px ${typedFontStack}`;
-  ctx.fillStyle = resolveInkHex();
+  ctx.font = `italic 500 44px ${TYPED_SIGNATURE_FONT_STACK}`;
+  ctx.fillStyle = SIGNATURE_INK_STYLES[inkColor].css;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
   ctx.fillText(text, canvas.width / 2, canvas.height / 2, canvas.width - 28);
@@ -159,7 +142,11 @@ function onPadPointerDown(event: PointerEvent): void {
   const pt = getPadPoint(event);
   if (!pt) return;
   activeStroke = [pt];
-  drawCanvasRef.value?.setPointerCapture(event.pointerId);
+  try {
+    drawCanvasRef.value?.setPointerCapture(event.pointerId);
+  } catch {
+    // Ignore pointer capture failures on synthetic or already-cancelled pointers.
+  }
   paintDrawPad();
 }
 
@@ -174,31 +161,44 @@ function onPadPointerMove(event: PointerEvent): void {
 function finishPadStroke(): void {
   if (!activeStroke) return;
   if (activeStroke.length > 0) {
-    strokes.value = [...strokes.value, [...activeStroke]];
+    setStrokes([...currentStrokes.value, [...activeStroke]]);
   }
   activeStroke = null;
   paintDrawPad();
 }
 
 function clearInkPad(): void {
-  strokes.value = [];
+  setStrokes([]);
   activeStroke = null;
   paintDrawPad();
 }
 
 function submitDrawn(): void {
-  if (strokes.value.length === 0) return;
-  emit('submitStrokes', strokes.value);
+  if (currentStrokes.value.length === 0) return;
+  emit('submitStrokes', currentStrokes.value);
 }
 
 function submitTyped(): void {
-  const text = typedName.value.trim();
+  const text = currentTypedName.value.trim();
   if (!text) return;
   emit('submitTyped', text);
 }
 
 watch(
-  [() => mode, () => inkColor, typedName],
+  () => mode,
+  (nextMode) => {
+    if (nextMode === 'type' && lastDrawCanvas) {
+      releaseCanvas(lastDrawCanvas);
+      lastDrawCanvas = null;
+    } else if (nextMode === 'draw' && lastTypedCanvas) {
+      releaseCanvas(lastTypedCanvas);
+      lastTypedCanvas = null;
+    }
+  },
+);
+
+watch(
+  [() => mode, () => inkColor, currentStrokes, currentTypedName],
   () => {
     if (mode === 'draw') {
       paintDrawPad();
@@ -217,6 +217,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (drawCanvasRef.value) releaseCanvas(drawCanvasRef.value);
   if (typedCanvasRef.value) releaseCanvas(typedCanvasRef.value);
+  if (lastDrawCanvas) releaseCanvas(lastDrawCanvas);
+  if (lastTypedCanvas) releaseCanvas(lastTypedCanvas);
 });
 
 defineExpose({
@@ -241,15 +243,15 @@ defineExpose({
         variant="primary"
         compact
         class="flex-1"
-        :disabled="disabled || strokes.length === 0"
+        :disabled="disabled || currentStrokes.length === 0"
         @click="submitDrawn"
       >
-        {{ drawSubmitLabel }}
+        Place signature
       </SuiteButton>
       <SuiteButton
         variant="outline"
         compact
-        :disabled="disabled || strokes.length === 0"
+        :disabled="disabled || currentStrokes.length === 0"
         @click="clearInkPad"
       >
         Clear
@@ -259,10 +261,11 @@ defineExpose({
 
   <div v-else class="space-y-2">
     <SuiteInput
-      v-model="typedName"
+      :model-value="currentTypedName"
       label="Full name or initials"
       placeholder="Alex Rivera"
       :disabled
+      @update:model-value="setTypedName"
     />
     <canvas
       ref="typedCanvasRef"
@@ -274,10 +277,10 @@ defineExpose({
       variant="primary"
       compact
       class="w-full"
-      :disabled="disabled || typedName.trim().length === 0"
+      :disabled="disabled || currentTypedName.trim().length === 0"
       @click="submitTyped"
     >
-      {{ typeSubmitLabel }}
+      Place typed signature
     </SuiteButton>
   </div>
 </template>

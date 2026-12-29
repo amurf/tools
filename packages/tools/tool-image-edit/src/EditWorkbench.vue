@@ -51,9 +51,7 @@ const {
   fatalGuardrailMessage,
   errorMessage,
   showDiagnostics,
-  toastMessage,
-  toastTone,
-  dismissToast,
+  toast,
   hasVisualEdits,
   needsOrientationBake,
   canUndo,
@@ -384,6 +382,11 @@ const {
       </InspectorPanel>
     </div>
 
-    <SuiteToast :message="toastMessage" :tone="toastTone" @dismiss="dismissToast" />
+    <SuiteToast
+      :message="toast.message.value"
+      :tone="toast.tone.value"
+      :trigger="toast.trigger.value"
+      @dismiss="toast.dismiss"
+    />
   </section>
 </template>

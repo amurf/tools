@@ -366,6 +366,11 @@ const {
       />
     </div>
 
-    <SuiteToast :message="toast.message.value" :tone="toast.tone.value" @dismiss="toast.dismiss" />
+    <SuiteToast
+      :message="toast.message.value"
+      :tone="toast.tone.value"
+      :trigger="toast.trigger.value"
+      @dismiss="toast.dismiss"
+    />
   </section>
 </template>

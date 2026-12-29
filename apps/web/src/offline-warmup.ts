@@ -97,7 +97,33 @@ function parseAssetEntries(raw: unknown): readonly OfflineAssetEntry[] {
   return entries;
 }
 
-function parseToolEntries(raw: unknown, label: string): readonly ToolOfflineEntry[] {
+function resolveAssetIndexes(
+  raw: unknown,
+  pool: readonly OfflineAssetEntry[],
+  label: string,
+): readonly OfflineAssetEntry[] {
+  if (!Array.isArray(raw)) {
+    throw new Error(`Malformed offline asset manifest: ${label} must be an array.`);
+  }
+  const entries: OfflineAssetEntry[] = [];
+  for (const idx of raw) {
+    if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 0 || idx >= pool.length) {
+      throw new Error(`Malformed offline asset manifest: invalid asset index in ${label}.`);
+    }
+    const resolved = pool[idx];
+    if (!resolved) {
+      throw new Error(`Malformed offline asset manifest: missing asset index in ${label}.`);
+    }
+    entries.push(resolved);
+  }
+  return entries;
+}
+
+function parseToolEntries(
+  raw: unknown,
+  label: string,
+  pool: readonly OfflineAssetEntry[] | null,
+): readonly ToolOfflineEntry[] {
   if (!Array.isArray(raw)) {
     throw new Error(`Malformed offline asset manifest: ${label} must be an array.`);
   }
@@ -109,7 +135,6 @@ function parseToolEntries(raw: unknown, label: string): readonly ToolOfflineEntr
     const toolId: unknown = Reflect.get(item, 'toolId');
     const name: unknown = Reflect.get(item, 'name');
     const route: unknown = Reflect.get(item, 'route');
-    const assets: unknown = Reflect.get(item, 'assets');
     const binaryBytes: unknown = Reflect.get(item, 'binaryBytes');
     const totalBytes: unknown = Reflect.get(item, 'totalBytes');
     if (
@@ -121,11 +146,14 @@ function parseToolEntries(raw: unknown, label: string): readonly ToolOfflineEntr
     ) {
       throw new Error(`Malformed ${label} offline tool entry.`);
     }
+    const assets = pool
+      ? resolveAssetIndexes(Reflect.get(item, 'assetIndexes'), pool, `${label}[${toolId}]`)
+      : parseAssetEntries(Reflect.get(item, 'assets'));
     entries.push({
       toolId,
       name,
       route,
-      assets: parseAssetEntries(assets),
+      assets,
       binaryBytes,
       totalBytes,
     });
@@ -142,7 +170,7 @@ export function parseOfflineAssetsManifest(raw: unknown): OfflineAssetsManifest 
   const standardRaw: unknown = Reflect.get(raw, 'standard');
   const heavyRaw: unknown = Reflect.get(raw, 'heavy');
 
-  if (version !== 2 || !isNonNegativeNumber(heavyThresholdBytes)) {
+  if ((version !== 2 && version !== 3) || !isNonNegativeNumber(heavyThresholdBytes)) {
     throw new Error('Malformed offline asset manifest version.');
   }
   if (typeof standardRaw !== 'object' || standardRaw === null) {
@@ -150,23 +178,27 @@ export function parseOfflineAssetsManifest(raw: unknown): OfflineAssetsManifest 
   }
 
   const routes: unknown = Reflect.get(standardRaw, 'routes');
-  const assets: unknown = Reflect.get(standardRaw, 'assets');
   const totalBytes: unknown = Reflect.get(standardRaw, 'totalBytes');
   const toolsRaw: unknown = Reflect.get(standardRaw, 'tools');
   if (!isStringArray(routes) || !isNonNegativeNumber(totalBytes)) {
     throw new Error('Malformed offline asset manifest standard tier.');
   }
 
+  const pool = version === 3 ? parseAssetEntries(Reflect.get(raw, 'assets')) : null;
+  const standardAssets = pool
+    ? resolveAssetIndexes(Reflect.get(standardRaw, 'assetIndexes'), pool, 'standard.assetIndexes')
+    : parseAssetEntries(Reflect.get(standardRaw, 'assets'));
+
   return {
     version: 2,
     heavyThresholdBytes,
     standard: {
       routes,
-      assets: parseAssetEntries(assets),
+      assets: standardAssets,
       totalBytes,
-      tools: toolsRaw === undefined ? [] : parseToolEntries(toolsRaw, 'standard.tools'),
+      tools: toolsRaw === undefined ? [] : parseToolEntries(toolsRaw, 'standard.tools', pool),
     },
-    heavy: parseToolEntries(heavyRaw, 'heavy'),
+    heavy: parseToolEntries(heavyRaw, 'heavy', pool),
   };
 }
 
