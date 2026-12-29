@@ -3,6 +3,7 @@ import { SUITE_TOOLS, type ToolId } from '@suite/core';
 
 // Keep ToolLazyLoader + TOOL_LOADERS split out of app.js so / and /about stay lean (ADR-0001).
 const loadToolRoute = () => import('./toolRoute.ts');
+const loadNotFoundPage = () => import('./pages/NotFoundPage.vue');
 
 function isSaveDataEnabled(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -38,4 +39,12 @@ export const routes: RouteRecordRaw[] = [
     component: loadToolRoute,
     props: { toolId: tool.id },
   })),
+  {
+    path: '/404',
+    component: loadNotFoundPage,
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    component: loadNotFoundPage,
+  },
 ];

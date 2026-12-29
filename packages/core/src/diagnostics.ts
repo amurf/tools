@@ -280,19 +280,11 @@ export function buildGitHubIssueUrl(report: DiagnosticsReport, customTitle?: str
   const safe = buildDiagnosticsReport(report);
   const title = sanitizeMessage(customTitle ?? `[${safe.toolId}] ${safe.errorCode}`);
   const markdown = formatDiagnosticsMarkdown(safe);
-  const body = [
-    '## Summary',
-    '',
-    'Describe what happened and how to reproduce it:',
-    '',
-    '## Scrubbed Diagnostics',
-    '',
-    markdown,
-  ].join('\n');
 
   const params = new URLSearchParams({
+    template: 'bug_report.yml',
     title,
-    body,
+    diagnostics: markdown,
   });
 
   return `${SUITE_REPO_URL}/issues/new?${params.toString()}`;

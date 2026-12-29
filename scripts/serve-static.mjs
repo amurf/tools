@@ -29,6 +29,7 @@ const MIME_TYPES = {
   '.bin': 'application/octet-stream',
   '.gz': 'application/gzip',
   '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
 };
 
 /** Extensions that Cloudflare Pages serves with Content-Encoding when accepted by the client. */
@@ -46,6 +47,7 @@ const COMPRESSIBLE_EXTENSIONS = new Set([
   '.ort',
   '.bin',
   '.txt',
+  '.xml',
 ]);
 
 /** Minimum payload size worth compressing (matches typical CDN thresholds). */
@@ -148,8 +150,19 @@ function startServer() {
     const responseHeaders = getHeadersForPath(headerRules, url.pathname);
 
     if (!filePath) {
+      const notFoundPath = path.join(distDir, '404.html');
+      if (existsSync(notFoundPath) && statSync(notFoundPath).isFile()) {
+        const body = readFileSync(notFoundPath);
+        res.writeHead(404, {
+          ...responseHeaders,
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Length': String(body.length),
+        });
+        res.end(method === 'HEAD' ? undefined : body);
+        return;
+      }
       res.writeHead(404, { ...responseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Not Found');
+      res.end(method === 'HEAD' ? undefined : 'Not Found');
       return;
     }
 

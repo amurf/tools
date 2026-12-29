@@ -58,9 +58,11 @@ test.describe('Manual Scrubbed Diagnostics (/about)', () => {
     const href = await reportLink.getAttribute('href');
     expect(href).toBeTruthy();
     expect(href).toContain(`${SUITE_REPO_URL}/issues/new?`);
-    const body = new URL(href ?? '').searchParams.get('body') ?? '';
-    expect(body).toContain('- toolId: about');
-    expect(body).toContain('- errorCode: MANUAL_REPORT');
+    const params = new URL(href ?? '').searchParams;
+    expect(params.get('template')).toBe('bug_report.yml');
+    const diagnostics = params.get('diagnostics') ?? '';
+    expect(diagnostics).toContain('- toolId: about');
+    expect(diagnostics).toContain('- errorCode: MANUAL_REPORT');
 
     await assertZeroStorageAndNoInlineScripts(page, record);
   });

@@ -22,6 +22,7 @@ import {
   type ShortcutDisplayItem,
 } from '@suite/ui';
 import {
+  ARMOR_BEGIN,
   decryptFileSecret,
   decryptTextSecret,
   encryptFileSecret,
@@ -529,8 +530,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
 
     const pastedText = event.clipboardData?.getData('text/plain') ?? '';
     const isArmoredOrLink =
-      pastedText.includes('-----BEGIN SUITE SECRET v1-----') ||
-      pastedText.includes(`${tool.route}#`);
+      pastedText.includes(ARMOR_BEGIN) || pastedText.includes(`${tool.route}#`);
     if (!pastedText || !isArmoredOrLink || !extractEncodedPayload(pastedText)) return;
 
     event.preventDefault();

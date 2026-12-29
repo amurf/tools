@@ -14,7 +14,7 @@ Judgement-call conventions, Testing Library / Vue 3.5+ practices, and dependency
 
 ### Issue tracker
 
-Issues and specs are tracked in GitHub Issues (`amurf/privacy-apps`) via `gh`. See `docs/agents/issue-tracker.md`.
+Issues and specs are tracked in GitHub Issues (`amurf/tools`) via `gh`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

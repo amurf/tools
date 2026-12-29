@@ -40,7 +40,10 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(SUITE_ROUTES).toEqual(['/', '/about', ...SUITE_TOOLS.map((tool) => tool.route)]);
     expect(getRouteTitle('/')).toBe(SUITE_NAME);
     expect(getRouteTitle('/about')).toBe(`About · ${SUITE_NAME}`);
-    expect(getRouteTitle('/unknown')).toBe(SUITE_NAME);
+    expect(getRouteTitle('/about/')).toBe(`About · ${SUITE_NAME}`);
+    expect(getRouteTitle('/lock/')).toBe(`Secret Locker · ${SUITE_NAME}`);
+    expect(getRouteTitle('/404')).toBe(`Page not found · ${SUITE_NAME}`);
+    expect(getRouteTitle('/unknown')).toBe(`Page not found · ${SUITE_NAME}`);
 
     for (const tool of SUITE_TOOLS) {
       expect(getRouteTitle(tool.route)).toBe(`${tool.name} · ${SUITE_NAME}`);

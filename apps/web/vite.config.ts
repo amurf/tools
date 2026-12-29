@@ -5,9 +5,17 @@ import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
-import { SUITE_NAME, SUITE_ROUTES, SUITE_TAGLINE, SUITE_TOOLS, getRouteTitle } from '@suite/core';
+import {
+  SUITE_NAME,
+  SUITE_ORIGIN,
+  SUITE_ROUTES,
+  SUITE_TAGLINE,
+  SUITE_TOOLS,
+  getRouteTitle,
+} from '@suite/core';
 import { readHeavyAssetsManifest } from '../../scripts/fetch-heavy-assets.mjs';
 import { buildTwoTierOfflineManifest } from '../../scripts/offline-manifest.mjs';
+import { TOOL_COPY } from './src/index-copy.ts';
 
 const unheadNoopPath = path.resolve(import.meta.dirname, 'src/unhead-noop.ts');
 const toolLoaderFilePath = path.resolve(import.meta.dirname, 'src/toolLoaders.ts');
@@ -39,6 +47,18 @@ function writeOfflineAssetsManifest(): void {
 }
 
 const HTML_TITLE_RE = /<title>[\s\S]*?<\/title>/;
+const HTML_META_DESCRIPTION_RE = /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i;
+const ABOUT_DESCRIPTION =
+  'How amrf/Tools runs 100% locally in your browser with zero accounts, zero analytics, strict CSP, and MIT open-source code.';
+const OG_IMAGE_URL = `${SUITE_ORIGIN}/og-image.png`;
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
 
 function replaceHtmlTitle(html: string, title: string): string {
   if (!HTML_TITLE_RE.test(html)) {
@@ -46,6 +66,97 @@ function replaceHtmlTitle(html: string, title: string): string {
   }
   const safeTitle = title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   return html.replace(HTML_TITLE_RE, () => `<title>${safeTitle}</title>`);
+}
+
+function getRouteMeta(route: string): {
+  readonly title: string;
+  readonly description: string;
+  readonly canonicalUrl: string | null;
+  readonly noIndex: boolean;
+} {
+  const title = getRouteTitle(route);
+  if (route === '/404') {
+    return {
+      title,
+      description: SUITE_TAGLINE,
+      canonicalUrl: null,
+      noIndex: true,
+    };
+  }
+  if (route === '/') {
+    return {
+      title,
+      description: SUITE_TAGLINE,
+      canonicalUrl: `${SUITE_ORIGIN}/`,
+      noIndex: false,
+    };
+  }
+  if (route === '/about') {
+    return {
+      title,
+      description: ABOUT_DESCRIPTION,
+      canonicalUrl: `${SUITE_ORIGIN}/about`,
+      noIndex: false,
+    };
+  }
+  const tool = SUITE_TOOLS.find((entry) => entry.route === route);
+  return {
+    title,
+    description: tool
+      ? `${TOOL_COPY[tool.id].summary} Runs 100% locally in your browser.`
+      : SUITE_TAGLINE,
+    canonicalUrl: `${SUITE_ORIGIN}${route}`,
+    noIndex: false,
+  };
+}
+
+function injectRouteHeadMeta(html: string, route: string): string {
+  const meta = getRouteMeta(route);
+  const safeTitle = escapeHtmlAttr(meta.title);
+  const safeDesc = escapeHtmlAttr(meta.description);
+  const safeSiteName = escapeHtmlAttr(SUITE_NAME);
+  const safeOgImage = escapeHtmlAttr(OG_IMAGE_URL);
+
+  const tags = [
+    `<meta name="description" content="${safeDesc}">`,
+    meta.noIndex
+      ? `<meta name="robots" content="noindex">`
+      : meta.canonicalUrl
+        ? `<link rel="canonical" href="${escapeHtmlAttr(meta.canonicalUrl)}">`
+        : '',
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:site_name" content="${safeSiteName}">`,
+    `<meta property="og:title" content="${safeTitle}">`,
+    `<meta property="og:description" content="${safeDesc}">`,
+    meta.canonicalUrl
+      ? `<meta property="og:url" content="${escapeHtmlAttr(meta.canonicalUrl)}">`
+      : '',
+    `<meta property="og:image" content="${safeOgImage}">`,
+    `<meta property="og:image:width" content="1200">`,
+    `<meta property="og:image:height" content="630">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+    `<meta name="twitter:title" content="${safeTitle}">`,
+    `<meta name="twitter:description" content="${safeDesc}">`,
+    `<meta name="twitter:image" content="${safeOgImage}">`,
+  ]
+    .filter(Boolean)
+    .join('');
+
+  const withTitle = replaceHtmlTitle(html, meta.title).replace(HTML_META_DESCRIPTION_RE, '');
+  if (!withTitle.includes('</head>')) {
+    throw new Error(`Expected </head> element when injecting metadata for "${route}"`);
+  }
+  return withTitle.replace('</head>', () => `${tags}</head>`);
+}
+
+function writeSitemapXml(): void {
+  if (!existsSync(distDir)) return;
+  const urls = SUITE_ROUTES.map((route) => {
+    const loc = route === '/' ? `${SUITE_ORIGIN}/` : `${SUITE_ORIGIN}${route}`;
+    return `  <url><loc>${loc}</loc></url>`;
+  }).join('\n');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+  writeFileSync(path.join(distDir, 'sitemap.xml'), xml);
 }
 
 function suiteHtmlMetadataPlugin(): Plugin {
@@ -231,18 +342,18 @@ export default defineConfig({
     formatting: 'none',
     crittersOptions: false,
     includedRoutes() {
-      return [...SUITE_ROUTES];
+      return [...SUITE_ROUTES, '/404'];
     },
     onPageRendered(route, renderedHTML) {
-      const title = getRouteTitle(route);
       const withoutInlineInitialState = renderedHTML.replace(
         /<script>window\.__INITIAL_STATE__=[\s\S]*?<\/script>/g,
         '',
       );
-      return replaceHtmlTitle(withoutInlineInitialState, title);
+      return injectRouteHeadMeta(withoutInlineInitialState, route);
     },
     onFinished() {
       writeOfflineAssetsManifest();
+      writeSitemapXml();
     },
   },
 });

@@ -31,7 +31,7 @@ export const SUITE_NAME = 'amrf/Tools';
 export const SUITE_VERSION = '0.1.0';
 export const SUITE_ORIGIN = 'https://tools.amrf.dev';
 export const SUITE_TAGLINE = 'Private, local-only browser tools.';
-export const SUITE_REPO_URL = 'https://github.com/amurf/privacy-apps';
+export const SUITE_REPO_URL = 'https://github.com/amurf/tools';
 export const SUITE_SPONSORS_URL = 'https://github.com/sponsors/amurf';
 
 function defineTool(id: ToolId, name: string, category: ToolCategoryId): ToolMeta {
@@ -73,13 +73,22 @@ export function getToolById(id: ToolId): ToolMeta {
   return found;
 }
 
+export function normalizeRoutePath(route: string): string {
+  const trimmed = route.trim();
+  if (!trimmed || trimmed === '/') {
+    return '/';
+  }
+  return trimmed.replace(/\/+$/, '') || '/';
+}
+
 export function getRouteTitle(route: string): string {
-  if (route === '/') {
+  const normalized = normalizeRoutePath(route);
+  if (normalized === '/') {
     return SUITE_NAME;
   }
-  if (route === '/about') {
+  if (normalized === '/about') {
     return `About · ${SUITE_NAME}`;
   }
-  const tool = SUITE_TOOLS.find((entry) => entry.route === route);
-  return tool ? `${tool.name} · ${SUITE_NAME}` : SUITE_NAME;
+  const tool = SUITE_TOOLS.find((entry) => entry.route === normalized);
+  return tool ? `${tool.name} · ${SUITE_NAME}` : `Page not found · ${SUITE_NAME}`;
 }

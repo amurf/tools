@@ -54,6 +54,7 @@ export {
   SUITE_VERSION,
   getRouteTitle,
   getToolById,
+  normalizeRoutePath,
   type ToolCategoryId,
   type ToolId,
   type ToolMeta,

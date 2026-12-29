@@ -116,7 +116,10 @@ describe('diagnostics scrubber', () => {
     expect(report.fileMime).toBe('application/pdf');
     expect(report.browser).toBe('Safari 18.2');
     expect(report.os).toBe('macOS 15.2');
-    expect(issueUrl).toContain('https://github.com/amurf/privacy-apps/issues/new?');
+    expect(issueUrl).toContain('https://github.com/amurf/tools/issues/new?');
+    const params = new URL(issueUrl).searchParams;
+    expect(params.get('template')).toBe('bug_report.yml');
+    expect(params.get('diagnostics')).toBe(markdown);
   });
 
   it('buckets file sizes cleanly into closed categories', () => {

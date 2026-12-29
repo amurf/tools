@@ -10,8 +10,14 @@ export const ENVELOPE_KIND_FILE = 2;
 export const COMPRESSION_NONE = 0;
 export const COMPRESSION_DEFLATE_RAW = 1;
 
-export const ARMOR_BEGIN = '-----BEGIN SUITE SECRET v1-----';
-export const ARMOR_END = '-----END SUITE SECRET v1-----';
+export const ARMOR_BEGIN = '-----BEGIN SECRET LOCKER v1-----';
+export const ARMOR_END = '-----END SECRET LOCKER v1-----';
+
+export const MIN_ARGON2_MEMORY_KIB = 1024;
+export const MAX_ARGON2_MEMORY_KIB = 131_072; // 128 MiB ceiling protects mobile browsers from OOM DoS
+export const MAX_ARGON2_ITERATIONS = 16;
+export const MAX_ARGON2_PARALLELISM = 4;
+export const MAX_ARGON2_WORK_KIB_PASSES = 1_048_576; // memoryKiB * iterations <= 1 GiB-pass
 
 export interface Argon2Params {
   readonly memoryKiB: number;
@@ -248,12 +254,13 @@ export function parseEnvelopeHeader(envelope: Uint8Array): ParsedEnvelopeHeader 
   const parallelism = view.getUint32(15, false);
 
   if (
-    memoryKiB < 1024 ||
-    memoryKiB > 524_288 ||
+    memoryKiB < MIN_ARGON2_MEMORY_KIB ||
+    memoryKiB > MAX_ARGON2_MEMORY_KIB ||
     iterations < 1 ||
-    iterations > 64 ||
+    iterations > MAX_ARGON2_ITERATIONS ||
     parallelism < 1 ||
-    parallelism > 8
+    parallelism > MAX_ARGON2_PARALLELISM ||
+    memoryKiB * iterations > MAX_ARGON2_WORK_KIB_PASSES
   ) {
     throw new SecretLockerError('INVALID_ENVELOPE', 'Argon2id parameters out of safe bounds.');
   }
@@ -266,6 +273,19 @@ export function parseEnvelopeHeader(envelope: Uint8Array): ParsedEnvelopeHeader 
     salt: envelope.slice(19, 35),
     iv: envelope.slice(35, 47),
   };
+}
+
+async function importAesGcmKey(
+  rawKey: Uint8Array,
+  usage: 'encrypt' | 'decrypt',
+): Promise<CryptoKey> {
+  const exactBuf = toExactArrayBuffer(rawKey);
+  try {
+    return await crypto.subtle.importKey('raw', exactBuf, { name: 'AES-GCM' }, false, [usage]);
+  } finally {
+    rawKey.fill(0);
+    new Uint8Array(exactBuf).fill(0);
+  }
 }
 
 export async function sealBinaryEnvelope(
@@ -288,13 +308,7 @@ export async function sealBinaryEnvelope(
   const header = encodeEnvelopeHeader(kind, compression, argon2, salt, iv);
 
   const rawKey = await deriveKey(passphrase, salt, argon2);
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    toExactArrayBuffer(rawKey),
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt'],
-  );
+  const cryptoKey = await importAesGcmKey(rawKey, 'encrypt');
 
   const ciphertextBuf = await crypto.subtle.encrypt(
     {
@@ -327,13 +341,7 @@ export async function openBinaryEnvelope(
   const ciphertext = envelope.subarray(ENVELOPE_HEADER_BYTES);
 
   const rawKey = await deriveKey(passphrase, header.salt, header.argon2);
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    toExactArrayBuffer(rawKey),
-    { name: 'AES-GCM' },
-    false,
-    ['decrypt'],
-  );
+  const cryptoKey = await importAesGcmKey(rawKey, 'decrypt');
 
   let decryptedBuf: ArrayBuffer;
   try {
@@ -416,6 +424,53 @@ function packFilePayload(filename: string, mime: string, content: Uint8Array): U
   return packed;
 }
 
+const MAX_DECRYPTED_FILENAME_LEN = 180;
+
+function stripControlAndBidiChars(input: string): string {
+  let out = '';
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    const isAsciiControl = code <= 0x1f || code === 0x7f;
+    const isBidiControl =
+      code === 0x200e ||
+      code === 0x200f ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069);
+    if (!isAsciiControl && !isBidiControl) {
+      out += input[i];
+    }
+  }
+  return out;
+}
+
+/**
+ * Sanitizes an untrusted filename decrypted from a `.enc` envelope so path traversal,
+ * directory separators, control characters, and Unicode bidi overrides cannot spoof downloads.
+ */
+export function sanitizeDecryptedFilename(raw: string): string {
+  const withoutControls = stripControlAndBidiChars(raw).trim();
+
+  // Take only the final path segment if directory separators are present
+  const segments = withoutControls.split(/[\\/]+/).filter(Boolean);
+  const base = (segments[segments.length - 1] ?? '')
+    .replace(/[<>:"|?*]/g, '_')
+    .replace(/^\.+/, '')
+    .trim();
+
+  if (!base) {
+    return 'unlocked-file';
+  }
+  if (base.length <= MAX_DECRYPTED_FILENAME_LEN) {
+    return base;
+  }
+  const dotIdx = base.lastIndexOf('.');
+  if (dotIdx > 0 && base.length - dotIdx <= 16) {
+    const ext = base.slice(dotIdx);
+    return `${base.slice(0, MAX_DECRYPTED_FILENAME_LEN - ext.length)}${ext}`;
+  }
+  return base.slice(0, MAX_DECRYPTED_FILENAME_LEN);
+}
+
 function unpackFilePayload(packed: Uint8Array): DecryptedFileResult {
   if (packed.byteLength < 4) {
     throw new SecretLockerError('INVALID_ENVELOPE', 'Encrypted file metadata is truncated.');
@@ -433,7 +488,8 @@ function unpackFilePayload(packed: Uint8Array): DecryptedFileResult {
   }
 
   try {
-    const filename = textDecoder.decode(packed.subarray(2, 2 + nameLen)) || 'unlocked-file';
+    const rawFilename = textDecoder.decode(packed.subarray(2, 2 + nameLen));
+    const filename = sanitizeDecryptedFilename(rawFilename);
     const mime =
       textDecoder.decode(packed.subarray(mimeLenOffset + 2, dataOffset)) ||
       'application/octet-stream';
