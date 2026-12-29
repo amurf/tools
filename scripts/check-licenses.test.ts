@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { evaluatePackageLicense } from './check-licenses.mjs';
+import { checkThirdPartyNotices, evaluatePackageLicense } from './check-licenses.mjs';
 
 describe('license policy gate', () => {
   it('allows MIT, Apache-2.0, BSD, ISC, and MPL-2.0 runtime dependencies', () => {
@@ -35,5 +35,25 @@ describe('license policy gate', () => {
       expect(evaluatePackageLicense('copyleft-pkg', lic, { isRuntime: true }).ok).toBe(false);
       expect(evaluatePackageLicense('copyleft-pkg', lic, { isRuntime: false }).ok).toBe(false);
     }
+  });
+
+  it('detects missing packages, version drift, or missing heavy assets in THIRD_PARTY_NOTICES.md', () => {
+    const sampleNotices = '| `vue` | `3.5.48` | MIT |\n| `u2netp.onnx` | /bg | Apache-2.0 |';
+    expect(
+      checkThirdPartyNotices(sampleNotices, [{ name: 'vue', version: '3.5.48' }], ['u2netp.onnx']),
+    ).toEqual([]);
+
+    const drift = checkThirdPartyNotices(
+      sampleNotices,
+      [
+        { name: 'vue', version: '3.6.0' },
+        { name: 'client-zip', version: '2.6.0' },
+      ],
+      ['u2netp.onnx', 'eng_fast.traineddata'],
+    );
+    expect(drift).toHaveLength(3);
+    expect(drift[0]).toContain('3.6.0');
+    expect(drift[1]).toContain('client-zip');
+    expect(drift[2]).toContain('eng_fast.traineddata');
   });
 });

@@ -1,5 +1,12 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vite-plus/test';
-import { checkVueTemplateSource, MAX_TOOL_SFC_LINES } from './check-vue-templates.mjs';
+import {
+  checkShellCssSources,
+  checkVueTemplateSource,
+  MAX_TOOL_SFC_LINES,
+} from './check-vue-templates.mjs';
 
 describe('Vue template CSP/XSS guardrail', () => {
   it('passes clean templates without inline styles or v-html', () => {
@@ -307,5 +314,33 @@ describe('Vue template CSP/XSS guardrail', () => {
     expect(
       checkVueTemplateSource(compliant, 'packages/tools/tool-demo/src/DemoWorkbench.vue'),
     ).toEqual([]);
+  });
+
+  it('verifies every apps/web/src/pages/*.vue is covered by @source in apps/web/src/styles/app.css', () => {
+    expect(checkShellCssSources()).toEqual([]);
+
+    const tempRoot = mkdtempSync(path.join(tmpdir(), 'suite-shell-css-'));
+    try {
+      mkdirSync(path.join(tempRoot, 'apps', 'web', 'src', 'styles'), { recursive: true });
+      mkdirSync(path.join(tempRoot, 'apps', 'web', 'src', 'pages'), { recursive: true });
+      writeFileSync(
+        path.join(tempRoot, 'apps', 'web', 'src', 'pages', 'IndexPage.vue'),
+        '<template><div /></template>',
+      );
+      writeFileSync(
+        path.join(tempRoot, 'apps', 'web', 'src', 'pages', 'MissingPage.vue'),
+        '<template><div /></template>',
+      );
+      writeFileSync(
+        path.join(tempRoot, 'apps', 'web', 'src', 'styles', 'app.css'),
+        '@source "../pages/IndexPage.vue";\n@source "../pages/GhostPage.vue";\n',
+      );
+      const violations = checkShellCssSources(tempRoot);
+      expect(violations).toHaveLength(2);
+      expect(violations[0]).toContain('GhostPage.vue');
+      expect(violations[1]).toContain('MissingPage.vue');
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 });

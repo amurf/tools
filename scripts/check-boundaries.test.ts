@@ -1,7 +1,8 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { buildDiagnosticsReport, buildGitHubIssueUrl } from '../packages/core/src/index.ts';
 import { verifyTokensCssScope, verifyWorkspaceBoundaries } from './check-boundaries.mjs';
 
 const tempDirs: string[] = [];
@@ -88,5 +89,34 @@ describe('verifyWorkspaceBoundaries', () => {
     expect(errors).toHaveLength(2);
     expect(errors[0]).toContain('.si-s');
     expect(errors[1]).toContain('.page-only-row');
+  });
+
+  it('keeps buildGitHubIssueUrl in sync with .github/ISSUE_TEMPLATE/ YAML form fields and config.yml', () => {
+    const repoRoot = path.resolve(import.meta.dirname, '..');
+    const templateDir = path.join(repoRoot, '.github', 'ISSUE_TEMPLATE');
+    const configPath = path.join(templateDir, 'config.yml');
+    const report = buildDiagnosticsReport({ toolId: 'about', errorCode: 'MANUAL_REPORT' });
+    const params = new URL(buildGitHubIssueUrl(report)).searchParams;
+
+    if (existsSync(configPath)) {
+      const configText = readFileSync(configPath, 'utf8');
+      if (/blank_issues_enabled:\s*false\b/.test(configText)) {
+        expect(params.get('template')).toBeTruthy();
+      }
+    }
+
+    const templateName = params.get('template');
+    expect(templateName).toBeTruthy();
+    const templatePath = path.join(templateDir, templateName ?? '');
+    expect(existsSync(templatePath)).toBe(true);
+
+    const templateYaml = readFileSync(templatePath, 'utf8');
+    const declaredIds = new Set(
+      [...templateYaml.matchAll(/^\s*id:\s*([A-Za-z0-9_-]+)\s*$/gm)].map((m) => m[1]),
+    );
+    for (const key of params.keys()) {
+      if (key === 'template' || key === 'title' || key === 'labels') continue;
+      expect(declaredIds.has(key)).toBe(true);
+    }
   });
 });
