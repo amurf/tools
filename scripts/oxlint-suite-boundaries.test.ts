@@ -189,3 +189,24 @@ ruleTester.run('no-shell-hoisted-vue-imports', plugin.rules['no-shell-hoisted-vu
     },
   ],
 });
+
+ruleTester.run('safe-window-keydown', plugin.rules['safe-window-keydown'], {
+  valid: [
+    "import { isComposingEvent, isEditableTarget } from '@suite/core'; window.addEventListener('keydown', onKeydown);",
+    "window.addEventListener('keyup', onKeyup);",
+  ],
+  invalid: [
+    {
+      code: "window.addEventListener('keydown', onKeydown);",
+      errors: [{ messageId: 'missingGuards' }],
+    },
+    {
+      code: "import { isEditableTarget } from '@suite/core'; window.addEventListener('keydown', onKeydown);",
+      errors: [{ messageId: 'missingGuards' }],
+    },
+    {
+      code: "import { isComposingEvent } from '@suite/core'; globalThis.addEventListener('keydown', onKeydown);",
+      errors: [{ messageId: 'missingGuards' }],
+    },
+  ],
+});

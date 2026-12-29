@@ -231,6 +231,39 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
     ).toEqual([]);
   });
 
+  it('discovers Vite CSS preloads from lazy toolRoute-*.js chunks outside app.js', () => {
+    const distDir = createSyntheticDist();
+
+    writeAsset(distDir, 'workbench-CSS2.css', '.w{}');
+    writeAsset(distDir, 'tool-secret-locker-DDD44444.js', 'export const lock = 1;');
+    writeAsset(distDir, 'app-AAA.js', 'export const shell = 1;');
+    writeAsset(
+      distDir,
+      'toolRoute-RRR11111.js',
+      `const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/tool-secret-locker-DDD44444.js","assets/workbench-CSS2.css"])))=>i.map(i=>d[i]);
+       const c=()=>p(()=>import("./tool-secret-locker-DDD44444.js"),__vite__mapDeps([0,1]));`,
+    );
+    writeHtml(distDir, 'index.html', ['/assets/app-AAA.js']);
+    writeHtml(distDir, 'about.html', ['/assets/app-AAA.js']);
+    writeHtml(distDir, 'lock.html', ['/assets/app-AAA.js', '/assets/toolRoute-RRR11111.js']);
+
+    const routesSource = `
+      const TOOL_LOADERS = {
+        lock: () => import('@suite/tool-secret-locker'),
+      };
+    `;
+    const tools = [{ id: 'lock', route: '/lock', name: 'Secret Locker' }] as const;
+
+    const manifest = buildTwoTierOfflineManifest({ distDir, tools, routesSource });
+    const lockEntry = manifest.standard.tools.find((t) => t.toolId === 'lock');
+    expect(lockEntry).toBeDefined();
+    if (!lockEntry) return;
+
+    const lockUrls = resolveUrls(manifest, lockEntry.assetIndexes);
+    expect(lockUrls).toContain('/assets/tool-secret-locker-DDD44444.js');
+    expect(lockUrls).toContain('/assets/workbench-CSS2.css');
+  });
+
   it('fails verification if a > 2 MB Heavy Asset Tool is misclassified into Standard or SW precache', () => {
     const distDir = createSyntheticDist();
     writeAsset(distDir, 'app-AAA.js', 'export const shell = 1;');

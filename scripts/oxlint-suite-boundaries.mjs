@@ -268,6 +268,54 @@ const noShellHoistedVueImports = defineRule({
   },
 });
 
+const safeWindowKeydown = defineRule({
+  meta: {
+    type: 'problem',
+    messages: {
+      missingGuards:
+        'Global window "keydown" listeners must guard against editable targets and IME composition using isEditableTarget and isComposingEvent from "@suite/core" (or useKeyboardShortcuts from "@suite/ui").',
+    },
+  },
+  create(context) {
+    let hasEditableGuard = false;
+    let hasComposingGuard = false;
+    const keydownCalls = [];
+
+    return {
+      ImportDeclaration(node) {
+        for (const spec of node.specifiers ?? []) {
+          if (spec.type !== 'ImportSpecifier') continue;
+          const importedName = spec.imported?.name;
+          if (importedName === 'isEditableTarget') hasEditableGuard = true;
+          if (importedName === 'isComposingEvent') hasComposingGuard = true;
+        }
+      },
+      CallExpression(node) {
+        const callee = node.callee;
+        if (
+          callee?.type === 'MemberExpression' &&
+          !callee.computed &&
+          callee.object?.type === 'Identifier' &&
+          (callee.object.name === 'window' || callee.object.name === 'globalThis') &&
+          callee.property?.type === 'Identifier' &&
+          callee.property.name === 'addEventListener' &&
+          node.arguments?.[0]?.type === 'Literal' &&
+          node.arguments[0].value === 'keydown'
+        ) {
+          keydownCalls.push(node);
+        }
+      },
+      'Program:exit'() {
+        if (keydownCalls.length === 0) return;
+        if (hasEditableGuard && hasComposingGuard) return;
+        for (const callNode of keydownCalls) {
+          context.report({ node: callNode, messageId: 'missingGuards' });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: 'suite' },
   rules: {
@@ -278,5 +326,6 @@ export default definePlugin({
     'no-raw-dom-query': noRawDomQuery,
     'no-non-legacy-pdfjs': noNonLegacyPdfjs,
     'no-shell-hoisted-vue-imports': noShellHoistedVueImports,
+    'safe-window-keydown': safeWindowKeydown,
   },
 });
