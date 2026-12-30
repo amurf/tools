@@ -6,7 +6,7 @@ Living register of heavy third-party runtime libraries (`> 200 KB` raw on-demand
 
 ## Budget & Classification Rules
 
-- **Initial Shell**: `<= 80 KB gz` total (`<= 45 KB gz` JS+CSS + `<= 35 KB` variable WOFF2 font).
+- **Initial Shell**: `<= 85 KB gz` total (`<= 50 KB gz` JS+CSS + `<= 35 KB` variable WOFF2 font; see [ADR-0008](adr/0008-shell-budget-and-vue-ergonomics.md)).
 - **Per-Tool lazy route chunk**: `<= 200 KB gz` (heavy engines/WASM loaded via dynamic `import()` inside ephemeral Workers per [ADR-0002](adr/0002-pdf-on-demand-engine-chunking.md)).
 - **Heavy Asset threshold**: `> 2 MB` raw combined on-demand binary/model assets per **Tool** (excluded from default `/about` offline warm-up; explicit opt-in + MB readout per [ADR-0004](adr/0004-heavy-assets-warmup-and-sourcing.md)).
 - **Single-asset hard ceiling**: `<= 15 MB` raw (Cloudflare Pages safety margin + bans `22–27 MB` JSEP/Asyncify builds).
