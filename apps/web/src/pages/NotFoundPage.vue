@@ -5,7 +5,7 @@ import { TOOLS_NAME } from '@tools/core';
 
 <template>
   <section
-    class="mx-auto flex w-full max-w-md flex-1 flex-col items-start justify-center gap-3 py-6 sm:py-12"
+    class="mx-auto flex w-full max-w-md flex-1 flex-col items-start justify-center gap-3 py-2 sm:py-6"
   >
     <p class="font-mono text-xs text-ink-muted">404</p>
     <h1 class="text-2xl font-medium tracking-tight text-ink">Page not found</h1>

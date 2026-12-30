@@ -15,6 +15,7 @@ import {
   TOOL_PAGES_CACHE_NAME,
   getRouteTitle,
 } from '@tools/core';
+import { liftResponsiveUtilityLayers } from '../../scripts/css-cascade-layers.mjs';
 import {
   extractDistGraphFromBundle,
   readDistGraph,

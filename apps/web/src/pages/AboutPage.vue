@@ -35,7 +35,7 @@ async function openWarmup(auto: boolean): Promise<void> {
 </script>
 
 <template>
-  <article class="mx-auto w-full max-w-xl py-6 sm:py-12">
+  <article class="mx-auto w-full max-w-xl py-2 sm:py-6">
     <header class="mb-6">
       <h1 class="text-2xl font-medium tracking-tight text-ink">About {{ TOOLS_NAME }}</h1>
       <p class="mt-2 text-sm leading-relaxed text-ink-secondary">

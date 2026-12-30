@@ -161,6 +161,22 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       ).toBeVisible();
     }
 
+    // Hovering a tool link prefetches lazy workbench CSS without overriding Shell responsive utilities (e.g. sm:py-6)
+    const h1TopBeforePrefetch = await page
+      .getByRole('heading', { level: 1, name: TOOLS_NAME })
+      .evaluate((el) => el.getBoundingClientRect().top);
+    await toolsNav.getByRole('link', { name: /\/pdf(?:\s|$)/ }).hover();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].some((link) =>
+        /\/assets\/workbench-.*\.css$/i.test(link.getAttribute('href') ?? ''),
+      ),
+    );
+    const h1TopAfterPrefetch = await page
+      .getByRole('heading', { level: 1, name: TOOLS_NAME })
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(h1TopAfterPrefetch).toBe(h1TopBeforePrefetch);
+    await expect(page.getByText(/Press\s*\//i)).toBeVisible();
+
     // Pressing / focuses the searchbox cleanly without inserting "/" and hides the Press / cue
     await page.keyboard.press('/');
     await expect(searchbox).toBeFocused();
