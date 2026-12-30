@@ -7,7 +7,7 @@
   --ui-border-strong: rgba(9, 9, 11, 0.17);
   --ui-ink: #09090b;
   --ui-ink-secondary: #52525b;
-  --ui-ink-muted: #71717a;
+  --ui-ink-muted: #6c6c75;
   --ui-accent: #18181b;
   --ui-accent-ink: #fafafa;
   --ui-accent-hover: #27272a;
@@ -25,8 +25,8 @@
     --ui-border: rgba(255, 255, 255, 0.09);
     --ui-border-strong: rgba(255, 255, 255, 0.16);
     --ui-ink: #f4f4f6;
-    --ui-ink-secondary: #9b9da6;
-    --ui-ink-muted: #6f727d;
+    --ui-ink-secondary: #a6a8b1;
+    --ui-ink-muted: #848793;
     --ui-accent: #f4f4f6;
     --ui-accent-ink: #0e0f11;
     --ui-accent-hover: #e4e4e7;
