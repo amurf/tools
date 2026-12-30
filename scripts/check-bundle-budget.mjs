@@ -3,6 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { SUITE_ROUTES, SUITE_TOOLS } from '../packages/core/src/index.ts';
+import {
+  collectTransitiveStaticJsFiles,
+  extractHtmlAssetUrls,
+  readDistGraph,
+} from './dist-graph.mjs';
 import { readHeavyAssetsManifest } from './fetch-heavy-assets.mjs';
 import {
   BINARY_MODEL_ASSET_RE,
@@ -17,6 +22,7 @@ import {
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const distDir = path.join(repoRoot, 'apps', 'web', 'dist');
+const distGraphPath = path.join(repoRoot, 'apps', 'web', '.cache', 'dist-graph.json');
 const routesFilePath = path.join(repoRoot, 'apps', 'web', 'src', 'toolLoaders.ts');
 
 const MAX_FONT_BYTES = 35 * 1024; // 35 KB
@@ -41,16 +47,6 @@ function gzipSize(filePath) {
   return gzipSync(readFileSync(filePath), { level: 9 }).length;
 }
 
-function extractHtmlAssetPaths(html) {
-  const assets = new Set();
-  const attrRegex = /\b(?:src|href)=["'](\/assets\/[^"']+)["']/gi;
-  let match;
-  while ((match = attrRegex.exec(html)) !== null) {
-    assets.add(match[1]);
-  }
-  return assets;
-}
-
 function extractCssFontPaths(css) {
   const fonts = new Set();
   const urlRegex = /url\(["']?(\/assets\/[^"')]+\.woff2)["']?\)/gi;
@@ -66,30 +62,6 @@ function findMatchingAssets(assetsDir, regex) {
   return readdirSync(assetsDir)
     .filter((file) => regex.test(file))
     .map((file) => path.join(assetsDir, file));
-}
-
-function collectTransitiveLazyJsImports(entryFilePath, assetsDir, entryChunkNames) {
-  const visited = new Set([entryFilePath]);
-  const queue = [entryFilePath];
-
-  while (queue.length > 0) {
-    const current = queue.shift();
-    const code = readFileSync(current, 'utf8');
-    // Match static ES imports of sibling chunks inside assets/: `from"./Foo-abc.js"` or `import"./Foo-abc.js"`
-    const importRegex = /(?:from|import)\s*["']\.\/([^"']+\.js)["']/g;
-    let match;
-    while ((match = importRegex.exec(code)) !== null) {
-      const targetName = match[1];
-      if (entryChunkNames.has(targetName)) continue;
-      const targetPath = path.join(assetsDir, targetName);
-      if (existsSync(targetPath) && !visited.has(targetPath)) {
-        visited.add(targetPath);
-        queue.push(targetPath);
-      }
-    }
-  }
-
-  return visited;
 }
 
 export function deriveExpectedToolPrefixByPage(routesSource, tools = SUITE_TOOLS) {
@@ -219,17 +191,7 @@ function formatChunkBreakdown(files) {
     .join(', ');
 }
 
-function expandTransitiveStaticJs(jsFiles, assetsDir) {
-  const expanded = new Set(jsFiles);
-  for (const file of jsFiles) {
-    for (const dep of collectTransitiveLazyJsImports(file, assetsDir, new Set())) {
-      expanded.add(dep);
-    }
-  }
-  return expanded;
-}
-
-function checkShellOnlyAssets(assetsDir, errors) {
+function checkShellOnlyAssets(assetsDir, distGraph, errors) {
   const appJs = findMatchingAssets(assetsDir, /^(?:app|index)-.*\.js$/);
   const appCss = findMatchingAssets(assetsDir, /^(?:app|index)-.*\.css$/);
   const indexJs = findMatchingAssets(assetsDir, /^IndexPage-.*\.js$/);
@@ -246,18 +208,26 @@ function checkShellOnlyAssets(assetsDir, errors) {
     {
       label: '/',
       files: [
-        ...expandTransitiveStaticJs([...appJs, ...indexJs], assetsDir),
+        ...collectTransitiveStaticJsFiles([...appJs, ...indexJs], assetsDir, { graph: distGraph }),
         ...appCss,
         ...indexCss,
       ],
     },
     {
       label: '/about',
-      files: [...expandTransitiveStaticJs([...appJs, ...aboutJs], assetsDir), ...appCss],
+      files: [
+        ...collectTransitiveStaticJsFiles([...appJs, ...aboutJs], assetsDir, { graph: distGraph }),
+        ...appCss,
+      ],
     },
     {
       label: '/<tool>',
-      files: [...expandTransitiveStaticJs([...appJs, ...toolRouteJs], assetsDir), ...appCss],
+      files: [
+        ...collectTransitiveStaticJsFiles([...appJs, ...toolRouteJs], assetsDir, {
+          graph: distGraph,
+        }),
+        ...appCss,
+      ],
     },
   ];
 
@@ -282,7 +252,7 @@ function checkShellOnlyAssets(assetsDir, errors) {
   }
 }
 
-function checkShellBudgets(requiredPages, assetsDir, errors) {
+function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
   const routeChunkByPage = {
     'index.html': /^IndexPage-.*\.js$/,
     'about.html': /^AboutPage-.*\.js$/,
@@ -317,7 +287,7 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
     }
 
     const html = readFileSync(full, 'utf8');
-    for (const assetPath of extractHtmlAssetPaths(html)) {
+    for (const assetPath of new Set(extractHtmlAssetUrls(html))) {
       const localPath = path.join(distDir, assetPath.replace(/^\/+/, ''));
       if (!existsSync(localPath)) {
         errors.push(`Referenced asset missing on disk: ${assetPath}`);
@@ -378,7 +348,7 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
       fontRawBytes += statSync(file).size;
     }
 
-    const allJsFiles = expandTransitiveStaticJs(jsFiles, assetsDir);
+    const allJsFiles = collectTransitiveStaticJsFiles(jsFiles, assetsDir, { graph: distGraph });
     if (isShellOnlyPage) {
       for (const file of allJsFiles) {
         shellEntryChunkNames.add(path.basename(file));
@@ -435,7 +405,7 @@ function checkShellBudgets(requiredPages, assetsDir, errors) {
   return shellEntryChunkNames;
 }
 
-function checkToolChunkBudgets(assetsDir, entryChunkNames, errors) {
+function checkToolChunkBudgets(assetsDir, entryChunkNames, distGraph, errors) {
   if (!existsSync(assetsDir)) return;
   const toolChunks = readdirSync(assetsDir)
     .filter((file) => /^tool-.*\.js$/i.test(file))
@@ -443,7 +413,10 @@ function checkToolChunkBudgets(assetsDir, entryChunkNames, errors) {
 
   for (const chunk of toolChunks) {
     const chunkPath = path.join(assetsDir, chunk);
-    const graphFiles = collectTransitiveLazyJsImports(chunkPath, assetsDir, entryChunkNames);
+    const graphFiles = collectTransitiveStaticJsFiles([chunkPath], assetsDir, {
+      excludeNames: entryChunkNames,
+      graph: distGraph,
+    });
     let totalGz = 0;
     for (const file of graphFiles) {
       totalGz += gzipSize(file);
@@ -515,9 +488,23 @@ function checkServiceWorkerPrecache(errors) {
   return urlMatches;
 }
 
-function checkHeavyAssetGates(swPrecacheUrls, errors) {
+function checkHeavyAssetGates(swPrecacheUrls, distGraph, errors) {
   const ceilingErrors = checkSingleAssetCeiling(distDir, MAX_SINGLE_ASSET_RAW_BYTES);
   errors.push(...ceilingErrors);
+
+  if (existsSync(path.join(distDir, 'dist-graph.json'))) {
+    errors.push(
+      'Non-deployed build graph dist-graph.json leaked into dist/. Keep it under apps/web/.cache/.',
+    );
+  }
+  if (
+    distGraph &&
+    Object.values(distGraph.chunks).some((node) => node.imports.includes('server-renderer'))
+  ) {
+    errors.push(
+      'apps/web/.cache/dist-graph.json captured an SSR bundle instead of the client bundle.',
+    );
+  }
 
   let largestAssetPath = '';
   let largestAssetBytes = 0;
@@ -548,6 +535,7 @@ function checkHeavyAssetGates(swPrecacheUrls, errors) {
     heavyAssetsManifest,
     swPrecacheUrls,
     routesSource,
+    distGraph,
   });
   errors.push(...manifestErrors);
 
@@ -568,9 +556,10 @@ function main() {
 
   const errors = [];
   const assetsDir = path.join(distDir, 'assets');
+  const distGraph = readDistGraph(distGraphPath);
 
   if (process.argv.includes('--shell-only')) {
-    checkShellOnlyAssets(assetsDir, errors);
+    checkShellOnlyAssets(assetsDir, distGraph, errors);
     if (errors.length > 0) {
       console.error('\nClient Shell size gate FAILED:');
       for (const err of errors) {
@@ -584,10 +573,10 @@ function main() {
 
   const requiredPages = checkRequiredRoutes(errors);
   checkNoInlineScriptsOrStyles(errors);
-  const entryChunkNames = checkShellBudgets(requiredPages, assetsDir, errors);
-  checkToolChunkBudgets(assetsDir, entryChunkNames, errors);
+  const entryChunkNames = checkShellBudgets(requiredPages, assetsDir, distGraph, errors);
+  checkToolChunkBudgets(assetsDir, entryChunkNames, distGraph, errors);
   const swPrecacheUrls = checkServiceWorkerPrecache(errors);
-  checkHeavyAssetGates(swPrecacheUrls, errors);
+  checkHeavyAssetGates(swPrecacheUrls, distGraph, errors);
 
   const ledgerEntries = collectHeavyRuntimeLedger(assetsDir, { excludeNames: entryChunkNames });
   console.log(`\n${formatHeavyRuntimeLedger(ledgerEntries)}`);
