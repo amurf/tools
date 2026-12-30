@@ -15,6 +15,7 @@ import {
   SuiteInput,
   SuiteSlider,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import { useCompressWorkbench } from './useCompressWorkbench.ts';
@@ -23,6 +24,7 @@ const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 
 const {
   tool,
+  isWindowDragOver,
   session,
   formatOptions,
   presetOptions,
@@ -339,4 +341,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

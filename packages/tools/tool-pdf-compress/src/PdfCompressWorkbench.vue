@@ -10,6 +10,7 @@ import {
   StagePreviewFrame,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import PdfCompressInspector from './PdfCompressInspector.vue';
@@ -19,6 +20,7 @@ const addInputRef = shallowRef<HTMLInputElement | null>(null);
 
 const {
   tool,
+  isWindowDragOver,
   shortcutsList,
   items,
   activeIndex,
@@ -373,4 +375,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

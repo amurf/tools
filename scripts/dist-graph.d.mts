@@ -17,6 +17,7 @@ export interface DistGraphChunkNode {
 
 export interface DistGraph {
   readonly version: 1;
+  readonly toolPackagesByRoute: Readonly<Record<string, string>>;
   readonly chunks: Readonly<Record<string, DistGraphChunkNode>>;
 }
 
@@ -25,6 +26,7 @@ export declare function extractHtmlFileAssetUrls(htmlPath: string): string[];
 export declare function collectShellEntryChunks(distDir: string): Set<string>;
 export declare function extractDistGraphFromBundle(
   bundle: Readonly<Record<string, unknown>>,
+  options?: { readonly toolPackagesByRoute?: Readonly<Record<string, string>> },
 ): DistGraph;
 export declare function writeDistGraph(graphPath: string, graph: DistGraph): void;
 export declare function readDistGraph(graphPath: string): DistGraph | null;

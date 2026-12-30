@@ -10,6 +10,7 @@ import {
   SegmentedControl,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import PassportInspectorControls from './PassportInspectorControls.vue';
@@ -20,6 +21,7 @@ const stageRef = ref<InstanceType<typeof PassportStageCanvas> | null>(null);
 
 const {
   tool,
+  isWindowDragOver,
   modeOptions,
   shortcutsList,
   sourceFile,
@@ -43,6 +45,7 @@ const {
   showShortcuts,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   errorMessage,
   showDiagnostics,
   toast,
@@ -132,7 +135,7 @@ const {
         :cancellable="false"
         :warnings="guardrailWarnings"
         :override-accepted="guardrailAccepted"
-        @override="guardrailAccepted = true"
+        @override="acceptGuardrailOverride"
       />
 
       <DiagnosticsBanner
@@ -234,4 +237,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

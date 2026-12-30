@@ -2,18 +2,16 @@ import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 import {
   BYTES_PER_MB,
   copyTextToClipboard,
-  detectDeviceProfile,
-  evaluateGuardrails,
   getToolById,
   SUITE_ORIGIN,
   toExactArrayBuffer,
   triggerBrowserDownload,
   type GuardrailPolicy,
-  type GuardrailWarning,
 } from '@suite/core';
 import {
   isEditableTarget,
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
@@ -92,8 +90,9 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
 
   // File (.enc) state
   const selectedFile = shallowRef<File | null>(null);
-  const fileGuardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const fileGuardrailAccepted = ref(false);
+  const fileGuardrails = useGuardrails(LOCK_GUARDRAIL_POLICY);
+  const fileGuardrailWarnings = fileGuardrails.warnings;
+  const fileGuardrailAccepted = fileGuardrails.overrideAccepted;
   const encryptedArtifact = shallowRef<ExportedFileArtifact | null>(null);
   const decryptedArtifact = shallowRef<ExportedFileArtifact | null>(null);
 
@@ -170,9 +169,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
   const plaintextByteCount = computed(() => new TextEncoder().encode(plaintext.value).byteLength);
   const willUseArmoredBlock = computed(() => plaintextByteCount.value > LOCK_FRAGMENT_MAX_BYTES);
 
-  const fileBlockedByGuardrail = computed(
-    () => fileGuardrailWarnings.value.length > 0 && !fileGuardrailAccepted.value,
-  );
+  const fileBlockedByGuardrail = fileGuardrails.isBlocked;
 
   const fileArtifact = computed<ExportedFileArtifact | null>(() =>
     mode.value === 'lock' ? encryptedArtifact.value : decryptedArtifact.value,
@@ -227,12 +224,9 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     showRetryKdf.value = false;
     targetKind.value = 'file';
 
-    const result = evaluateGuardrails(LOCK_GUARDRAIL_POLICY, {
-      device: detectDeviceProfile(),
+    fileGuardrails.evaluate({
       totalBytes: file.size,
     });
-    fileGuardrailWarnings.value = result.softWarnings;
-    fileGuardrailAccepted.value = !result.hasSoftWarning;
 
     if (file.name.toLowerCase().endsWith('.enc')) {
       mode.value = 'unlock';
@@ -439,8 +433,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     selectedFile.value = null;
     isFragmentAutoUnlock.value = false;
     isFileAutoUnlock.value = false;
-    fileGuardrailWarnings.value = [];
-    fileGuardrailAccepted.value = false;
+    fileGuardrails.reset();
     resetFileExports();
     clearStatus();
     session.reset();
@@ -537,7 +530,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     enterTextUnlock(pastedText.trim(), false);
   }
 
-  useWindowFileIntake({
+  const { isWindowDragOver } = useWindowFileIntake({
     multiple: false,
     canDropFiles: () => !busy.value,
     onDropFiles: (files) => {
@@ -559,6 +552,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
 
   return {
     tool,
+    isWindowDragOver,
     targetOptions: LOCK_TARGET_OPTIONS,
     shortcutsList: LOCK_SHORTCUTS,
     mode,
@@ -575,6 +569,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     selectedFile,
     fileGuardrailWarnings,
     fileGuardrailAccepted,
+    acceptFileGuardrailOverride: fileGuardrails.acceptOverride,
     fileArtifact,
     busy,
     statusLabel,

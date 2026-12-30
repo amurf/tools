@@ -364,7 +364,8 @@ describe('createOcrRunner', () => {
         const worker = new MockWorker((w) => {
           w.emitMessage({
             type: 'error',
-            message: 'HEAVY_ASSET_UNAVAILABLE: Offline cache miss for /assets/eng_fast.traineddata',
+            code: 'HEAVY_ASSET_UNAVAILABLE',
+            message: 'Offline cache miss for /assets/eng_fast.traineddata',
           });
         });
         workers.push(worker);

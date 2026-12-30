@@ -2,14 +2,13 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } fr
 import {
   BYTES_PER_MB,
   detectDeviceProfile,
-  evaluateGuardrails,
   getToolById,
   triggerBrowserDownload,
   type GuardrailPolicy,
-  type GuardrailWarning,
 } from '@suite/core';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
@@ -111,8 +110,9 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
   const errorCode = ref('');
   const showDiagnostics = ref(false);
 
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrails = useGuardrails(COMPRESS_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const fatalGuardrailMessage = ref('');
   const unavailableOfflineFormats = ref<string[]>([]);
   const nativeFallbackNotice = ref(false);
@@ -149,9 +149,7 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
   });
 
   const blockedByGuardrail = computed(
-    () =>
-      Boolean(fatalGuardrailMessage.value) ||
-      (guardrailWarnings.value.length > 0 && !guardrailAccepted.value),
+    () => Boolean(fatalGuardrailMessage.value) || guardrails.isBlocked.value,
   );
 
   function setFormatChoice(next: string): void {
@@ -205,15 +203,10 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
       items.value.reduce((acc, it) => acc + it.file.size, 0) +
       files.reduce((acc, f) => acc + f.size, 0);
     const totalCount = items.value.length + files.length;
-    const device = detectDeviceProfile();
-
-    const check = evaluateGuardrails(COMPRESS_GUARDRAIL_POLICY, {
-      device,
+    guardrails.evaluate({
       fileCount: totalCount,
       totalBytes,
     });
-    guardrailWarnings.value = check.softWarnings;
-    guardrailAccepted.value = !check.hasSoftWarning;
 
     for (const file of files) {
       const originalUrl = session.urls.create(file);
@@ -368,7 +361,7 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
   }
 
   function handleAcceptGuardrail(): void {
-    guardrailAccepted.value = true;
+    guardrails.acceptOverride();
     void compressAllItems();
   }
 
@@ -378,8 +371,7 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
     processing.value = false;
     processingProgress.value = null;
     revokeAllItems();
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     fatalGuardrailMessage.value = '';
     unavailableOfflineFormats.value = [];
     nativeFallbackNotice.value = false;
@@ -473,7 +465,7 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
     },
   ]);
 
-  useWindowFileIntake({
+  const { isWindowDragOver } = useWindowFileIntake({
     canDropFiles: () => !processing.value,
     onDropFiles: (files) => {
       void handleFilesPicked(files);
@@ -487,6 +479,7 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
 
   return {
     tool,
+    isWindowDragOver,
     session,
     formatOptions: COMPRESS_FORMAT_OPTIONS,
     presetOptions: COMPRESS_PRESET_OPTIONS,

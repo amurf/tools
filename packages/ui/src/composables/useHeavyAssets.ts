@@ -158,7 +158,8 @@ export function useHeavyAssets(
 
   onMounted(() => {
     unsubscribeCacheChanges = subscribeAssetCacheChanges((url) => {
-      if (descriptorUrls.has(url) && state.value !== 'ready' && state.value !== 'downloading') {
+      if (state.value === 'downloading') return;
+      if (url === undefined || descriptorUrls.has(url)) {
         void checkCache();
       }
     });

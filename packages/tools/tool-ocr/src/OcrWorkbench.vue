@@ -15,6 +15,7 @@ import {
   SuiteSwitch,
   SuiteTextarea,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import OcrCropCanvas from './OcrCropCanvas.vue';
@@ -35,6 +36,7 @@ const {
   heavyAssetError,
   sourceKind,
   sourceSize,
+  isWindowDragOver,
   sourceMime,
   imagePreviewUrl,
   pdfTotalPages,
@@ -412,4 +414,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

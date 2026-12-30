@@ -420,7 +420,12 @@ export async function exportPdfPagesToImages(
         outputBytes = raster.bytes;
       }
 
-      const cleanBytes = await stripExportedImageMetadata(outputBytes, options.format);
+      const usedCustomEncoder =
+        options.rasterizePage !== undefined ||
+        (options.format === 'webp' && options.encodeWebp !== undefined);
+      const cleanBytes = usedCustomEncoder
+        ? await stripExportedImageMetadata(outputBytes, options.format)
+        : outputBytes;
       const filename = formatPageFilename(sourceFileName, pageNumber, totalPages, options.format);
       filenames.push(filename);
       entries.push({ name: filename, input: cleanBytes });

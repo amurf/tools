@@ -56,9 +56,17 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
     const mobileRaster = computePdfRasterScale(2400, 3200, true, 200);
     expect(mobileRaster).toBeGreaterThan(1);
     expect(mobileRaster).toBeLessThan(200 / 72);
-    expect(2400 * mobileRaster * (3200 * mobileRaster)).toBeLessThanOrEqual(
-      PDF_MOBILE_MAX_RASTER_PIXELS + 50,
+    expect(Math.floor(2400 * mobileRaster) * Math.floor(3200 * mobileRaster)).toBeLessThanOrEqual(
+      PDF_MOBILE_MAX_RASTER_PIXELS,
     );
+
+    // Architectural sheet (10000x10000 pt) on mobile must strictly respect <= 16 MP (no 0.5 floor blowup)
+    const hugeMobileRaster = computePdfRasterScale(10_000, 10_000, true, 150);
+    expect(hugeMobileRaster).toBeGreaterThan(0);
+    expect(hugeMobileRaster).toBeLessThanOrEqual(0.4);
+    expect(
+      Math.floor(10_000 * hugeMobileRaster) * Math.floor(10_000 * hugeMobileRaster),
+    ).toBeLessThanOrEqual(PDF_MOBILE_MAX_RASTER_PIXELS);
   });
 
   it('classifies password, invalid PDF, abort, and render errors into typed PdfEngineError codes', () => {

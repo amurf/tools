@@ -12,6 +12,7 @@ import {
   SuiteButton,
   SuiteSwitch,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import PdfPageGrid from './PdfPageGrid.vue';
@@ -20,6 +21,7 @@ import { usePdfWorkbench } from './usePdfWorkbench.ts';
 
 const {
   tool,
+  isWindowDragOver,
   shortcutsList,
   pdfModeOptions,
   totalInputBytes,
@@ -39,6 +41,7 @@ const {
   exportedFile,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   errorMessage,
   showDiagnostics,
   toast,
@@ -144,7 +147,7 @@ const {
       :warnings="guardrailWarnings"
       :override-accepted="guardrailAccepted"
       @cancel="handleCancel"
-      @override="guardrailAccepted = true"
+      @override="acceptGuardrailOverride"
     />
 
     <DiagnosticsBanner
@@ -288,4 +291,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

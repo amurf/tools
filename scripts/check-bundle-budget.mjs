@@ -23,7 +23,6 @@ import {
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const distDir = path.join(repoRoot, 'apps', 'web', 'dist');
 const distGraphPath = path.join(repoRoot, 'apps', 'web', '.cache', 'dist-graph.json');
-const routesFilePath = path.join(repoRoot, 'apps', 'web', 'src', 'toolLoaders.ts');
 
 const MAX_FONT_BYTES = 35 * 1024; // 35 KB
 const MAX_SHELL_CODE_GZ_BYTES = 45 * 1024; // 45 KB gz (all startup JS + CSS)
@@ -252,6 +251,16 @@ function checkShellOnlyAssets(assetsDir, distGraph, errors) {
   }
 }
 
+function deriveExpectedToolPrefixFromGraph(distGraph, tools = SUITE_TOOLS) {
+  const map = {};
+  for (const tool of tools) {
+    const htmlFile = routeToHtmlFile(tool.route);
+    const pkgName = distGraph?.toolPackagesByRoute?.[tool.route] ?? `tool-${tool.id}`;
+    map[htmlFile] = `${pkgName}-`;
+  }
+  return map;
+}
+
 function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
   const routeChunkByPage = {
     'index.html': /^IndexPage-.*\.js$/,
@@ -259,8 +268,7 @@ function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
   };
 
   const shellOnlyPages = new Set(['index.html', 'about.html']);
-  const routesSource = existsSync(routesFilePath) ? readFileSync(routesFilePath, 'utf8') : '';
-  const expectedToolPrefixByPage = deriveExpectedToolPrefixByPage(routesSource, SUITE_TOOLS);
+  const expectedToolPrefixByPage = deriveExpectedToolPrefixFromGraph(distGraph, SUITE_TOOLS);
   const allToolPkgNames = Object.values(expectedToolPrefixByPage).map((prefix) =>
     prefix.replace(/-$/, ''),
   );
@@ -527,14 +535,12 @@ function checkHeavyAssetGates(swPrecacheUrls, distGraph, errors) {
 
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   const heavyAssetsManifest = readHeavyAssetsManifest();
-  const routesSource = existsSync(routesFilePath) ? readFileSync(routesFilePath, 'utf8') : '';
   const manifestErrors = verifyTwoTierOfflineManifest({
     distDir,
     manifest,
     tools: SUITE_TOOLS,
     heavyAssetsManifest,
     swPrecacheUrls,
-    routesSource,
     distGraph,
   });
   errors.push(...manifestErrors);
@@ -557,6 +563,11 @@ function main() {
   const errors = [];
   const assetsDir = path.join(distDir, 'assets');
   const distGraph = readDistGraph(distGraphPath);
+  if (!distGraph) {
+    errors.push(
+      `Missing or invalid Rolldown build graph at ${path.relative(repoRoot, distGraphPath)}. Run "pnpm build" first.`,
+    );
+  }
 
   if (process.argv.includes('--shell-only')) {
     checkShellOnlyAssets(assetsDir, distGraph, errors);

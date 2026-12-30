@@ -127,8 +127,7 @@ export function createBgInferenceRunner(
           }
           if (
             error.workerCode === 'OFFLINE_UNCACHED' ||
-            error.workerCode === 'HEAVY_ASSET_UNAVAILABLE' ||
-            error.message.includes('OFFLINE_UNCACHED')
+            error.workerCode === 'HEAVY_ASSET_UNAVAILABLE'
           ) {
             throw new BgInferenceError(
               'OFFLINE_UNCACHED',

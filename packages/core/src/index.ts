@@ -151,6 +151,7 @@ export {
   isHeavyAssetSetCached,
   isValidCachedAssetResponse,
   loadCachedAssetBytes,
+  notifyAssetCacheChanged,
   subscribeAssetCacheChanges,
   type CacheValidatedAssetOptions,
   type CacheValidatedAssetResult,

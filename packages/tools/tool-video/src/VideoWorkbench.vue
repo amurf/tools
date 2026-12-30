@@ -9,6 +9,7 @@ import {
   SegmentedControl,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import { createVideoEngine, type VideoEngine } from './video-engine.ts';
@@ -28,6 +29,7 @@ const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 
 const {
   tool,
+  isWindowDragOver,
   WEBCODECS_UNSUPPORTED_NOTICE,
   shortcutsList,
   previewToggleOptions,
@@ -55,6 +57,7 @@ const {
   statusLabel,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   errorMessage,
   errorCode,
   showDiagnostics,
@@ -181,7 +184,7 @@ const {
         can-proceed-with-override
         :override-accepted="guardrailAccepted"
         @cancel="handleCancel"
-        @override="guardrailAccepted = true"
+        @override="acceptGuardrailOverride"
       />
 
       <DiagnosticsBanner
@@ -275,4 +278,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

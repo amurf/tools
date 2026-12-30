@@ -76,8 +76,9 @@ export function collectShellEntryChunks(distDir) {
  * or raw `toolLoaders.ts` source.
  *
  * @param {Record<string, unknown>} bundle
+ * @param {{ toolPackagesByRoute?: Readonly<Record<string, string>> }} [options]
  */
-export function extractDistGraphFromBundle(bundle) {
+export function extractDistGraphFromBundle(bundle, options = {}) {
   /** @type {Record<string, {
    *   fileName: string,
    *   isEntry: boolean,
@@ -150,8 +151,19 @@ export function extractDistGraphFromBundle(bundle) {
     };
   }
 
+  /** @type {Record<string, string>} */
+  const toolPackagesByRoute = {};
+  if (isRecord(options.toolPackagesByRoute)) {
+    for (const [route, pkg] of Object.entries(options.toolPackagesByRoute)) {
+      if (typeof pkg === 'string' && pkg.length > 0) {
+        toolPackagesByRoute[route] = pkg;
+      }
+    }
+  }
+
   return {
     version: DIST_GRAPH_VERSION,
+    toolPackagesByRoute,
     chunks,
   };
 }
@@ -176,7 +188,11 @@ export function readDistGraph(graphPath) {
   try {
     const parsed = JSON.parse(readFileSync(graphPath, 'utf8'));
     if (isRecord(parsed) && parsed.version === DIST_GRAPH_VERSION && isRecord(parsed.chunks)) {
-      return parsed;
+      return {
+        version: DIST_GRAPH_VERSION,
+        toolPackagesByRoute: isRecord(parsed.toolPackagesByRoute) ? parsed.toolPackagesByRoute : {},
+        chunks: parsed.chunks,
+      };
     }
     return null;
   } catch {

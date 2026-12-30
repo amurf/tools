@@ -11,6 +11,7 @@ import {
   SegmentedControl,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import FillInspectorControls from './FillInspectorControls.vue';
@@ -18,6 +19,7 @@ import { useFillWorkbench } from './useFillWorkbench.ts';
 
 const {
   tool,
+  isWindowDragOver,
   shortcutsList,
   toolbarGroupOptions,
   pdfFileName,
@@ -49,6 +51,7 @@ const {
   showShortcuts,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   processing,
   processingProgress,
   statusLabel,
@@ -196,7 +199,7 @@ const {
       :warnings="guardrailWarnings"
       :override-accepted="guardrailAccepted"
       @cancel="cancelActiveOperation"
-      @override="guardrailAccepted = true"
+      @override="acceptGuardrailOverride"
     />
 
     <!-- Existing digital signature warning -->
@@ -409,4 +412,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

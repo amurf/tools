@@ -100,11 +100,7 @@ function classifyOcrWorkerError(error: unknown): OcrEngineError {
   }
 
   const rawMessage = error instanceof Error ? error.message : String(error);
-  if (
-    /HEAVY_ASSET_UNAVAILABLE|OFFLINE_UNCACHED|INVALID_ASSET_URL|failed to fetch|failed to load|networkerror|instantiate|worker failed/i.test(
-      rawMessage,
-    )
-  ) {
+  if (/failed to fetch|failed to load|networkerror|instantiate|worker failed/i.test(rawMessage)) {
     return new OcrEngineError(
       'HEAVY_ASSET_UNAVAILABLE',
       'The English OCR engine and language data are not cached offline yet. Connect once (or download OCR in About) and retry.',

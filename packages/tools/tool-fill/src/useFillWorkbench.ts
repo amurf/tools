@@ -972,7 +972,7 @@ export function useFillWorkbench() {
     },
   ]);
 
-  useWindowFileIntake({
+  const { isWindowDragOver } = useWindowFileIntake({
     multiple: false,
     canDropFiles: () => !hasDocument.value && !processing.value,
     onDropFiles: (files) => {
@@ -986,6 +986,7 @@ export function useFillWorkbench() {
 
   return {
     tool,
+    isWindowDragOver,
     shortcutsList: FILL_SHORTCUTS,
     toolbarGroupOptions: FILL_TOOLBAR_GROUP_OPTIONS,
     pdfFileName,
@@ -1018,6 +1019,7 @@ export function useFillWorkbench() {
     showShortcuts,
     guardrailWarnings,
     guardrailAccepted,
+    acceptGuardrailOverride: guardrails.acceptOverride,
     processing,
     processingProgress,
     statusLabel,

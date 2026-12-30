@@ -11,6 +11,7 @@ import {
   SuiteInput,
   SuiteTextarea,
   SuiteToast,
+  WindowDropVeil,
 } from '@suite/ui';
 import LockFileForm from './LockFileForm.vue';
 import { useLockWorkbench } from './useLockWorkbench.ts';
@@ -20,6 +21,7 @@ const fileFormRef = ref<InstanceType<typeof LockFileForm> | null>(null);
 
 const {
   tool,
+  isWindowDragOver,
   targetOptions,
   shortcutsList,
   mode,
@@ -36,6 +38,7 @@ const {
   selectedFile,
   fileGuardrailWarnings,
   fileGuardrailAccepted,
+  acceptFileGuardrailOverride,
   fileArtifact,
   busy,
   statusLabel,
@@ -304,7 +307,7 @@ const {
           @update:unlock-passphrase="unlockPassphrase = $event"
           @files-picked="handleFilePicked"
           @generate-passphrase="handleGeneratePassphrase"
-          @override-guardrail="fileGuardrailAccepted = true"
+          @override-guardrail="acceptFileGuardrailOverride"
           @cancel="handleCancelWork"
           @submit="handleSubmitFile"
           @clear="handleClearWipe"
@@ -349,4 +352,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

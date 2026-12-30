@@ -1,6 +1,7 @@
 import { defineComponent, h } from 'vue';
 import { cleanup, render, waitFor } from '@testing-library/vue';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import { HEAVY_ASSET_CACHE_NAME, notifyAssetCacheChanged } from '@suite/core';
 import { useHeavyAssets } from '@suite/ui';
 import {
   OFFLINE_MANIFEST_URL,
@@ -223,6 +224,100 @@ describe('unified offline-store & v3 manifest codec', () => {
       expect(view.getByTestId('heavy-state').textContent).toBe('ready');
     });
 
+    // Same-tab cache eviction notifies both useHeavyAssets and OfflineStore back to idle.
+    const lazyCache = await cacheStorage.open(HEAVY_ASSET_CACHE_NAME);
+    await lazyCache.delete('/assets/u2netp-int8.onnx');
+    notifyAssetCacheChanged('/assets/u2netp-int8.onnx');
+
+    await waitFor(() => {
+      expect(view.getByTestId('heavy-state').textContent).toBe('idle');
+      expect(store.getToolState('bg').state).toBe('idle');
+    });
+
+    cleanupStore();
+  });
+
+  it('suppresses re-entrant inspectCachedTools scans during bulk downloadAllStandard', async () => {
+    const { cacheStorage, assets } = createMemoryCacheStorage();
+    const manifest = {
+      version: 3,
+      heavyThresholdBytes: 2 * 1024 * 1024,
+      assets: [
+        { url: '/assets/a.js', bytes: 10 },
+        { url: '/assets/b.js', bytes: 10 },
+        { url: '/assets/c.js', bytes: 10 },
+        { url: '/assets/d.js', bytes: 10 },
+      ],
+      standard: {
+        routes: ['/pdf', '/sign'],
+        assetIndexes: [0, 1, 2, 3],
+        totalBytes: 40,
+        tools: [
+          {
+            toolId: 'pdf',
+            name: 'PDF',
+            route: '/pdf',
+            assetIndexes: [0, 1],
+            binaryBytes: 0,
+            totalBytes: 20,
+          },
+          {
+            toolId: 'sign',
+            name: 'Sign',
+            route: '/sign',
+            assetIndexes: [2, 3],
+            binaryBytes: 0,
+            totalBytes: 20,
+          },
+        ],
+      },
+      heavy: [],
+    };
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url === '/offline-assets.json') {
+        return new Response(JSON.stringify(manifest), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('/assets/')) {
+        return new Response('export const x = 1;', {
+          status: 200,
+          headers: { 'Content-Type': 'application/javascript' },
+        });
+      }
+      return new Response('<!doctype html><html></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    });
+
+    let openCalls = 0;
+    const instrumentedCacheStorage: CacheStorage = {
+      has: (name) => cacheStorage.has(name),
+      delete: (name) => cacheStorage.delete(name),
+      keys: () => cacheStorage.keys(),
+      match: (req) => cacheStorage.match(req),
+      open: async (name) => {
+        openCalls += 1;
+        return cacheStorage.open(name);
+      },
+    };
+
+    const { store, cleanup: cleanupStore } = createOfflineStore({
+      cacheStorage: instrumentedCacheStorage,
+      fetchImpl,
+      isOffline: () => false,
+    });
+
+    await store.ensureLoaded();
+    openCalls = 0;
+    await store.downloadAllStandard();
+    expect(store.standardState.value).toBe('ready');
+    // Only warmUpStandardTools + 1 initial inspectCachedTools should open caches (not once per asset write).
+    expect(openCalls).toBeLessThanOrEqual(6);
+    expect(assets.size).toBe(4);
     cleanupStore();
   });
 });

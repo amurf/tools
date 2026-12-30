@@ -358,60 +358,62 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
     writeHtml(distDir, 'about.html', ['/assets/app-AAA.js']);
     writeHtml(distDir, 'lock.html', ['/assets/app-AAA.js']);
 
-    const distGraph = extractDistGraphFromBundle({
-      'assets/app-AAA.js': {
-        type: 'chunk',
-        fileName: 'assets/app-AAA.js',
-        isEntry: true,
-        facadeModuleId: '/repo/apps/web/src/main.ts',
-        moduleIds: ['/repo/apps/web/src/main.ts'],
-        imports: [],
-        dynamicImports: ['assets/tool-secret-locker-L1.js'],
-        viteMetadata: { importedCss: new Set(), importedAssets: new Set() },
-        code: '',
-      },
-      'assets/ui-workbench-U1.js': {
-        type: 'chunk',
-        fileName: 'assets/ui-workbench-U1.js',
-        isEntry: false,
-        facadeModuleId: null,
-        moduleIds: ['/repo/packages/ui/src/components/WorkbenchLayout.vue'],
-        imports: [],
-        dynamicImports: [],
-        viteMetadata: {
-          importedCss: new Set(['assets/workbench-CSS9.css']),
-          importedAssets: new Set(),
+    const distGraph = extractDistGraphFromBundle(
+      {
+        'assets/app-AAA.js': {
+          type: 'chunk',
+          fileName: 'assets/app-AAA.js',
+          isEntry: true,
+          facadeModuleId: '/repo/apps/web/src/main.ts',
+          moduleIds: ['/repo/apps/web/src/main.ts'],
+          imports: [],
+          dynamicImports: ['assets/tool-secret-locker-L1.js'],
+          viteMetadata: { importedCss: new Set(), importedAssets: new Set() },
+          code: '',
         },
-        code: '',
+        'assets/ui-workbench-U1.js': {
+          type: 'chunk',
+          fileName: 'assets/ui-workbench-U1.js',
+          isEntry: false,
+          facadeModuleId: null,
+          moduleIds: ['/repo/packages/ui/src/components/WorkbenchLayout.vue'],
+          imports: [],
+          dynamicImports: [],
+          viteMetadata: {
+            importedCss: new Set(['assets/workbench-CSS9.css']),
+            importedAssets: new Set(),
+          },
+          code: '',
+        },
+        'assets/tool-secret-locker-L1.js': {
+          type: 'chunk',
+          fileName: 'assets/tool-secret-locker-L1.js',
+          isEntry: false,
+          facadeModuleId: '/repo/packages/tools/tool-secret-locker/src/index.ts',
+          moduleIds: ['/repo/packages/tools/tool-secret-locker/src/index.ts'],
+          imports: ['assets/ui-workbench-U1.js'],
+          dynamicImports: [],
+          viteMetadata: { importedCss: new Set(), importedAssets: new Set() },
+          code: '',
+        },
+        'assets/ToolOfflineCue-H1.js': {
+          type: 'chunk',
+          fileName: 'assets/ToolOfflineCue-H1.js',
+          isEntry: false,
+          facadeModuleId: '/repo/apps/web/src/components/ToolOfflineCue.vue',
+          moduleIds: ['/repo/apps/web/src/components/ToolOfflineCue.vue'],
+          imports: [],
+          dynamicImports: [],
+          viteMetadata: { importedCss: new Set(), importedAssets: new Set() },
+          code: '',
+        },
       },
-      'assets/tool-secret-locker-L1.js': {
-        type: 'chunk',
-        fileName: 'assets/tool-secret-locker-L1.js',
-        isEntry: false,
-        facadeModuleId: '/repo/packages/tools/tool-secret-locker/src/index.ts',
-        moduleIds: ['/repo/packages/tools/tool-secret-locker/src/index.ts'],
-        imports: ['assets/ui-workbench-U1.js'],
-        dynamicImports: [],
-        viteMetadata: { importedCss: new Set(), importedAssets: new Set() },
-        code: '',
-      },
-      'assets/ToolOfflineCue-H1.js': {
-        type: 'chunk',
-        fileName: 'assets/ToolOfflineCue-H1.js',
-        isEntry: false,
-        facadeModuleId: '/repo/apps/web/src/components/ToolOfflineCue.vue',
-        moduleIds: ['/repo/apps/web/src/components/ToolOfflineCue.vue'],
-        imports: [],
-        dynamicImports: [],
-        viteMetadata: { importedCss: new Set(), importedAssets: new Set() },
-        code: '',
-      },
-    });
+      { toolPackagesByRoute: { '/lock': 'tool-secret-locker' } },
+    );
 
     const tools = [{ id: 'lock', route: '/lock', name: 'Secret Locker' }] as const;
-    const routesSource = `const TOOL_LOADERS = { lock: () => import('@suite/tool-secret-locker') };`;
 
-    const manifest = buildTwoTierOfflineManifest({ distDir, tools, routesSource, distGraph });
+    const manifest = buildTwoTierOfflineManifest({ distDir, tools, distGraph });
     const lockEntry = manifest.standard.tools.find((t) => t.toolId === 'lock');
     expect(lockEntry).toBeDefined();
     if (!lockEntry) return;
@@ -431,7 +433,6 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
         distDir,
         manifest,
         tools,
-        routesSource,
         distGraph,
         swPrecacheUrls: ['index.html', 'about.html', 'assets/app-AAA.js'],
       }),
@@ -446,7 +447,6 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
         heavy: [],
       },
       tools,
-      routesSource,
       distGraph,
     });
     expect(v2Errors).toEqual(['offline-assets.json must use schema version 3, got 2.']);

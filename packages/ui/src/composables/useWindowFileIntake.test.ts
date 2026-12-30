@@ -122,4 +122,47 @@ describe('useWindowFileIntake + WindowDropVeil', () => {
     expect(afterUnmountDrop.defaultPrevented).toBe(false);
     expect(onDropFiles).not.toHaveBeenCalled();
   });
+
+  it('dismisses WindowDropVeil without double-firing when a child dropzone calls stopPropagation on drop', async () => {
+    const onWindowDrop = vi.fn();
+    const onLocalDrop = vi.fn();
+
+    const Host = defineComponent({
+      setup() {
+        const { isWindowDragOver } = useWindowFileIntake({
+          onDropFiles: onWindowDrop,
+        });
+        return () =>
+          h('div', [
+            h(
+              'button',
+              {
+                type: 'button',
+                onDrop: (event: Event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onLocalDrop();
+                },
+              },
+              'Local Zone',
+            ),
+            h(WindowDropVeil, { visible: isWindowDragOver.value }),
+          ]);
+      },
+    });
+
+    const view = render(Host);
+    window.dispatchEvent(createDragEvent('dragenter'));
+    expect(await screen.findByText('Drop file to open locally')).toBeTruthy();
+
+    const droppedFile = new File([new Uint8Array([3])], 'local.png', { type: 'image/png' });
+    view
+      .getByRole('button', { name: 'Local Zone' })
+      .dispatchEvent(createDragEvent('drop', { files: [droppedFile] }));
+    await nextTick();
+
+    expect(onLocalDrop).toHaveBeenCalledTimes(1);
+    expect(onWindowDrop).not.toHaveBeenCalled();
+    expect(screen.queryByText('Drop file to open locally')).toBeNull();
+  });
 });

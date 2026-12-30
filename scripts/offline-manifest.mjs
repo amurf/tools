@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   HEAVY_ASSET_MAX_SINGLE_BYTES,
   HEAVY_ASSET_THRESHOLD_BYTES,
+  parseOfflineAssetsManifest,
 } from '../packages/core/src/index.ts';
 import {
   BINARY_MODEL_ASSET_RE,
@@ -186,7 +187,17 @@ function analyzeTools(distDir, tools, heavyAssetsManifest, routesSource = '', di
     shellEntryChunks,
     distGraph,
   );
-  const routeToPackage = deriveToolPackageByRoute(routesSource, tools);
+  const routeToPackage = new Map();
+  if (distGraph?.toolPackagesByRoute) {
+    for (const [route, pkg] of Object.entries(distGraph.toolPackagesByRoute)) {
+      routeToPackage.set(route, pkg);
+    }
+  }
+  if (routeToPackage.size === 0 && routesSource) {
+    for (const [route, pkg] of deriveToolPackageByRoute(routesSource, tools)) {
+      routeToPackage.set(route, pkg);
+    }
+  }
   const allPkgNames = new Set([
     ...routeToPackage.values(),
     ...tools.map((tool) => routeToPackage.get(tool.route) ?? `tool-${tool.id}`),
@@ -377,24 +388,9 @@ export function checkSingleAssetCeiling(distDir, maxBytes = MAX_SINGLE_ASSET_RAW
   return errors;
 }
 
-function validateAssetEntryList(entries, expectedTotal, label, distDir, errors) {
-  if (!Array.isArray(entries)) {
-    errors.push(`${label} must be an array.`);
-    return;
-  }
+function validateAssetFilesOnDisk(entries, expectedTotal, label, distDir, errors) {
   let actualSum = 0;
   for (const entry of entries) {
-    if (
-      typeof entry !== 'object' ||
-      entry === null ||
-      typeof entry.url !== 'string' ||
-      !entry.url.startsWith('/assets/') ||
-      !Number.isInteger(entry.bytes) ||
-      entry.bytes < 0
-    ) {
-      errors.push(`${label} contains malformed asset entry.`);
-      continue;
-    }
     const localPath = path.join(distDir, entry.url.replace(/^\/+/, ''));
     if (!existsSync(localPath)) {
       errors.push(`${label} references missing file on disk: ${entry.url}`);
@@ -413,28 +409,6 @@ function validateAssetEntryList(entries, expectedTotal, label, distDir, errors) 
   }
 }
 
-function resolveAndValidateIndexes(indexes, assetPool, expectedTotal, label, errors) {
-  if (!Array.isArray(indexes)) {
-    errors.push(`${label} must be an array.`);
-    return [];
-  }
-  const resolved = [];
-  let actualSum = 0;
-  for (const idx of indexes) {
-    if (!Number.isInteger(idx) || idx < 0 || idx >= assetPool.length) {
-      errors.push(`${label} contains out-of-range asset index: ${String(idx)}.`);
-      continue;
-    }
-    const entry = assetPool[idx];
-    resolved.push(entry);
-    actualSum += entry.bytes;
-  }
-  if (actualSum !== expectedTotal) {
-    errors.push(`${label} totalBytes mismatch: manifest=${expectedTotal}, sum=${actualSum}`);
-  }
-  return resolved;
-}
-
 export function verifyTwoTierOfflineManifest({
   distDir,
   manifest,
@@ -451,66 +425,57 @@ export function verifyTwoTierOfflineManifest({
   if (manifest.version !== 3) {
     return [`offline-assets.json must use schema version 3, got ${String(manifest.version)}.`];
   }
-  if (manifest.heavyThresholdBytes !== HEAVY_ASSET_THRESHOLD_BYTES) {
+
+  let parsed;
+  try {
+    parsed = parseOfflineAssetsManifest(manifest);
+  } catch (error) {
+    return [error instanceof Error ? error.message : 'Invalid offline-assets.json schema.'];
+  }
+
+  if (parsed.heavyThresholdBytes !== HEAVY_ASSET_THRESHOLD_BYTES) {
     errors.push(
-      `offline-assets.json heavyThresholdBytes must be ${HEAVY_ASSET_THRESHOLD_BYTES}, got ${String(manifest.heavyThresholdBytes)}.`,
+      `offline-assets.json heavyThresholdBytes must be ${HEAVY_ASSET_THRESHOLD_BYTES}, got ${String(parsed.heavyThresholdBytes)}.`,
     );
   }
-  if (typeof manifest.standard !== 'object' || manifest.standard === null) {
-    errors.push('offline-assets.json is missing "standard" tier.');
-    return errors;
-  }
-  if (!Array.isArray(manifest.heavy)) {
-    errors.push('offline-assets.json is missing "heavy" array.');
-    return errors;
+
+  if (Array.isArray(manifest.assets)) {
+    validateAssetFilesOnDisk(manifest.assets, null, 'offline-assets.json assets', distDir, errors);
   }
 
-  const assetPool = Array.isArray(manifest.assets) ? manifest.assets : [];
-  validateAssetEntryList(manifest.assets, null, 'offline-assets.json assets', distDir, errors);
-
-  const resolvedStandardAssets = resolveAndValidateIndexes(
-    manifest.standard.assetIndexes,
-    assetPool,
-    manifest.standard.totalBytes,
+  validateAssetFilesOnDisk(
+    parsed.standard.assets,
+    parsed.standard.totalBytes,
     'offline-assets.json standard.assetIndexes',
+    distDir,
     errors,
   );
 
   const standardToolsById = new Map();
-  if (!Array.isArray(manifest.standard.tools)) {
-    errors.push('offline-assets.json standard.tools must be an array.');
-  } else {
-    for (const entry of manifest.standard.tools) {
-      if (typeof entry !== 'object' || entry === null || typeof entry.toolId !== 'string') {
-        errors.push('offline-assets.json standard.tools contains malformed entry.');
-        continue;
-      }
-      standardToolsById.set(entry.toolId, entry);
-      resolveAndValidateIndexes(
-        entry.assetIndexes,
-        assetPool,
-        entry.totalBytes,
-        `offline-assets.json standard.tools[${entry.toolId}].assetIndexes`,
-        errors,
-      );
-    }
-  }
-
-  const heavyByToolId = new Map();
-  for (const entry of manifest.heavy) {
-    if (typeof entry !== 'object' || entry === null || typeof entry.toolId !== 'string') {
-      errors.push('offline-assets.json heavy contains malformed entry.');
-      continue;
-    }
-    heavyByToolId.set(entry.toolId, entry);
-    resolveAndValidateIndexes(
-      entry.assetIndexes,
-      assetPool,
+  for (const entry of parsed.standard.tools) {
+    standardToolsById.set(entry.toolId, entry);
+    validateAssetFilesOnDisk(
+      entry.assets,
       entry.totalBytes,
-      `offline-assets.json heavy[${entry.toolId}].assetIndexes`,
+      `offline-assets.json standard.tools[${entry.toolId}].assetIndexes`,
+      distDir,
       errors,
     );
   }
+
+  const heavyByToolId = new Map();
+  for (const entry of parsed.heavy) {
+    heavyByToolId.set(entry.toolId, entry);
+    validateAssetFilesOnDisk(
+      entry.assets,
+      entry.totalBytes,
+      `offline-assets.json heavy[${entry.toolId}].assetIndexes`,
+      distDir,
+      errors,
+    );
+  }
+
+  const resolvedStandardAssets = parsed.standard.assets;
 
   // Verify checked-in heavy-assets.manifest.json entries exist in dist/assets/
   for (const entry of heavyAssetsManifest?.assets ?? []) {

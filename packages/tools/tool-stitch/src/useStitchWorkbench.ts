@@ -2,7 +2,6 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref }
 import {
   BYTES_PER_MB,
   detectDeviceProfile,
-  evaluateGuardrails,
   formatByteSize,
   getToolById,
   loadHtmlImage,
@@ -11,10 +10,10 @@ import {
   toExactArrayBuffer,
   triggerBrowserDownload,
   type GuardrailPolicy,
-  type GuardrailWarning,
 } from '@suite/core';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
@@ -113,8 +112,9 @@ export function useStitchWorkbench(
   const processing = ref(false);
   const processingLabel = ref('Processing locally…');
   const detectingOverlap = ref(false);
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrails = useGuardrails(STITCH_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const errorMessage = ref('');
   const errorCode = ref('STITCH_EXPORT_FAILED');
   const showDiagnostics = ref(false);
@@ -170,9 +170,7 @@ export function useStitchWorkbench(
     return Math.max(40, Math.floor(normLowerH * 0.5));
   });
 
-  const blockedByGuardrail = computed<boolean>(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const blockedByGuardrail = guardrails.isBlocked;
 
   const primaryExportLabel = computed<string>(() => {
     if (processing.value) return 'Exporting…';
@@ -194,17 +192,10 @@ export function useStitchWorkbench(
   }
 
   function updateGuardrails(): void {
-    const check = evaluateGuardrails(STITCH_GUARDRAIL_POLICY, {
-      device: device.value,
+    guardrails.evaluate({
       fileCount: items.value.length,
       totalBytes: totalInputBytes.value,
     });
-    guardrailWarnings.value = check.softWarnings;
-    if (!check.hasSoftWarning) {
-      guardrailAccepted.value = true;
-    } else if (guardrailWarnings.value.length > 0 && items.value.length > 0) {
-      guardrailAccepted.value = false;
-    }
   }
 
   function clearLastExport(): void {
@@ -570,8 +561,7 @@ export function useStitchWorkbench(
     imagesById.value = new Map();
     seamTrims.value = [];
     activeSeamIndex.value = 0;
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     errorMessage.value = '';
     showDiagnostics.value = false;
     mobileInspectorOpen.value = false;
@@ -581,7 +571,7 @@ export function useStitchWorkbench(
     session.reset();
   }
 
-  useWindowFileIntake({
+  const { isWindowDragOver } = useWindowFileIntake({
     canDropFiles: () => !processing.value,
     onDropFiles: (files) => {
       void handleFilesPicked(files);
@@ -705,6 +695,7 @@ export function useStitchWorkbench(
 
   return {
     tool,
+    isWindowDragOver,
     session,
     shortcutsList: STITCH_SHORTCUTS,
     items,
@@ -728,6 +719,7 @@ export function useStitchWorkbench(
     detectingOverlap,
     guardrailWarnings,
     guardrailAccepted,
+    acceptGuardrailOverride: guardrails.acceptOverride,
     errorMessage,
     errorCode,
     showDiagnostics,

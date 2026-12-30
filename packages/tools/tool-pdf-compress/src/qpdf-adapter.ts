@@ -73,16 +73,14 @@ function classifyWorkerError(error: unknown): PdfCompressError {
   }
 
   const rawMessage = error instanceof Error ? error.message : String(error);
-  if (/ENCRYPTED_PDF|password|encrypted/i.test(rawMessage)) {
+  if (/password|encrypted/i.test(rawMessage)) {
     return new PdfCompressError(
       'ENCRYPTED_PDF',
       'This PDF is password-protected or encrypted. Unlock it before compressing.',
     );
   }
   if (
-    /WASM_UNAVAILABLE|failed to fetch|failed to load|networkerror|import|instantiate|worker failed/i.test(
-      rawMessage,
-    )
+    /failed to fetch|failed to load|networkerror|import|instantiate|worker failed/i.test(rawMessage)
   ) {
     return new PdfCompressError(
       'WASM_UNAVAILABLE',

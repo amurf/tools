@@ -874,7 +874,7 @@ export function useGifWorkbench(
     },
   ]);
 
-  useWindowFileIntake({
+  const { isWindowDragOver } = useWindowFileIntake({
     multiple: false,
     canDropFiles: () => !busy.value,
     onDropFiles: (files) => {
@@ -886,6 +886,7 @@ export function useGifWorkbench(
 
   return {
     tool,
+    isWindowDragOver,
     modeOptions: GIF_MODE_OPTIONS,
     shortcuts,
     videoUrl,

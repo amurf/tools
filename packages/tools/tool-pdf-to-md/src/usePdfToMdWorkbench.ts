@@ -3,17 +3,15 @@ import {
   PDF_SIZE_GUARDRAIL_RULE,
   copyTextToClipboard,
   createPdfPagesGuardrailRule,
-  detectDeviceProfile,
-  evaluateGuardrails,
   getToolById,
   parsePageRange,
   triggerBrowserDownload,
   type GuardrailPolicy,
-  type GuardrailWarning,
 } from '@suite/core';
 import {
   hasNonEmptySelection,
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
@@ -236,8 +234,9 @@ export function usePdfToMdWorkbench() {
   const processing = ref(false);
   const processingProgress = ref<number | null>(null);
   const statusLabel = ref('Extracting text locally…');
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrails = useGuardrails(PDF_TO_MD_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const errorMessage = ref('');
   const errorCode = ref<PdfToMdErrorCode | ''>('');
   const showDiagnostics = ref(false);
@@ -257,9 +256,7 @@ export function usePdfToMdWorkbench() {
   }
 
   const hasActiveFile = computed(() => sourceBytes.value !== null);
-  const blockedByGuardrail = computed(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const blockedByGuardrail = guardrails.isBlocked;
 
   const pageRangeResult = computed(() =>
     parsePageRange(pageRangeInput.value, Math.max(0, totalPages.value)),
@@ -413,13 +410,10 @@ export function usePdfToMdWorkbench() {
       sourceBytes.value = bytes;
       totalPages.value = count;
 
-      const check = evaluateGuardrails(PDF_TO_MD_GUARDRAIL_POLICY, {
-        device: detectDeviceProfile(),
+      const check = guardrails.evaluate({
         totalBytes: file.size,
         pageCount: count,
       });
-      guardrailWarnings.value = check.softWarnings;
-      guardrailAccepted.value = !check.hasSoftWarning;
 
       processing.value = false;
       if (!check.hasSoftWarning) {
@@ -444,7 +438,7 @@ export function usePdfToMdWorkbench() {
   }
 
   function handleOverrideGuardrail(): void {
-    guardrailAccepted.value = true;
+    guardrails.acceptOverride();
     void runExtraction();
   }
 
@@ -499,8 +493,7 @@ export function usePdfToMdWorkbench() {
     pageRangeInput.value = '';
     markdownText.value = '';
     previewBlocks.value = [];
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     errorMessage.value = '';
     errorCode.value = '';
     showDiagnostics.value = false;
@@ -519,7 +512,7 @@ export function usePdfToMdWorkbench() {
     },
   );
 
-  useWindowFileIntake({
+  const { isWindowDragOver } = useWindowFileIntake({
     multiple: false,
     canDropFiles: () => !hasActiveFile.value && !processing.value,
     onDropFiles: (files) => {
@@ -597,6 +590,7 @@ export function usePdfToMdWorkbench() {
 
   return {
     tool,
+    isWindowDragOver,
     sourceSize,
     totalPages,
     isScannedOrEmpty,
