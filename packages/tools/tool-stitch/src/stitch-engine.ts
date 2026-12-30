@@ -362,22 +362,13 @@ export async function exportStitchedImage(
 export async function exportStitchedPdf(
   options: ExportStitchedPdfOptions,
 ): Promise<ExportedStitchPdf> {
-  const { loadPdfLib, stripPdfMetadata } = await import('@suite/engine-pdf');
-  const { PDFDocument, PDFName } = await loadPdfLib();
+  const { buildPdfFromImages } = await import('@suite/engine-pdf');
 
-  const pdfDoc = await PDFDocument.create();
   const pageDims = computePdfPageDimensionsPt(
     options.canvasWidth,
     options.canvasHeight,
     options.pageSize,
   );
-  const page = pdfDoc.addPage([pageDims.width, pageDims.height]);
-
-  const embedded =
-    options.mime === 'image/png'
-      ? await pdfDoc.embedPng(options.imageBytes)
-      : await pdfDoc.embedJpg(options.imageBytes);
-
   const imgW = Math.max(1, options.canvasWidth);
   const imgH = Math.max(1, options.canvasHeight);
 
@@ -386,30 +377,18 @@ export async function exportStitchedPdf(
     (options.layoutMode === 'id-sheet' &&
       Math.abs(imgW / imgH - pageDims.width / pageDims.height) < 0.02);
 
-  if (isDirectSheetMatch) {
-    page.drawImage(embedded, {
-      x: 0,
-      y: 0,
-      width: pageDims.width,
-      height: pageDims.height,
-    });
-  } else {
-    const marginPt = options.layoutMode === 'id-sheet' ? 0 : 28;
-    const availW = Math.max(1, pageDims.width - marginPt * 2);
-    const availH = Math.max(1, pageDims.height - marginPt * 2);
-    const scale = Math.min(availW / imgW, availH / imgH);
-    const drawW = imgW * scale;
-    const drawH = imgH * scale;
-    const x = (pageDims.width - drawW) / 2;
-    const y = (pageDims.height - drawH) / 2;
-    page.drawImage(embedded, { x, y, width: drawW, height: drawH });
-  }
-
-  stripPdfMetadata(pdfDoc, PDFName);
-  const bytes = await pdfDoc.save({
-    addDefaultPage: false,
-    updateFieldAppearances: false,
-  });
+  const bytes = await buildPdfFromImages([
+    {
+      bytes: options.imageBytes,
+      mime: options.mime,
+      pageWidthPt: pageDims.width,
+      pageHeightPt: pageDims.height,
+      fillPage: isDirectSheetMatch,
+      marginPt: options.layoutMode === 'id-sheet' ? 0 : 28,
+      imageWidth: imgW,
+      imageHeight: imgH,
+    },
+  ]);
 
   return {
     bytes,

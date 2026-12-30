@@ -387,7 +387,6 @@ export async function exportFilledPdf(
     degrees,
     LineCapStyle,
     PDFCheckBox,
-    PDFDocument,
     PDFDropdown,
     PDFName,
     PDFOptionList,
@@ -401,24 +400,7 @@ export async function exportFilledPdf(
     throw new Error('PDF form export cancelled.');
   }
 
-  let doc: Awaited<ReturnType<typeof PDFDocument.load>>;
-  try {
-    doc = await PDFDocument.load(pdfBytes, { ignoreEncryption: false, updateMetadata: false });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (/encrypt|password/i.test(message)) {
-      throw new engine.PdfEncryptedError(
-        'This PDF is password-protected or encrypted. Remove password protection before exporting.',
-      );
-    }
-    throw error;
-  }
-
-  if (doc.isEncrypted || doc.context.trailerInfo.Encrypt !== undefined) {
-    throw new engine.PdfEncryptedError(
-      'This PDF is password-protected or encrypted. Remove password protection before exporting.',
-    );
-  }
+  const doc = await engine.loadUnencryptedPdfDocument(pdfBytes);
 
   options.onProgress?.(15);
 

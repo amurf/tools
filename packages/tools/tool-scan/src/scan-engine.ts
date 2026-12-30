@@ -272,53 +272,37 @@ export async function exportScannedPdf(
     throw new ScanEngineError('EXPORT_FAILED', 'Add at least one page before exporting.');
   }
 
-  const { loadPdfLib, stripPdfMetadata } = await import('@suite/engine-pdf');
-  const { PDFDocument, PDFName } = await loadPdfLib();
-
-  const pdfDoc = await PDFDocument.create({ updateMetadata: false });
-  const total = pages.length;
-
-  for (let i = 0; i < total; i += 1) {
-    if (options.shouldCancel?.()) {
-      throw new ScanEngineError('CANCELLED', 'PDF export cancelled.');
-    }
-
-    const pageData = pages[i];
-    if (!pageData) continue;
-
-    const embedded =
-      pageData.mime === 'image/png'
-        ? await pdfDoc.embedPng(pageData.bytes)
-        : await pdfDoc.embedJpg(pageData.bytes);
-
+  const { buildPdfFromImages } = await import('@suite/engine-pdf');
+  const pageInputs = pages.map((pageData) => {
     const { pageW, pageH, margin } = computePdfPageDimensionsPt(
       pageData.width,
       pageData.height,
       options.pageSize,
     );
-    const pdfPage = pdfDoc.addPage([pageW, pageH]);
+    return {
+      bytes: pageData.bytes,
+      mime: pageData.mime,
+      pageWidthPt: pageW,
+      pageHeightPt: pageH,
+      marginPt: margin,
+      imageWidth: pageData.width,
+      imageHeight: pageData.height,
+    };
+  });
 
-    const availW = Math.max(1, pageW - margin * 2);
-    const availH = Math.max(1, pageH - margin * 2);
-    const scale = Math.min(availW / pageData.width, availH / pageData.height);
-    const drawW = pageData.width * scale;
-    const drawH = pageData.height * scale;
-    const drawX = (pageW - drawW) * 0.5;
-    const drawY = (pageH - drawH) * 0.5;
-
-    pdfPage.drawImage(embedded, {
-      x: drawX,
-      y: drawY,
-      width: drawW,
-      height: drawH,
+  let bytes: Uint8Array;
+  try {
+    bytes = await buildPdfFromImages(pageInputs, {
+      shouldCancel: options.shouldCancel,
+      onProgress: options.onProgress,
+      useObjectStreams: true,
     });
-
-    options.onProgress?.(Math.round(((i + 1) / total) * 90));
+  } catch (error: unknown) {
+    if (options.shouldCancel?.()) {
+      throw new ScanEngineError('CANCELLED', 'PDF export cancelled.');
+    }
+    throw error;
   }
-
-  stripPdfMetadata(pdfDoc, PDFName);
-  const bytes = await pdfDoc.save({ useObjectStreams: true });
-  options.onProgress?.(100);
 
   const filename = options.filename ?? 'scanned-document.pdf';
   const blob = new Blob([toExactArrayBuffer(bytes)], { type: 'application/pdf' });
@@ -327,7 +311,7 @@ export async function exportScannedPdf(
     bytes,
     filename,
     mime: 'application/pdf',
-    pageCount: total,
+    pageCount: pages.length,
   };
 }
 
