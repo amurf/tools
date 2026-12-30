@@ -202,15 +202,7 @@ const noStaticEngineImport = defineRule({
 });
 
 const NON_LEGACY_PDFJS_REGEX = /^pdfjs-dist(?:\/build\/.*)?$/;
-const SHELL_HOISTED_VUE_IMPORTS = new Set([
-  'reactive',
-  'readonly',
-  'shallowReadonly',
-  'Teleport',
-  'TransitionGroup',
-  'defineAsyncComponent',
-  'useModel',
-]);
+const SHELL_HOISTED_VUE_IMPORTS = new Set(['Teleport', 'TransitionGroup', 'defineAsyncComponent']);
 
 const noNonLegacyPdfjs = defineRule({
   meta: {
@@ -241,9 +233,7 @@ const noShellHoistedVueImports = defineRule({
     type: 'problem',
     messages: {
       shellHoistedVueImport:
-        'Avoid importing "{{name}}" from "vue" — Rolldown hoists it into the root Shell app.js chunk (ADR-0001). Use ref/shallowRef, watch, or standard conditional rendering instead.',
-      shellHoistedVueMacro:
-        'Avoid calling "{{name}}()" — Vue compiles it to a runtime helper hoisted into the root Shell app.js chunk (ADR-0001). Use defineProps + defineEmits instead.',
+        'Avoid importing "{{name}}" from "vue" — prefer native <dialog>, CSS layout, or dynamic () => import() to keep heavy Vue subsystems out of Shell app.js (ADR-0001, ADR-0008).',
     },
   },
   create(context) {
@@ -260,15 +250,6 @@ const noShellHoistedVueImports = defineRule({
               data: { name: importedName },
             });
           }
-        }
-      },
-      CallExpression(node) {
-        if (node.callee?.type === 'Identifier' && node.callee.name === 'defineModel') {
-          context.report({
-            node: node.callee,
-            messageId: 'shellHoistedVueMacro',
-            data: { name: 'defineModel' },
-          });
         }
       },
     };

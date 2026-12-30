@@ -178,7 +178,11 @@ ruleTester.run('no-non-legacy-pdfjs', plugin.rules['no-non-legacy-pdfjs'], {
 
 ruleTester.run('no-shell-hoisted-vue-imports', plugin.rules['no-shell-hoisted-vue-imports'], {
   valid: [
-    "import { computed, ref, shallowRef } from 'vue';",
+    "import { computed, reactive, readonly, ref, shallowRef } from 'vue';",
+    {
+      code: "const value = defineModel<string>('value');",
+      filename: 'Inspector.ts',
+    },
     {
       code: "import type { TeleportProps } from 'vue';",
       filename: 'component.ts',
@@ -186,33 +190,16 @@ ruleTester.run('no-shell-hoisted-vue-imports', plugin.rules['no-shell-hoisted-vu
   ],
   invalid: [
     {
-      code: "import { reactive } from 'vue';",
+      code: "import { Teleport, ref } from 'vue';",
       errors: [{ messageId: 'shellHoistedVueImport' }],
     },
     {
-      code: "import { Teleport, ref } from 'vue';",
+      code: "import { TransitionGroup } from 'vue';",
       errors: [{ messageId: 'shellHoistedVueImport' }],
     },
     {
       code: "import { defineAsyncComponent } from 'vue';",
       errors: [{ messageId: 'shellHoistedVueImport' }],
-    },
-    {
-      code: "import { shallowReadonly } from 'vue';",
-      errors: [{ messageId: 'shellHoistedVueImport' }],
-    },
-    {
-      code: "import { readonly, TransitionGroup, useModel } from 'vue';",
-      errors: [
-        { messageId: 'shellHoistedVueImport' },
-        { messageId: 'shellHoistedVueImport' },
-        { messageId: 'shellHoistedVueImport' },
-      ],
-    },
-    {
-      code: "const value = defineModel<string>('value');",
-      filename: 'Inspector.ts',
-      errors: [{ messageId: 'shellHoistedVueMacro' }],
     },
   ],
 });

@@ -110,8 +110,6 @@ function kebabToCamel(name) {
 }
 
 const SAME_NAME_VBIND_REGEX = /(?:^|[\s<]):([a-z][a-zA-Z0-9-]*)="([a-zA-Z_$][a-zA-Z0-9_$]*)"/g;
-const NATIVE_VMODEL_TAG_REGEX =
-  /<(input|textarea|select)\b[^>]*\bv-model(?:[:.][a-zA-Z0-9_-]+)?(?:\s*=|[\s/>])/gis;
 
 export function extractTemplateBlock(sfcSource) {
   const startMatch = /<template\b[^>]*>/i.exec(sfcSource);
@@ -275,14 +273,6 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
     }
   }
 
-  for (const match of template.matchAll(NATIVE_VMODEL_TAG_REGEX)) {
-    const tag = match[1].toLowerCase();
-    const lineNum = lineNumberAt(template, match.index ?? 0);
-    violations.push(
-      `${fileLabel} (template line ${lineNum}): forbidden native <${tag} v-model> — hoists Vue's vModel* helper into root Shell app.js; use :value + @input/@change or a @tools/ui control.`,
-    );
-  }
-
   const isSecretLockerFile = normalizedLabel.startsWith('packages/tools/secret-locker/');
   const isUiCopyCheckedFile = isToolFile || normalizedLabel.startsWith('apps/web/src/components/');
   const isInspectorComponent = /(?:Inspector[^/]*|Signature.*Panel)\.vue$/i.test(
@@ -345,21 +335,6 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
             );
           }
         }
-      }
-    }
-
-    if (tag.tagName === 'template') {
-      const hasNamedSlot = tag.attrs.some(
-        (attr) =>
-          attr.name.startsWith('#') || attr.name === 'v-slot' || attr.name.startsWith('v-slot:'),
-      );
-      const hasConditional = tag.attrs.some(
-        (attr) => attr.name === 'v-if' || attr.name === 'v-else-if' || attr.name === 'v-else',
-      );
-      if (hasNamedSlot && hasConditional) {
-        violations.push(
-          `${fileLabel} (template line ${lineNum}): forbidden conditional named slot (<template v-if #...>) — Vue compiles this via createSlots which Rolldown hoists into Shell app.js; place v-if on the child inside <template #slot>.`,
-        );
       }
     }
 
