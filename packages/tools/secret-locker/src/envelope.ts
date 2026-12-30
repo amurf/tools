@@ -1,6 +1,7 @@
-import { toExactArrayBuffer } from '@tools/core';
+import { sanitizeDownloadFilename, toExactArrayBuffer } from '@tools/core';
 
 export const LOCK_FRAGMENT_MAX_BYTES = 4096;
+export const MAX_TEXT_SECRET_BYTES = 16 * 1024 * 1024; // 16 MiB Hard Ceiling for text links / armored blocks
 
 export const ENVELOPE_MAGIC = new Uint8Array([0x53, 0x4c, 0x4b, 0x31]); // "SLK1"
 export const ENVELOPE_VERSION = 1;
@@ -37,6 +38,7 @@ export type SecretLockerErrorCode =
   | 'EMPTY_INPUT'
   | 'EMPTY_PASSPHRASE'
   | 'INVALID_ENVELOPE'
+  | 'PAYLOAD_TOO_LARGE'
   | 'UNSUPPORTED_VERSION'
   | 'WRONG_KIND'
   | 'WRONG_PASSPHRASE'
@@ -89,9 +91,24 @@ export function bytesToBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
+function isBase64UrlChars(input: string, minLength = 1): boolean {
+  if (input.length < minLength) return false;
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    const valid =
+      (code >= 0x41 && code <= 0x5a) || // A-Z
+      (code >= 0x61 && code <= 0x7a) || // a-z
+      (code >= 0x30 && code <= 0x39) || // 0-9
+      code === 0x2d || // -
+      code === 0x5f; // _
+    if (!valid) return false;
+  }
+  return true;
+}
+
 export function base64UrlToBytes(input: string): Uint8Array {
   const cleaned = input.replace(/\s+/g, '');
-  if (!cleaned || !/^[A-Za-z0-9_-]+$/.test(cleaned)) {
+  if (!isBase64UrlChars(cleaned)) {
     throw new SecretLockerError('INVALID_ENVELOPE', 'Invalid base64url secret payload.');
   }
   const padLen = (4 - (cleaned.length % 4)) % 4;
@@ -131,31 +148,45 @@ export function extractEncodedPayload(rawInput: string): string | null {
     const end = trimmed.indexOf(ARMOR_END);
     if (end <= start) return null;
     const body = trimmed.slice(start, end).replace(/\s+/g, '');
-    return /^[A-Za-z0-9_-]+$/.test(body) ? body : null;
+    return isBase64UrlChars(body) ? body : null;
   }
 
   const hashIndex = trimmed.indexOf('#');
   if (hashIndex !== -1) {
     const fragment = trimmed.slice(hashIndex + 1).trim();
-    return /^[A-Za-z0-9_-]{20,}$/.test(fragment) ? fragment : null;
+    return isBase64UrlChars(fragment, 20) ? fragment : null;
   }
 
   const compact = trimmed.replace(/\s+/g, '');
-  if (/^[A-Za-z0-9_-]{20,}$/.test(compact)) {
+  if (isBase64UrlChars(compact, 20)) {
     return compact;
   }
   return null;
 }
 
-async function collectStream(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+async function collectStream(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes?: number,
+): Promise<Uint8Array> {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    total += value.byteLength;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (maxBytes !== undefined && total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new SecretLockerError(
+          'PAYLOAD_TOO_LARGE',
+          'Decompressed text secret exceeds the 16 MB safety limit.',
+        );
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
   }
   const merged = new Uint8Array(total);
   let offset = 0;
@@ -179,8 +210,18 @@ async function compressPayload(
   return { bytes: compressed, compression: COMPRESSION_DEFLATE_RAW };
 }
 
-async function decompressPayload(bytes: Uint8Array, compression: number): Promise<Uint8Array> {
+async function decompressPayload(
+  bytes: Uint8Array,
+  compression: number,
+  maxBytes?: number,
+): Promise<Uint8Array> {
   if (compression === COMPRESSION_NONE) {
+    if (maxBytes !== undefined && bytes.byteLength > maxBytes) {
+      throw new SecretLockerError(
+        'PAYLOAD_TOO_LARGE',
+        'Decompressed text secret exceeds the 16 MB safety limit.',
+      );
+    }
     return bytes;
   }
   if (compression !== COMPRESSION_DEFLATE_RAW) {
@@ -196,8 +237,11 @@ async function decompressPayload(bytes: Uint8Array, compression: number): Promis
     const stream = new Blob([toExactArrayBuffer(bytes)])
       .stream()
       .pipeThrough(new DecompressionStream('deflate-raw'));
-    return await collectStream(stream);
-  } catch {
+    return await collectStream(stream, maxBytes);
+  } catch (error: unknown) {
+    if (error instanceof SecretLockerError) {
+      throw error;
+    }
     throw new SecretLockerError(
       'INVALID_ENVELOPE',
       'Decompression failed; payload may be damaged.',
@@ -339,6 +383,12 @@ export async function openBinaryEnvelope(
   }
 
   const header = parseEnvelopeHeader(envelope);
+  if (header.kind === ENVELOPE_KIND_TEXT && envelope.byteLength > MAX_TEXT_SECRET_BYTES + 1024) {
+    throw new SecretLockerError(
+      'PAYLOAD_TOO_LARGE',
+      'Encrypted text secret exceeds the 16 MB link/text limit.',
+    );
+  }
   const headerBytes = envelope.subarray(0, ENVELOPE_HEADER_BYTES);
   const ciphertext = envelope.subarray(ENVELOPE_HEADER_BYTES);
 
@@ -360,7 +410,13 @@ export async function openBinaryEnvelope(
     throw new SecretLockerError('WRONG_PASSPHRASE', 'Wrong passphrase or tampered secret payload.');
   }
 
-  const payload = await decompressPayload(new Uint8Array(decryptedBuf), header.compression);
+  const maxDecompressedBytes =
+    header.kind === ENVELOPE_KIND_TEXT ? MAX_TEXT_SECRET_BYTES : undefined;
+  const payload = await decompressPayload(
+    new Uint8Array(decryptedBuf),
+    header.compression,
+    maxDecompressedBytes,
+  );
   return { header, payload };
 }
 
@@ -426,51 +482,12 @@ function packFilePayload(filename: string, mime: string, content: Uint8Array): U
   return packed;
 }
 
-const MAX_DECRYPTED_FILENAME_LEN = 180;
-
-function stripControlAndBidiChars(input: string): string {
-  let out = '';
-  for (let i = 0; i < input.length; i++) {
-    const code = input.charCodeAt(i);
-    const isAsciiControl = code <= 0x1f || code === 0x7f;
-    const isBidiControl =
-      code === 0x200e ||
-      code === 0x200f ||
-      (code >= 0x202a && code <= 0x202e) ||
-      (code >= 0x2066 && code <= 0x2069);
-    if (!isAsciiControl && !isBidiControl) {
-      out += input[i];
-    }
-  }
-  return out;
-}
-
 /**
- * Sanitizes an untrusted filename decrypted from a `.enc` envelope so path traversal,
- * directory separators, control characters, and Unicode bidi overrides cannot spoof downloads.
+ * Sanitizes an untrusted filename decrypted from a `.enc` envelope via `@tools/core`'s
+ * canonical download filename sanitizer.
  */
 export function sanitizeDecryptedFilename(raw: string): string {
-  const withoutControls = stripControlAndBidiChars(raw).trim();
-
-  // Take only the final path segment if directory separators are present
-  const segments = withoutControls.split(/[\\/]+/).filter(Boolean);
-  const base = (segments[segments.length - 1] ?? '')
-    .replace(/[<>:"|?*]/g, '_')
-    .replace(/^\.+/, '')
-    .trim();
-
-  if (!base) {
-    return 'unlocked-file';
-  }
-  if (base.length <= MAX_DECRYPTED_FILENAME_LEN) {
-    return base;
-  }
-  const dotIdx = base.lastIndexOf('.');
-  if (dotIdx > 0 && base.length - dotIdx <= 16) {
-    const ext = base.slice(dotIdx);
-    return `${base.slice(0, MAX_DECRYPTED_FILENAME_LEN - ext.length)}${ext}`;
-  }
-  return base.slice(0, MAX_DECRYPTED_FILENAME_LEN);
+  return sanitizeDownloadFilename(raw, 'unlocked-file');
 }
 
 function unpackFilePayload(packed: Uint8Array): DecryptedFileResult {
@@ -510,8 +527,10 @@ export async function encryptFileSecret(
 ): Promise<EncryptedFileResult> {
   const inner = packFilePayload(file.name, file.mime, file.bytes);
   const bytes = await sealBinaryEnvelope(ENVELOPE_KIND_FILE, inner, passphrase, deriveKey, argon2);
-  const safeBase = file.name.trim() || 'secret';
-  const outputFilename = safeBase.toLowerCase().endsWith('.enc') ? safeBase : `${safeBase}.enc`;
+  const safeBase = sanitizeDownloadFilename(file.name, 'secret');
+  const outputFilename = safeBase.toLowerCase().endsWith('.enc')
+    ? safeBase
+    : sanitizeDownloadFilename(`${safeBase}.enc`, 'secret.enc');
   return { bytes, outputFilename };
 }
 
@@ -542,7 +561,20 @@ export async function decryptTextSecret(
       'Paste a valid secret link, #fragment, or armored secret block.',
     );
   }
+  const maxEncodedLen = Math.ceil(((MAX_TEXT_SECRET_BYTES + 1024) * 4) / 3);
+  if (payloadStr.length > maxEncodedLen) {
+    throw new SecretLockerError(
+      'PAYLOAD_TOO_LARGE',
+      'Encrypted text secret exceeds the 16 MB link/text limit.',
+    );
+  }
   const envelopeBytes = base64UrlToBytes(payloadStr);
+  if (envelopeBytes.byteLength > MAX_TEXT_SECRET_BYTES + 1024) {
+    throw new SecretLockerError(
+      'PAYLOAD_TOO_LARGE',
+      'Encrypted text secret exceeds the 16 MB link/text limit.',
+    );
+  }
   const { header, payload } = await openBinaryEnvelope(envelopeBytes, passphrase, deriveKey);
   if (header.kind !== ENVELOPE_KIND_TEXT) {
     throw new SecretLockerError(

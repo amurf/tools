@@ -11,8 +11,7 @@
     "@tools/core": "workspace:*",
     "@tools/engine-image": "workspace:*",
     "@tools/engine-pdf": "workspace:*",
-    "@tools/ui": "workspace:*",
-    "client-zip": "^2.6.0"
+    "@tools/ui": "workspace:*"
   },
   "devDependencies": {
     "pdfjs-dist": "^6.5.438"

@@ -132,10 +132,10 @@ const {
 
       <DiagnosticsBanner
         v-if="showDiagnostics"
+        :description="errorMessage || undefined"
         :input="{
           toolId: 'stitch',
           errorCode,
-          message: errorMessage,
           fileSizeBytes: totalInputBytes,
         }"
         variant="error"

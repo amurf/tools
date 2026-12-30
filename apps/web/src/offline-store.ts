@@ -118,6 +118,17 @@ function resolveCaches(override?: CacheStorage): CacheStorage {
   return caches;
 }
 
+function isHtmlContentType(headers: Headers): boolean {
+  const contentType = (headers.get('content-type') ?? '').trim().toLowerCase();
+  return contentType.startsWith('text/html');
+}
+
+export function isValidCachedPageResponse(response: Response | undefined): boolean {
+  return Boolean(
+    response && response.ok && !response.redirected && isHtmlContentType(response.headers),
+  );
+}
+
 async function readCachedManifest(
   cacheStorage: CacheStorage | null,
 ): Promise<OfflineAssetsManifest | null> {
@@ -125,7 +136,9 @@ async function readCachedManifest(
   try {
     const pagesCache = await cacheStorage.open(TOOL_PAGES_CACHE_NAME);
     const cached = await pagesCache.match(OFFLINE_MANIFEST_URL);
-    if (!cached || !cached.ok) return null;
+    if (!cached || !cached.ok || cached.redirected || isHtmlContentType(cached.headers)) {
+      return null;
+    }
     return parseOfflineAssetsManifest(await cached.json());
   } catch {
     // Legacy v2 or corrupt entries are treated as stale and refreshed when online.
@@ -179,7 +192,7 @@ export async function fetchOfflineAssetsManifest(
       cache: 'no-cache',
       signal: options.signal,
     });
-    if (!manifestResp.ok) {
+    if (!manifestResp.ok || manifestResp.redirected || isHtmlContentType(manifestResp.headers)) {
       throw new Error('Could not load offline asset list.');
     }
     const manifest = parseOfflineAssetsManifest(await manifestResp.json());
@@ -245,9 +258,17 @@ export async function getCachedToolIds(
     await Promise.all(
       [...uniqueRoutes].map(async (route) => {
         const hit = await pagesCache.match(route);
-        if (hit?.ok) {
-          validRoutes.add(route);
+        if (!hit) return;
+        if (!isValidCachedPageResponse(hit)) {
+          await pagesCache.delete(route).catch(() => false);
+          return;
         }
+        const bytes = await hit.arrayBuffer();
+        if (bytes.byteLength === 0) {
+          await pagesCache.delete(route).catch(() => false);
+          return;
+        }
+        validRoutes.add(route);
       }),
     );
 
@@ -301,10 +322,24 @@ async function warmCacheQueue(
         cache: 'no-cache',
         signal: options.signal,
       });
-      if (!response.ok) {
+      if (!isValidCachedPageResponse(response)) {
         throw new Error(`Failed to download ${entry.url}`);
       }
-      await entry.cache.put(entry.url, response.clone());
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength === 0) {
+        throw new Error(`Failed to download ${entry.url}: empty response`);
+      }
+      const headers = new Headers(response.headers);
+      headers.delete('content-encoding');
+      headers.delete('content-length');
+      await entry.cache.put(
+        entry.url,
+        new Response(bytes, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        }),
+      );
     } else {
       await cacheValidatedAsset(entry.cache, entry.url, {
         fetchImpl,

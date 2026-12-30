@@ -38,6 +38,19 @@ describe('ActionExportBar', () => {
     expect(view.emitted().downloaded).toHaveLength(1);
   });
 
+  it('sanitizes download attribute filenames against path traversal, bidi chars, and reserved names', () => {
+    render(ActionExportBar, {
+      props: {
+        downloadUrl: 'blob:test-export',
+        downloadName: '../../CON\u202e.pdf',
+        downloadLabel: 'Download PDF',
+      },
+    });
+
+    const link = screen.getByRole('link', { name: 'Download PDF' });
+    expect(link.getAttribute('download')).toBe('_CON.pdf');
+  });
+
   it('defaults framed to true with edge-to-edge mobile sticky + desktop card framing and allows opting out with framed=false', async () => {
     const view = render(ActionExportBar, {
       props: {

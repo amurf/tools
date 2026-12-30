@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from 'vue';
 import {
   BYTES_PER_MB,
+  buildSafeZipBlob,
   detectDeviceProfile,
   getToolById,
   triggerBrowserDownload,
@@ -386,14 +387,12 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
 
     zipBuilding.value = true;
     try {
-      const { downloadZip } = await import('client-zip');
       const uniqueNames = makeUniqueZipNames(ready.map((it) => it.outputName));
       const entries = ready.map((item, idx) => ({
         name: uniqueNames[idx] ?? item.outputName,
         input: item.outputBlob ?? new Blob(),
       }));
-      const response = downloadZip(entries);
-      const zipBlob = await response.blob();
+      const zipBlob = await buildSafeZipBlob(entries);
       revokeZipUrl();
       const url = session.urls.create(zipBlob);
       zipDownloadUrl.value = url;

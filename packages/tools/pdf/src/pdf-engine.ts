@@ -1,4 +1,5 @@
 import {
+  buildSafeZipBlob,
   canvasToBlob,
   loadHtmlImage,
   rotateClockwise90,
@@ -419,14 +420,13 @@ export async function buildOrganizedPdf(
 }
 
 /**
- * Splits selected pages (or each page individually) into separate PDFs bundled into a ZIP via client-zip.
+ * Splits selected pages (or each page individually) into separate PDFs bundled into a sanitized ZIP.
  */
 export async function buildSplitPdfZip(
   sources: ReadonlyMap<string, PdfSourceAsset>,
   pages: readonly PdfPageItem[],
   options: ExportPdfOptions = {},
 ): Promise<{ readonly blob: Blob; readonly filenames: readonly string[] }> {
-  const { downloadZip } = await import('client-zip');
   const entries: { readonly name: string; readonly input: Uint8Array }[] = [];
   const filenames: string[] = [];
 
@@ -446,6 +446,6 @@ export async function buildSplitPdfZip(
     options.onProgress?.(Math.round(((i + 1) / Math.max(1, pages.length)) * 100));
   }
 
-  const blob = await downloadZip(entries).blob();
+  const blob = await buildSafeZipBlob(entries);
   return { blob, filenames };
 }

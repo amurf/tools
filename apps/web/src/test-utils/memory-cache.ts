@@ -89,6 +89,12 @@ export function stubOfflineBrowserEnv(
           headers: { 'Content-Type': 'application/json' },
         });
       }
+      if (!url.startsWith('/assets/')) {
+        return new Response('<!doctype html><html></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      }
       const body = url.endsWith('.wasm')
         ? new Uint8Array(VALID_WASM_HEADER)
         : new Uint8Array([1, 2, 3]);

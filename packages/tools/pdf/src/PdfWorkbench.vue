@@ -157,7 +157,6 @@ const {
       :input="{
         toolId: 'pdf',
         errorCode: 'PDF_FAILED',
-        message: errorMessage,
         fileMime: 'application/pdf',
         fileSizeBytes: totalInputBytes,
       }"

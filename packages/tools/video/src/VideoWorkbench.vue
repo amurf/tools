@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import '@tools/ui/styles/workbench.css';
-import { ref, shallowRef } from 'vue';
+import { ref } from 'vue';
 import {
   ActionExportBar,
   DiagnosticsBanner,
@@ -25,7 +25,6 @@ const { detectCapabilities = detectWebCodecsCapabilities, createEngine = createV
   }>();
 
 const stageRef = ref<InstanceType<typeof VideoStage> | null>(null);
-const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 
 const {
   tool,
@@ -80,15 +79,11 @@ const {
   detectCapabilities,
   createEngine,
   stageRef,
-  downloadAnchorRef,
 });
 </script>
 
 <template>
   <section class="flex min-h-0 flex-1 flex-col">
-    <!-- Hidden anchor for 1-click export download -->
-    <a ref="downloadAnchorRef" class="sr-only" tabindex="-1" aria-hidden="true">Download MP4</a>
-
     <!-- Stage 1: Capability Check / Idle Dropzone -->
     <div
       v-if="!sourceFile"
@@ -145,7 +140,6 @@ const {
         :input="{
           toolId: 'video',
           errorCode: errorCode || 'INVALID_INPUT',
-          message: 'Could not open this video file locally.',
         }"
         variant="error"
         class="w-full"
@@ -194,7 +188,6 @@ const {
         :input="{
           toolId: 'video',
           errorCode: errorCode || 'TRANSCODE_FAILED',
-          message: 'Local video encoding failed to complete.',
           fileMime: sourceFile.type || undefined,
           fileSizeBytes: sourceFile.size,
         }"

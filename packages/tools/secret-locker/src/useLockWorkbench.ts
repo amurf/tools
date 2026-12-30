@@ -67,6 +67,12 @@ export interface LockWorkbenchFocusOptions {
   readonly onFocusFileUnlockPassphrase?: () => void;
 }
 
+function scrubLocationHash(): void {
+  if (typeof window !== 'undefined' && window.location.hash) {
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  }
+}
+
 export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
   const tool = getToolById('lock');
   const session = useToolSession();
@@ -287,7 +293,10 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
           unlockPassphrase.value,
           deriveKey,
         );
-        if (!isStale()) decryptedText.value = result;
+        if (!isStale()) {
+          decryptedText.value = result;
+          scrubLocationHash();
+        }
       },
       () => {
         decryptedText.value = '';
@@ -339,15 +348,22 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
       'CRYPTO_FILE_LOCK_FAILED',
       async (deriveKey, isStale) => {
         const rawBytes = new Uint8Array(await file.arrayBuffer());
-        if (isStale()) return;
-        const result = await encryptFileSecret(
-          { name: file.name, mime: file.type || 'application/octet-stream', bytes: rawBytes },
-          passphrase.value,
-          deriveKey,
-        );
-        if (isStale()) return;
-        session.markClean();
-        publishFileDownload(result.bytes, result.outputFilename, 'encrypted');
+        let resultBytes: Uint8Array | null = null;
+        try {
+          if (isStale()) return;
+          const result = await encryptFileSecret(
+            { name: file.name, mime: file.type || 'application/octet-stream', bytes: rawBytes },
+            passphrase.value,
+            deriveKey,
+          );
+          resultBytes = result.bytes;
+          if (isStale()) return;
+          session.markClean();
+          publishFileDownload(result.bytes, result.outputFilename, 'encrypted');
+        } finally {
+          rawBytes.fill(0);
+          resultBytes?.fill(0);
+        }
       },
     );
   }
@@ -366,15 +382,22 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
       'CRYPTO_FILE_UNLOCK_FAILED',
       async (deriveKey, isStale) => {
         const rawBytes = new Uint8Array(await file.arrayBuffer());
-        if (isStale()) return;
-        const restored = await decryptFileSecret(rawBytes, unlockPassphrase.value, deriveKey);
-        if (isStale()) return;
-        publishFileDownload(
-          restored.bytes,
-          restored.filename,
-          'decrypted',
-          restored.mime || 'application/octet-stream',
-        );
+        let restoredBytes: Uint8Array | null = null;
+        try {
+          if (isStale()) return;
+          const restored = await decryptFileSecret(rawBytes, unlockPassphrase.value, deriveKey);
+          restoredBytes = restored.bytes;
+          if (isStale()) return;
+          publishFileDownload(
+            restored.bytes,
+            restored.filename,
+            'decrypted',
+            restored.mime || 'application/octet-stream',
+          );
+        } finally {
+          rawBytes.fill(0);
+          restoredBytes?.fill(0);
+        }
       },
     );
   }
@@ -438,9 +461,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     clearStatus();
     session.reset();
 
-    if (typeof window !== 'undefined' && window.location.hash) {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-    }
+    scrubLocationHash();
     toast.show('Cleared all secret fields, files, and URL fragment.', 'default');
   }
 
@@ -546,6 +567,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
       session.onDispose(() => {
         window.removeEventListener('hashchange', applyHashPayload);
         window.removeEventListener('paste', handleGlobalPaste);
+        scrubLocationHash();
       });
     }
   });

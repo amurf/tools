@@ -155,7 +155,6 @@ const {
       :input="{
         toolId: 'pdf-to-md',
         errorCode: errorCode || 'LOAD_FAILED',
-        message: 'Could not extract PDF text locally.',
         fileMime: 'application/pdf',
         fileSizeBytes: sourceSize,
       }"

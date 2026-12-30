@@ -317,7 +317,6 @@ const {
             :input="{
               toolId: 'lock',
               errorCode: errorCode || 'CRYPTO_FAILED',
-              message: errorMessage || 'Secret Locker operation failed.',
               fileMime: selectedFile?.type,
               fileSizeBytes: selectedFile?.size,
             }"
