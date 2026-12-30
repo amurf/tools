@@ -25,7 +25,7 @@ describe('StatusPill', () => {
     const status = screen.getByRole('status');
     expect(status.textContent.trim()).toBe('Offline ready');
     expect(status.className).toContain('md:min-h-7');
-    expect(status.className).not.toContain('suite-touch-target');
+    expect(status.className).not.toContain('ui-touch-target');
     expect(screen.queryByRole('button')).toBeNull();
   });
 
@@ -38,7 +38,7 @@ describe('StatusPill', () => {
     const button = screen.getByRole('button', { name: /update available · reload/i });
     expect(button.className).toContain('min-h-11');
     expect(button.className).toContain('md:min-h-7');
-    expect(button.className).not.toContain('suite-touch-target');
+    expect(button.className).not.toContain('ui-touch-target');
     await user.click(button);
 
     expect(view.emitted().reload).toHaveLength(1);

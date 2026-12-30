@@ -115,7 +115,7 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
     });
     await page.reload({ waitUntil: 'networkidle' });
 
-    // Warm up lazy @suite/engine-pdf and pdfjs worker online once
+    // Warm up lazy @tools/engine-pdf and pdfjs worker online once
     const warmupPdf = makeFixturePdf('WARMUP-PDF', 1);
     await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
       name: 'warmup.pdf',

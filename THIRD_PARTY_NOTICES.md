@@ -10,10 +10,10 @@ Every direct and transitive dependency is checked in CI against a strict permiss
 
 | Package                   | Version   | License    | Upstream Source                             | Used By                                                                |
 | :------------------------ | :-------- | :--------- | :------------------------------------------ | :--------------------------------------------------------------------- |
-| `@cantoo/pdf-lib`         | `2.11.1`  | MIT        | https://github.com/cantoo-scribe/pdf-lib    | `@suite/engine-pdf`                                                    |
-| `@jsquash/jpeg`           | `1.6.0`   | Apache-2.0 | https://github.com/jamsinclair/jSquash      | `@suite/engine-image`                                                  |
-| `@jsquash/oxipng`         | `2.3.0`   | Apache-2.0 | https://github.com/jamsinclair/jSquash      | `@suite/engine-image`                                                  |
-| `@jsquash/webp`           | `1.5.0`   | Apache-2.0 | https://github.com/jamsinclair/jSquash      | `@suite/engine-image`                                                  |
+| `@cantoo/pdf-lib`         | `2.11.1`  | MIT        | https://github.com/cantoo-scribe/pdf-lib    | `@tools/engine-pdf`                                                    |
+| `@jsquash/jpeg`           | `1.6.0`   | Apache-2.0 | https://github.com/jamsinclair/jSquash      | `@tools/engine-image`                                                  |
+| `@jsquash/oxipng`         | `2.3.0`   | Apache-2.0 | https://github.com/jamsinclair/jSquash      | `@tools/engine-image`                                                  |
+| `@jsquash/webp`           | `1.5.0`   | Apache-2.0 | https://github.com/jamsinclair/jSquash      | `@tools/engine-image`                                                  |
 | `@neslinesli93/qpdf-wasm` | `0.3.1`   | ISC        | https://github.com/neslinesli93/qpdf-wasm   | `/pdf-compress`                                                        |
 | `client-zip`              | `2.6.0`   | MIT        | https://github.com/Touffy/client-zip        | `/pdf`, `/pdf-compress`, `/pdf-to-image`, `/compress`, `/scan`, `/gif` |
 | `exifr`                   | `7.1.3`   | MIT        | https://github.com/MikeKovarik/exifr        | `/edit`                                                                |
@@ -21,10 +21,10 @@ Every direct and transitive dependency is checked in CI against a strict permiss
 | `hash-wasm`               | `4.13.0`  | MIT        | https://github.com/Daninet/hash-wasm        | `/lock`                                                                |
 | `mediabunny`              | `1.66.8`  | MPL-2.0    | https://github.com/Vanilagy/mediabunny      | `/video`                                                               |
 | `onnxruntime-web`         | `1.24.3`  | MIT        | https://github.com/microsoft/onnxruntime    | `/bg`                                                                  |
-| `pdfjs-dist`              | `6.5.438` | Apache-2.0 | https://github.com/mozilla/pdf.js           | `@suite/engine-pdf`                                                    |
+| `pdfjs-dist`              | `6.5.438` | Apache-2.0 | https://github.com/mozilla/pdf.js           | `@tools/engine-pdf`                                                    |
 | `tesseract.js-core`       | `6.1.2`   | Apache-2.0 | https://github.com/naptha/tesseract.js-core | `/ocr`                                                                 |
-| `vue`                     | `3.5.48`  | MIT        | https://github.com/vuejs/core               | `@suite/web`, `@suite/ui`, Tools                                       |
-| `vue-router`              | `4.6.5`   | MIT        | https://github.com/vuejs/router             | `@suite/web`                                                           |
+| `vue`                     | `3.5.48`  | MIT        | https://github.com/vuejs/core               | `@tools/web`, `@tools/ui`, Tools                                       |
+| `vue-router`              | `4.6.5`   | MIT        | https://github.com/vuejs/router             | `@tools/web`                                                           |
 
 ### MPL-2.0 Source Availability Notice (`mediabunny`)
 

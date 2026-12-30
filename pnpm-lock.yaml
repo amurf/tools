@@ -41,66 +41,66 @@ importers:
 
   apps/web:
     dependencies:
-      '@suite/core':
+      '@tools/bg':
+        specifier: workspace:*
+        version: link:../../packages/tools/bg
+      '@tools/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@suite/tool-bg':
+      '@tools/fill':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-bg
-      '@suite/tool-fill':
+        version: link:../../packages/tools/fill
+      '@tools/gif':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-fill
-      '@suite/tool-gif':
+        version: link:../../packages/tools/gif
+      '@tools/image-compress':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-gif
-      '@suite/tool-image-compress':
+        version: link:../../packages/tools/image-compress
+      '@tools/image-edit':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-image-compress
-      '@suite/tool-image-edit':
+        version: link:../../packages/tools/image-edit
+      '@tools/invoice':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-image-edit
-      '@suite/tool-invoice':
+        version: link:../../packages/tools/invoice
+      '@tools/ocr':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-invoice
-      '@suite/tool-ocr':
+        version: link:../../packages/tools/ocr
+      '@tools/passport':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-ocr
-      '@suite/tool-passport':
+        version: link:../../packages/tools/passport
+      '@tools/pdf':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-passport
-      '@suite/tool-pdf':
+        version: link:../../packages/tools/pdf
+      '@tools/pdf-compress':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-pdf
-      '@suite/tool-pdf-compress':
+        version: link:../../packages/tools/pdf-compress
+      '@tools/pdf-to-image':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-pdf-compress
-      '@suite/tool-pdf-to-image':
+        version: link:../../packages/tools/pdf-to-image
+      '@tools/pdf-to-md':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-pdf-to-image
-      '@suite/tool-pdf-to-md':
+        version: link:../../packages/tools/pdf-to-md
+      '@tools/resume':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-pdf-to-md
-      '@suite/tool-resume':
+        version: link:../../packages/tools/resume
+      '@tools/scan':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-resume
-      '@suite/tool-scan':
+        version: link:../../packages/tools/scan
+      '@tools/secret-locker':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-scan
-      '@suite/tool-secret-locker':
+        version: link:../../packages/tools/secret-locker
+      '@tools/sign':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-secret-locker
-      '@suite/tool-sign':
+        version: link:../../packages/tools/sign
+      '@tools/stitch':
         specifier: workspace:*
-        version: link:../../packages/tools/tool-sign
-      '@suite/tool-stitch':
-        specifier: workspace:*
-        version: link:../../packages/tools/tool-stitch
-      '@suite/tool-video':
-        specifier: workspace:*
-        version: link:../../packages/tools/tool-video
-      '@suite/ui':
+        version: link:../../packages/tools/stitch
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@tools/video':
+        specifier: workspace:*
+        version: link:../../packages/tools/video
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
@@ -140,7 +140,7 @@ importers:
       '@jsquash/webp':
         specifier: ^1.5.0
         version: 1.5.0
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
 
@@ -149,22 +149,22 @@ importers:
       '@cantoo/pdf-lib':
         specifier: ^2.11.1
         version: 2.11.1(html-entities@2.6.1)
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
       pdfjs-dist:
         specifier: ^6.5.438
         version: 6.5.438
 
-  packages/tools/tool-bg:
+  packages/tools/bg:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-image':
+      '@tools/engine-image':
         specifier: workspace:*
         version: link:../../engines/engine-image
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       onnxruntime-web:
@@ -174,15 +174,15 @@ importers:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-fill:
+  packages/tools/fill:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       vue:
@@ -196,15 +196,15 @@ importers:
         specifier: ^6.5.438
         version: 6.5.438
 
-  packages/tools/tool-gif:
+  packages/tools/gif:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-image':
+      '@tools/engine-image':
         specifier: workspace:*
         version: link:../../engines/engine-image
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       client-zip:
@@ -217,15 +217,15 @@ importers:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-image-compress:
+  packages/tools/image-compress:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-image':
+      '@tools/engine-image':
         specifier: workspace:*
         version: link:../../engines/engine-image
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       client-zip:
@@ -235,15 +235,15 @@ importers:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-image-edit:
+  packages/tools/image-edit:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-image':
+      '@tools/engine-image':
         specifier: workspace:*
         version: link:../../engines/engine-image
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       exifr:
@@ -253,18 +253,18 @@ importers:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-invoice:
+  packages/tools/invoice:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-image':
+      '@tools/engine-image':
         specifier: workspace:*
         version: link:../../engines/engine-image
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       vue:
@@ -275,15 +275,15 @@ importers:
         specifier: ^6.5.438
         version: 6.5.438
 
-  packages/tools/tool-ocr:
+  packages/tools/ocr:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       tesseract.js-core:
@@ -293,33 +293,33 @@ importers:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-passport:
+  packages/tools/passport:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-image':
+      '@tools/engine-image':
         specifier: workspace:*
         version: link:../../engines/engine-image
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-pdf:
+  packages/tools/pdf:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       client-zip:
@@ -329,21 +329,21 @@ importers:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-pdf-compress:
+  packages/tools/pdf-compress:
     dependencies:
       '@neslinesli93/qpdf-wasm':
         specifier: 0.3.1
         version: 0.3.1
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-image':
+      '@tools/engine-image':
         specifier: workspace:*
         version: link:../../engines/engine-image
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       client-zip:
@@ -357,18 +357,18 @@ importers:
         specifier: ^6.5.438
         version: 6.5.438
 
-  packages/tools/tool-pdf-to-image:
+  packages/tools/pdf-to-image:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-image':
+      '@tools/engine-image':
         specifier: workspace:*
         version: link:../../engines/engine-image
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       client-zip:
@@ -378,15 +378,15 @@ importers:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-pdf-to-md:
+  packages/tools/pdf-to-md:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       vue:
@@ -397,15 +397,15 @@ importers:
         specifier: ^6.5.438
         version: 6.5.438
 
-  packages/tools/tool-resume:
+  packages/tools/resume:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       vue:
@@ -416,18 +416,18 @@ importers:
         specifier: ^6.5.438
         version: 6.5.438
 
-  packages/tools/tool-scan:
+  packages/tools/scan:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-image':
+      '@tools/engine-image':
         specifier: workspace:*
         version: link:../../engines/engine-image
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       client-zip:
@@ -437,12 +437,12 @@ importers:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-secret-locker:
+  packages/tools/secret-locker:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       hash-wasm:
@@ -452,45 +452,45 @@ importers:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-sign:
+  packages/tools/sign:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-stitch:
+  packages/tools/stitch:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/engine-image':
+      '@tools/engine-image':
         specifier: workspace:*
         version: link:../../engines/engine-image
-      '@suite/engine-pdf':
+      '@tools/engine-pdf':
         specifier: workspace:*
         version: link:../../engines/engine-pdf
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
 
-  packages/tools/tool-video:
+  packages/tools/video:
     dependencies:
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../../core
-      '@suite/ui':
+      '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
       mediabunny:
@@ -505,7 +505,7 @@ importers:
       '@fontsource-variable/geist':
         specifier: ^5.3.1
         version: 5.3.1
-      '@suite/core':
+      '@tools/core':
         specifier: workspace:*
         version: link:../core
       vue:

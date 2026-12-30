@@ -116,7 +116,7 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     // Reload once so the activated Service Worker cleanly controls /gif across Chromium & WebKit
     await page.reload({ waitUntil: 'networkidle' });
 
-    // Load & export once online so the lazy gif.worker module is cached in suite-lazy-assets,
+    // Load & export once online so the lazy gif.worker module is cached in tools-lazy-assets,
     // then reload offline and verify full Airplane Mode encoding + frame extraction
     const videoFixture = await makePlayableVideoFixture(page);
 

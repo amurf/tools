@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted } from 'vue';
-import { isComposingEvent, isEditableTarget, isPrimaryModifier } from '@suite/core';
+import { isComposingEvent, isEditableTarget, isPrimaryModifier } from '@tools/core';
 
 export { isComposingEvent, isEditableTarget, isPrimaryModifier };
 

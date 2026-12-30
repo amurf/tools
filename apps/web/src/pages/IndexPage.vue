@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { ToolMeta } from '@suite/core';
+import type { ToolMeta } from '@tools/core';
 import { TOOL_COPY } from '../index-copy.ts';
 
 interface IndexSection {
@@ -20,13 +20,13 @@ function matchesSearchTerm(searchText: string, term: string): boolean {
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 import { RouterLink } from 'vue-router';
 import {
-  SUITE_NAME,
-  SUITE_TAGLINE,
+  TOOLS_NAME,
+  TOOLS_TAGLINE,
   groupToolsByCategory,
   isComposingEvent,
   isEditableTarget,
   isPrimaryModifier,
-} from '@suite/core';
+} from '@tools/core';
 import { prefetchToolRoute } from '../routes.ts';
 
 const idPrefix = useId();
@@ -174,8 +174,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 <template>
   <section class="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 py-6 sm:py-12">
     <header>
-      <h1 class="text-2xl font-medium tracking-tight text-ink">{{ SUITE_NAME }}</h1>
-      <p class="mt-2 text-sm leading-relaxed text-ink-secondary">{{ SUITE_TAGLINE }}</p>
+      <h1 class="text-2xl font-medium tracking-tight text-ink">{{ TOOLS_NAME }}</h1>
+      <p class="mt-2 text-sm leading-relaxed text-ink-secondary">{{ TOOLS_TAGLINE }}</p>
     </header>
 
     <div class="sticky top-0 z-10 bg-canvas py-2">
@@ -199,7 +199,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
           v-if="query"
           type="button"
           aria-label="Clear search"
-          class="suite-touch-target inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-sm text-ink-muted hover:text-ink md:min-h-7 md:min-w-7"
+          class="ui-touch-target inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-sm text-ink-muted hover:text-ink md:min-h-7 md:min-w-7"
           @click="clearAndFocusSearch"
         >
           ×
@@ -224,7 +224,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
       class="rounded-lg border border-border bg-surface p-4 text-center text-sm text-ink-secondary"
     >
       No matching tools.
-      <button type="button" class="suite-link cursor-pointer" @click="clearAndFocusSearch">
+      <button type="button" class="ui-link cursor-pointer" @click="clearAndFocusSearch">
         Show all tools
       </button>
     </p>

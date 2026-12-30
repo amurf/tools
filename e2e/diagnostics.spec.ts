@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { SUITE_REPO_URL } from '../packages/core/src/index.ts';
+import { TOOLS_REPO_URL } from '../packages/core/src/index.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
   attachPrivacyMonitors,
@@ -8,7 +8,7 @@ import {
 
 declare global {
   interface Window {
-    suiteLastCopied?: string;
+    toolsLastCopied?: string;
   }
 }
 
@@ -22,7 +22,7 @@ test.describe('Manual Scrubbed Diagnostics (/about)', () => {
 
     await page.addInitScript(() => {
       let lastCopied = '';
-      Object.defineProperty(window, 'suiteLastCopied', {
+      Object.defineProperty(window, 'toolsLastCopied', {
         configurable: true,
         get: () => lastCopied,
       });
@@ -48,8 +48,8 @@ test.describe('Manual Scrubbed Diagnostics (/about)', () => {
     await page.getByRole('button', { name: /copy debug info/i }).click();
     await expect(page.getByRole('status')).toContainText('Scrubbed debug info copied.');
 
-    const copied = await page.evaluate(() => window.suiteLastCopied ?? '');
-    expect(copied).toContain('- suiteVersion:');
+    const copied = await page.evaluate(() => window.toolsLastCopied ?? '');
+    expect(copied).toContain('- toolsVersion:');
     expect(copied).toContain('- toolId: about');
     expect(copied).toContain('- fileMime: none');
     expect(copied).toContain('- fileSizeBucket: none');
@@ -57,7 +57,7 @@ test.describe('Manual Scrubbed Diagnostics (/about)', () => {
     const reportLink = page.getByRole('link', { name: /report on github/i });
     const href = await reportLink.getAttribute('href');
     expect(href).toBeTruthy();
-    expect(href).toContain(`${SUITE_REPO_URL}/issues/new?`);
+    expect(href).toContain(`${TOOLS_REPO_URL}/issues/new?`);
     const params = new URL(href ?? '').searchParams;
     expect(params.get('template')).toBe('bug_report.yml');
     const diagnostics = params.get('diagnostics') ?? '';

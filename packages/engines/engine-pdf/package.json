@@ -1,5 +1,5 @@
 {
-  "name": "@suite/engine-pdf",
+  "name": "@tools/engine-pdf",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@cantoo/pdf-lib": "^2.11.1",
-    "@suite/core": "workspace:*",
+    "@tools/core": "workspace:*",
     "pdfjs-dist": "^6.5.438"
   }
 }

@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Every Tool in **amrf/Tools** must be single-purpose, 100% local (zero backend, zero external requests), permissive-licensed (no GPL/LGPL/AGPL), and comfortable within the Suite's bundle budgets.
+        Every Tool in **amrf/Tools** must be single-purpose, 100% local (zero backend, zero external requests), permissive-licensed (no GPL/LGPL/AGPL), and comfortable within amrf/Tools' bundle budgets.
   - type: input
     id: route
     attributes:

@@ -7,7 +7,7 @@ import {
   type OverlayBoxBounds,
   type OverlayPoint,
   type OverlayViewportSize,
-} from '@suite/core';
+} from '@tools/core';
 
 export type PdfOverlayPointerAction =
   | {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import '@suite/ui/styles/workbench.css';
+import '@tools/ui/styles/workbench.css';
 import { computed, onMounted } from 'vue';
-import { formatByteSize } from '@suite/core';
+import { formatByteSize } from '@tools/core';
 import { useOfflineStore } from '../offline-store.ts';
 
 const { toolId } = defineProps<{
@@ -42,7 +42,7 @@ onMounted(() => {
       </span>
       <button
         type="button"
-        class="suite-touch-target inline-flex items-center justify-center px-1 text-ink underline-offset-4 hover:underline cursor-pointer"
+        class="ui-touch-target inline-flex items-center justify-center px-1 text-ink underline-offset-4 hover:underline cursor-pointer"
         @click="store.cancelTool(toolId)"
       >
         Cancel
@@ -52,7 +52,7 @@ onMounted(() => {
     <button
       v-else-if="progress.state === 'error' || progress.state === 'cancelled'"
       type="button"
-      class="suite-touch-target inline-flex items-center justify-center px-1 text-danger underline-offset-4 hover:underline cursor-pointer"
+      class="ui-touch-target inline-flex items-center justify-center px-1 text-danger underline-offset-4 hover:underline cursor-pointer"
       @click="store.downloadTool(toolId)"
     >
       Retry offline save
@@ -62,7 +62,7 @@ onMounted(() => {
       v-else
       type="button"
       :aria-label="`Save ${entry.name} offline (${formattedSize})`"
-      class="suite-touch-target inline-flex items-center justify-center px-1 text-ink-secondary underline-offset-4 hover:text-ink hover:underline cursor-pointer"
+      class="ui-touch-target inline-flex items-center justify-center px-1 text-ink-secondary underline-offset-4 hover:text-ink hover:underline cursor-pointer"
       @click="store.downloadTool(toolId)"
     >
       Save offline (<span class="font-mono tabular-nums">{{ formattedSize }}</span>)

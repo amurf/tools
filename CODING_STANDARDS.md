@@ -10,7 +10,7 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 
 ## Runtime & Browser Invariants
 
-- Scope global `window` `paste` and `keydown` listeners using `isEditableTarget` and `isComposingEvent` from `@suite/core` (or `useKeyboardShortcuts` from `@suite/ui`). When arrow-navigating a list outside an input, keep DOM focus synced with the active highlight so `Enter` always activates the highlighted item, and restore focus to a sensible anchor whenever a triggered button unmounts via `v-if`.
+- Scope global `window` `paste` and `keydown` listeners using `isEditableTarget` and `isComposingEvent` from `@tools/core` (or `useKeyboardShortcuts` from `@tools/ui`). When arrow-navigating a list outside an input, keep DOM focus synced with the active highlight so `Enter` always activates the highlighted item, and restore focus to a sensible anchor whenever a triggered button unmounts via `v-if`.
 - Register ephemeral Web Workers with `session.manageWorker(runner)` and call `session.reset()` on Wipe/Reset (canceling without disposing) while reserving `session.dispose()` / `session.onDispose()` for terminal unmount/route-leave.
 - Guard multi-step async workflows that `await` before calling `WorkerRunner.run()` with a monotonic sequence token (or `AbortSignal`) checked after every `await` so early Cancel never spawns a stale worker.
 - Map caught errors to fixed, actionable user-facing messages before passing them to `DiagnosticsBanner` (keep raw `err.message`, filenames, and user content out of diagnostics).
@@ -18,10 +18,10 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 
 ## Single Source of Truth
 
-- Define canonical Suite names, routes, and page titles once in `@suite/core` (`SUITE_NAME`, `SUITE_ROUTES`, `SUITE_TOOLS`, `getRouteTitle`); import from `@suite/core` rather than duplicating route lists or reaching into internal package files.
-- Co-locate each Tool's declarative `GuardrailPolicy` inside its own workbench composable and pass it to `@suite/core`'s `evaluateGuardrails(policy, input)` rather than maintaining a centralized per-Tool policy switch in `@suite/core`.
+- Define canonical **amrf/Tools** names, routes, and page titles once in `@tools/core` (`TOOLS_NAME`, `TOOLS_ROUTES`, `TOOLS`, `getRouteTitle`); import from `@tools/core` rather than duplicating route lists or reaching into internal package files.
+- Co-locate each Tool's declarative `GuardrailPolicy` inside its own workbench composable and pass it to `@tools/core`'s `evaluateGuardrails(policy, input)` rather than maintaining a centralized per-Tool policy switch in `@tools/core`.
 - Define expected CSP and HTTP security header assertions once in `scripts/headers.mjs` and reuse them across unit tests and Playwright E2E tests.
-- Extract shared byte/media/geometry helpers (`canvasToBlob`, `useToast`, `SignaturePad`) into `@suite/core` / `@suite/ui` rather than duplicating helpers across Tools.
+- Extract shared byte/media/geometry helpers (`canvasToBlob`, `useToast`, `SignaturePad`) into `@tools/core` / `@tools/ui` rather than duplicating helpers across Tools.
 
 ## Dependency-Pin & Architecture Invariants
 
@@ -31,5 +31,5 @@ Before upgrading, adding, or specifying packages, query exact npm metadata (`npm
 - **`typescript@^6.0.3`**: Pinned to `<7` until `@volar/typescript` (`vue-tsc`) supports TypeScript 7.
 - **Native Service Worker registration in `apps/web/src/pwa.ts`**: Register `/sw.js` directly with `navigator.serviceWorker.register` instead of `workbox-window` / `virtual:pwa-register` to eliminate 2 chained startup requests and keep initial Shell headroom comfortably under `<= 45 KB gz`.
 - **No `workbox-expiration`**: Never add `expiration` options to Workbox `runtimeCaching` rules—`workbox-expiration` creates an IndexedDB database, violating v1's zero-IndexedDB gate.
-- **No `reka-ui` in `@suite/ui`** ([ADR-0001](docs/adr/0001-shell-budget-and-ui-primitives.md)): Avoid Vue component libraries that pull `reactive`/`Teleport`/`defineAsyncComponent` into the root `app.js` Shell chunk.
-- **On-demand PDF engines** ([ADR-0002](docs/adr/0002-pdf-on-demand-engine-chunking.md), [ADR-0003](docs/adr/0003-lazy-shared-engine-packages.md)): Keep `@cantoo/pdf-lib` and `pdfjs-dist/legacy/*` strictly behind dynamic `import()` inside `@suite/engine-pdf` and `tool-pdf`.
+- **No `reka-ui` in `@tools/ui`** ([ADR-0001](docs/adr/0001-shell-budget-and-ui-primitives.md)): Avoid Vue component libraries that pull `reactive`/`Teleport`/`defineAsyncComponent` into the root `app.js` Shell chunk.
+- **On-demand PDF engines** ([ADR-0002](docs/adr/0002-pdf-on-demand-engine-chunking.md), [ADR-0003](docs/adr/0003-lazy-shared-engine-packages.md)): Keep `@cantoo/pdf-lib` and `pdfjs-dist/legacy/*` strictly behind dynamic `import()` inside `@tools/engine-pdf` and `@tools/pdf`.

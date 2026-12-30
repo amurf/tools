@@ -4,7 +4,7 @@ import {
   loadHtmlImage,
   releaseCanvas,
   type DeviceProfile,
-} from '@suite/core';
+} from '@tools/core';
 
 export { releaseCanvas };
 

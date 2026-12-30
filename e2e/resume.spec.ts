@@ -69,7 +69,7 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
         summary: 'Built “local-first” systems — zero cloud dependencies.',
       },
       meta: {
-        suiteResume: {
+        toolsResume: {
           template: 'minimal',
           pageSize: 'a4',
         },
@@ -117,7 +117,7 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     });
     await page.reload({ waitUntil: 'networkidle' });
 
-    // Warm up lazy @suite/engine-pdf chunk online via an initial export
+    // Warm up lazy @tools/engine-pdf chunk online via an initial export
     await page.getByRole('button', { name: 'Load sample' }).click();
     const [warmupPdf] = await Promise.all([
       page.waitForEvent('download'),

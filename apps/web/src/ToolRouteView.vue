@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { ToolId } from '@suite/core';
-import { ToolLazyLoader } from '@suite/ui';
+import type { ToolId } from '@tools/core';
+import { ToolLazyLoader } from '@tools/ui';
 import { getCachedToolComponent, loadToolModule, type ToolModule } from './toolLoaders.ts';
 
 const { toolId } = defineProps<{

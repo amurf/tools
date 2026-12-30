@@ -1,5 +1,5 @@
 {
-  "name": "@suite/engine-image",
+  "name": "@tools/engine-image",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,6 +11,6 @@
     "@jsquash/jpeg": "^1.6.0",
     "@jsquash/oxipng": "^2.3.0",
     "@jsquash/webp": "^1.5.0",
-    "@suite/core": "workspace:*"
+    "@tools/core": "workspace:*"
   }
 }

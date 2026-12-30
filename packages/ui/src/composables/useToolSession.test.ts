@@ -1,7 +1,7 @@
 import { defineComponent, h } from 'vue';
 import { cleanup, render } from '@testing-library/vue';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import type { ToolCleanupController } from '@suite/core';
+import type { ToolCleanupController } from '@tools/core';
 
 let capturedRouteLeaveGuard: (() => boolean) | undefined;
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch, type Component } from 'vue';
 import { RouterLink } from 'vue-router';
-import { getToolById, type ToolId } from '@suite/core';
+import { getToolById, type ToolId } from '@tools/core';
 
 const {
   toolId,
@@ -70,7 +70,7 @@ watch(
             About</RouterLink
           >.
         </p>
-        <button type="button" class="suite-btn-primary" @click="loadWorkbench">Retry</button>
+        <button type="button" class="ui-btn-primary" @click="loadWorkbench">Retry</button>
       </div>
       <p v-else class="text-xs text-ink-muted">Loading tool locally…</p>
     </div>

@@ -6,13 +6,13 @@ import vue from '@vitejs/plugin-vue';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import {
-  SUITE_NAME,
-  SUITE_ORIGIN,
-  SUITE_ROUTES,
-  SUITE_TAGLINE,
-  SUITE_TOOLS,
+  TOOLS_NAME,
+  TOOLS_ORIGIN,
+  TOOLS_ROUTES,
+  TOOLS_TAGLINE,
+  TOOLS,
   getRouteTitle,
-} from '@suite/core';
+} from '@tools/core';
 import {
   extractDistGraphFromBundle,
   readDistGraph,
@@ -29,9 +29,9 @@ const distDir = path.resolve(import.meta.dirname, 'dist');
 const distGraphPath = path.resolve(import.meta.dirname, '.cache/dist-graph.json');
 let capturedDistGraph: DistGraph | null = null;
 const TOOL_PACKAGES_BY_ROUTE: Readonly<Record<string, string>> = Object.fromEntries(
-  SUITE_TOOLS.map((tool) => [tool.route, TOOL_PACKAGE_BY_ID[tool.id]]),
+  TOOLS.map((tool) => [tool.route, TOOL_PACKAGE_BY_ID[tool.id]]),
 );
-const TOOL_ROUTES = SUITE_TOOLS.map((tool) => tool.route);
+const TOOL_ROUTES = TOOLS.map((tool) => tool.route);
 // Non-zero match index in full URL ensures Workbox RegExpRoute restricts matching to sameOrigin.
 const TOOL_ROUTES_REGEX = new RegExp(
   `://[^/]+(?:${TOOL_ROUTES.map((route) => route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})/?(?:[?#]|$)`,
@@ -48,7 +48,7 @@ function writeOfflineAssetsManifest(): void {
   const distGraph = capturedDistGraph ?? readDistGraph(distGraphPath);
   const manifest = buildTwoTierOfflineManifest({
     distDir,
-    tools: SUITE_TOOLS,
+    tools: TOOLS,
     heavyAssetsManifest,
     distGraph,
   });
@@ -59,7 +59,7 @@ const HTML_TITLE_RE = /<title>[\s\S]*?<\/title>/;
 const HTML_META_DESCRIPTION_RE = /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i;
 const ABOUT_DESCRIPTION =
   'How amrf/Tools runs 100% locally in your browser with zero accounts, zero analytics, strict CSP, and MIT open-source code.';
-const OG_IMAGE_URL = `${SUITE_ORIGIN}/og-image.png`;
+const OG_IMAGE_URL = `${TOOLS_ORIGIN}/og-image.png`;
 
 function escapeHtmlAttr(value: string): string {
   return value
@@ -87,7 +87,7 @@ function getRouteMeta(route: string): {
   if (route === '/404') {
     return {
       title,
-      description: SUITE_TAGLINE,
+      description: TOOLS_TAGLINE,
       canonicalUrl: null,
       noIndex: true,
     };
@@ -95,8 +95,8 @@ function getRouteMeta(route: string): {
   if (route === '/') {
     return {
       title,
-      description: SUITE_TAGLINE,
-      canonicalUrl: `${SUITE_ORIGIN}/`,
+      description: TOOLS_TAGLINE,
+      canonicalUrl: `${TOOLS_ORIGIN}/`,
       noIndex: false,
     };
   }
@@ -104,17 +104,17 @@ function getRouteMeta(route: string): {
     return {
       title,
       description: ABOUT_DESCRIPTION,
-      canonicalUrl: `${SUITE_ORIGIN}/about`,
+      canonicalUrl: `${TOOLS_ORIGIN}/about`,
       noIndex: false,
     };
   }
-  const tool = SUITE_TOOLS.find((entry) => entry.route === route);
+  const tool = TOOLS.find((entry) => entry.route === route);
   return {
     title,
     description: tool
       ? `${TOOL_COPY[tool.id].summary} Runs 100% locally in your browser.`
-      : SUITE_TAGLINE,
-    canonicalUrl: `${SUITE_ORIGIN}${route}`,
+      : TOOLS_TAGLINE,
+    canonicalUrl: `${TOOLS_ORIGIN}${route}`,
     noIndex: false,
   };
 }
@@ -123,7 +123,7 @@ function injectRouteHeadMeta(html: string, route: string): string {
   const meta = getRouteMeta(route);
   const safeTitle = escapeHtmlAttr(meta.title);
   const safeDesc = escapeHtmlAttr(meta.description);
-  const safeSiteName = escapeHtmlAttr(SUITE_NAME);
+  const safeSiteName = escapeHtmlAttr(TOOLS_NAME);
   const safeOgImage = escapeHtmlAttr(OG_IMAGE_URL);
 
   const tags = [
@@ -160,24 +160,24 @@ function injectRouteHeadMeta(html: string, route: string): string {
 
 function writeSitemapXml(): void {
   if (!existsSync(distDir)) return;
-  const urls = SUITE_ROUTES.map((route) => {
-    const loc = route === '/' ? `${SUITE_ORIGIN}/` : `${SUITE_ORIGIN}${route}`;
+  const urls = TOOLS_ROUTES.map((route) => {
+    const loc = route === '/' ? `${TOOLS_ORIGIN}/` : `${TOOLS_ORIGIN}${route}`;
     return `  <url><loc>${loc}</loc></url>`;
   }).join('\n');
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
   writeFileSync(path.join(distDir, 'sitemap.xml'), xml);
 }
 
-function suiteHtmlMetadataPlugin(): Plugin {
+function toolsHtmlMetadataPlugin(): Plugin {
   return {
-    name: 'suite-html-metadata',
+    name: 'tools-html-metadata',
     transformIndexHtml(html) {
       return {
-        html: replaceHtmlTitle(html, SUITE_NAME),
+        html: replaceHtmlTitle(html, TOOLS_NAME),
         tags: [
           {
             tag: 'meta',
-            attrs: { name: 'description', content: SUITE_TAGLINE },
+            attrs: { name: 'description', content: TOOLS_TAGLINE },
             injectTo: 'head',
           },
         ],
@@ -191,10 +191,10 @@ function suiteHtmlMetadataPlugin(): Plugin {
  * combined binary/model assets) from opt-in Heavy Assets (> 2 MB raw per Tool)
  * so `/about` keeps default offline warm-up lean while exposing exact MB totals.
  */
-function suiteOfflineManifestPlugin(): Plugin {
+function toolsOfflineManifestPlugin(): Plugin {
   let isSsrBuild = false;
   return {
-    name: 'suite-offline-manifest',
+    name: 'tools-offline-manifest',
     apply: 'build',
     configResolved(resolvedConfig) {
       isSsrBuild = Boolean(resolvedConfig.build.ssr);
@@ -210,7 +210,7 @@ function suiteOfflineManifestPlugin(): Plugin {
       writeDistGraph(distGraphPath, capturedDistGraph);
     },
     closeBundle() {
-      if (isSsrBuild || process.env.SUITE_SKIP_PWA === '1') return;
+      if (isSsrBuild || process.env.TOOLS_SKIP_PWA === '1') return;
       // During vite-ssg builds, `ssgOptions.onFinished()` emits the final manifest after HTML pages render.
       if (existsSync(path.join(distDir, 'index.html'))) {
         writeOfflineAssetsManifest();
@@ -253,18 +253,18 @@ export default defineConfig({
   plugins: [
     vue(),
     tailwindcss(),
-    suiteHtmlMetadataPlugin(),
-    suiteOfflineManifestPlugin(),
-    ...(process.env.SUITE_SKIP_PWA === '1'
+    toolsHtmlMetadataPlugin(),
+    toolsOfflineManifestPlugin(),
+    ...(process.env.TOOLS_SKIP_PWA === '1'
       ? []
       : [
           VitePWA({
             registerType: 'prompt',
             injectRegister: false,
             manifest: {
-              name: SUITE_NAME,
-              short_name: SUITE_NAME,
-              description: SUITE_TAGLINE,
+              name: TOOLS_NAME,
+              short_name: TOOLS_NAME,
+              description: TOOLS_TAGLINE,
               start_url: '/',
               scope: '/',
               display: 'standalone',
@@ -311,14 +311,14 @@ export default defineConfig({
                     sameOrigin && url.pathname.startsWith('/assets/'),
                   handler: 'CacheFirst',
                   options: {
-                    cacheName: 'suite-lazy-assets',
+                    cacheName: 'tools-lazy-assets',
                   },
                 },
                 {
                   urlPattern: TOOL_ROUTES_REGEX,
                   handler: 'NetworkFirst',
                   options: {
-                    cacheName: 'suite-tool-pages',
+                    cacheName: 'tools-pages',
                   },
                 },
               ],
@@ -351,9 +351,9 @@ export default defineConfig({
         },
         chunkFileNames(chunkInfo) {
           const facade = chunkInfo.facadeModuleId ? normalizeId(chunkInfo.facadeModuleId) : '';
-          const toolMatch = facade.match(/\/packages\/tools\/(tool-[^/]+)\//);
+          const toolMatch = facade.match(/\/packages\/tools\/([^/]+)\//);
           if (toolMatch?.[1]) {
-            return `assets/${toolMatch[1]}-[hash].js`;
+            return `assets/tool-${toolMatch[1]}-[hash].js`;
           }
           const engineMatch = facade.match(/\/packages\/engines\/(engine-[^/]+)\//);
           if (engineMatch?.[1]) {
@@ -369,7 +369,7 @@ export default defineConfig({
     formatting: 'none',
     crittersOptions: false,
     includedRoutes() {
-      return [...SUITE_ROUTES, '/404'];
+      return [...TOOLS_ROUTES, '/404'];
     },
     onPageRendered(route, renderedHTML) {
       const withoutInlineInitialState = renderedHTML.replace(

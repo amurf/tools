@@ -1,4 +1,4 @@
-import { SUITE_TOOLS, SUITE_TOOL_CATEGORIES, groupToolsByCategory } from '@suite/core';
+import { TOOLS, TOOL_CATEGORIES, groupToolsByCategory } from '@tools/core';
 import userEvent from '@testing-library/user-event';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -17,7 +17,7 @@ async function renderIndexPage() {
     history: createMemoryHistory(),
     routes: [
       { path: '/', component: IndexPage },
-      ...SUITE_TOOLS.map((tool) => ({ path: tool.route, component: { template: '<div />' } })),
+      ...TOOLS.map((tool) => ({ path: tool.route, component: { template: '<div />' } })),
     ],
   });
   await router.push('/');
@@ -36,7 +36,7 @@ describe('IndexPage', () => {
 
     const categoryHeadings = screen.getAllByRole('heading', { level: 2 });
     expect(categoryHeadings.map((el) => el.textContent.trim())).toEqual(
-      SUITE_TOOL_CATEGORIES.map((category) => category.label),
+      TOOL_CATEGORIES.map((category) => category.label),
     );
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryAllByRole('tab')).toHaveLength(0);
@@ -107,7 +107,7 @@ describe('IndexPage', () => {
     await user.type(searchbox, 'nonexistent-xyz');
     expect(screen.getByText(/no matching tools/i)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /show all tools/i }));
-    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(SUITE_TOOL_CATEGORIES.length);
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(TOOL_CATEGORIES.length);
     expect(document.activeElement).toBe(searchbox);
 
     // Exact-route match with leading slash boosts /pdf to the first result

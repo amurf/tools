@@ -8,7 +8,7 @@ const DIAG_INPUT = {
 
 <script setup lang="ts">
 import { ref, shallowRef, useId, type Component } from 'vue';
-import { SUITE_NAME, SUITE_REPO_URL, SUITE_SPONSORS_URL } from '@suite/core';
+import { TOOLS_NAME, TOOLS_REPO_URL, TOOLS_SPONSORS_URL } from '@tools/core';
 import { usePwaState } from '../pwa.ts';
 
 const { canInstall, promptInstall, offlineUi, loadOfflineUi } = usePwaState();
@@ -25,7 +25,7 @@ async function toggleDiagnostics(): Promise<void> {
     return;
   }
   try {
-    DiagnosticsBannerComp.value ??= (await import('@suite/ui/diagnostics')).default;
+    DiagnosticsBannerComp.value ??= (await import('@tools/ui/diagnostics')).default;
     loadFailed.value = false;
     showDiagnostics.value = true;
   } catch {
@@ -42,7 +42,7 @@ async function openWarmup(auto: boolean): Promise<void> {
 <template>
   <article class="mx-auto w-full max-w-xl py-6 sm:py-12">
     <header class="mb-6">
-      <h1 class="text-2xl font-medium tracking-tight text-ink">About {{ SUITE_NAME }}</h1>
+      <h1 class="text-2xl font-medium tracking-tight text-ink">About {{ TOOLS_NAME }}</h1>
       <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
         Local-only browser tools with no accounts, no analytics, and no remote servers.
       </p>
@@ -78,10 +78,10 @@ async function openWarmup(auto: boolean): Promise<void> {
             :auto-start="warmupAuto"
           />
           <div v-else class="flex flex-wrap items-center gap-3">
-            <button type="button" class="suite-btn-primary" @click="openWarmup(true)">
+            <button type="button" class="ui-btn-primary" @click="openWarmup(true)">
               Download all tools for offline use
             </button>
-            <button type="button" class="suite-link cursor-pointer" @click="openWarmup(false)">
+            <button type="button" class="ui-link cursor-pointer" @click="openWarmup(false)">
               Choose individual tools
             </button>
           </div>
@@ -100,23 +100,23 @@ async function openWarmup(auto: boolean): Promise<void> {
             <div>
               <h2 :id="`${idPrefix}-oss`" class="text-sm font-medium text-ink">Open source</h2>
               <p class="text-xs text-ink-secondary">
-                MIT License — inspect, audit, or self-host all of {{ SUITE_NAME }}.
+                MIT License — inspect, audit, or self-host all of {{ TOOLS_NAME }}.
               </p>
             </div>
-            <a :href="SUITE_REPO_URL" target="_blank" rel="noopener noreferrer" class="suite-link">
+            <a :href="TOOLS_REPO_URL" target="_blank" rel="noopener noreferrer" class="ui-link">
               View repository on GitHub ↗
             </a>
           </div>
 
           <div class="flex flex-wrap items-center gap-4">
-            <button type="button" class="suite-link cursor-pointer" @click="toggleDiagnostics">
+            <button type="button" class="ui-link cursor-pointer" @click="toggleDiagnostics">
               {{ showDiagnostics ? 'Hide diagnostics' : 'Diagnostics & bug report' }}
             </button>
             <a
-              :href="`${SUITE_REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md`"
+              :href="`${TOOLS_REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md`"
               target="_blank"
               rel="noopener noreferrer"
-              class="suite-link"
+              class="ui-link"
             >
               Third-party notices ↗
             </a>
@@ -140,20 +140,15 @@ async function openWarmup(auto: boolean): Promise<void> {
               Free and ad-free forever. Optional sponsorship covers maintenance and hosting.
             </p>
           </div>
-          <a
-            :href="SUITE_SPONSORS_URL"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="suite-link"
-          >
+          <a :href="TOOLS_SPONSORS_URL" target="_blank" rel="noopener noreferrer" class="ui-link">
             Sponsor on GitHub ↗
           </a>
         </section>
       </div>
 
       <div v-if="canInstall">
-        <button type="button" class="suite-btn-primary" @click="promptInstall">
-          Install {{ SUITE_NAME }}
+        <button type="button" class="ui-btn-primary" @click="promptInstall">
+          Install {{ TOOLS_NAME }}
         </button>
       </div>
     </div>

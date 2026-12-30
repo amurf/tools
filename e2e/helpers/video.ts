@@ -9,7 +9,7 @@ import {
   EncodedVideoPacketSource,
   Mp4OutputFormat,
   Output,
-} from '../../packages/tools/tool-video/node_modules/mediabunny/dist/modules/src/index.js';
+} from '../../packages/tools/video/node_modules/mediabunny/dist/modules/src/index.js';
 
 export interface PlayableVideoFixture {
   readonly buffer: Buffer;

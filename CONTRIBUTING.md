@@ -1,6 +1,6 @@
 # Contributing to amrf/Tools
 
-Thank you for your interest in **amrf/Tools**! This is a solo-maintained, zero-cloud open-source **Suite** with strict privacy, performance, and craft guardrails. Reading the short rules below before opening a PR saves everyone time.
+Thank you for your interest in **amrf/Tools**! This is a solo-maintained, zero-cloud open-source project with strict privacy, performance, and craft guardrails. Reading the short rules below before opening a PR saves everyone time.
 
 ## Tool Inclusion Bar
 
@@ -9,7 +9,7 @@ Before proposing or building a new **Tool**, check that it passes all four crite
 1. **One clear job**: Usable in seconds with zero onboarding or cluttered settings.
 2. **Noticeable craft upgrade**: Faster, calmer, ad-free, and genuinely ergonomic on mobile compared to typical web search results.
 3. **100% local & zero-account**: Runs entirely client-side with a silent DevTools Network tab during normal use and zero `localStorage` / `sessionStorage` / `IndexedDB` writes.
-4. **Lightweight & solo-maintainable**: Reuses `@suite/ui` / `@suite/core` primitives without bloating the Shell or pulling in heavy/copyleft runtimes.
+4. **Lightweight & solo-maintainable**: Reuses `@tools/ui` / `@tools/core` primitives without bloating the Shell or pulling in heavy/copyleft runtimes.
 
 Please open a **Tool Proposal** issue first before writing a large PR so we can align on scope, route name, and runtime budgets.
 
@@ -24,7 +24,7 @@ Every pull request must pass `pnpm verify`, which enforces:
   - Per-**Tool** lazy JS graph: `<= 200 KB gz`.
   - Single on-demand asset ceiling: `<= 15 MB` raw (any Tool with `> 2 MB` raw binaries/models belongs in the opt-in **Heavy Asset** tier).
 - **Permissive-only dependencies** (`pnpm check:licenses`): MIT, Apache-2.0, BSD, ISC, and MPL-2.0 for runtime code (SIL OFL-1.1 for self-hosted fonts only). Zero GPL, LGPL, or AGPL dependencies anywhere.
-- **Unidirectional monorepo boundaries** (`pnpm check:boundaries`): Tools depend only on `@suite/ui`, `@suite/core`, and lazy `@suite/engine-*` — never on sibling Tools.
+- **Unidirectional monorepo boundaries** (`pnpm check:boundaries`): Tools depend only on `@tools/ui`, `@tools/core`, and lazy `@tools/engine-*` — never on sibling Tools.
 
 ## Local Development
 

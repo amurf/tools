@@ -30,7 +30,7 @@ export interface PaintQuadraticBezierOptions {
 
 /**
  * Paints smooth quadratic Bézier midpoint ink strokes onto a 2D canvas context.
- * Shared between `@suite/ui`'s `<SignaturePad>` preview and `@suite/engine-pdf`'s high-DPI PNG exporter.
+ * Shared between `@tools/ui`'s `<SignaturePad>` preview and `@tools/engine-pdf`'s high-DPI PNG exporter.
  */
 export function paintQuadraticBezierStrokes(
   ctx: CanvasRenderingContext2D,

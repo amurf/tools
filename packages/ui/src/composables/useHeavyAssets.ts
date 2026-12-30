@@ -7,7 +7,7 @@ import {
   subscribeAssetCacheChanges,
   type HeavyAssetDescriptor,
   type HeavyAssetLoadState,
-} from '@suite/core';
+} from '@tools/core';
 
 export interface UseHeavyAssetsOptions {
   readonly isOffline?: () => boolean;

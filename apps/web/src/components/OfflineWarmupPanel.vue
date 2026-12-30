@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import '@suite/ui/styles/workbench.css';
+import '@tools/ui/styles/workbench.css';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { formatByteSize } from '@suite/core';
+import { formatByteSize } from '@tools/core';
 import { useOfflineStore } from '../offline-store.ts';
 import OfflineToolRow from './OfflineToolRow.vue';
 

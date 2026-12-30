@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { SUITE_ROUTES, SUITE_TOOLS } from '../packages/core/src/index.ts';
+import { TOOLS_ROUTES, TOOLS } from '../packages/core/src/index.ts';
 import {
   collectTransitiveStaticJsFiles,
   extractHtmlAssetUrls,
@@ -17,6 +17,7 @@ import {
   listFilesRecursive,
   matchesToolChunkForPackage,
   routeToHtmlFile,
+  toToolChunkName,
   verifyTwoTierOfflineManifest,
 } from './offline-manifest.mjs';
 
@@ -63,14 +64,14 @@ function findMatchingAssets(assetsDir, regex) {
     .map((file) => path.join(assetsDir, file));
 }
 
-export function deriveExpectedToolPrefixByPage(routesSource, tools = SUITE_TOOLS) {
+export function deriveExpectedToolPrefixByPage(routesSource, tools = TOOLS) {
   const routeToPackage = deriveToolPackageByRoute(routesSource, tools);
 
   const map = {};
   for (const tool of tools) {
     const htmlFile = routeToHtmlFile(tool.route);
-    const pkgName = routeToPackage.get(tool.route) ?? `tool-${tool.id}`;
-    map[htmlFile] = `${pkgName}-`;
+    const pkgName = routeToPackage.get(tool.route) ?? tool.id;
+    map[htmlFile] = `${toToolChunkName(pkgName)}-`;
   }
   return map;
 }
@@ -146,7 +147,7 @@ export function formatHeavyRuntimeLedger(entries) {
 }
 
 function checkRequiredRoutes(errors) {
-  const requiredPages = SUITE_ROUTES.map(routeToHtmlFile);
+  const requiredPages = TOOLS_ROUTES.map(routeToHtmlFile);
   for (const page of requiredPages) {
     if (!existsSync(path.join(distDir, page))) {
       errors.push(`Missing pre-rendered static route file: ${page}`);
@@ -251,12 +252,12 @@ function checkShellOnlyAssets(assetsDir, distGraph, errors) {
   }
 }
 
-function deriveExpectedToolPrefixFromGraph(distGraph, tools = SUITE_TOOLS) {
+function deriveExpectedToolPrefixFromGraph(distGraph, tools = TOOLS) {
   const map = {};
   for (const tool of tools) {
     const htmlFile = routeToHtmlFile(tool.route);
-    const pkgName = distGraph?.toolPackagesByRoute?.[tool.route] ?? `tool-${tool.id}`;
-    map[htmlFile] = `${pkgName}-`;
+    const pkgName = distGraph?.toolPackagesByRoute?.[tool.route] ?? tool.id;
+    map[htmlFile] = `${toToolChunkName(pkgName)}-`;
   }
   return map;
 }
@@ -268,7 +269,7 @@ function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
   };
 
   const shellOnlyPages = new Set(['index.html', 'about.html']);
-  const expectedToolPrefixByPage = deriveExpectedToolPrefixFromGraph(distGraph, SUITE_TOOLS);
+  const expectedToolPrefixByPage = deriveExpectedToolPrefixFromGraph(distGraph, TOOLS);
   const allToolPkgNames = Object.values(expectedToolPrefixByPage).map((prefix) =>
     prefix.replace(/-$/, ''),
   );
@@ -538,7 +539,7 @@ function checkHeavyAssetGates(swPrecacheUrls, distGraph, errors) {
   const manifestErrors = verifyTwoTierOfflineManifest({
     distDir,
     manifest,
-    tools: SUITE_TOOLS,
+    tools: TOOLS,
     heavyAssetsManifest,
     swPrecacheUrls,
     distGraph,

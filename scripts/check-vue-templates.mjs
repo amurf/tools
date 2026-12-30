@@ -10,7 +10,7 @@ const FORBIDDEN_TEMPLATE_PATTERNS = [
   {
     name: 'v-html',
     regex: /\bv-html\b/,
-    reason: 'v-html risks XSS and is banned across the Suite.',
+    reason: 'v-html risks XSS and is banned across amrf/Tools.',
   },
   {
     name: 'v-show',
@@ -279,11 +279,11 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
     const tag = match[1].toLowerCase();
     const lineNum = lineNumberAt(template, match.index ?? 0);
     violations.push(
-      `${fileLabel} (template line ${lineNum}): forbidden native <${tag} v-model> — hoists Vue's vModel* helper into root Shell app.js; use :value + @input/@change or a @suite/ui control.`,
+      `${fileLabel} (template line ${lineNum}): forbidden native <${tag} v-model> — hoists Vue's vModel* helper into root Shell app.js; use :value + @input/@change or a @tools/ui control.`,
     );
   }
 
-  const isSecretLockerFile = normalizedLabel.startsWith('packages/tools/tool-secret-locker/');
+  const isSecretLockerFile = normalizedLabel.startsWith('packages/tools/secret-locker/');
   const isUiCopyCheckedFile = isToolFile || normalizedLabel.startsWith('apps/web/src/components/');
   const isInspectorComponent = /(?:Inspector[^/]*|Signature.*Panel)\.vue$/i.test(
     path.posix.basename(normalizedLabel),

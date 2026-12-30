@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test, type Page } from '@playwright/test';
-import { SUITE_NAME } from '../packages/core/src/index.ts';
+import { TOOLS_NAME } from '../packages/core/src/index.ts';
 import { makeFixturePdf } from './helpers/pdf.ts';
 import {
   assertZeroStorageAndNoInlineScripts,
@@ -12,7 +12,7 @@ import {
 
 declare global {
   interface Window {
-    suitePersistCalled?: boolean;
+    toolsPersistCalled?: boolean;
   }
 }
 
@@ -44,11 +44,11 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
     await page.addInitScript(() => {
-      window.suitePersistCalled = false;
+      window.toolsPersistCalled = false;
       if ('storage' in navigator && typeof navigator.storage.persist === 'function') {
         const orig = navigator.storage.persist.bind(navigator.storage);
         navigator.storage.persist = () => {
-          window.suitePersistCalled = true;
+          window.toolsPersistCalled = true;
           return orig();
         };
       }
@@ -75,7 +75,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
       page.getByText(/all \d+ (?:standard )?tools are saved locally for offline use/i),
     ).toBeVisible({ timeout: 30_000 });
 
-    expect(await page.evaluate(() => window.suitePersistCalled)).toBe(false);
+    expect(await page.evaluate(() => window.toolsPersistCalled)).toBe(false);
 
     const pngBuf = await makeSmallPngBuffer(page);
     const pdfBuf = makeFixturePdf('Offline Warmup PDF');
@@ -91,7 +91,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
 
     // Verify `/` offline
     await page.goto('/', { waitUntil: 'load' });
-    await expect(page.getByRole('heading', { level: 1, name: SUITE_NAME })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
 
     // Verify `/lock` offline (Argon2id WASM worker)
     await page.goto('/lock', { waitUntil: 'load' });
@@ -103,7 +103,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
       timeout: 15_000,
     });
 
-    // Verify `/compress` offline (@suite/engine-image WebP WASM encoder)
+    // Verify `/compress` offline (@tools/engine-image WebP WASM encoder)
     await page.goto('/compress', { waitUntil: 'load' });
     await page.getByLabel('Choose images', { exact: true }).setInputFiles({
       name: 'offline-img.png',
@@ -121,7 +121,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     expect(webpBytes.subarray(0, 4).toString('ascii')).toBe('RIFF');
     expect(webpBytes.subarray(8, 12).toString('ascii')).toBe('WEBP');
 
-    // Verify `/pdf` offline (@suite/engine-pdf pdfjs-dist worker + @cantoo/pdf-lib export)
+    // Verify `/pdf` offline (@tools/engine-pdf pdfjs-dist worker + @cantoo/pdf-lib export)
     await page.goto('/pdf', { waitUntil: 'load' });
     await page.getByLabel('Choose PDFs or images', { exact: true }).setInputFiles({
       name: 'offline-doc.pdf',
@@ -138,7 +138,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     const exportedPdf = await readDownloadBuffer(pdfDownload);
     expect(exportedPdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
 
-    // Verify `/invoice` offline (vector PDF export via @suite/engine-pdf)
+    // Verify `/invoice` offline (vector PDF export via @tools/engine-pdf)
     await page.goto('/invoice', { waitUntil: 'load' });
     await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Business / sender name').fill('Airplane Studio');
@@ -228,7 +228,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
       timeout: 15_000,
     });
 
-    // /invoice exports a PDF offline (verifies lazy @suite/engine-pdf chunk was cached by /about picker)
+    // /invoice exports a PDF offline (verifies lazy @tools/engine-pdf chunk was cached by /about picker)
     await page.goto('/invoice', { waitUntil: 'load' });
     await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel(/invoice & receipt generator offline ready/i)).toBeVisible();
@@ -259,7 +259,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
 
     // Home page loads cleanly offline with zero per-card offline controls
     await page.goto('/', { waitUntil: 'load' });
-    await expect(page.getByRole('heading', { level: 1, name: SUITE_NAME })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Tools' }).getByRole('button')).toHaveCount(
       0,
     );

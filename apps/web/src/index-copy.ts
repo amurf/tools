@@ -1,4 +1,4 @@
-import type { ToolId } from '@suite/core';
+import type { ToolId } from '@tools/core';
 
 export interface ToolIndexCopy {
   readonly summary: string;
