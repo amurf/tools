@@ -16,7 +16,7 @@ test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/fill', { waitUntil: 'networkidle' });
+    await page.goto('/fill');
     await expect(page.getByRole('heading', { level: 1, name: 'PDF Form Filler' })).toBeVisible();
     await expect(page.getByText('PDF', { exact: true })).toBeVisible();
 
@@ -100,12 +100,12 @@ test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/fill', { waitUntil: 'networkidle' });
+    await page.goto('/fill');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW did not activate');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     // Warm up lazy @tools/engine-pdf and pdfjs worker online once
     const warmupPdf = makeAcroFormFixturePdf();

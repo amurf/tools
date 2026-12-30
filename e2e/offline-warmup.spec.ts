@@ -54,12 +54,12 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
       }
     });
 
-    await page.goto('/about', { waitUntil: 'networkidle' });
+    await page.goto('/about');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW did not activate');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     await expect(
       page.getByText(
@@ -90,11 +90,11 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     await expect(page.getByRole('region', { name: /scrubbed diagnostics/i })).toBeVisible();
 
     // Verify `/` offline
-    await page.goto('/', { waitUntil: 'load' });
+    await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
 
     // Verify `/lock` offline (Argon2id WASM worker)
-    await page.goto('/lock', { waitUntil: 'load' });
+    await page.goto('/lock');
     await expect(page.getByLabel('Secret text')).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Secret text').fill('Offline flight secret');
     await page.getByLabel('Passphrase', { exact: true }).fill('airplane-pass');
@@ -104,7 +104,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     });
 
     // Verify `/compress` offline (@tools/engine-image WebP WASM encoder)
-    await page.goto('/compress', { waitUntil: 'load' });
+    await page.goto('/compress');
     await page.getByLabel('Choose images', { exact: true }).setInputFiles({
       name: 'offline-img.png',
       mimeType: 'image/png',
@@ -122,7 +122,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     expect(webpBytes.subarray(8, 12).toString('ascii')).toBe('WEBP');
 
     // Verify `/pdf` offline (@tools/engine-pdf pdfjs-dist worker + @cantoo/pdf-lib export)
-    await page.goto('/pdf', { waitUntil: 'load' });
+    await page.goto('/pdf');
     await page.getByLabel('Choose PDFs or images', { exact: true }).setInputFiles({
       name: 'offline-doc.pdf',
       mimeType: 'application/pdf',
@@ -139,7 +139,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     expect(exportedPdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
 
     // Verify `/invoice` offline (vector PDF export via @tools/engine-pdf)
-    await page.goto('/invoice', { waitUntil: 'load' });
+    await page.goto('/invoice');
     await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Business / sender name').fill('Airplane Studio');
     await page.getByLabel('Unit price').fill('50.00');
@@ -163,12 +163,12 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.goto('/');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW did not activate');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     // 1. Home index renders clean hairline cards with zero per-card offline download buttons
     await expect(page.getByRole('navigation', { name: 'Tools' }).getByRole('button')).toHaveCount(
@@ -202,7 +202,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     ).toBeVisible({ timeout: 20_000 });
 
     // 3. Open /edit online and save it offline via the quiet Tool footer cue
-    await page.goto('/edit', { waitUntil: 'networkidle' });
+    await page.goto('/edit');
     const footerSaveBtn = page.getByRole('button', {
       name: /save image editor & redactor offline/i,
     });
@@ -218,7 +218,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     await setOfflineMode(context, page, true);
 
     // /lock works offline (never visited /lock while online!) and shows Offline ready in footer
-    await page.goto('/lock', { waitUntil: 'load' });
+    await page.goto('/lock');
     await expect(page.getByLabel('Secret text')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel(/secret locker offline ready/i)).toBeVisible();
     await page.getByLabel('Secret text').fill('Single-tool offline secret');
@@ -229,7 +229,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     });
 
     // /invoice exports a PDF offline (verifies lazy @tools/engine-pdf chunk was cached by /about picker)
-    await page.goto('/invoice', { waitUntil: 'load' });
+    await page.goto('/invoice');
     await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel(/invoice & receipt generator offline ready/i)).toBeVisible();
     await page.getByLabel('Business / sender name').fill('Solo Offline Studio');
@@ -242,7 +242,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     );
 
     // /edit strips a PNG offline after hard reload (verifies lazy exifr/engine chunks cached by Tool footer)
-    await page.goto('/edit', { waitUntil: 'load' });
+    await page.goto('/edit');
     await expect(page.getByLabel('Choose image', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel(/image editor & redactor offline ready/i)).toBeVisible();
     await page.getByLabel('Choose image', { exact: true }).setInputFiles({
@@ -258,7 +258,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     ]);
 
     // Home page loads cleanly offline with zero per-card offline controls
-    await page.goto('/', { waitUntil: 'load' });
+    await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Tools' }).getByRole('button')).toHaveCount(
       0,

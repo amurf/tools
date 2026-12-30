@@ -54,7 +54,7 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/passport', { waitUntil: 'networkidle' });
+    await page.goto('/passport');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Passport & ID Photo Sheet Maker' }),
     ).toBeVisible();
@@ -153,7 +153,7 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/passport', { waitUntil: 'networkidle' });
+    await page.goto('/passport');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Passport & ID Photo Sheet Maker' }),
     ).toBeVisible();
@@ -164,7 +164,8 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
     });
 
     // Reload once so the Service Worker cleanly controls /passport across Chromium & WebKit
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
+    await expect(page.getByLabel('Choose photo', { exact: true })).toBeAttached();
 
     const portrait = await makeSyntheticPortraitJpeg(page, 800, 1000);
 

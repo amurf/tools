@@ -47,7 +47,7 @@ test.describe('Image Compress & Convert (/compress)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/compress', { waitUntil: 'networkidle' });
+    await page.goto('/compress');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Image Compress & Convert' }),
     ).toBeVisible();
@@ -119,7 +119,7 @@ test.describe('Image Compress & Convert (/compress)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/compress', { waitUntil: 'networkidle' });
+    await page.goto('/compress');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW not active');

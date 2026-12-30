@@ -17,7 +17,7 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/invoice', { waitUntil: 'networkidle' });
+    await page.goto('/invoice');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Invoice & Receipt Generator' }),
     ).toBeVisible();
@@ -94,7 +94,7 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     });
 
     // Reload clean (verifies statelessness — no persisted fields) and re-import template
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
     await expect(page.getByLabel('Business / sender name')).toHaveValue('');
 
     await page.getByLabel('Import .invoice.json', { exact: true }).setInputFiles({
@@ -123,12 +123,12 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/invoice', { waitUntil: 'networkidle' });
+    await page.goto('/invoice');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW did not activate');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     // Warm up lazy @tools/engine-pdf chunk online once via quick export
     await page.getByLabel('Business / sender name').fill('Warmup Studio');

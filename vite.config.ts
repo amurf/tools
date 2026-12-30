@@ -409,6 +409,7 @@ export default defineConfig({
     ],
   },
   test: {
+    pool: 'threads',
     projects: [
       {
         extends: true,

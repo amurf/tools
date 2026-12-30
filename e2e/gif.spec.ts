@@ -16,7 +16,7 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/gif', { waitUntil: 'networkidle' });
+    await page.goto('/gif');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Video to GIF & Frames' }),
     ).toBeVisible();
@@ -103,7 +103,7 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/gif', { waitUntil: 'networkidle' });
+    await page.goto('/gif');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Video to GIF & Frames' }),
     ).toBeVisible();
@@ -114,7 +114,7 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     });
 
     // Reload once so the activated Service Worker cleanly controls /gif across Chromium & WebKit
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     // Load & export once online so the lazy gif.worker module is cached in tools-lazy-assets,
     // then reload offline and verify full Airplane Mode encoding + frame extraction
@@ -136,7 +136,7 @@ test.describe('Video to GIF & Frames (/gif)', () => {
 
     // Enter Airplane Mode (offline) and hard-reload /gif from Service Worker Cache Storage
     await setOfflineMode(context, page, true);
-    await page.reload({ waitUntil: 'load' });
+    await page.reload();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Video to GIF & Frames' }),
     ).toBeVisible({ timeout: 10_000 });
