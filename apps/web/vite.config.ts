@@ -6,11 +6,13 @@ import vue from '@vitejs/plugin-vue';
 import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import {
+  HEAVY_ASSET_CACHE_NAME,
+  TOOLS,
   TOOLS_NAME,
   TOOLS_ORIGIN,
   TOOLS_ROUTES,
   TOOLS_TAGLINE,
-  TOOLS,
+  TOOL_PAGES_CACHE_NAME,
   getRouteTitle,
 } from '@tools/core';
 import {
@@ -311,14 +313,14 @@ export default defineConfig({
                     sameOrigin && url.pathname.startsWith('/assets/'),
                   handler: 'CacheFirst',
                   options: {
-                    cacheName: 'tools-lazy-assets',
+                    cacheName: HEAVY_ASSET_CACHE_NAME,
                   },
                 },
                 {
                   urlPattern: TOOL_ROUTES_REGEX,
                   handler: 'NetworkFirst',
                   options: {
-                    cacheName: 'tools-pages',
+                    cacheName: TOOL_PAGES_CACHE_NAME,
                   },
                 },
               ],

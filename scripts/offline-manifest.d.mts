@@ -41,6 +41,7 @@ export declare const MAX_SINGLE_ASSET_RAW_BYTES: number;
 export declare const BINARY_MODEL_ASSET_RE: RegExp;
 export declare const OFFLINE_CACHEABLE_ASSET_RE: RegExp;
 
+export declare function toToolChunkName(pkgSlug: string): string;
 export declare function deriveToolPackageByRoute(
   routesSource: string,
   tools?: readonly Pick<OfflineManifestToolRef, 'id' | 'route'>[],

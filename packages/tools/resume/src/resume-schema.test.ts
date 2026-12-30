@@ -232,6 +232,15 @@ describe('resume-schema portability and validation', () => {
     expect(doc.projects[0]?.url).toBe('https://github.com/avery-example/localcalc');
   });
 
+  it('preserves layout metadata when importing a legacy meta.suiteResume v1 JSON file', () => {
+    const legacyJson = GOLDEN_TOOLS_V1_JSON.replace('"toolsResume"', '"suiteResume"');
+    const doc = parseResumeJson(legacyJson);
+    expect(doc.template).toBe('minimal');
+    expect(doc.pageSize).toBe('a4');
+    expect(doc.density).toBe('compact');
+    expect(doc.sectionVisibility.certifications).toBe(false);
+  });
+
   it('imports the golden open JSON Resume v1 fixture cleanly without schemaVersion', () => {
     const doc = parseResumeJson(GOLDEN_OPEN_JSON_RESUME_V1);
     expect(doc.schemaVersion).toBe(1);

@@ -2,6 +2,7 @@ import { computed, getCurrentInstance, ref, type App, type ComputedRef, type Ref
 import {
   HEAVY_ASSET_CACHE_NAME,
   HeavyAssetLoadError,
+  TOOL_PAGES_CACHE_NAME,
   cacheValidatedAsset,
   isValidCachedAssetResponse,
   parseOfflineAssetsManifest,
@@ -14,6 +15,7 @@ import {
 } from '@tools/core';
 
 export {
+  TOOL_PAGES_CACHE_NAME,
   parseOfflineAssetsManifest,
   serializeOfflineAssetsManifest,
   type HeavyToolOfflineEntry,
@@ -22,7 +24,6 @@ export {
   type ToolOfflineEntry,
 };
 
-export const TOOL_PAGES_CACHE_NAME = 'tools-pages';
 export const OFFLINE_MANIFEST_URL = '/offline-assets.json';
 
 export type OfflineTierState = 'idle' | 'running' | 'ready' | 'error' | 'cancelled';

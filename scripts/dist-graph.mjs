@@ -379,7 +379,7 @@ export function collectReachableToolAssets(
 }
 
 /**
- * Returns the chunk basenames emitted for a given `tool-*` package from the build graph.
+ * Returns the chunk basenames emitted for a given Tool package slug from the build graph.
  * @param {ReturnType<typeof extractDistGraphFromBundle> | null | undefined} graph
  * @param {string} pkgName
  * @returns {string[]}

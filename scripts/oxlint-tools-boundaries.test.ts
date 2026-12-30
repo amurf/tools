@@ -13,6 +13,11 @@ ruleTester.run('no-static-tool-import', rule, {
   valid: [
     "import { TOOLS_NAME } from '@tools/core';",
     "import { ShellLayout } from '@tools/ui';",
+    {
+      code: "import type { PdfPageGeometry } from '@tools/engine-pdf';",
+      filename: 'app.ts',
+    },
+    "import { stripPdfMetadata } from '@tools/engine-pdf';",
     "import { TOOL_COPY } from '../tool-copy.ts';",
     "export const routes = [{ path: '/pdf', component: () => import('@tools/pdf') }];",
     "export function loadLock() { return import('@tools/secret-locker'); }",
@@ -20,6 +25,10 @@ ruleTester.run('no-static-tool-import', rule, {
   invalid: [
     {
       code: "import PdfTool from '@tools/pdf';",
+      errors: [{ messageId: 'staticToolImport' }],
+    },
+    {
+      code: "import WebpTool from '@tools/webp';",
       errors: [{ messageId: 'staticToolImport' }],
     },
     {
