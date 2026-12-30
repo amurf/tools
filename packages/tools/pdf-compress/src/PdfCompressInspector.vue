@@ -6,7 +6,6 @@ import {
   SegmentedControl,
   UiSlider,
   UiSwitch,
-  type SegmentedOption,
 } from '@tools/ui';
 import type { CompressionMode, TargetSizePreset } from './pdf-compress-utils.ts';
 
@@ -42,20 +41,7 @@ const emit = defineEmits<{
   'update:mobileOpen': [open: boolean];
 }>();
 
-const modeOptions = computed<readonly SegmentedOption[]>(() => [
-  { value: 'lossless', label: 'Lossless', disabled },
-  { value: 'balanced', label: 'Balanced', disabled },
-  { value: 'smallest', label: 'Smallest', disabled },
-]);
-
-const targetOptions = computed<readonly SegmentedOption[]>(() => [
-  { value: 'none', label: 'Auto', disabled },
-  { value: '1mb', label: '1 MB', disabled },
-  { value: '2mb', label: '2 MB', disabled },
-  { value: '5mb', label: '5 MB', disabled },
-]);
-
-const MODE_DESCRIPTIONS: Readonly<Record<CompressionMode, string>> = {
+const MODE_COPY: Readonly<Record<CompressionMode, string>> = {
   lossless: 'Optimizes PDF structure with zero quality loss to text or images.',
   balanced:
     'Shrinks large embedded photos and scans (150 DPI) while keeping text sharp and selectable.',
@@ -63,26 +49,36 @@ const MODE_DESCRIPTIONS: Readonly<Record<CompressionMode, string>> = {
     'Aggressive image downsampling (110 DPI + optional B&W) to squeeze scanned packets under strict portal limits.',
 };
 
-const modeDescription = computed<string>(() => MODE_DESCRIPTIONS[mode]);
-
-const advancedSummary = computed<string>(() => {
-  if (mode === 'lossless') {
-    return stripMetadata ? 'Strip metadata' : 'Keep metadata';
-  }
-  return `${dpi} DPI · ${jpegQuality}%${grayscale ? ' · B&W' : ''}`;
-});
-
-function onModeUpdate(next: string): void {
-  if (next === 'lossless' || next === 'balanced' || next === 'smallest') {
-    emit('update:mode', next);
-  }
-}
-
-function onTargetUpdate(next: string): void {
-  if (next === 'none' || next === '1mb' || next === '2mb' || next === '5mb') {
-    emit('update:targetPreset', next);
-  }
-}
+const opts = (pairs: readonly (readonly [string, string])[]) =>
+  pairs.map(([value, label]) => ({ value, label, disabled }));
+const modeOptions = computed(() =>
+  opts([
+    ['lossless', 'Lossless'],
+    ['balanced', 'Balanced'],
+    ['smallest', 'Smallest'],
+  ]),
+);
+const targetOptions = computed(() =>
+  opts([
+    ['none', 'Auto'],
+    ['1mb', '1 MB'],
+    ['2mb', '2 MB'],
+    ['5mb', '5 MB'],
+  ]),
+);
+const advancedSummary = computed(() =>
+  mode === 'lossless'
+    ? stripMetadata
+      ? 'Strip metadata'
+      : 'Keep metadata'
+    : `${dpi} DPI · ${jpegQuality}%${grayscale ? ' · B&W' : ''}`,
+);
+const onMode = (v: string) => {
+  if (v === 'lossless' || v === 'balanced' || v === 'smallest') emit('update:mode', v);
+};
+const onTarget = (v: string) => {
+  if (v === 'none' || v === '1mb' || v === '2mb' || v === '5mb') emit('update:targetPreset', v);
+};
 </script>
 
 <template>
@@ -98,11 +94,9 @@ function onTargetUpdate(next: string): void {
         :model-value="mode"
         :options="modeOptions"
         label="Compression mode"
-        @update:model-value="onModeUpdate"
+        @update:model-value="onMode"
       />
-      <p class="text-[11px] leading-relaxed text-ink-muted">
-        {{ modeDescription }}
-      </p>
+      <p class="text-[11px] leading-relaxed text-ink-muted">{{ MODE_COPY[mode] }}</p>
     </div>
 
     <div class="space-y-1.5">
@@ -111,7 +105,7 @@ function onTargetUpdate(next: string): void {
         :model-value="targetPreset"
         :options="targetOptions"
         label="Target file size preset"
-        @update:model-value="onTargetUpdate"
+        @update:model-value="onTarget"
       />
       <p v-if="embeddedImageCount === 0 && mode !== 'lossless'" class="text-[11px] text-ink-muted">
         No embedded images found — lossless compression will be used.
@@ -130,7 +124,6 @@ function onTargetUpdate(next: string): void {
           :disabled
           @update:model-value="emit('update:dpi', $event)"
         />
-
         <UiSlider
           :model-value="jpegQuality"
           label="Image quality"
@@ -141,7 +134,6 @@ function onTargetUpdate(next: string): void {
           :disabled
           @update:model-value="emit('update:jpegQuality', $event)"
         />
-
         <UiSwitch
           :model-value="grayscale"
           label="Grayscale images"
@@ -150,7 +142,6 @@ function onTargetUpdate(next: string): void {
           @update:model-value="emit('update:grayscale', $event)"
         />
       </template>
-
       <UiSwitch
         :model-value="stripMetadata"
         label="Strip PDF metadata"

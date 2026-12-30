@@ -3,10 +3,9 @@ import '@tools/ui/styles/workbench.css';
 import { ref } from 'vue';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
-  ProcessingGuardrailStrip,
   SegmentedControl,
   ShortcutsPopover,
+  ToolFeedbackRegion,
   UiButton,
   UiInput,
   UiTextarea,
@@ -19,62 +18,9 @@ import { useLockWorkbench } from './useLockWorkbench.ts';
 const unlockPassphraseRef = ref<InstanceType<typeof UiInput> | null>(null);
 const fileFormRef = ref<InstanceType<typeof LockFileForm> | null>(null);
 
-const {
-  tool,
-  isWindowDragOver,
-  targetOptions,
-  shortcutsList,
-  mode,
-  targetKind,
-  isFragmentAutoUnlock,
-  isFileAutoUnlock,
-  plaintext,
-  passphrase,
-  lockedOutput,
-  lockedOutputKind,
-  unlockInput,
-  unlockPassphrase,
-  decryptedText,
-  selectedFile,
-  fileGuardrailWarnings,
-  fileGuardrailAccepted,
-  acceptFileGuardrailOverride,
-  fileArtifact,
-  busy,
-  statusLabel,
-  errorMessage,
-  errorCode,
-  showRetryKdf,
-  showDiagnostics,
-  showShortcuts,
-  toast,
-  headerSubtitle,
-  cardTitle,
-  plaintextByteCount,
-  willUseArmoredBlock,
-  fileBlockedByGuardrail,
-  clearStatus,
-  handleCopyError,
-  handleEncryptedCopied,
-  handleDecryptedCopied,
-  setMode,
-  setTargetKind,
-  handleGeneratePassphrase,
-  handleFilePicked,
-  handleLockText,
-  handleUnlockText,
-  handleSubmitFile,
-  handleCancelWork,
-  handleRetry,
-  handleUnlockInputChange,
-  handleClearWipe,
-} = useLockWorkbench({
-  onFocusTextUnlockPassphrase: () => {
-    unlockPassphraseRef.value?.focus();
-  },
-  onFocusFileUnlockPassphrase: () => {
-    fileFormRef.value?.focusUnlockPassphrase();
-  },
+const wb = useLockWorkbench({
+  onFocusTextUnlockPassphrase: () => unlockPassphraseRef.value?.focus(),
+  onFocusFileUnlockPassphrase: () => fileFormRef.value?.focusUnlockPassphrase(),
 });
 </script>
 
@@ -82,70 +28,67 @@ const {
   <section class="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center py-6 sm:py-10">
     <header class="mb-5 flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <h1 class="text-xl font-medium tracking-tight text-ink">
-          {{ tool.name }}
-        </h1>
-        <p class="mt-1 text-sm leading-relaxed text-ink-secondary">
-          {{ headerSubtitle }}
-        </p>
+        <h1 class="text-xl font-medium tracking-tight text-ink">{{ wb.tool.name }}</h1>
+        <p class="mt-1 text-sm leading-relaxed text-ink-secondary">{{ wb.headerSubtitle.value }}</p>
       </div>
       <div class="flex shrink-0 items-center gap-1.5">
-        <UiButton variant="outline" compact @click="setMode(mode === 'lock' ? 'unlock' : 'lock')">
-          {{ mode === 'lock' ? 'Unlock' : 'Lock new' }}
+        <UiButton
+          variant="outline"
+          compact
+          @click="wb.setMode(wb.mode.value === 'lock' ? 'unlock' : 'lock')"
+        >
+          {{ wb.mode.value === 'lock' ? 'Unlock' : 'Lock new' }}
         </UiButton>
         <ShortcutsPopover
-          :open="showShortcuts"
-          :shortcuts="shortcutsList"
-          @toggle="showShortcuts = !showShortcuts"
-          @close="showShortcuts = false"
+          :open="wb.showShortcuts.value"
+          :shortcuts="wb.shortcutsList"
+          @toggle="wb.showShortcuts.value = !wb.showShortcuts.value"
+          @close="wb.showShortcuts.value = false"
         />
       </div>
     </header>
 
     <div class="overflow-hidden rounded-lg border border-border bg-surface">
-      <!-- Quiet card header: mode label on left, compact Text | File toggle on right -->
       <div class="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
-        <span class="text-xs font-medium text-ink">
-          {{ cardTitle }}
-        </span>
+        <span class="text-xs font-medium text-ink">{{ wb.cardTitle.value }}</span>
         <SegmentedControl
-          v-if="!isFragmentAutoUnlock && !isFileAutoUnlock"
-          :model-value="targetKind"
-          :options="targetOptions"
+          v-if="!wb.isFragmentAutoUnlock.value && !wb.isFileAutoUnlock.value"
+          :model-value="wb.targetKind.value"
+          :options="wb.targetOptions"
           label="Secret Locker format"
           compact
-          @update:model-value="setTargetKind"
+          @update:model-value="wb.setTargetKind"
         />
       </div>
 
       <div class="p-4 sm:p-5">
         <!-- TEXT LOCK MODE -->
         <form
-          v-if="targetKind === 'text' && mode === 'lock'"
+          v-if="wb.targetKind.value === 'text' && wb.mode.value === 'lock'"
           class="space-y-4"
-          @submit.prevent="handleLockText"
+          @submit.prevent="wb.handleLockText"
         >
           <UiTextarea
-            v-model="plaintext"
+            v-model="wb.plaintext.value"
             label="Secret text"
             :rows="4"
             placeholder="Paste an API key, recovery code, or note…"
             :hint="
-              willUseArmoredBlock
+              wb.willUseArmoredBlock.value
                 ? 'Over 4 KB — outputs a copyable armored block so messaging apps never truncate it.'
                 : ''
             "
           >
             <template #label-action>
               <span class="font-mono text-xs text-ink-muted tabular-nums">
-                {{ plaintextByteCount }} B
-                <span v-if="willUseArmoredBlock"> · Armored block</span>
+                {{ wb.plaintextByteCount.value }} B
+                <span v-if="wb.willUseArmoredBlock.value"> · Armored block</span>
               </span>
             </template>
           </UiTextarea>
 
           <UiInput
-            v-model="passphrase"
+            v-model="wb.passphrase.value"
             label="Passphrase"
             type="password"
             placeholder="Enter a strong passphrase"
@@ -155,41 +98,39 @@ const {
               <button
                 type="button"
                 class="inline-flex min-h-11 items-center px-1 text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink cursor-pointer md:min-h-7"
-                @click="handleGeneratePassphrase"
+                @click="wb.handleGeneratePassphrase"
               >
                 Generate passphrase
               </button>
             </template>
           </UiInput>
 
-          <ProcessingGuardrailStrip :active="busy" :status-label @cancel="handleCancelWork" />
-
           <div class="flex flex-wrap items-center gap-2 pt-0.5">
             <UiButton
               type="submit"
-              :variant="lockedOutput ? 'outline' : 'primary'"
-              :disabled="busy"
+              :variant="wb.lockedOutput.value ? 'outline' : 'primary'"
+              :disabled="wb.processing.value"
             >
-              {{ busy ? 'Locking…' : 'Lock secret' }}
+              {{ wb.processing.value ? 'Locking…' : 'Lock secret' }}
             </UiButton>
             <UiButton
-              v-if="plaintext || passphrase || lockedOutput"
+              v-if="wb.plaintext.value || wb.passphrase.value || wb.lockedOutput.value"
               variant="ghost"
-              :disabled="busy"
+              :disabled="wb.processing.value"
               class="ml-auto"
-              @click="handleClearWipe"
+              @click="wb.handleClearWipe"
             >
               Clear / Wipe
             </UiButton>
           </div>
 
           <div
-            v-if="lockedOutput"
+            v-if="wb.lockedOutput.value"
             class="space-y-2.5 rounded-md border border-border bg-surface-subtle p-3.5"
           >
             <span class="block text-xs font-medium text-ink">
               {{
-                lockedOutputKind === 'armored'
+                wb.lockedOutputKind.value === 'armored'
                   ? 'Encrypted armored block'
                   : 'Shareable #fragment link'
               }}
@@ -198,73 +139,73 @@ const {
               aria-label="Encrypted secret output"
               class="block max-h-36 overflow-auto rounded border border-border bg-surface p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-ink"
             >
-              {{ lockedOutput }}
+              {{ wb.lockedOutput.value }}
             </output>
             <ActionExportBar
               :framed="false"
-              :copy-text="lockedOutput"
-              :copy-label="lockedOutputKind === 'armored' ? 'Copy armored block' : 'Copy link'"
+              :copy-text="wb.lockedOutput.value"
+              :copy-label="
+                wb.lockedOutputKind.value === 'armored' ? 'Copy armored block' : 'Copy link'
+              "
               :show-clear="false"
-              @copied="handleEncryptedCopied"
-              @copy-error="handleCopyError"
+              @copied="wb.handleEncryptedCopied"
+              @copy-error="wb.handleCopyError"
             />
           </div>
         </form>
 
         <!-- TEXT UNLOCK MODE -->
         <form
-          v-else-if="targetKind === 'text' && mode === 'unlock'"
+          v-else-if="wb.targetKind.value === 'text' && wb.mode.value === 'unlock'"
           class="space-y-4"
-          @submit.prevent="handleUnlockText"
+          @submit.prevent="wb.handleUnlockText"
         >
           <UiTextarea
-            v-if="!isFragmentAutoUnlock"
-            :model-value="unlockInput"
+            v-if="!wb.isFragmentAutoUnlock.value"
+            :model-value="wb.unlockInput.value"
             label="Encrypted link or armored block"
             :rows="3"
             monospace
             placeholder="Paste a /lock#... link or -----BEGIN SECRET LOCKER v1----- block"
-            @update:model-value="handleUnlockInputChange"
+            @update:model-value="wb.handleUnlockInputChange"
           />
           <p
             v-else
             class="truncate rounded-md border border-border bg-surface-subtle px-3 py-2 font-mono text-xs text-ink-secondary"
           >
-            {{ unlockInput }}
+            {{ wb.unlockInput.value }}
           </p>
 
           <UiInput
             ref="unlockPassphraseRef"
-            v-model="unlockPassphrase"
+            v-model="wb.unlockPassphrase.value"
             label="Passphrase"
             type="password"
             placeholder="Enter passphrase to unlock"
             monospace
           />
 
-          <ProcessingGuardrailStrip :active="busy" :status-label @cancel="handleCancelWork" />
-
           <div class="flex flex-wrap items-center gap-2 pt-0.5">
             <UiButton
               type="submit"
-              :variant="decryptedText ? 'outline' : 'primary'"
-              :disabled="busy"
+              :variant="wb.decryptedText.value ? 'outline' : 'primary'"
+              :disabled="wb.processing.value"
             >
-              {{ busy ? 'Unlocking…' : 'Unlock secret' }}
+              {{ wb.processing.value ? 'Unlocking…' : 'Unlock secret' }}
             </UiButton>
             <UiButton
-              v-if="unlockInput || unlockPassphrase || decryptedText"
+              v-if="wb.unlockInput.value || wb.unlockPassphrase.value || wb.decryptedText.value"
               variant="ghost"
-              :disabled="busy"
+              :disabled="wb.processing.value"
               class="ml-auto"
-              @click="handleClearWipe"
+              @click="wb.handleClearWipe"
             >
               Clear / Wipe
             </UiButton>
           </div>
 
           <div
-            v-if="decryptedText"
+            v-if="wb.decryptedText.value"
             class="space-y-2.5 rounded-md border border-border bg-surface-subtle p-3.5"
           >
             <span class="block text-xs font-medium text-success">Decrypted secret</span>
@@ -272,66 +213,50 @@ const {
               aria-label="Decrypted secret output"
               class="block max-h-48 overflow-auto rounded border border-border bg-surface p-3 font-mono text-xs whitespace-pre-wrap text-ink"
             >
-              {{ decryptedText }}
+              {{ wb.decryptedText.value }}
             </output>
             <ActionExportBar
               :framed="false"
-              :copy-text="decryptedText"
+              :copy-text="wb.decryptedText.value"
               copy-label="Copy secret"
               :show-clear="false"
-              @copied="handleDecryptedCopied"
-              @copy-error="handleCopyError"
+              @copied="wb.handleDecryptedCopied"
+              @copy-error="wb.handleCopyError"
             />
           </div>
         </form>
 
         <!-- FILE (.enc) LOCK OR UNLOCK MODE -->
-        <LockFileForm
-          v-else
-          ref="fileFormRef"
-          :mode
-          :selected-file
-          :passphrase
-          :unlock-passphrase
-          :busy
-          :status-label
-          :guardrail-warnings="fileGuardrailWarnings"
-          :guardrail-accepted="fileGuardrailAccepted"
-          :blocked-by-guardrail="fileBlockedByGuardrail"
-          :artifact="fileArtifact"
-          @update:passphrase="passphrase = $event"
-          @update:unlock-passphrase="unlockPassphrase = $event"
-          @files-picked="handleFilePicked"
-          @generate-passphrase="handleGeneratePassphrase"
-          @override-guardrail="acceptFileGuardrailOverride"
-          @cancel="handleCancelWork"
-          @submit="handleSubmitFile"
-          @clear="handleClearWipe"
-        />
+        <LockFileForm v-else ref="fileFormRef" :wb />
 
-        <!-- Error / Offline KDF Retry Banner -->
-        <div v-if="showDiagnostics" class="mt-4">
-          <DiagnosticsBanner
-            variant="error"
-            :description="errorMessage || 'Secret Locker operation failed.'"
-            :input="{
-              toolId: 'lock',
-              errorCode: errorCode || 'CRYPTO_FAILED',
-              fileMime: selectedFile?.type,
-              fileSizeBytes: selectedFile?.size,
-            }"
-            @dismiss="clearStatus"
-          />
-        </div>
-        <div
-          v-else-if="errorMessage"
-          role="alert"
-          class="mt-4 rounded-md border border-danger bg-surface-subtle p-3 text-xs text-ink"
-        >
-          <p class="font-medium text-danger">{{ errorMessage }}</p>
-          <div v-if="showRetryKdf" class="mt-2">
-            <UiButton variant="outline" compact @click="handleRetry"> Retry </UiButton>
-          </div>
+        <div v-if="wb.hasFeedback.value" class="mt-4 space-y-2.5">
+          <ToolFeedbackRegion
+            tool-id="lock"
+            :processing="wb.processing.value"
+            :status-label="wb.statusLabel.value"
+            :warnings="wb.targetKind.value === 'file' ? wb.guardrails.warnings.value : []"
+            :override-accepted="wb.guardrails.overrideAccepted.value"
+            :error-message="wb.errorMessage.value"
+            :error-code="wb.errorCode.value || 'CRYPTO_FAILED'"
+            :show-diagnostics="wb.showDiagnostics.value"
+            fallback-error="Secret Locker operation failed."
+            :file-mime="wb.selectedFile.value?.type"
+            :file-size-bytes="wb.selectedFile.value?.size"
+            @cancel="wb.handleCancelWork"
+            @override="wb.guardrails.acceptOverride"
+            @dismiss-error="wb.clearStatus"
+          >
+            <template #error-actions>
+              <UiButton
+                v-if="wb.showRetryKdf.value"
+                variant="outline"
+                compact
+                @click="wb.handleRetry"
+              >
+                Retry
+              </UiButton>
+            </template>
+          </ToolFeedbackRegion>
         </div>
       </div>
     </div>
@@ -340,13 +265,8 @@ const {
       Stays on your device · Original filenames are encrypted inside .enc files
     </p>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 
-  <WindowDropVeil :visible="isWindowDragOver" />
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

@@ -4,25 +4,21 @@ import { computed, onMounted } from 'vue';
 import { formatByteSize } from '@tools/core';
 import { useOfflineStore } from '../offline-store.ts';
 
-const { toolId } = defineProps<{
-  toolId: string;
-}>();
+const { toolId } = defineProps<{ toolId: string }>();
+const { isOnline, ensureLoaded, cancelTool, downloadTool, getToolEntry, getToolState } =
+  useOfflineStore();
+const entry = computed(() => getToolEntry(toolId));
+const progress = computed(() => getToolState(toolId));
+const size = computed(() => (entry.value ? formatByteSize(entry.value.totalBytes) : ''));
+const BTN =
+  'ui-touch-target inline-flex items-center justify-center px-1 underline-offset-4 hover:underline cursor-pointer';
 
-const store = useOfflineStore();
-
-const entry = computed(() => store.getToolEntry(toolId));
-const progress = computed(() => store.getToolState(toolId));
-const formattedSize = computed(() => (entry.value ? formatByteSize(entry.value.totalBytes) : ''));
-
-onMounted(() => {
-  void store.ensureLoaded();
-});
+onMounted(() => void ensureLoaded());
 </script>
 
 <template>
-  <template v-if="entry && (progress.state !== 'idle' || store.isOnline.value)">
+  <template v-if="entry && (progress.state !== 'idle' || isOnline)">
     <span class="mx-2 select-none" aria-hidden="true">·</span>
-
     <span
       v-if="progress.state === 'ready'"
       :aria-label="`${entry.name} offline ready`"
@@ -30,7 +26,6 @@ onMounted(() => {
     >
       Offline ready
     </span>
-
     <span
       v-else-if="progress.state === 'running'"
       class="inline-flex items-center gap-1.5 text-ink-secondary"
@@ -40,32 +35,24 @@ onMounted(() => {
           >{{ progress.done }}/{{ progress.total || '…' }}</span
         >)…
       </span>
-      <button
-        type="button"
-        class="ui-touch-target inline-flex items-center justify-center px-1 text-ink underline-offset-4 hover:underline cursor-pointer"
-        @click="store.cancelTool(toolId)"
-      >
-        Cancel
-      </button>
+      <button type="button" :class="[BTN, 'text-ink']" @click="cancelTool(toolId)">Cancel</button>
     </span>
-
     <button
       v-else-if="progress.state === 'error' || progress.state === 'cancelled'"
       type="button"
-      class="ui-touch-target inline-flex items-center justify-center px-1 text-danger underline-offset-4 hover:underline cursor-pointer"
-      @click="store.downloadTool(toolId)"
+      :class="[BTN, 'text-danger']"
+      @click="downloadTool(toolId)"
     >
       Retry offline save
     </button>
-
     <button
       v-else
       type="button"
-      :aria-label="`Save ${entry.name} offline (${formattedSize})`"
-      class="ui-touch-target inline-flex items-center justify-center px-1 text-ink-secondary underline-offset-4 hover:text-ink hover:underline cursor-pointer"
-      @click="store.downloadTool(toolId)"
+      :aria-label="`Save ${entry.name} offline (${size})`"
+      :class="[BTN, 'text-ink-secondary hover:text-ink']"
+      @click="downloadTool(toolId)"
     >
-      Save offline (<span class="font-mono tabular-nums">{{ formattedSize }}</span>)
+      Save offline (<span class="font-mono tabular-nums">{{ size }}</span>)
     </button>
   </template>
 </template>

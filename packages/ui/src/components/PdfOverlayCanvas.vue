@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import {
+  clampNumber,
   moveOverlayRect,
+  releaseCanvas,
   resizeOverlayRect,
   type NormalizedBox,
   type OverlayBoxBounds,
@@ -45,7 +47,7 @@ const emit = defineEmits<{
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 
-interface ActiveDragState {
+let dragState: {
   readonly mode: 'move' | 'resize';
   readonly id: string;
   readonly startPointer: OverlayPoint;
@@ -54,43 +56,29 @@ interface ActiveDragState {
   readonly lockAspect: boolean;
   latestRect: NormalizedBox;
   moved: boolean;
-}
-
-let dragState: ActiveDragState | null = null;
+} | null = null;
 
 function redraw(): void {
-  const canvas = canvasRef.value;
-  if (!canvas || !pageImage) return;
-  draw(canvas, pageImage);
+  if (canvasRef.value && pageImage) draw(canvasRef.value, pageImage);
 }
 
-function getPointerInfo(event: PointerEvent): {
-  readonly point: OverlayPoint;
-  readonly viewport: OverlayViewportSize;
-} | null {
-  const canvas = canvasRef.value;
-  if (!canvas) return null;
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
+function getPointerInfo(event: PointerEvent) {
+  const rect = canvasRef.value?.getBoundingClientRect();
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
   return {
     point: {
-      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+      x: clampNumber((event.clientX - rect.left) / rect.width, 0, 1),
+      y: clampNumber((event.clientY - rect.top) / rect.height, 0, 1),
     },
-    viewport: {
-      width: rect.width,
-      height: rect.height,
-    },
+    viewport: { width: rect.width, height: rect.height },
   };
 }
 
 function onPointerDown(event: PointerEvent): void {
   const info = getPointerInfo(event);
   if (!info) return;
-
   const action = onPointerDownHit(info.point, info.viewport);
   if (action.kind !== 'drag') return;
-
   dragState = {
     mode: action.mode,
     id: action.id,
@@ -108,22 +96,20 @@ function onPointerMove(event: PointerEvent): void {
   if (!dragState) return;
   const info = getPointerInfo(event);
   if (!info) return;
-
-  let nextRect: NormalizedBox;
-  if (dragState.mode === 'move') {
-    const dx = info.point.x - dragState.startPointer.x;
-    const dy = info.point.y - dragState.startPointer.y;
-    nextRect = moveOverlayRect(dragState.startRect, dx, dy, bounds);
-  } else {
-    const pageAspect = info.viewport.width / Math.max(1, info.viewport.height);
-    nextRect = resizeOverlayRect(dragState.startRect, info.point.x, info.point.y, {
-      ...bounds,
-      aspectRatio: dragState.aspectRatio,
-      pageAspectRatio: pageAspect,
-      lockAspect: dragState.lockAspect,
-    });
-  }
-
+  const nextRect =
+    dragState.mode === 'move'
+      ? moveOverlayRect(
+          dragState.startRect,
+          info.point.x - dragState.startPointer.x,
+          info.point.y - dragState.startPointer.y,
+          bounds,
+        )
+      : resizeOverlayRect(dragState.startRect, info.point.x, info.point.y, {
+          ...bounds,
+          aspectRatio: dragState.aspectRatio,
+          pageAspectRatio: info.viewport.width / Math.max(1, info.viewport.height),
+          lockAspect: dragState.lockAspect,
+        });
   dragState.latestRect = nextRect;
   dragState.moved = true;
   emit('previewRect', { id: dragState.id, rect: nextRect });
@@ -133,30 +119,18 @@ function finishPointer(): void {
   if (!dragState) return;
   const finished = dragState;
   dragState = null;
-  if (finished.moved) {
-    emit('commitRect', { id: finished.id, rect: finished.latestRect });
-  }
+  if (finished.moved) emit('commitRect', { id: finished.id, rect: finished.latestRect });
 }
 
-watch(
-  () => [pageImage, renderKey, canvasRef.value] as const,
-  () => {
-    redraw();
-  },
-  { deep: true, immediate: true, flush: 'post' },
-);
-
+watch(() => [pageImage, renderKey, canvasRef.value] as const, redraw, {
+  deep: true,
+  immediate: true,
+  flush: 'post',
+});
 onBeforeUnmount(() => {
-  const canvas = canvasRef.value;
-  if (canvas) {
-    canvas.width = 0;
-    canvas.height = 0;
-  }
+  if (canvasRef.value) releaseCanvas(canvasRef.value);
 });
-
-defineExpose({
-  redraw,
-});
+defineExpose({ redraw });
 </script>
 
 <template>

@@ -7,148 +7,64 @@ import {
   GIF_SPEED_OPTIONS,
   GIF_TARGET_WIDTH_OPTIONS,
   formatTimestamp,
-  type GifFps,
-  type GifPaletteSize,
-  type GifPlaybackSpeed,
-  type GifTargetWidth,
   type StillFrameFormat,
 } from './gif-schedule.ts';
+import type { FrameGrabScope, GifSettings, GifWorkbenchMode } from './useGifWorkbench.ts';
 
-export type GifWorkbenchMode = 'gif' | 'frame';
-export type FrameGrabScope = 'single' | 'multi';
+export type { FrameGrabScope, GifWorkbenchMode };
 
 const {
   mode,
-  targetWidth,
-  fps,
-  paletteSize,
-  speed,
-  loopForever,
+  settings,
   outputWidth,
   outputHeight,
   estimatedFrames,
   outputDurationSeconds,
-  frameScope,
-  frameFormat,
-  jpegQuality,
-  multiFrameCount,
   disabled = false,
 } = defineProps<{
   mode: GifWorkbenchMode;
-  targetWidth: GifTargetWidth;
-  fps: GifFps;
-  paletteSize: GifPaletteSize;
-  speed: GifPlaybackSpeed;
-  loopForever: boolean;
+  settings: GifSettings;
   outputWidth: number;
   outputHeight: number;
   estimatedFrames: number;
   outputDurationSeconds: number;
-  frameScope: FrameGrabScope;
-  frameFormat: StillFrameFormat;
-  jpegQuality: number;
-  multiFrameCount: number;
   disabled?: boolean;
 }>();
 
-const emit = defineEmits<{
-  'update:targetWidth': [value: GifTargetWidth];
-  'update:fps': [value: GifFps];
-  'update:paletteSize': [value: GifPaletteSize];
-  'update:speed': [value: GifPlaybackSpeed];
-  'update:loopForever': [value: boolean];
-  'update:frameScope': [value: FrameGrabScope];
-  'update:frameFormat': [value: StillFrameFormat];
-  'update:jpegQuality': [value: number];
-  'update:multiFrameCount': [value: number];
-}>();
+const emit = defineEmits<{ patch: [value: Partial<GifSettings>] }>();
 
-const widthOptions = GIF_TARGET_WIDTH_OPTIONS.map((w) => ({
-  value: String(w),
-  label: `${w}`,
-}));
+const MULTI_COUNTS = [3, 5, 8, 12] as const;
+const FRAME_SCOPES: readonly FrameGrabScope[] = ['single', 'multi'];
+const FRAME_FORMATS: readonly StillFrameFormat[] = ['png', 'jpeg'];
+const toOpts = (vals: readonly (string | number)[], suffix = '') =>
+  vals.map((v) => ({ value: String(v), label: `${v}${suffix}` }));
 
-const fpsOptions = GIF_FPS_OPTIONS.map((rate) => ({
-  value: String(rate),
-  label: `${rate}`,
-}));
-
-const paletteOptions = GIF_PALETTE_OPTIONS.map((count) => ({
-  value: String(count),
-  label: `${count}`,
-}));
-
-const speedOptions = GIF_SPEED_OPTIONS.map((mult) => ({
-  value: String(mult),
-  label: `${mult}×`,
-}));
-
-const scopeOptions = [
+const WIDTH_OPTS = toOpts(GIF_TARGET_WIDTH_OPTIONS);
+const FPS_OPTS = toOpts(GIF_FPS_OPTIONS);
+const PALETTE_OPTS = toOpts(GIF_PALETTE_OPTIONS);
+const SPEED_OPTS = toOpts(GIF_SPEED_OPTIONS, '×');
+const MULTI_OPTS = toOpts(MULTI_COUNTS);
+const SCOPE_OPTS = [
   { value: 'single', label: 'Current frame' },
   { value: 'multi', label: 'Multi-frame' },
 ];
-
-const formatOptions = [
+const FORMAT_OPTS = [
   { value: 'png', label: 'PNG' },
   { value: 'jpeg', label: 'JPEG' },
 ];
 
-const multiCountOptions = [
-  { value: '3', label: '3' },
-  { value: '5', label: '5' },
-  { value: '8', label: '8' },
-  { value: '12', label: '12' },
-];
-
 const advancedSummary = computed(
-  () => `${paletteSize} colors · ${speed}× · ${loopForever ? 'Loop' : 'Once'}`,
+  () =>
+    `${settings.paletteSize} colors · ${settings.speed}× · ${settings.loopForever ? 'Loop' : 'Once'}`,
 );
 
-function onWidthChange(val: string): void {
-  const num = Number(val);
-  if (num === 320 || num === 480 || num === 640 || num === 800) {
-    emit('update:targetWidth', num);
-  }
-}
-
-function onFpsChange(val: string): void {
-  const num = Number(val);
-  if (num === 5 || num === 8 || num === 10 || num === 12 || num === 15) {
-    emit('update:fps', num);
-  }
-}
-
-function onPaletteChange(val: string): void {
-  const num = Number(val);
-  if (num === 64 || num === 128 || num === 256) {
-    emit('update:paletteSize', num);
-  }
-}
-
-function onSpeedChange(val: string): void {
-  const num = Number(val);
-  if (num === 0.5 || num === 1 || num === 1.5 || num === 2) {
-    emit('update:speed', num);
-  }
-}
-
-function onScopeChange(val: string): void {
-  if (val === 'single' || val === 'multi') {
-    emit('update:frameScope', val);
-  }
-}
-
-function onFormatChange(val: string): void {
-  if (val === 'png' || val === 'jpeg') {
-    emit('update:frameFormat', val);
-  }
-}
-
-function onMultiCountChange(val: string): void {
-  const num = Number(val);
-  if (num === 3 || num === 5 || num === 8 || num === 12) {
-    emit('update:multiFrameCount', num);
-  }
+function patchPick<K extends keyof GifSettings>(
+  key: K,
+  allowed: readonly GifSettings[K][],
+  val: string,
+): void {
+  const match = allowed.find((item) => String(item) === val);
+  if (match !== undefined) emit('patch', { [key]: match });
 }
 </script>
 
@@ -157,25 +73,25 @@ function onMultiCountChange(val: string): void {
     <div class="space-y-1.5">
       <div class="flex items-center justify-between text-[11px] font-medium text-ink-secondary">
         <span>Width (px)</span>
-        <span class="font-mono text-ink-muted tabular-nums">
-          {{ outputWidth }}×{{ outputHeight }}
-        </span>
+        <span class="font-mono text-ink-muted tabular-nums"
+          >{{ outputWidth }}×{{ outputHeight }}</span
+        >
       </div>
       <SegmentedControl
-        :model-value="String(targetWidth)"
-        :options="widthOptions"
+        :model-value="String(settings.targetWidth)"
+        :options="WIDTH_OPTS"
         label="Target GIF width in pixels"
-        @update:model-value="onWidthChange"
+        @update:model-value="patchPick('targetWidth', GIF_TARGET_WIDTH_OPTIONS, $event)"
       />
     </div>
 
     <div class="space-y-1.5">
       <span class="block text-[11px] font-medium text-ink-secondary">Frame rate (FPS)</span>
       <SegmentedControl
-        :model-value="String(fps)"
-        :options="fpsOptions"
+        :model-value="String(settings.fps)"
+        :options="FPS_OPTS"
         label="GIF frame rate"
-        @update:model-value="onFpsChange"
+        @update:model-value="patchPick('fps', GIF_FPS_OPTIONS, $event)"
       />
     </div>
 
@@ -196,29 +112,27 @@ function onMultiCountChange(val: string): void {
       <div class="space-y-1.5">
         <span class="block text-[11px] font-medium text-ink-secondary">Color palette</span>
         <SegmentedControl
-          :model-value="String(paletteSize)"
-          :options="paletteOptions"
+          :model-value="String(settings.paletteSize)"
+          :options="PALETTE_OPTS"
           label="GIF color palette size"
-          @update:model-value="onPaletteChange"
+          @update:model-value="patchPick('paletteSize', GIF_PALETTE_OPTIONS, $event)"
         />
       </div>
-
       <div class="space-y-1.5">
         <span class="block text-[11px] font-medium text-ink-secondary">Playback speed</span>
         <SegmentedControl
-          :model-value="String(speed)"
-          :options="speedOptions"
+          :model-value="String(settings.speed)"
+          :options="SPEED_OPTS"
           label="GIF playback speed"
-          @update:model-value="onSpeedChange"
+          @update:model-value="patchPick('speed', GIF_SPEED_OPTIONS, $event)"
         />
       </div>
-
       <UiSwitch
-        :model-value="loopForever"
+        :model-value="settings.loopForever"
         label="Loop forever"
         description="Disable to play once and stop on the last frame."
         :disabled
-        @update:model-value="(val) => emit('update:loopForever', val)"
+        @update:model-value="emit('patch', { loopForever: $event })"
       />
     </InspectorDisclosure>
   </div>
@@ -227,47 +141,43 @@ function onMultiCountChange(val: string): void {
     <div class="space-y-1.5">
       <span class="block text-[11px] font-medium text-ink-secondary">Capture mode</span>
       <SegmentedControl
-        :model-value="frameScope"
-        :options="scopeOptions"
+        :model-value="settings.frameScope"
+        :options="SCOPE_OPTS"
         label="Still frame capture mode"
-        @update:model-value="onScopeChange"
+        @update:model-value="patchPick('frameScope', FRAME_SCOPES, $event)"
       />
     </div>
-
     <div class="space-y-1.5">
       <span class="block text-[11px] font-medium text-ink-secondary">Image format</span>
       <SegmentedControl
-        :model-value="frameFormat"
-        :options="formatOptions"
+        :model-value="settings.frameFormat"
+        :options="FORMAT_OPTS"
         label="Still frame image format"
-        @update:model-value="onFormatChange"
+        @update:model-value="patchPick('frameFormat', FRAME_FORMATS, $event)"
       />
     </div>
-
     <UiSlider
-      v-if="frameFormat === 'jpeg'"
-      :model-value="jpegQuality"
+      v-if="settings.frameFormat === 'jpeg'"
+      :model-value="settings.jpegQuality"
       label="JPEG quality"
       :min="50"
       :max="100"
       :step="5"
-      :value-label="`${jpegQuality}%`"
+      :value-label="`${settings.jpegQuality}%`"
       :disabled
-      @update:model-value="(val) => emit('update:jpegQuality', val)"
+      @update:model-value="emit('patch', { jpegQuality: $event })"
     />
-
-    <div v-if="frameScope === 'multi'" class="space-y-1.5">
+    <div v-if="settings.frameScope === 'multi'" class="space-y-1.5">
       <span class="block text-[11px] font-medium text-ink-secondary">
         Frames across trimmed clip
       </span>
       <SegmentedControl
-        :model-value="String(multiFrameCount)"
-        :options="multiCountOptions"
+        :model-value="String(settings.multiFrameCount)"
+        :options="MULTI_OPTS"
         label="Number of still frames to extract"
-        @update:model-value="onMultiCountChange"
+        @update:model-value="patchPick('multiFrameCount', MULTI_COUNTS, $event)"
       />
     </div>
-
     <p
       class="rounded-md border border-border bg-surface-subtle/60 px-3 py-2 text-xs text-ink-secondary"
     >

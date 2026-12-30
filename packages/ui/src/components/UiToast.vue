@@ -1,76 +1,83 @@
 <script setup lang="ts">
-import { onBeforeUnmount, watch } from 'vue';
+import { computed, onBeforeUnmount, watch } from 'vue';
+import type { ToastController, ToastTone } from '../composables/useToast.ts';
 
 const {
+  toast = undefined,
   message = '',
   tone = 'default',
   durationMs = 2600,
   trigger = 0,
 } = defineProps<{
+  toast?: ToastController;
   message?: string;
-  tone?: 'default' | 'success' | 'warning' | 'danger';
+  tone?: ToastTone;
   durationMs?: number;
   trigger?: number;
 }>();
 
-const emit = defineEmits<{
-  dismiss: [];
-}>();
+const emit = defineEmits<{ dismiss: [] }>();
+
+const activeMessage = computed(() => (toast ? toast.message.value : message));
+const activeTone = computed<ToastTone>(() => (toast ? toast.tone.value : tone));
+const activeTrigger = computed(() => (toast ? toast.trigger.value : trigger));
 
 let timerId: ReturnType<typeof setTimeout> | null = null;
-
-function clearTimer(): void {
+const clearTimer = (): void => {
   if (timerId !== null) {
     clearTimeout(timerId);
     timerId = null;
   }
-}
+};
+const dismiss = (): void => {
+  if (toast) toast.dismiss();
+  emit('dismiss');
+};
 
 watch(
-  [() => message, () => trigger],
+  [activeMessage, activeTrigger],
   ([next]) => {
     clearTimer();
-    if (next && durationMs > 0) {
-      timerId = setTimeout(() => {
-        emit('dismiss');
-      }, durationMs);
-    }
+    if (next && durationMs > 0) timerId = setTimeout(dismiss, durationMs);
   },
   { immediate: true },
 );
 
 onBeforeUnmount(clearTimer);
+
+const TONE_BORDER: Record<ToastTone, string> = {
+  default: 'ui-toast-default border-border-strong',
+  success: 'ui-toast-success border-border-strong',
+  warning: 'ui-toast-warning border-warning/60',
+  danger: 'ui-toast-danger border-danger/60',
+};
+const TONE_DOT: Record<ToastTone, string> = {
+  default: 'bg-accent',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+};
 </script>
 
 <template>
   <div
-    v-if="message"
+    v-if="activeMessage"
     role="status"
     aria-live="polite"
     class="fixed inset-x-4 bottom-5 z-50 mx-auto flex w-fit max-w-md items-center gap-2.5 rounded-lg border bg-surface px-3.5 py-2 text-xs font-medium text-ink shadow-sm md:left-auto md:right-5 md:mx-0"
-    :class="{
-      'ui-toast-default border-border-strong': tone === 'default',
-      'ui-toast-success border-border-strong': tone === 'success',
-      'ui-toast-warning border-warning/60': tone === 'warning',
-      'ui-toast-danger border-danger/60': tone === 'danger',
-    }"
+    :class="TONE_BORDER[activeTone]"
   >
     <span
       class="h-1.5 w-1.5 shrink-0 rounded-full"
-      :class="{
-        'bg-accent': tone === 'default',
-        'bg-success': tone === 'success',
-        'bg-warning': tone === 'warning',
-        'bg-danger': tone === 'danger',
-      }"
+      :class="TONE_DOT[activeTone]"
       aria-hidden="true"
     />
-    <span>{{ message }}</span>
+    <span>{{ activeMessage }}</span>
     <button
       type="button"
       class="ml-1 text-ink-muted hover:text-ink cursor-pointer"
       aria-label="Dismiss notification"
-      @click="emit('dismiss')"
+      @click="dismiss"
     >
       ×
     </button>

@@ -12,6 +12,6 @@ import { TOOLS_NAME } from '@tools/core';
     <p class="text-sm leading-relaxed text-ink-secondary">
       This route does not exist in {{ TOOLS_NAME }}. Every tool runs locally from the index.
     </p>
-    <RouterLink to="/" class="ui-btn-primary mt-2"> Browse all tools </RouterLink>
+    <RouterLink to="/" class="ui-btn-primary mt-2">Browse all tools</RouterLink>
   </section>
 </template>

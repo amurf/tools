@@ -1,23 +1,18 @@
 import {
   canvasToBlob,
+  clampNumber,
   loadHtmlImage,
   paintQuadraticBezierStrokes,
   releaseCanvas,
   SIGNATURE_INK_STYLES,
   stripPngMetadata,
   TYPED_SIGNATURE_FONT_STACK,
-  type InkPoint,
   type InkStroke,
   type NormalizedBox,
   type SignatureInkColor,
-  type SignatureInkStyle,
 } from '@tools/core';
 import { getPageGeometryFromPdfLibPage, type PdfPageGeometry } from './geometry.ts';
-import {
-  computePdfRasterScale,
-  createEphemeralPdfSession,
-  renderPdfPageToBlob,
-} from './pdfjs-runner.ts';
+import { createMultiDocPdfRasterizer, renderPdfPageToBlob } from './pdfjs-runner.ts';
 import {
   detectPdfSignatures,
   loadPdfLib,
@@ -28,74 +23,56 @@ import {
   type PdfSignatureDetectionResult,
 } from './pdflib-helpers.ts';
 
-export {
-  SIGNATURE_INK_STYLES,
-  TYPED_SIGNATURE_FONT_STACK,
-  paintQuadraticBezierStrokes,
-  type InkPoint,
-  type InkStroke,
-  type SignatureInkColor,
-  type SignatureInkStyle,
-};
+export type { InkPoint, InkStroke, SignatureInkColor, SignatureInkStyle } from '@tools/core';
+export { SIGNATURE_INK_STYLES, TYPED_SIGNATURE_FONT_STACK, paintQuadraticBezierStrokes };
 
-export interface InkStrokeBounds {
+export type InkStrokeBounds = {
   readonly minX: number;
   readonly minY: number;
   readonly maxX: number;
   readonly maxY: number;
   readonly width: number;
   readonly height: number;
-}
-
-export interface RenderedSignatureAsset {
+};
+export type RenderedSignatureAsset = {
   readonly bytes: Uint8Array;
   readonly mime: 'image/png';
   readonly width: number;
   readonly height: number;
   readonly aspectRatio: number;
-}
-
+};
 export type SignatureDatePreset = 'iso' | 'us' | 'eu' | 'long';
-
-export interface PdfImageStamp {
+type PdfStampBase = {
   readonly id: string;
-  readonly kind: 'image';
   readonly pageIndex: number;
   readonly rect: NormalizedBox;
+  readonly opacity?: number;
+};
+export type PdfImageStamp = PdfStampBase & {
+  readonly kind: 'image';
   readonly imageBytes: Uint8Array;
   readonly mime: 'image/png' | 'image/jpeg';
-  readonly opacity?: number;
-}
-
-export interface PdfTextStamp {
-  readonly id: string;
+};
+export type PdfTextStamp = PdfStampBase & {
   readonly kind: 'text';
-  readonly pageIndex: number;
-  readonly rect: NormalizedBox;
   readonly text: string;
   readonly fontSize?: number;
   readonly colorRgb?: readonly [number, number, number];
-  readonly opacity?: number;
-}
-
+};
 export type PdfPageStamp = PdfImageStamp | PdfTextStamp;
-
 export type PdfFlattenMode = 'none' | 'signed-pages' | 'all-pages';
-
-export interface RasterizedStampedPage {
+export type RasterizedStampedPage = {
   readonly bytes: Uint8Array;
   readonly mime: 'image/png' | 'image/jpeg';
   readonly widthPt: number;
   readonly heightPt: number;
-}
-
+};
 export type StampedPageRasterizer = (
   stampedPdfBytes: Uint8Array,
   pageIndex: number,
   options: { readonly isMobile: boolean; readonly dpi: number },
 ) => Promise<RasterizedStampedPage>;
-
-export interface ExportStampedPdfOptions {
+export type ExportStampedPdfOptions = {
   readonly flattenMode?: PdfFlattenMode;
   readonly stripMetadata?: boolean;
   readonly isMobile?: boolean;
@@ -104,77 +81,40 @@ export interface ExportStampedPdfOptions {
   readonly onProgress?: (progress: number) => void;
   readonly shouldCancel?: () => boolean;
   readonly signal?: AbortSignal;
-}
-
-export interface PdfDocumentInspection {
+};
+export type PdfDocumentInspection = {
   readonly pageCount: number;
   readonly signatures: PdfSignatureDetectionResult;
   readonly pageGeometries: readonly PdfPageGeometry[];
-}
+};
 
-const MONTH_SHORT_NAMES = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-] as const;
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 
-/**
- * Formats a calendar date deterministically for date stamps without locale drift.
- */
 export function formatStampDate(date: Date, preset: SignatureDatePreset): string {
-  const year = String(date.getFullYear());
-  const monthNum = date.getMonth() + 1;
-  const monthPad = String(monthNum).padStart(2, '0');
-  const dayNum = date.getDate();
-  const dayPad = String(dayNum).padStart(2, '0');
-
-  switch (preset) {
-    case 'iso':
-      return `${year}-${monthPad}-${dayPad}`;
-    case 'us':
-      return `${monthPad}/${dayPad}/${year}`;
-    case 'eu':
-      return `${dayPad}/${monthPad}/${year}`;
-    case 'long':
-      return `${MONTH_SHORT_NAMES[date.getMonth()] ?? 'Jan'} ${dayNum}, ${year}`;
-    default:
-      return `${year}-${monthPad}-${dayPad}`;
-  }
+  const [y, m, dNum] = [
+    String(date.getFullYear()),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    date.getDate(),
+  ];
+  const d = String(dNum).padStart(2, '0');
+  if (preset === 'us') return `${m}/${d}/${y}`;
+  if (preset === 'eu') return `${d}/${m}/${y}`;
+  if (preset === 'long') return `${MONTHS[date.getMonth()] ?? 'Jan'} ${dNum}, ${y}`;
+  return `${y}-${m}-${d}`;
 }
 
-/**
- * Computes the tight bounding box across a list of ink strokes, or null when empty.
- */
 export function computeInkStrokesBounds(strokes: readonly InkStroke[]): InkStrokeBounds | null {
-  let minX = Number.POSITIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  let count = 0;
-
-  for (const stroke of strokes) {
-    for (const pt of stroke) {
-      if (pt.x < minX) minX = pt.x;
-      if (pt.y < minY) minY = pt.y;
-      if (pt.x > maxX) maxX = pt.x;
-      if (pt.y > maxY) maxY = pt.y;
-      count += 1;
-    }
+  const pts = strokes.flat();
+  if (pts.length === 0) return null;
+  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { x, y } of pts) {
+    [minX, minY, maxX, maxY] = [
+      Math.min(minX, x),
+      Math.min(minY, y),
+      Math.max(maxX, x),
+      Math.max(maxY, y),
+    ];
   }
-
-  if (count === 0) {
-    return null;
-  }
-
   return {
     minX,
     minY,
@@ -187,73 +127,64 @@ export function computeInkStrokesBounds(strokes: readonly InkStroke[]): InkStrok
 
 async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> {
   const blob = await canvasToBlob(canvas, 'image/png');
-  if (!blob) {
-    throw new Error('Could not encode signature PNG.');
-  }
+  if (!blob) throw new Error('Could not encode signature PNG.');
   return stripPngMetadata(new Uint8Array(await blob.arrayBuffer()));
 }
 
-/**
- * Renders smooth quadratic Bézier ink strokes onto a crisp high-DPI transparent PNG.
- * Reusable across `/sign` and `/fill`.
- */
+async function withOffscreenCanvas<T>(
+  width: number,
+  height: number,
+  fn: (canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D | null) => Promise<T> | T,
+): Promise<T> {
+  const canvas = Object.assign(document.createElement('canvas'), { width, height });
+  try {
+    return await fn(canvas, canvas.getContext('2d'));
+  } finally {
+    releaseCanvas(canvas);
+  }
+}
+
+const renderAsset = (
+  w: number,
+  h: number,
+  op: string,
+  draw: (ctx: CanvasRenderingContext2D) => void,
+): Promise<RenderedSignatureAsset> =>
+  withOffscreenCanvas(w, h, async (c, ctx) => {
+    if (!ctx) throw new Error(`Canvas 2D unavailable for ${op}.`);
+    draw(ctx);
+    const bytes = await canvasToPngBytes(c);
+    return { bytes, mime: 'image/png', width: w, height: h, aspectRatio: w / Math.max(1, h) };
+  });
+
 export async function renderInkSignatureToPng(
   strokes: readonly InkStroke[],
-  options: {
+  opts: {
     readonly color?: SignatureInkColor;
     readonly lineWidth?: number;
     readonly scale?: number;
     readonly padding?: number;
   } = {},
 ): Promise<RenderedSignatureAsset | null> {
-  const bounds = computeInkStrokesBounds(strokes);
-  if (!bounds) {
-    return null;
-  }
-
-  const scale = options.scale ?? 3;
-  const padding = options.padding ?? 12;
-  const logicalW = Math.max(24, bounds.width + padding * 2);
-  const logicalH = Math.max(16, bounds.height + padding * 2);
-  const width = Math.max(1, Math.round(logicalW * scale));
-  const height = Math.max(1, Math.round(logicalH * scale));
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  try {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Canvas 2D unavailable for ink signature rendering.');
-    }
+  const b = computeInkStrokesBounds(strokes);
+  if (!b) return null;
+  const [scale, pad] = [opts.scale ?? 3, opts.padding ?? 12];
+  const w = Math.max(1, Math.round(Math.max(24, b.width + pad * 2) * scale));
+  const h = Math.max(1, Math.round(Math.max(16, b.height + pad * 2) * scale));
+  return renderAsset(w, h, 'ink signature rendering', (ctx) =>
     paintQuadraticBezierStrokes(ctx, strokes, {
-      color: options.color ?? 'black',
-      lineWidth: options.lineWidth ?? 2.8,
-      offsetX: bounds.minX - padding,
-      offsetY: bounds.minY - padding,
+      color: opts.color ?? 'black',
+      lineWidth: opts.lineWidth ?? 2.8,
+      offsetX: b.minX - pad,
+      offsetY: b.minY - pad,
       scale,
-    });
-    const bytes = await canvasToPngBytes(canvas);
-    return {
-      bytes,
-      mime: 'image/png',
-      width,
-      height,
-      aspectRatio: width / Math.max(1, height),
-    };
-  } finally {
-    canvas.width = 0;
-    canvas.height = 0;
-  }
+    }),
+  );
 }
 
-/**
- * Renders a typed cursive/italic signature onto a 3x transparent offscreen canvas PNG.
- * Zero external fonts and zero `@pdf-lib/fontkit`. Reusable across `/sign` and `/fill`.
- */
 export async function renderTypedSignatureToPng(
   rawText: string,
-  options: {
+  opts: {
     readonly color?: SignatureInkColor;
     readonly scale?: number;
     readonly fontSizePx?: number;
@@ -261,309 +192,155 @@ export async function renderTypedSignatureToPng(
   } = {},
 ): Promise<RenderedSignatureAsset | null> {
   const text = rawText.trim();
-  if (text.length === 0) {
-    return null;
-  }
-
-  const scale = options.scale ?? 3;
-  const fontSize = options.fontSizePx ?? 54;
-  const fontFamily = options.fontFamily ?? TYPED_SIGNATURE_FONT_STACK;
-  const fontSpec = `italic 500 ${fontSize}px ${fontFamily}`;
-  const colorStyle = SIGNATURE_INK_STYLES[options.color ?? 'black'];
-
-  const measureCanvas = document.createElement('canvas');
-  measureCanvas.width = 16;
-  measureCanvas.height = 16;
-  let textWidth = Math.max(80, text.length * fontSize * 0.62);
-  try {
-    const mCtx = measureCanvas.getContext('2d');
-    if (mCtx) {
-      mCtx.font = fontSpec;
-      const metrics = mCtx.measureText(text);
-      if (Number.isFinite(metrics.width) && metrics.width > 0) {
-        textWidth = metrics.width;
-      }
-    }
-  } finally {
-    measureCanvas.width = 0;
-    measureCanvas.height = 0;
-  }
-
-  const padX = Math.round(fontSize * 0.45);
-  const padY = Math.round(fontSize * 0.35);
-  const logicalW = Math.min(960, Math.max(120, Math.ceil(textWidth + padX * 2)));
-  const logicalH = Math.ceil(fontSize * 1.55 + padY);
-  const width = Math.max(1, Math.round(logicalW * scale));
-  const height = Math.max(1, Math.round(logicalH * scale));
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  try {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Canvas 2D unavailable for typed signature rendering.');
-    }
+  if (!text) return null;
+  const [scale, size] = [opts.scale ?? 3, opts.fontSizePx ?? 54];
+  const font = `italic 500 ${size}px ${opts.fontFamily ?? TYPED_SIGNATURE_FONT_STACK}`;
+  const textW = await withOffscreenCanvas(16, 16, (_, ctx) => {
+    if (ctx) ctx.font = font;
+    const w = ctx ? ctx.measureText(text).width : 0;
+    return Number.isFinite(w) && w > 0 ? w : Math.max(80, text.length * size * 0.62);
+  });
+  const padX = Math.round(size * 0.45);
+  const lw = clampNumber(Math.ceil(textW + padX * 2), 120, 960);
+  const lh = Math.ceil(size * 1.55 + Math.round(size * 0.35));
+  const [w, h] = [Math.max(1, Math.round(lw * scale)), Math.max(1, Math.round(lh * scale))];
+  return renderAsset(w, h, 'typed signature rendering', (ctx) => {
     ctx.scale(scale, scale);
-    ctx.font = fontSpec;
-    ctx.fillStyle = colorStyle.css;
+    ctx.font = font;
+    ctx.fillStyle = SIGNATURE_INK_STYLES[opts.color ?? 'black'].css;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    ctx.fillText(text, logicalW / 2, logicalH / 2 + fontSize * 0.04, logicalW - padX);
-
-    const bytes = await canvasToPngBytes(canvas);
-    return {
-      bytes,
-      mime: 'image/png',
-      width,
-      height,
-      aspectRatio: width / Math.max(1, height),
-    };
-  } finally {
-    canvas.width = 0;
-    canvas.height = 0;
-  }
+    ctx.fillText(text, lw / 2, lh / 2 + size * 0.04, lw - padX);
+  });
 }
 
-/**
- * Re-encodes an uploaded signature image through an offscreen canvas into a clean,
- * EXIF/metadata-free transparent PNG. Immediately releases canvas and ObjectURL.
- */
 export async function reencodeSignatureImageToCleanPng(
   source: Blob,
-  options: { readonly maxEdgePx?: number } = {},
+  opts: { readonly maxEdgePx?: number } = {},
 ): Promise<RenderedSignatureAsset> {
-  const maxEdgePx = options.maxEdgePx ?? 1600;
+  const maxE = opts.maxEdgePx ?? 1600;
   const url = URL.createObjectURL(source);
   try {
     const img = await loadHtmlImage(url);
     if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
       throw new Error('Could not decode signature image.');
     }
-    const longest = Math.max(img.naturalWidth, img.naturalHeight);
-    const scale = longest > maxEdgePx ? maxEdgePx / longest : 1;
-    const width = Math.max(1, Math.round(img.naturalWidth * scale));
-    const height = Math.max(1, Math.round(img.naturalHeight * scale));
-
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    try {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        throw new Error('Canvas 2D unavailable for image signature re-encoding.');
-      }
-      ctx.clearRect(0, 0, width, height);
-      ctx.drawImage(img, 0, 0, width, height);
-      const bytes = await canvasToPngBytes(canvas);
-      return {
-        bytes,
-        mime: 'image/png',
-        width,
-        height,
-        aspectRatio: width / Math.max(1, height),
-      };
-    } finally {
-      canvas.width = 0;
-      canvas.height = 0;
-    }
+    const s = Math.min(1, maxE / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * s));
+    const h = Math.max(1, Math.round(img.naturalHeight * s));
+    return await renderAsset(w, h, 'image signature re-encoding', (ctx) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+    });
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-/**
- * Inspects a PDF for encryption, page count, CropBox+/Rotate geometries, and existing
- * cryptographic signatures (`/Sig` or `/ByteRange`). Throws `PdfEncryptedError` on encrypted PDFs.
- */
 export async function inspectPdfDocument(bytes: Uint8Array): Promise<PdfDocumentInspection> {
   const doc = await loadUnencryptedPdfDocument(bytes);
-  const signatures = await detectPdfSignatures(doc);
-  const pageGeometries = doc.getPages().map((page) => getPageGeometryFromPdfLibPage(page));
   return {
     pageCount: doc.getPageCount(),
-    signatures,
-    pageGeometries,
+    signatures: await detectPdfSignatures(doc),
+    pageGeometries: doc.getPages().map(getPageGeometryFromPdfLibPage),
   };
 }
 
-/**
- * Renders a single 0-based PDF page to a `#ffffff`-backed PNG preview Blob via an ephemeral
- * `pdfjs-dist` worker.
- */
-export async function renderSinglePdfPagePreview(
+export const renderSinglePdfPagePreview = (
   pdfBytes: Uint8Array,
   pageIndex: number,
-  options: { readonly maxWidthPx?: number; readonly signal?: AbortSignal } = {},
-): Promise<{ readonly blob: Blob; readonly width: number; readonly height: number } | null> {
-  return renderPdfPageToBlob(pdfBytes, pageIndex + 1, {
-    maxWidthPx: options.maxWidthPx ?? 1120,
+  opts: { readonly maxWidthPx?: number; readonly signal?: AbortSignal } = {},
+): Promise<{ readonly blob: Blob; readonly width: number; readonly height: number } | null> =>
+  renderPdfPageToBlob(pdfBytes, pageIndex + 1, {
+    maxWidthPx: opts.maxWidthPx ?? 1120,
     background: '#ffffff',
     mime: 'image/png',
-    signal: options.signal,
+    signal: opts.signal,
   });
-}
 
-async function createBrowserStampedPageRasterizer(
-  stampedPdfBytes: Uint8Array,
-  signal?: AbortSignal,
-): Promise<{
-  readonly rasterize: StampedPageRasterizer;
-  readonly cleanup: () => Promise<void>;
-}> {
-  const session = await createEphemeralPdfSession(signal);
-  let openedPdf: Awaited<ReturnType<typeof session.openDocument>['promise']> | null = null;
-
-  const rasterize: StampedPageRasterizer = async (_bytes, pageIndex, opts) => {
-    openedPdf ??= await session.openDocument(stampedPdfBytes).promise;
-    const page = await openedPdf.getPage(pageIndex + 1);
-    const baseVp = page.getViewport({ scale: 1 });
-    const scale = computePdfRasterScale(baseVp.width, baseVp.height, opts.isMobile, opts.dpi);
-    const viewport = page.getViewport({ scale });
-
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(viewport.width));
-    canvas.height = Math.max(1, Math.round(viewport.height));
-    try {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        throw new Error('Canvas 2D unavailable for PDF page flattening.');
-      }
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' }).promise;
-      const bytes = await canvasToPngBytes(canvas);
-      return {
-        bytes,
-        mime: 'image/png',
-        widthPt: baseVp.width,
-        heightPt: baseVp.height,
-      };
-    } finally {
-      releaseCanvas(canvas);
-      page.cleanup();
-    }
-  };
-
-  async function cleanup(): Promise<void> {
-    openedPdf = null;
-    await session.destroy();
-  }
-
-  return { rasterize, cleanup };
-}
-
-/**
- * Stamps image/text annotations onto a PDF honoring CropBox + `/Rotate`, optionally
- * rasterize-flattening only signed pages (`signed-pages`, default) or all pages (`all-pages`),
- * and stripping PDF Info + XMP metadata by default.
- */
 export async function applyStampsAndExportPdf(
   pdfBytes: Uint8Array,
   stamps: readonly PdfPageStamp[],
-  options: ExportStampedPdfOptions = {},
+  opts: ExportStampedPdfOptions = {},
 ): Promise<Uint8Array> {
   const { PDFDocument, PDFName } = await loadPdfLib();
-  const workingDoc = await loadUnencryptedPdfDocument(pdfBytes);
-  const pageCount = workingDoc.getPageCount();
-  const stampedPageSet = new Set<number>();
-
-  for (const stamp of stamps) {
-    if (options.shouldCancel?.() || options.signal?.aborted) {
+  const working = await loadUnencryptedPdfDocument(pdfBytes);
+  const pageCount = working.getPageCount();
+  const stamped = new Set<number>();
+  const checkCancel = (): void => {
+    if (opts.shouldCancel?.() || opts.signal?.aborted)
       throw new Error('PDF signing export cancelled.');
-    }
-    if (stamp.pageIndex < 0 || stamp.pageIndex >= pageCount) continue;
-    const page = workingDoc.getPage(stamp.pageIndex);
-    if (stamp.kind === 'image') {
-      await stampImageOnPdfPage(workingDoc, page, {
-        bytes: stamp.imageBytes,
-        mime: stamp.mime,
-        rect: stamp.rect,
-        opacity: stamp.opacity,
+  };
+  const saveDoc = (doc: typeof working): Promise<Uint8Array> => {
+    if (opts.stripMetadata !== false) stripPdfMetadata(doc, PDFName);
+    return doc.save({ updateFieldAppearances: false });
+  };
+
+  for (const s of stamps) {
+    checkCancel();
+    if (s.pageIndex < 0 || s.pageIndex >= pageCount) continue;
+    const page = working.getPage(s.pageIndex);
+    if (s.kind === 'image')
+      await stampImageOnPdfPage(working, page, {
+        bytes: s.imageBytes,
+        mime: s.mime,
+        rect: s.rect,
+        opacity: s.opacity,
       });
-    } else {
-      await stampTextOnPdfPage(workingDoc, page, {
-        text: stamp.text,
-        rect: stamp.rect,
-        fontSize: stamp.fontSize,
-        colorRgb: stamp.colorRgb,
-        opacity: stamp.opacity,
-      });
-    }
-    stampedPageSet.add(stamp.pageIndex);
+    else await stampTextOnPdfPage(working, page, s);
+    stamped.add(s.pageIndex);
   }
 
-  const flattenMode: PdfFlattenMode = options.flattenMode ?? 'signed-pages';
-  const pagesToFlatten = new Set<number>();
-  if (flattenMode === 'all-pages') {
-    for (let i = 0; i < pageCount; i++) {
-      pagesToFlatten.add(i);
-    }
-  } else if (flattenMode === 'signed-pages') {
-    for (const idx of stampedPageSet) {
-      pagesToFlatten.add(idx);
-    }
+  const mode = opts.flattenMode ?? 'signed-pages';
+  const flattenAll = mode === 'all-pages';
+  const shouldFlatten = (i: number): boolean =>
+    flattenAll || (mode === 'signed-pages' && stamped.has(i));
+  if (pageCount === 0 || (!flattenAll && (mode !== 'signed-pages' || stamped.size === 0))) {
+    opts.onProgress?.(100);
+    return saveDoc(working);
   }
 
-  if (pagesToFlatten.size === 0) {
-    if (options.stripMetadata !== false) {
-      stripPdfMetadata(workingDoc, PDFName);
-    }
-    options.onProgress?.(100);
-    return workingDoc.save({ updateFieldAppearances: false });
-  }
-
-  // Save the stamped intermediate PDF so rasterization captures exact CropBox + /Rotate visual output
-  const stampedIntermediateBytes = await workingDoc.save({ updateFieldAppearances: false });
-  const sourceVectorDoc = await loadUnencryptedPdfDocument(pdfBytes);
-  const outDoc = await PDFDocument.create();
-
-  const browserRasterizer = options.rasterizePage
-    ? null
-    : await createBrowserStampedPageRasterizer(stampedIntermediateBytes, options.signal);
-  const rasterizeFn = options.rasterizePage ?? browserRasterizer?.rasterize;
-
-  const dpi = options.rasterDpi ?? 180;
-  const isMobile = options.isMobile ?? false;
-  const total = Math.max(1, pageCount);
+  const stampedBytes = await working.save({ updateFieldAppearances: false });
+  const [srcDoc, outDoc, browserRaster] = await Promise.all([
+    loadUnencryptedPdfDocument(pdfBytes),
+    PDFDocument.create(),
+    opts.rasterizePage ? Promise.resolve(null) : createMultiDocPdfRasterizer(opts.signal),
+  ]);
+  const rOpts = { isMobile: opts.isMobile ?? false, dpi: opts.rasterDpi ?? 180 };
+  const rasterize = async (i: number): Promise<RasterizedStampedPage> => {
+    if (opts.rasterizePage) return opts.rasterizePage(stampedBytes, i, rOpts);
+    if (!browserRaster) throw new Error('PDF rasterizer unavailable.');
+    return browserRaster.withRasterizedPage(
+      'stamped',
+      stampedBytes,
+      i + 1,
+      { ...rOpts, signal: opts.signal },
+      async (res) => {
+        const bytes = await canvasToPngBytes(res.canvas);
+        return { bytes, mime: 'image/png', widthPt: res.baseWidthPt, heightPt: res.baseHeightPt };
+      },
+    );
+  };
 
   try {
-    for (let i = 0; i < pageCount; i++) {
-      if (options.shouldCancel?.() || options.signal?.aborted) {
-        throw new Error('PDF signing export cancelled.');
-      }
-
-      if (pagesToFlatten.has(i) && rasterizeFn) {
-        const raster = await rasterizeFn(stampedIntermediateBytes, i, { isMobile, dpi });
-        const embedded =
-          raster.mime === 'image/png'
-            ? await outDoc.embedPng(raster.bytes)
-            : await outDoc.embedJpg(raster.bytes);
-        const flatPage = outDoc.addPage([raster.widthPt, raster.heightPt]);
-        flatPage.drawImage(embedded, {
-          x: 0,
-          y: 0,
-          width: raster.widthPt,
-          height: raster.heightPt,
-        });
+    for (let i = 0; i < pageCount; i += 1) {
+      checkCancel();
+      if (shouldFlatten(i)) {
+        const r = await rasterize(i);
+        const img = await (r.mime === 'image/png'
+          ? outDoc.embedPng(r.bytes)
+          : outDoc.embedJpg(r.bytes));
+        outDoc
+          .addPage([r.widthPt, r.heightPt])
+          .drawImage(img, { x: 0, y: 0, width: r.widthPt, height: r.heightPt });
       } else {
-        const [copied] = await outDoc.copyPages(sourceVectorDoc, [i]);
-        if (copied) {
-          outDoc.addPage(copied);
-        }
+        const [copied] = await outDoc.copyPages(srcDoc, [i]);
+        if (copied) outDoc.addPage(copied);
       }
-
-      options.onProgress?.(Math.round(((i + 1) / total) * 100));
+      opts.onProgress?.(Math.round(((i + 1) / Math.max(1, pageCount)) * 100));
     }
-
-    if (options.stripMetadata !== false) {
-      stripPdfMetadata(outDoc, PDFName);
-    }
-
-    return await outDoc.save({ updateFieldAppearances: false });
+    return await saveDoc(outDoc);
   } finally {
-    if (browserRasterizer) {
-      await browserRasterizer.cleanup();
-    }
+    await browserRaster?.cleanup();
   }
 }

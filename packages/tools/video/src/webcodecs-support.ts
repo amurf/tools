@@ -4,22 +4,14 @@ export const WEBCODECS_UNSUPPORTED_NOTICE =
 export type SupportedVideoCodec = 'avc' | 'vp9';
 export type SupportedAudioCodec = 'aac' | 'opus';
 
-interface VideoEncoderStaticLike {
-  readonly isConfigSupported?: (
-    config: VideoEncoderConfig,
-  ) => Promise<{ readonly supported?: boolean }>;
-}
-
-interface AudioEncoderStaticLike {
-  readonly isConfigSupported?: (
-    config: AudioEncoderConfig,
-  ) => Promise<{ readonly supported?: boolean }>;
+interface EncoderStaticLike<TConfig> {
+  readonly isConfigSupported?: (config: TConfig) => Promise<{ readonly supported?: boolean }>;
 }
 
 export interface WebCodecsEnv {
   readonly VideoDecoder?: unknown;
-  readonly VideoEncoder?: VideoEncoderStaticLike;
-  readonly AudioEncoder?: AudioEncoderStaticLike;
+  readonly VideoEncoder?: EncoderStaticLike<VideoEncoderConfig>;
+  readonly AudioEncoder?: EncoderStaticLike<AudioEncoderConfig>;
 }
 
 export interface WebCodecsCapabilities {
@@ -32,47 +24,43 @@ export interface WebCodecsCapabilities {
   readonly unsupportedReason: string | null;
 }
 
-const VIDEO_CODEC_PROBES: readonly {
-  readonly codec: SupportedVideoCodec;
-  readonly codecStrings: readonly string[];
-}[] = [
-  { codec: 'avc', codecStrings: ['avc1.42001f', 'avc1.4d001f', 'avc1.640028', 'avc1.640033'] },
-  { codec: 'vp9', codecStrings: ['vp09.00.10.08'] },
+const VIDEO_CODEC_PROBES: readonly (readonly [SupportedVideoCodec, readonly string[]])[] = [
+  ['avc', ['avc1.42001f', 'avc1.4d001f', 'avc1.640028', 'avc1.640033']],
+  ['vp9', ['vp09.00.10.08']],
 ];
 
-const AUDIO_CODEC_PROBES: readonly {
-  readonly codec: SupportedAudioCodec;
-  readonly codecString: string;
-}[] = [
-  { codec: 'aac', codecString: 'mp4a.40.2' },
-  { codec: 'opus', codecString: 'opus' },
+const AUDIO_CODEC_PROBES: readonly (readonly [SupportedAudioCodec, string])[] = [
+  ['aac', 'mp4a.40.2'],
+  ['opus', 'opus'],
 ];
+
+const unsupportedCapabilities = (videoDecodeSupported: boolean): WebCodecsCapabilities => ({
+  supported: false,
+  videoDecodeSupported,
+  videoEncodeSupported: false,
+  audioEncodeSupported: false,
+  preferredVideoCodec: null,
+  preferredAudioCodec: null,
+  unsupportedReason: WEBCODECS_UNSUPPORTED_NOTICE,
+});
 
 function getDefaultWebCodecsEnv(): WebCodecsEnv {
-  const g = globalThis as {
-    readonly VideoDecoder?: unknown;
-    readonly VideoEncoder?: VideoEncoderStaticLike;
-    readonly AudioEncoder?: AudioEncoderStaticLike;
-  };
   return {
-    VideoDecoder: g.VideoDecoder,
-    VideoEncoder: g.VideoEncoder,
-    AudioEncoder: g.AudioEncoder,
+    VideoDecoder: typeof VideoDecoder !== 'undefined' ? VideoDecoder : undefined,
+    VideoEncoder: typeof VideoEncoder !== 'undefined' ? VideoEncoder : undefined,
+    AudioEncoder: typeof AudioEncoder !== 'undefined' ? AudioEncoder : undefined,
   };
 }
 
 async function probeVideoEncoder(
-  encoder: VideoEncoderStaticLike | undefined,
+  encoder: EncoderStaticLike<VideoEncoderConfig> | undefined,
 ): Promise<SupportedVideoCodec | null> {
-  if (!encoder || typeof encoder.isConfigSupported !== 'function') {
-    return null;
-  }
-
-  for (const entry of VIDEO_CODEC_PROBES) {
-    for (const codecString of entry.codecStrings) {
+  if (typeof encoder?.isConfigSupported !== 'function') return null;
+  for (const [codec, strings] of VIDEO_CODEC_PROBES) {
+    for (const codecString of strings) {
       for (const hardwareAcceleration of ['no-preference', 'prefer-software'] as const) {
         try {
-          const result = await encoder.isConfigSupported({
+          const res = await encoder.isConfigSupported({
             codec: codecString,
             width: 640,
             height: 360,
@@ -80,89 +68,52 @@ async function probeVideoEncoder(
             framerate: 30,
             hardwareAcceleration,
           });
-          if (result.supported) {
-            return entry.codec;
-          }
+          if (res.supported) return codec;
         } catch {
-          // Try next codec candidate silently without console noise.
+          // Try next codec candidate silently.
         }
       }
     }
   }
-
   return null;
 }
 
 async function probeAudioEncoder(
-  encoder: AudioEncoderStaticLike | undefined,
+  encoder: EncoderStaticLike<AudioEncoderConfig> | undefined,
 ): Promise<SupportedAudioCodec | null> {
-  if (!encoder || typeof encoder.isConfigSupported !== 'function') {
-    return null;
-  }
-
-  for (const entry of AUDIO_CODEC_PROBES) {
+  if (typeof encoder?.isConfigSupported !== 'function') return null;
+  for (const [codec, codecString] of AUDIO_CODEC_PROBES) {
     try {
-      const result = await encoder.isConfigSupported({
-        codec: entry.codecString,
+      const res = await encoder.isConfigSupported({
+        codec: codecString,
         sampleRate: 48_000,
         numberOfChannels: 2,
         bitrate: 128_000,
       });
-      if (result.supported) {
-        return entry.codec;
-      }
+      if (res.supported) return codec;
     } catch {
-      // Try next audio codec silently without console noise.
+      // Try next audio codec silently.
     }
   }
-
   return null;
 }
 
-/**
- * Runtime WebCodecs feature detection.
- * - Requires VideoDecoder + VideoEncoder support (never falls back to ffmpeg.wasm).
- * - Gracefully degrades to mute/video-only export when AudioEncoder is unavailable.
- */
 export async function detectWebCodecsCapabilities(
-  env?: WebCodecsEnv,
+  env: WebCodecsEnv = getDefaultWebCodecsEnv(),
 ): Promise<WebCodecsCapabilities> {
-  const target = env ?? getDefaultWebCodecsEnv();
-  const videoDecodeSupported = typeof target.VideoDecoder === 'function';
-  if (!videoDecodeSupported || !target.VideoEncoder) {
-    return {
-      supported: false,
-      videoDecodeSupported,
-      videoEncodeSupported: false,
-      audioEncodeSupported: false,
-      preferredVideoCodec: null,
-      preferredAudioCodec: null,
-      unsupportedReason: WEBCODECS_UNSUPPORTED_NOTICE,
-    };
+  const videoDecodeSupported = typeof env.VideoDecoder === 'function';
+  if (!videoDecodeSupported || !env.VideoEncoder) {
+    return unsupportedCapabilities(videoDecodeSupported);
   }
+  const preferredVideoCodec = await probeVideoEncoder(env.VideoEncoder);
+  if (!preferredVideoCodec) return unsupportedCapabilities(videoDecodeSupported);
 
-  const preferredVideoCodec = await probeVideoEncoder(target.VideoEncoder);
-  const videoEncodeSupported = preferredVideoCodec !== null;
-  if (!videoEncodeSupported) {
-    return {
-      supported: false,
-      videoDecodeSupported,
-      videoEncodeSupported: false,
-      audioEncodeSupported: false,
-      preferredVideoCodec: null,
-      preferredAudioCodec: null,
-      unsupportedReason: WEBCODECS_UNSUPPORTED_NOTICE,
-    };
-  }
-
-  const preferredAudioCodec = await probeAudioEncoder(target.AudioEncoder);
-  const audioEncodeSupported = preferredAudioCodec !== null;
-
+  const preferredAudioCodec = await probeAudioEncoder(env.AudioEncoder);
   return {
     supported: true,
     videoDecodeSupported: true,
     videoEncodeSupported: true,
-    audioEncodeSupported,
+    audioEncodeSupported: preferredAudioCodec !== null,
     preferredVideoCodec,
     preferredAudioCodec,
     unsupportedReason: null,

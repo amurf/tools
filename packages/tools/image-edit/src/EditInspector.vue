@@ -6,23 +6,23 @@ import type { EditGroup } from './useEditWorkbench.ts';
 
 const {
   activeGroup,
-  markupColor,
-  markupThickness,
   hasVisualEdits,
-  exportFormat,
   needsOrientationBake,
   inspecting,
   metadata,
+  markupColor,
+  markupThickness,
+  exportFormat,
   showExif,
 } = defineProps<{
   activeGroup: EditGroup;
-  markupColor: string;
-  markupThickness: number;
   hasVisualEdits: boolean;
-  exportFormat: 'png' | 'jpeg';
   needsOrientationBake: boolean;
   inspecting: boolean;
   metadata: InspectedMetadata | null;
+  markupColor: string;
+  markupThickness: number;
+  exportFormat: 'png' | 'jpeg';
   showExif: boolean;
 }>();
 
@@ -30,20 +30,20 @@ const emit = defineEmits<{
   'update:markupColor': [value: string];
   'update:markupThickness': [value: number];
   'update:exportFormat': [value: 'png' | 'jpeg'];
-  'update:showExif': [open: boolean];
+  'update:showExif': [value: boolean];
 }>();
 
-const exportFormatOptions: readonly SegmentedOption[] = [
+const EXPORT_FORMAT_OPTIONS: readonly SegmentedOption[] = [
   { value: 'png', label: 'PNG' },
   { value: 'jpeg', label: 'JPEG' },
 ];
 
-const thicknessOptions: readonly SegmentedOption[] = CURATED_THICKNESSES.map((t) => ({
+const THICKNESS_OPTIONS: readonly SegmentedOption[] = CURATED_THICKNESSES.map((t) => ({
   value: String(t.value),
   label: t.label,
 }));
 
-const SWATCH_BG_CLASS: Record<string, string> = {
+const SWATCH_BG: Record<string, string> = {
   '#dc2626': 'bg-red-600',
   '#09090b': 'bg-zinc-950',
   '#fafafa': 'bg-zinc-50',
@@ -53,15 +53,11 @@ const SWATCH_BG_CLASS: Record<string, string> = {
 
 function setThickness(next: string): void {
   const parsed = Number.parseInt(next, 10);
-  if (Number.isFinite(parsed) && parsed > 0) {
-    emit('update:markupThickness', parsed);
-  }
+  if (Number.isFinite(parsed) && parsed > 0) emit('update:markupThickness', parsed);
 }
 
 function setExportFormat(next: string): void {
-  if (next === 'png' || next === 'jpeg') {
-    emit('update:exportFormat', next);
-  }
+  if (next === 'png' || next === 'jpeg') emit('update:exportFormat', next);
 }
 </script>
 
@@ -84,7 +80,7 @@ function setExportFormat(next: string): void {
           <span
             class="h-5 w-5 rounded-full border transition-transform"
             :class="[
-              SWATCH_BG_CLASS[swatch.hex] ?? 'bg-accent',
+              SWATCH_BG[swatch.hex] ?? 'bg-accent',
               markupColor === swatch.hex
                 ? 'scale-110 border-ink ring-2 ring-ink/30'
                 : 'border-border-strong opacity-85 hover:opacity-100',
@@ -99,7 +95,7 @@ function setExportFormat(next: string): void {
       <span class="block text-[11px] font-medium text-ink-secondary">Stroke</span>
       <SegmentedControl
         :model-value="String(markupThickness)"
-        :options="thicknessOptions"
+        :options="THICKNESS_OPTIONS"
         label="Stroke thickness"
         @update:model-value="setThickness"
       />
@@ -119,7 +115,7 @@ function setExportFormat(next: string): void {
       <span class="block text-[11px] font-medium text-ink-secondary">Format</span>
       <SegmentedControl
         :model-value="exportFormat"
-        :options="exportFormatOptions"
+        :options="EXPORT_FORMAT_OPTIONS"
         label="Edited export format"
         @update:model-value="setExportFormat"
       />

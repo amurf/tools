@@ -1,3 +1,5 @@
+import { clampNumber, isRecord } from '@tools/core';
+
 export interface TesseractFsLike {
   readonly mkdir: (path: string) => void;
   readonly writeFile: (path: string, data: Uint8Array) => void;
@@ -49,10 +51,7 @@ export type OcrImageInput =
       readonly width: number;
       readonly height: number;
     }
-  | {
-      readonly kind: 'encoded';
-      readonly bytes: Uint8Array;
-    };
+  | { readonly kind: 'encoded'; readonly bytes: Uint8Array };
 
 export interface RunTesseractLstmOcrOptions {
   readonly image: OcrImageInput;
@@ -68,23 +67,26 @@ export interface OcrRecognitionResult {
   readonly confidence: number;
 }
 
-// Tesseract OEM_LSTM_ONLY = 1 (matches tesseract-core-lstm.wasm + tessdata_fast)
 const OEM_LSTM_ONLY = 1;
 const TESSDATA_DIR = '/tessdata';
 const TESSDATA_FILE = '/tessdata/eng.traineddata';
 const INPUT_IMAGE_FILE = '/input';
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
+const tryIgnore = (fn: () => void): void => {
+  try {
+    fn();
+  } catch {
+    // ignore cleanup error
+  }
+};
 
 export function isTesseractCoreModule(value: unknown): value is TesseractCoreModule {
-  if (!isRecord(value)) return false;
+  if (!isRecord(value) || !isRecord(value['FS'])) return false;
+  const fs = value['FS'];
   return (
-    isRecord(value['FS']) &&
-    typeof value['FS']['mkdir'] === 'function' &&
-    typeof value['FS']['writeFile'] === 'function' &&
-    typeof value['FS']['unlink'] === 'function' &&
+    typeof fs['mkdir'] === 'function' &&
+    typeof fs['writeFile'] === 'function' &&
+    typeof fs['unlink'] === 'function' &&
     value['HEAPU8'] instanceof Uint8Array &&
     typeof value['_malloc'] === 'function' &&
     typeof value['_free'] === 'function' &&
@@ -93,41 +95,28 @@ export function isTesseractCoreModule(value: unknown): value is TesseractCoreMod
   );
 }
 
-/**
- * Executes single-threaded English LSTM OCR via `tesseract.js-core` with deterministic
- * WASM heap & virtual filesystem cleanup and zero IndexedDB writes.
- */
 export async function runTesseractLstmOcr(
   options: RunTesseractLstmOcrOptions,
 ): Promise<OcrRecognitionResult> {
   const mod = await options.createCore({
     wasmBinary: options.wasmBinary,
     TesseractProgress: (percent: number) => {
-      if (Number.isFinite(percent)) {
-        const clamped = Math.max(0, Math.min(100, Math.round(percent)));
-        options.onProgress?.(clamped);
-      }
+      if (Number.isFinite(percent)) options.onProgress?.(clampNumber(Math.round(percent), 0, 100));
     },
     print: () => {},
     printErr: () => {},
   });
 
-  try {
-    mod.FS.mkdir(TESSDATA_DIR);
-  } catch {
-    // Directory may already exist in reused environments
-  }
-
+  tryIgnore(() => mod.FS.mkdir(TESSDATA_DIR));
   mod.FS.writeFile(TESSDATA_FILE, options.trainedData);
+
   const api = new mod.TessBaseAPI();
   let imagePtr = 0;
   let wroteInputFile = false;
 
   try {
     const initCode = api.Init(TESSDATA_DIR, 'eng', OEM_LSTM_ONLY);
-    if (initCode !== 0) {
-      throw new Error(`Tesseract LSTM initialization failed (code ${initCode}).`);
-    }
+    if (initCode !== 0) throw new Error(`Tesseract LSTM initialization failed (code ${initCode}).`);
 
     if (options.image.kind === 'rgba') {
       const { rgba, width, height } = options.image;
@@ -136,68 +125,32 @@ export async function runTesseractLstmOcr(
         throw new Error('Invalid RGBA image buffer for OCR.');
       }
       imagePtr = mod['_malloc'](expectedBytes);
-      if (imagePtr === 0) {
-        throw new Error('Could not allocate WASM memory for image.');
-      }
-      const sourceView = new Uint8Array(rgba.buffer, rgba.byteOffset, expectedBytes);
-      mod.HEAPU8.set(sourceView, imagePtr);
+      if (imagePtr === 0) throw new Error('Could not allocate WASM memory for image.');
+      mod.HEAPU8.set(new Uint8Array(rgba.buffer, rgba.byteOffset, expectedBytes), imagePtr);
       api.SetImage(imagePtr, width, height, 4, width * 4);
     } else {
-      if (options.image.bytes.byteLength === 0) {
-        throw new Error('Empty image buffer for OCR.');
-      }
+      if (options.image.bytes.byteLength === 0) throw new Error('Empty image buffer for OCR.');
       mod.FS.writeFile(INPUT_IMAGE_FILE, options.image.bytes);
       wroteInputFile = true;
       api.SetImageFile(1, 0);
     }
 
     api.SetSourceResolution(options.dpi ?? 150);
-
     const recCode = api.Recognize(0);
-    if (recCode !== 0) {
-      throw new Error(`Tesseract recognition failed (code ${recCode}).`);
-    }
+    if (recCode !== 0) throw new Error(`Tesseract recognition failed (code ${recCode}).`);
 
     const rawText = api.GetUTF8Text();
     const rawConf = api.MeanTextConf();
-    const confidence = Number.isFinite(rawConf)
-      ? Math.max(0, Math.min(100, Math.round(rawConf)))
-      : 0;
-
     return {
       text: typeof rawText === 'string' ? rawText : '',
-      confidence,
+      confidence: Number.isFinite(rawConf) ? clampNumber(Math.round(rawConf), 0, 100) : 0,
     };
   } finally {
-    if (imagePtr !== 0) {
-      mod['_free'](imagePtr);
-    }
-    try {
-      api.Clear();
-    } catch {
-      // ignore cleanup error
-    }
-    try {
-      api.End();
-    } catch {
-      // ignore cleanup error
-    }
-    try {
-      mod.destroy(api);
-    } catch {
-      // ignore cleanup error
-    }
-    if (wroteInputFile) {
-      try {
-        mod.FS.unlink(INPUT_IMAGE_FILE);
-      } catch {
-        // ignore cleanup error
-      }
-    }
-    try {
-      mod.FS.unlink(TESSDATA_FILE);
-    } catch {
-      // ignore cleanup error
-    }
+    if (imagePtr !== 0) mod['_free'](imagePtr);
+    tryIgnore(() => api.Clear());
+    tryIgnore(() => api.End());
+    tryIgnore(() => mod.destroy(api));
+    if (wroteInputFile) tryIgnore(() => mod.FS.unlink(INPUT_IMAGE_FILE));
+    tryIgnore(() => mod.FS.unlink(TESSDATA_FILE));
   }
 }

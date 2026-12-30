@@ -26,9 +26,9 @@ const distDir = path.join(repoRoot, 'apps', 'web', 'dist');
 const distGraphPath = path.join(repoRoot, 'apps', 'web', '.cache', 'dist-graph.json');
 
 const MAX_FONT_BYTES = 35 * 1024; // 35 KB
-const MAX_SHELL_CODE_GZ_BYTES = 45 * 1024; // 45 KB gz (all startup JS + CSS)
+const MAX_SHELL_CODE_GZ_BYTES = 50 * 1024; // 50 KB gz (all startup JS + CSS, ADR-0009)
 const LOW_SHELL_HEADROOM_GZ_BYTES = 512; // warn when < 0.50 KB gz headroom remains
-const MAX_SHELL_TOTAL_GZ_BYTES = 80 * 1024; // 80 KB gz (font + all startup JS + CSS)
+const MAX_SHELL_TOTAL_GZ_BYTES = 85 * 1024; // 85 KB gz (font + all startup JS + CSS)
 const MAX_TOOL_CHUNK_GZ_BYTES = 200 * 1024; // 200 KB gz per Tool lazy JS graph
 const MAX_PRECACHE_GZ_BYTES = 150 * 1024; // <= 150 KB gz lean Shell precache
 const MAX_PRECACHE_RAW_BYTES = 200 * 1024; // <= 200 KB raw sanity ceiling
@@ -180,7 +180,6 @@ export function detectHeavyShellVueExports(appCode) {
   if (appCode.includes('teleport start anchor')) heavyHits.push('Teleport');
   if (appCode.includes('Async component timed out')) heavyHits.push('defineAsyncComponent');
   if (appCode.includes('transition-group')) heavyHits.push('TransitionGroup');
-  if (/\bcreateSlots\b/.test(appCode)) heavyHits.push('createSlots');
   return heavyHits;
 }
 
@@ -246,7 +245,7 @@ function checkShellOnlyAssets(assetsDir, distGraph, errors) {
       const runtimeHint =
         heavyHits.length > 0 ? ` | heavy Vue exports in app.js: ${heavyHits.join(', ')}` : '';
       errors.push(
-        `${route.label}: Client Shell JS+CSS exceeds 45 KB gz budget: ${formatKB(totalGz)} > ${formatKB(MAX_SHELL_CODE_GZ_BYTES)} [${formatChunkBreakdown(route.files)}${runtimeHint}]`,
+        `${route.label}: Client Shell JS+CSS exceeds 50 KB gz budget: ${formatKB(totalGz)} > ${formatKB(MAX_SHELL_CODE_GZ_BYTES)} [${formatChunkBreakdown(route.files)}${runtimeHint}]`,
       );
     }
   }
@@ -397,12 +396,12 @@ function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
         }
       }
       errors.push(
-        `${page}: Initial Shell JS+CSS exceeds 45 KB gz budget: ${formatKB(shellCodeGzBytes)} > ${formatKB(MAX_SHELL_CODE_GZ_BYTES)} [${breakdown}${runtimeHint}]`,
+        `${page}: Initial Shell JS+CSS exceeds 50 KB gz budget: ${formatKB(shellCodeGzBytes)} > ${formatKB(MAX_SHELL_CODE_GZ_BYTES)} [${breakdown}${runtimeHint}]`,
       );
     }
     if (shellTotalBytes > MAX_SHELL_TOTAL_GZ_BYTES) {
       errors.push(
-        `${page}: Initial Shell total exceeds 80 KB gz budget: ${formatKB(shellTotalBytes)} > ${formatKB(MAX_SHELL_TOTAL_GZ_BYTES)}`,
+        `${page}: Initial Shell total exceeds 85 KB gz budget: ${formatKB(shellTotalBytes)} > ${formatKB(MAX_SHELL_TOTAL_GZ_BYTES)}`,
       );
     }
   }

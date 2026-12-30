@@ -2,17 +2,11 @@
 import { computed } from 'vue';
 import type { ToolId } from '@tools/core';
 import { ToolLazyLoader } from '@tools/ui';
-import { getCachedToolComponent, loadToolModule, type ToolModule } from './toolLoaders.ts';
+import { getCachedToolComponent, loadToolModule } from './toolLoaders.ts';
 
-const { toolId } = defineProps<{
-  toolId: ToolId;
-}>();
-
+const { toolId } = defineProps<{ toolId: ToolId }>();
 const initialComponent = computed(() => getCachedToolComponent(toolId));
-
-function load(): Promise<ToolModule> {
-  return loadToolModule(toolId);
-}
+const load = () => loadToolModule(toolId);
 </script>
 
 <template>

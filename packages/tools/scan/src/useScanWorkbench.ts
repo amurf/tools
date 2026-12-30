@@ -1,21 +1,22 @@
-import { computed, ref, shallowRef, useId, watch, type Ref } from 'vue';
+import { computed, ref, watch, type Ref } from 'vue';
 import {
   BYTES_PER_MB,
+  clampNumber,
   detectDeviceProfile,
   formatByteSize,
-  getToolById,
+  isImageFile,
+  moveArrayItem,
+  nextLocalId,
   rotateClockwise90,
-  triggerBrowserDownload,
   type GuardrailPolicy,
   type QuarterTurnDegrees,
 } from '@tools/core';
 import {
-  isPrimaryModifier,
-  useGuardrails,
+  cmdKeyShortcut,
+  escapeKeyShortcut,
+  plainKeyShortcut,
   useKeyboardShortcuts,
-  useToast,
-  useToolSession,
-  useWindowFileIntake,
+  useWorkbenchBase,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@tools/ui';
@@ -51,8 +52,7 @@ export interface ScanQuadCanvasHandle {
   cancelActiveDrag(): void;
 }
 
-export interface ScanSessionPage {
-  readonly id: string;
+export interface ScanSessionPage extends ScanStripPageItem {
   srcRgba: Uint8ClampedArray;
   srcWidth: number;
   srcHeight: number;
@@ -109,289 +109,208 @@ export const SCAN_GUARDRAIL_POLICY: GuardrailPolicy = {
 export function useScanWorkbench(refs?: {
   readonly quadCanvasRef?: Ref<ScanQuadCanvasHandle | null>;
 }) {
-  const tool = getToolById('scan');
-  const session = useToolSession();
-  const stageCameraInputId = useId();
-  const stageCameraInputRef = ref<HTMLInputElement | null>(null);
-  const quadCanvasRef = refs?.quadCanvasRef ?? ref<ScanQuadCanvasHandle | null>(null);
+  const base = useWorkbenchBase({
+    toolId: 'scan',
+    guardrailPolicy: SCAN_GUARDRAIL_POLICY,
+    defaultStatus: 'Processing locally…',
+    toastTone: 'default',
+    intake: {
+      canDropFiles: () => !base.processing.value,
+      onDropFiles: (f) => void handleIncomingFiles(f),
+      canPaste: () => !base.processing.value,
+      pasteMimePrefix: 'image/',
+      onPasteFiles: (f) => void handleIncomingFiles(f),
+    },
+  });
 
+  const quadCanvasRef = refs?.quadCanvasRef ?? ref<ScanQuadCanvasHandle | null>(null);
   const pages = ref<ScanSessionPage[]>([]);
   const activePageId = ref('');
   const viewMode = ref<'corners' | 'preview'>('corners');
-
   const filterMode = ref<ScanFilterMode>('bw');
   const pagePreset = ref<ScanPagePreset>('auto');
   const exportFormat = ref<ScanExportFormat>('pdf');
   const pdfPageSize = ref<ScanPdfPageSize>('a4');
   const contrast = ref(50);
   const jpegQuality = ref(86);
-
   const previewUrl = ref('');
   const previewDimensions = ref('');
 
-  const mobileInspectorOpen = ref(false);
-  const showShortcuts = ref(false);
-  const processing = ref(false);
-  const processingProgress = ref<number | null>(null);
-  const statusLabel = ref('Processing locally…');
-
-  const exportedUrl = ref('');
-  const exportedFile = shallowRef<File | null>(null);
-
-  const guardrails = useGuardrails(SCAN_GUARDRAIL_POLICY);
-  const guardrailWarnings = guardrails.warnings;
-  const guardrailAccepted = guardrails.overrideAccepted;
-  const errorMessage = ref('');
-  const errorCode = ref<ScanEngineErrorCode | ''>('');
-  const showDiagnostics = ref(false);
-  const toast = useToast();
-
-  let nextPageSeq = 1;
-  let cancelExportFlag = false;
-  let cancelIntakeFlag = false;
-  let previewRequestSeq = 0;
-  let previewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  const workerRunner = session.manageWorker(createScanWorkerRunner());
+  let previewSeq = 0;
+  let previewTimer: ReturnType<typeof setTimeout> | null = null;
+  let exportInFlight = false;
+  const worker = base.session.manageWorker(createScanWorkerRunner());
 
   const activeIndex = computed(() => pages.value.findIndex((p) => p.id === activePageId.value));
-  const activePage = computed<ScanSessionPage | null>(() => {
-    if (pages.value.length === 0) return null;
-    return pages.value[activeIndex.value] ?? pages.value[0] ?? null;
-  });
-
+  const activePage = computed(() => pages.value[activeIndex.value] ?? pages.value[0] ?? null);
   const totalInputBytes = computed(() => pages.value.reduce((acc, p) => acc + p.fileBytes, 0));
-
-  const stripItems = computed<readonly ScanStripPageItem[]>(() =>
-    pages.value.map((p) => ({
-      id: p.id,
-      thumbnailUrl: p.thumbnailUrl,
-      rotation: p.rotation,
-    })),
-  );
+  const primaryFileMime = computed(() => activePage.value?.mime ?? 'image/jpeg');
 
   const headerSummary = computed(() => {
-    const count = pages.value.length;
-    const pageText = `${count} ${count === 1 ? 'page' : 'pages'}`;
-    const filterText = FILTER_LABELS[filterMode.value];
-    const sizeText = formatByteSize(totalInputBytes.value);
-    return previewDimensions.value && viewMode.value === 'preview'
-      ? `${pageText} · ${filterText} · ${previewDimensions.value}`
-      : `${pageText} · ${filterText} · ${sizeText}`;
+    const n = pages.value.length;
+    const tail =
+      previewDimensions.value && viewMode.value === 'preview'
+        ? previewDimensions.value
+        : formatByteSize(totalInputBytes.value);
+    return `${n} ${n === 1 ? 'page' : 'pages'} · ${FILTER_LABELS[filterMode.value]} · ${tail}`;
   });
 
   const exportButtonLabel = computed(() => {
-    const count = pages.value.length;
-    if (exportFormat.value === 'pdf') {
-      return `Export PDF (${count})`;
-    }
-    if (count > 1) {
-      return `Export ZIP (${count})`;
-    }
+    const n = pages.value.length;
+    if (exportFormat.value === 'pdf') return `Export PDF (${n})`;
+    if (n > 1) return `Export ZIP (${n})`;
     return exportFormat.value === 'png' ? 'Export PNG' : 'Export JPEG';
   });
 
-  const needsGuardrailOverride = guardrails.isBlocked;
+  const refreshGuardrails = (): void => {
+    base.guardrails.evaluate({ pageCount: pages.value.length, totalBytes: totalInputBytes.value });
+  };
+  const reportError = (code: ScanEngineErrorCode, msg: string): void =>
+    base.setError(msg, code, true);
 
-  const primaryFileMime = computed(() => activePage.value?.mime ?? 'image/jpeg');
-
-  function refreshGuardrails(): void {
-    guardrails.evaluate({
-      pageCount: pages.value.length,
-      totalBytes: totalInputBytes.value,
-    });
+  function setPreview(url = '', dims = ''): void {
+    if (previewUrl.value) base.session.urls.revoke(previewUrl.value);
+    previewUrl.value = url;
+    previewDimensions.value = dims;
   }
 
-  function clearExportArtifact(): void {
-    if (exportedUrl.value) {
-      session.urls.revoke(exportedUrl.value);
-      exportedUrl.value = '';
-    }
-    exportedFile.value = null;
-  }
-
-  function clearPreviewArtifact(): void {
-    if (previewUrl.value) {
-      session.urls.revoke(previewUrl.value);
-      previewUrl.value = '';
-    }
-    previewDimensions.value = '';
+  function startWork(label: string, progress = 0): void {
+    base.processing.value = true;
+    base.processingProgress.value = progress;
+    base.statusLabel.value = label;
+    base.clearError();
   }
 
   function cancelPendingWork(): void {
-    if (previewDebounceTimer !== null) {
-      clearTimeout(previewDebounceTimer);
-      previewDebounceTimer = null;
+    if (previewTimer !== null) {
+      clearTimeout(previewTimer);
+      previewTimer = null;
     }
-    previewRequestSeq += 1;
-    cancelExportFlag = true;
-    cancelIntakeFlag = true;
-    workerRunner.cancel();
-    processing.value = false;
-    processingProgress.value = null;
+    previewSeq += 1;
+    base.requestCancel();
+    worker.cancel();
+    base.processing.value = false;
+    base.processingProgress.value = null;
   }
 
-  function reportError(code: ScanEngineErrorCode, message: string): void {
-    errorCode.value = code;
-    errorMessage.value = message;
-    showDiagnostics.value = true;
+  function markEdited(repreview = false): void {
+    base.session.markDirty();
+    base.clearExport();
+    if (repreview && viewMode.value === 'preview') schedulePreviewRender();
   }
 
-  function clearError(): void {
-    errorCode.value = '';
-    errorMessage.value = '';
-    showDiagnostics.value = false;
-  }
+  const runWorkerOnPage = (
+    p: ScanSessionPage,
+    isMobile: boolean,
+    opts?: { readonly maxLongEdge?: number; readonly onProgress?: (pct: number) => void },
+  ) =>
+    worker.process(
+      {
+        srcRgba: p.srcRgba,
+        srcWidth: p.srcWidth,
+        srcHeight: p.srcHeight,
+        quadNorm: p.quad,
+        preset: pagePreset.value,
+        filterMode: filterMode.value,
+        contrast: contrast.value,
+        isMobile,
+        maxLongEdge: opts?.maxLongEdge,
+      },
+      { onProgress: opts?.onProgress },
+    );
 
   async function handleIncomingFiles(files: File[]): Promise<void> {
     if (files.length === 0) return;
-    clearError();
-    const imageFiles = files.filter((file) => !file.type || file.type.startsWith('image/'));
-    if (imageFiles.length === 0) {
+    base.clearError();
+    const imgs = files.filter((f) => !f.type || isImageFile(f));
+    if (imgs.length === 0) {
       reportError('DECODE_FAILED', 'Select JPEG, PNG, or WebP document photos.');
       return;
     }
 
-    cancelIntakeFlag = false;
-    processing.value = true;
-    processingProgress.value = 0;
-    statusLabel.value =
-      imageFiles.length === 1 ? 'Loading photo locally…' : `Loading ${imageFiles.length} photos…`;
+    const signal = base.beginOp();
+    startWork(imgs.length === 1 ? 'Loading photo locally…' : `Loading ${imgs.length} photos…`);
 
     const device = detectDeviceProfile();
-    const isIntakeCancelled = (): boolean => cancelIntakeFlag;
-    let addedCount = 0;
-
+    let added = 0;
     try {
-      for (let i = 0; i < imageFiles.length; i += 1) {
-        if (isIntakeCancelled()) break;
-        const file = imageFiles[i];
-        if (!file) continue;
-        const decoded = await decodePhotoFile(file, device);
-        if (isIntakeCancelled()) break;
-        const displayEncoded = await encodeRgbaToCleanImage(
-          decoded.rgba,
-          decoded.width,
-          decoded.height,
-          'jpeg',
-          86,
-        );
-        if (isIntakeCancelled()) break;
-        const sourceUrl = session.urls.create(displayEncoded.blob);
-        const quad = suggestDocumentQuad(decoded.rgba, decoded.width, decoded.height);
-        const id = `scan-page-${nextPageSeq}`;
-        nextPageSeq += 1;
+      for (let i = 0; i < imgs.length; i += 1) {
+        const file = imgs[i];
+        if (base.isAborted(signal) || !file) break;
+        const dec = await decodePhotoFile(file, device);
+        if (base.isAborted(signal)) break;
+        const enc = await encodeRgbaToCleanImage(dec.rgba, dec.width, dec.height, 'jpeg', 86);
+        if (base.isAborted(signal)) break;
+        const url = base.session.urls.create(enc.blob);
+        const id = nextLocalId('scan-page');
 
         pages.value.push({
           id,
-          srcRgba: decoded.rgba,
-          srcWidth: decoded.width,
-          srcHeight: decoded.height,
-          sourceUrl,
-          thumbnailUrl: sourceUrl,
-          quad,
+          srcRgba: dec.rgba,
+          srcWidth: dec.width,
+          srcHeight: dec.height,
+          sourceUrl: url,
+          thumbnailUrl: url,
+          quad: suggestDocumentQuad(dec.rgba, dec.width, dec.height),
           rotation: 0,
           fileBytes: file.size,
           mime: file.type || 'image/jpeg',
         });
-
-        if (!activePageId.value) {
-          activePageId.value = id;
-        }
-        addedCount += 1;
-        processingProgress.value = Math.round(((i + 1) / imageFiles.length) * 100);
+        if (!activePageId.value) activePageId.value = id;
+        added += 1;
+        base.processingProgress.value = Math.round(((i + 1) / imgs.length) * 100);
       }
-
-      if (addedCount > 0) {
-        session.markDirty();
-        clearExportArtifact();
+      if (added > 0) {
         refreshGuardrails();
-        if (viewMode.value === 'preview') {
-          schedulePreviewRender();
-        }
+        markEdited(true);
       }
-    } catch (error: unknown) {
-      const code = error instanceof ScanEngineError ? error.code : 'DECODE_FAILED';
-      reportError(code, 'Could not decode this photo locally.');
+    } catch (err: unknown) {
+      reportError(
+        err instanceof ScanEngineError ? err.code : 'DECODE_FAILED',
+        'Could not decode this photo locally.',
+      );
     } finally {
-      processing.value = false;
-      processingProgress.value = null;
+      if (!signal.aborted) {
+        base.processing.value = false;
+        base.processingProgress.value = null;
+      }
     }
-  }
-
-  function onStageCameraInput(event: Event): void {
-    const target = event.target;
-    if (!(target instanceof HTMLInputElement) || !target.files || target.files.length === 0) {
-      return;
-    }
-    void handleIncomingFiles(Array.from(target.files));
-    target.value = '';
   }
 
   function selectPage(id: string): void {
     if (activePageId.value === id) return;
     activePageId.value = id;
-    clearPreviewArtifact();
-    if (viewMode.value === 'preview') {
-      schedulePreviewRender();
-    }
+    setPreview();
+    if (viewMode.value === 'preview') schedulePreviewRender();
   }
 
-  function selectAdjacentPage(delta: -1 | 1): void {
-    if (pages.value.length <= 1) return;
-    const idx = activeIndex.value;
-    if (idx < 0) return;
-    const nextIdx = Math.max(0, Math.min(pages.value.length - 1, idx + delta));
-    const target = pages.value[nextIdx];
-    if (target) {
-      selectPage(target.id);
-    }
-  }
-
-  function movePage(id: string, direction: -1 | 1): void {
+  function movePage(id: string, dir: -1 | 1): void {
     const idx = pages.value.findIndex((p) => p.id === id);
-    if (idx < 0) return;
-    const targetIdx = idx + direction;
-    if (targetIdx < 0 || targetIdx >= pages.value.length) return;
-    const next = [...pages.value];
-    const [moved] = next.splice(idx, 1);
-    if (!moved) return;
-    next.splice(targetIdx, 0, moved);
-    pages.value = next;
-    session.markDirty();
-    clearExportArtifact();
+    if (idx < 0 || idx + dir < 0 || idx + dir >= pages.value.length) return;
+    pages.value = moveArrayItem(pages.value, idx, idx + dir);
+    markEdited();
   }
 
   async function rotatePageById(id: string): Promise<void> {
     const page = pages.value.find((p) => p.id === id);
-    if (!page || processing.value) return;
-    clearError();
-
+    if (!page || base.processing.value) return;
+    base.clearError();
     try {
-      const rotated = rotateRgbaClockwise90(page.srcRgba, page.srcWidth, page.srcHeight);
-      const encoded = await encodeRgbaToCleanImage(
-        rotated.rgba,
-        rotated.width,
-        rotated.height,
-        'jpeg',
-        86,
-      );
-      const nextUrl = session.urls.create(encoded.blob);
+      const rot = rotateRgbaClockwise90(page.srcRgba, page.srcWidth, page.srcHeight);
+      const enc = await encodeRgbaToCleanImage(rot.rgba, rot.width, rot.height, 'jpeg', 86);
+      const nextUrl = base.session.urls.create(enc.blob);
       const oldUrl = page.sourceUrl;
-
-      page.srcRgba = rotated.rgba;
-      page.srcWidth = rotated.width;
-      page.srcHeight = rotated.height;
-      page.quad = rotateQuadClockwise90(page.quad);
-      page.rotation = rotateClockwise90(page.rotation);
-      page.sourceUrl = nextUrl;
-      page.thumbnailUrl = nextUrl;
-      session.urls.revoke(oldUrl);
-
-      session.markDirty();
-      clearExportArtifact();
-      if (page.id === activePageId.value && viewMode.value === 'preview') {
-        schedulePreviewRender();
-      }
+      Object.assign(page, {
+        srcRgba: rot.rgba,
+        srcWidth: rot.width,
+        srcHeight: rot.height,
+        quad: rotateQuadClockwise90(page.quad),
+        rotation: rotateClockwise90(page.rotation),
+        sourceUrl: nextUrl,
+        thumbnailUrl: nextUrl,
+      });
+      base.session.urls.revoke(oldUrl);
+      markEdited(page.id === activePageId.value);
     } catch {
       reportError('PROCESS_FAILED', 'Could not rotate page locally.');
     }
@@ -401,266 +320,156 @@ export function useScanWorkbench(refs?: {
     const idx = pages.value.findIndex((p) => p.id === id);
     if (idx < 0) return;
     const target = pages.value[idx];
-    if (target) {
-      session.urls.revoke(target.sourceUrl);
-    }
+    if (target) base.session.urls.revoke(target.sourceUrl);
     const next = pages.value.filter((p) => p.id !== id);
     pages.value = next;
-    clearExportArtifact();
+    base.clearExport();
 
     if (next.length === 0) {
       activePageId.value = '';
-      clearPreviewArtifact();
+      setPreview();
       viewMode.value = 'corners';
-      session.markClean();
+      base.session.markClean();
     } else if (activePageId.value === id) {
-      const fallback = next[Math.min(idx, next.length - 1)];
-      activePageId.value = fallback?.id ?? '';
-      clearPreviewArtifact();
-      if (viewMode.value === 'preview') {
-        schedulePreviewRender();
-      }
+      activePageId.value = next[Math.min(idx, next.length - 1)]?.id ?? '';
+      setPreview();
+      if (viewMode.value === 'preview') schedulePreviewRender();
     }
     refreshGuardrails();
   }
 
-  function updateActiveQuad(nextQuad: QuadCorners): void {
+  function setActiveQuad(next: QuadCorners, repreview: boolean, message?: string): void {
     const page = activePage.value;
     if (!page) return;
-    page.quad = nextQuad;
-    session.markDirty();
-    clearExportArtifact();
-  }
-
-  function autoDetectActiveCorners(): void {
-    const page = activePage.value;
-    if (!page) return;
-    page.quad = suggestDocumentQuad(page.srcRgba, page.srcWidth, page.srcHeight);
-    session.markDirty();
-    clearExportArtifact();
-    toast.show('Suggested document corners');
-    if (viewMode.value === 'preview') {
-      schedulePreviewRender();
-    }
-  }
-
-  function resetActiveCorners(): void {
-    const page = activePage.value;
-    if (!page) return;
-    page.quad = DEFAULT_SCAN_QUAD;
-    session.markDirty();
-    clearExportArtifact();
-    if (viewMode.value === 'preview') {
-      schedulePreviewRender();
-    }
+    page.quad = next;
+    markEdited(repreview);
+    if (message) base.toast.show(message);
   }
 
   function onViewModeChange(next: string): void {
     if (next !== 'corners' && next !== 'preview') return;
     viewMode.value = next;
-    if (next === 'preview') {
-      schedulePreviewRender(0);
-    }
+    if (next === 'preview') schedulePreviewRender(0);
   }
 
   function schedulePreviewRender(delayMs = 110): void {
-    if (previewDebounceTimer !== null) {
-      clearTimeout(previewDebounceTimer);
-      previewDebounceTimer = null;
-    }
-    if (!activePage.value) return;
-
-    previewDebounceTimer = setTimeout(() => {
-      previewDebounceTimer = null;
-      void renderActivePreview();
-    }, delayMs);
+    if (previewTimer !== null) clearTimeout(previewTimer);
+    previewTimer = activePage.value
+      ? setTimeout(() => {
+          previewTimer = null;
+          void renderActivePreview();
+        }, delayMs)
+      : null;
   }
 
   async function renderActivePreview(): Promise<void> {
     const page = activePage.value;
     if (!page) return;
+    const seq = ++previewSeq;
+    if (worker.isRunning()) worker.cancel();
+    startWork('Dewarping & cleaning preview…', 15);
 
-    const seq = previewRequestSeq + 1;
-    previewRequestSeq = seq;
-    if (workerRunner.isRunning()) {
-      workerRunner.cancel();
-    }
-
-    processing.value = true;
-    processingProgress.value = 15;
-    statusLabel.value = 'Dewarping & cleaning preview…';
-    clearError();
-
-    const device = detectDeviceProfile();
     try {
-      const result = await workerRunner.process(
-        {
-          srcRgba: page.srcRgba,
-          srcWidth: page.srcWidth,
-          srcHeight: page.srcHeight,
-          quadNorm: page.quad,
-          preset: pagePreset.value,
-          filterMode: filterMode.value,
-          contrast: contrast.value,
-          isMobile: device.isMobile,
-          maxLongEdge: 1200,
+      const res = await runWorkerOnPage(page, detectDeviceProfile().isMobile, {
+        maxLongEdge: 1200,
+        onProgress: (p) => {
+          if (seq === previewSeq) base.processingProgress.value = p;
         },
-        {
-          onProgress: (p) => {
-            if (seq === previewRequestSeq) {
-              processingProgress.value = p;
-            }
-          },
-        },
-      );
-
-      if (seq !== previewRequestSeq) return;
-
-      const encoded = await encodeRgbaToCleanImage(
-        result.rgba,
-        result.width,
-        result.height,
-        'jpeg',
-        88,
-      );
-      if (seq !== previewRequestSeq) return;
-
-      const nextUrl = session.urls.create(encoded.blob);
-      const prevUrl = previewUrl.value;
-      previewUrl.value = nextUrl;
-      previewDimensions.value = `${result.width}×${result.height} px`;
-      if (prevUrl) {
-        session.urls.revoke(prevUrl);
-      }
-    } catch (error: unknown) {
-      if (error instanceof ScanEngineError && error.code === 'CANCELLED') {
+      });
+      if (seq !== previewSeq) return;
+      const enc = await encodeRgbaToCleanImage(res.rgba, res.width, res.height, 'jpeg', 88);
+      if (seq !== previewSeq) return;
+      setPreview(base.session.urls.create(enc.blob), `${res.width}×${res.height} px`);
+    } catch (err: unknown) {
+      if ((err instanceof ScanEngineError && err.code === 'CANCELLED') || seq !== previewSeq)
         return;
-      }
-      if (seq !== previewRequestSeq) return;
-      const code = error instanceof ScanEngineError ? error.code : 'PROCESS_FAILED';
-      reportError(code, 'Preview render failed locally.');
+      reportError(
+        err instanceof ScanEngineError ? err.code : 'PROCESS_FAILED',
+        'Preview render failed locally.',
+      );
     } finally {
-      if (seq === previewRequestSeq) {
-        processing.value = false;
-        processingProgress.value = null;
+      if (seq === previewSeq) {
+        base.processing.value = false;
+        base.processingProgress.value = null;
       }
     }
   }
 
-  let exportInFlight = false;
-
   async function runExport(): Promise<void> {
-    if (pages.value.length === 0 || exportInFlight || needsGuardrailOverride.value) return;
-
-    clearError();
+    if (pages.value.length === 0 || exportInFlight || base.guardrails.isBlocked.value) return;
     cancelPendingWork();
-    cancelExportFlag = false;
+    const signal = base.beginOp();
     exportInFlight = true;
-
-    processing.value = true;
-    processingProgress.value = 0;
-    statusLabel.value =
+    const total = pages.value.length;
+    startWork(
       exportFormat.value === 'pdf'
-        ? `Dewarping & building PDF (${pages.value.length} ${pages.value.length === 1 ? 'page' : 'pages'})…`
-        : `Dewarping & encoding ${exportFormat.value.toUpperCase()}…`;
+        ? `Dewarping & building PDF (${total} ${total === 1 ? 'page' : 'pages'})…`
+        : `Dewarping & encoding ${exportFormat.value.toUpperCase()}…`,
+    );
 
-    const device = detectDeviceProfile();
-    const totalPages = pages.value.length;
-    const processedPages: ExportableScanPage[] = [];
-    const encodeFormat: 'jpeg' | 'png' = exportFormat.value === 'png' ? 'png' : 'jpeg';
-
-    const isExportCancelled = (): boolean => cancelExportFlag;
+    const isMobile = detectDeviceProfile().isMobile;
+    const fmt: 'jpeg' | 'png' = exportFormat.value === 'png' ? 'png' : 'jpeg';
+    const processed: ExportableScanPage[] = [];
 
     try {
-      for (let i = 0; i < totalPages; i += 1) {
-        if (isExportCancelled()) {
-          throw new ScanEngineError('CANCELLED', 'Export cancelled by user.');
-        }
+      for (let i = 0; i < total; i += 1) {
+        if (base.isAborted(signal)) throw new ScanEngineError('CANCELLED', 'Export cancelled.');
         const page = pages.value[i];
         if (!page) continue;
-
-        statusLabel.value = `Scanning page ${i + 1} of ${totalPages}…`;
-        const dewarped = await workerRunner.process(
-          {
-            srcRgba: page.srcRgba,
-            srcWidth: page.srcWidth,
-            srcHeight: page.srcHeight,
-            quadNorm: page.quad,
-            preset: pagePreset.value,
-            filterMode: filterMode.value,
-            contrast: contrast.value,
-            isMobile: device.isMobile,
+        base.statusLabel.value = `Scanning page ${i + 1} of ${total}…`;
+        const dw = await runWorkerOnPage(page, isMobile, {
+          onProgress: (p) => {
+            base.processingProgress.value = Math.round((i + p / 100) * (80 / total));
           },
-          {
-            onProgress: (p) => {
-              const pageWeight = 80 / totalPages;
-              processingProgress.value = Math.round(i * pageWeight + (p / 100) * pageWeight);
-            },
-          },
-        );
-
-        if (isExportCancelled()) {
-          throw new ScanEngineError('CANCELLED', 'Export cancelled by user.');
-        }
-
-        const encoded = await encodeRgbaToCleanImage(
-          dewarped.rgba,
-          dewarped.width,
-          dewarped.height,
-          encodeFormat,
+        });
+        if (base.isAborted(signal)) throw new ScanEngineError('CANCELLED', 'Export cancelled.');
+        const enc = await encodeRgbaToCleanImage(
+          dw.rgba,
+          dw.width,
+          dw.height,
+          fmt,
           jpegQuality.value,
         );
-
-        processedPages.push({
-          bytes: encoded.bytes,
-          mime: encodeFormat === 'png' ? 'image/png' : 'image/jpeg',
-          width: dewarped.width,
-          height: dewarped.height,
+        processed.push({
+          bytes: enc.bytes,
+          mime: fmt === 'png' ? 'image/png' : 'image/jpeg',
+          width: dw.width,
+          height: dw.height,
         });
       }
 
-      statusLabel.value =
+      base.statusLabel.value =
         exportFormat.value === 'pdf' ? 'Assembling metadata-free PDF…' : 'Preparing download…';
-
+      const common = {
+        shouldCancel: () => base.isAborted(signal),
+        onProgress: (p: number) => {
+          base.processingProgress.value = Math.round(80 + p * 0.2);
+        },
+      };
       const result =
         exportFormat.value === 'pdf'
-          ? await exportScannedPdf(processedPages, {
-              pageSize: pdfPageSize.value,
-              shouldCancel: () => cancelExportFlag,
-              onProgress: (p) => {
-                processingProgress.value = Math.round(80 + p * 0.2);
-              },
-            })
-          : await exportScannedImages(processedPages, {
-              format: encodeFormat,
-              shouldCancel: () => cancelExportFlag,
-              onProgress: (p) => {
-                processingProgress.value = Math.round(80 + p * 0.2);
-              },
-            });
+          ? await exportScannedPdf(processed, { ...common, pageSize: pdfPageSize.value })
+          : await exportScannedImages(processed, { ...common, format: fmt });
 
-      clearExportArtifact();
-      const url = session.urls.create(result.blob);
-      exportedUrl.value = url;
-      exportedFile.value = new File([result.blob], result.filename, { type: result.mime });
-      session.markClean();
-
-      triggerBrowserDownload(url, result.filename);
-      toast.show(
+      base.setExport(result.blob, result.filename);
+      base.session.markClean();
+      base.toast.show(
         `Exported ${result.filename} (${formatByteSize(result.bytes.byteLength)})`,
         'success',
       );
-    } catch (error: unknown) {
-      if (error instanceof ScanEngineError && error.code === 'CANCELLED') {
-        toast.show('Export cancelled', 'warning');
+    } catch (err: unknown) {
+      if (err instanceof ScanEngineError && err.code === 'CANCELLED') {
+        base.toast.show('Export cancelled', 'warning');
         return;
       }
-      const code = error instanceof ScanEngineError ? error.code : 'EXPORT_FAILED';
-      reportError(code, 'Scan export failed locally.');
+      reportError(
+        err instanceof ScanEngineError ? err.code : 'EXPORT_FAILED',
+        'Scan export failed locally.',
+      );
     } finally {
       exportInFlight = false;
-      processing.value = false;
-      processingProgress.value = null;
+      base.processing.value = false;
+      base.processingProgress.value = null;
     }
   }
 
@@ -671,140 +480,64 @@ export function useScanWorkbench(refs?: {
     viewMode.value = 'corners';
     previewUrl.value = '';
     previewDimensions.value = '';
-    exportedUrl.value = '';
-    exportedFile.value = null;
-    guardrails.reset();
-    clearError();
-    session.reset();
-    toast.show('Session cleared');
+    base.resetBase();
+    base.toast.show('Session cleared');
   }
 
   watch([filterMode, pagePreset, contrast], () => {
-    clearExportArtifact();
-    if (pages.value.length > 0 && viewMode.value === 'preview') {
-      schedulePreviewRender();
-    }
+    base.clearExport();
+    if (pages.value.length > 0 && viewMode.value === 'preview') schedulePreviewRender();
   });
+  watch([exportFormat, pdfPageSize, jpegQuality], base.clearExport);
 
-  watch([exportFormat, pdfPageSize, jpegQuality], () => {
-    clearExportArtifact();
-  });
+  const stepPage = (delta: -1 | 1): void => {
+    const target = pages.value[clampNumber(activeIndex.value + delta, 0, pages.value.length - 1)];
+    if (target) selectPage(target.id);
+  };
 
   useKeyboardShortcuts(() => [
-    {
-      id: 'scan-shortcuts',
-      keys: '?',
-      label: 'Toggle shortcuts',
-      match: (e) => e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        showShortcuts.value = !showShortcuts.value;
-      },
-    },
-    {
-      id: 'scan-escape',
-      keys: 'Esc',
-      label: 'Cancel / reset handle / close',
-      match: (e) => e.key === 'Escape',
-      handler: () => {
-        if (showShortcuts.value) {
-          showShortcuts.value = false;
-          return;
-        }
-        if (mobileInspectorOpen.value) {
-          mobileInspectorOpen.value = false;
-          return;
-        }
-        if (processing.value) {
-          cancelPendingWork();
-          processing.value = false;
-          processingProgress.value = null;
-          return;
-        }
+    base.shortcutsToggleDef(),
+    escapeKeyShortcut(() => {
+      if (base.showShortcuts.value) base.showShortcuts.value = false;
+      else if (base.mobileInspectorOpen.value) base.mobileInspectorOpen.value = false;
+      else if (base.processing.value) cancelPendingWork();
+      else {
         quadCanvasRef.value?.cancelActiveDrag();
-        if (viewMode.value === 'preview') {
-          viewMode.value = 'corners';
-        }
-      },
-    },
-    {
-      id: 'scan-rotate',
-      keys: 'R',
-      label: 'Rotate active page 90°',
-      match: (e) =>
-        e.key.toLowerCase() === 'r' &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        pages.value.length > 0,
-      handler: () => {
-        if (activePage.value) {
-          void rotatePageById(activePage.value.id);
-        }
-      },
-    },
-    {
-      id: 'scan-preview-space',
-      keys: 'Space',
-      label: 'Preview / hold-to-compare',
-      match: (e) =>
-        e.code === 'Space' &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        pages.value.length > 0 &&
-        viewMode.value === 'corners',
-      handler: () => {
-        onViewModeChange('preview');
-      },
-    },
-    {
-      id: 'scan-prev-page',
-      keys: '←',
-      label: 'Previous page',
-      match: (e) => e.key === 'ArrowLeft' && pages.value.length > 1,
-      handler: () => selectAdjacentPage(-1),
-    },
-    {
-      id: 'scan-next-page',
-      keys: '→',
-      label: 'Next page',
-      match: (e) => e.key === 'ArrowRight' && pages.value.length > 1,
-      handler: () => selectAdjacentPage(1),
-    },
-    {
-      id: 'scan-export',
-      keys: '⌘/Ctrl + S',
-      label: 'Export scan',
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's' && pages.value.length > 0,
-      handler: () => {
-        void runExport();
-      },
-    },
+        if (viewMode.value === 'preview') viewMode.value = 'corners';
+      }
+    }, 'Cancel / reset handle / close'),
+    ...(pages.value.length > 0
+      ? [
+          plainKeyShortcut('scan-rotate', 'r', 'Rotate active page 90°', () => {
+            if (activePage.value) void rotatePageById(activePage.value.id);
+          }),
+          cmdKeyShortcut('scan-export', 's', 'Export scan', () => void runExport()),
+        ]
+      : []),
+    ...(pages.value.length > 0 && viewMode.value === 'corners'
+      ? [
+          {
+            id: 'scan-preview-space',
+            keys: 'Space',
+            label: 'Preview / hold-to-compare',
+            match: (e: KeyboardEvent) =>
+              e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey,
+            handler: () => onViewModeChange('preview'),
+          },
+        ]
+      : []),
+    ...(pages.value.length > 1
+      ? [
+          plainKeyShortcut('scan-prev-page', 'ArrowLeft', 'Previous page', () => stepPage(-1)),
+          plainKeyShortcut('scan-next-page', 'ArrowRight', 'Next page', () => stepPage(1)),
+        ]
+      : []),
   ]);
 
-  const { isWindowDragOver } = useWindowFileIntake({
-    canDropFiles: () => !processing.value,
-    onDropFiles: (files) => {
-      void handleIncomingFiles(files);
-    },
-    canPaste: () => !processing.value,
-    pasteMimePrefix: 'image/',
-    onPasteFiles: (files) => {
-      void handleIncomingFiles(files);
-    },
-  });
-
-  session.onDispose(() => {
-    cancelPendingWork();
-  });
+  base.session.onDispose(cancelPendingWork);
 
   return {
-    tool,
-    isWindowDragOver,
-    stageCameraInputId,
-    stageCameraInputRef,
-    shortcutsList: SCAN_SHORTCUTS,
-    viewModeOptions: SCAN_VIEW_MODE_OPTIONS,
+    ...base,
     pages,
     activePageId,
     viewMode,
@@ -815,40 +548,34 @@ export function useScanWorkbench(refs?: {
     contrast,
     jpegQuality,
     previewUrl,
-    mobileInspectorOpen,
-    showShortcuts,
-    processing,
-    processingProgress,
-    statusLabel,
-    exportedFile,
-    guardrailWarnings,
-    guardrailAccepted,
-    acceptGuardrailOverride: guardrails.acceptOverride,
-    errorMessage,
-    errorCode,
-    showDiagnostics,
-    toast,
     activeIndex,
     activePage,
     totalInputBytes,
-    stripItems,
     headerSummary,
     exportButtonLabel,
-    needsGuardrailOverride,
     primaryFileMime,
     cancelPendingWork,
-    clearError,
     handleIncomingFiles,
-    onStageCameraInput,
     selectPage,
     movePage,
     rotatePageById,
     removePage,
-    updateActiveQuad,
-    autoDetectActiveCorners,
-    resetActiveCorners,
+    updateActiveQuad: (q: QuadCorners) => setActiveQuad(q, false),
+    autoDetectActiveCorners: () => {
+      const p = activePage.value;
+      if (p) {
+        setActiveQuad(
+          suggestDocumentQuad(p.srcRgba, p.srcWidth, p.srcHeight),
+          true,
+          'Suggested document corners',
+        );
+      }
+    },
+    resetActiveCorners: () => setActiveQuad(DEFAULT_SCAN_QUAD, true),
     onViewModeChange,
     runExport,
     resetWorkbench,
   };
 }
+
+export type ScanWorkbench = ReturnType<typeof useScanWorkbench>;

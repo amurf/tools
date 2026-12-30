@@ -1,3 +1,4 @@
+import { clampNumber, isRecord } from '@tools/core';
 import type * as MediabunnyNamespace from 'mediabunny';
 import type {
   VideoInspectRequest,
@@ -7,18 +8,15 @@ import type {
 } from './video-worker-protocol.ts';
 
 export type MediabunnyModule = typeof MediabunnyNamespace;
-
 export interface MediabunnyVideoTrackLike {
   getCodec(): Promise<string | null>;
   canDecode?: () => Promise<boolean>;
   getDisplayWidth(): Promise<number>;
   getDisplayHeight(): Promise<number>;
 }
-
 export interface MediabunnyAudioTrackLike {
   getCodec(): Promise<string | null>;
 }
-
 export interface MediabunnyInputLike {
   canRead(): Promise<boolean>;
   getPrimaryVideoTrack(): Promise<MediabunnyVideoTrackLike | null>;
@@ -28,13 +26,9 @@ export interface MediabunnyInputLike {
   getMetadataTags(): Promise<object>;
   dispose(): void;
 }
-
 export interface MediabunnyConversionLike {
   readonly isValid: boolean;
-  readonly utilizedTracks: readonly {
-    isVideoTrack(): boolean;
-    isAudioTrack(): boolean;
-  }[];
+  readonly utilizedTracks: readonly { isVideoTrack(): boolean; isAudioTrack(): boolean }[];
   readonly discardedTracks: readonly {
     readonly track: { isVideoTrack(): boolean };
     readonly reason: string;
@@ -47,9 +41,7 @@ export interface MediabunnyLike<
   TFormat = unknown,
   TSource = unknown,
   TInput extends MediabunnyInputLike = MediabunnyInputLike,
-  TTarget extends { readonly buffer: ArrayBuffer | null } = {
-    readonly buffer: ArrayBuffer | null;
-  },
+  TTarget extends { readonly buffer: ArrayBuffer | null } = { readonly buffer: ArrayBuffer | null },
   TOutputFormat = unknown,
   TOutput = unknown,
   TQuality = unknown,
@@ -96,58 +88,56 @@ export interface MediabunnyLike<
 
 function countMetadataTags(tags: object): number {
   let count = 0;
-  const entries: readonly [string, unknown][] = Object.entries(tags);
-  for (const [key, value] of entries) {
+  for (const [key, value] of Object.entries(tags) as readonly [string, unknown][]) {
     if (key === 'raw') {
-      if (value && typeof value === 'object') {
-        count += Object.keys(value).length;
-      }
-      continue;
-    }
-    if (value !== undefined && value !== null && value !== '') {
+      if (isRecord(value)) count += Object.keys(value).length;
+    } else if (value !== undefined && value !== null && value !== '') {
       count += 1;
     }
   }
   return count;
 }
 
+function openVideoInput<
+  F,
+  S,
+  I extends MediabunnyInputLike,
+  T extends { readonly buffer: ArrayBuffer | null },
+  OF,
+  O,
+  Q,
+>(mb: MediabunnyLike<F, S, I, T, OF, O, Q>, file: File): I {
+  return new mb.Input({
+    formats: [mb.MP4, mb.QTFF, mb.WEBM, mb.MATROSKA],
+    source: new mb.BlobSource(file),
+  });
+}
+
 export async function handleInspect<
-  TFormat,
-  TSource,
-  TInput extends MediabunnyInputLike,
-  TTarget extends { readonly buffer: ArrayBuffer | null },
-  TOutputFormat,
-  TOutput,
-  TQuality,
+  F,
+  S,
+  I extends MediabunnyInputLike,
+  T extends { readonly buffer: ArrayBuffer | null },
+  OF,
+  O,
+  Q,
 >(
-  mb: MediabunnyLike<TFormat, TSource, TInput, TTarget, TOutputFormat, TOutput, TQuality>,
+  mb: MediabunnyLike<F, S, I, T, OF, O, Q>,
   request: VideoInspectRequest,
 ): Promise<VideoInspectResult> {
-  const input = new mb.Input({
-    formats: [mb.MP4, mb.QTFF, mb.WEBM, mb.MATROSKA],
-    source: new mb.BlobSource(request.file),
-  });
-
+  const input = openVideoInput(mb, request.file);
   try {
-    const canRead = await input.canRead();
-    if (!canRead) {
+    if (!(await input.canRead())) {
       throw new Error('Unsupported or unreadable video file. Use MP4, MOV, WebM, or MKV.');
     }
-
     const videoTrack = await input.getPrimaryVideoTrack();
-    if (!videoTrack) {
-      throw new Error('No video track found in this file.');
-    }
+    if (!videoTrack) throw new Error('No video track found in this file.');
 
     const videoCodec = (await videoTrack.getCodec()) ?? null;
-    if (typeof videoTrack.canDecode === 'function') {
-      const decodable = await videoTrack.canDecode();
-      if (!decodable) {
-        const codecLabel = videoCodec ? ` (${videoCodec})` : '';
-        throw new Error(
-          `Your browser cannot decode this video codec${codecLabel}. Try an H.264 MP4 or VP9 WebM video.`,
-        );
-      }
+    if (typeof videoTrack.canDecode === 'function' && !(await videoTrack.canDecode())) {
+      throw new Error(
+        `Your browser cannot decode this video codec${videoCodec ? ` (${videoCodec})` : ''}. Try an H.264 MP4 or VP9 WebM video.`,
+      );
     }
 
     const [duration, width, height, audioTrack, format, tags] = await Promise.all([
@@ -159,10 +149,6 @@ export async function handleInspect<
       input.getMetadataTags().catch(() => ({})),
     ]);
 
-    const audioCodec = audioTrack ? await audioTrack.getCodec() : null;
-    const containerFormat = format.name.toLowerCase();
-    const metadataTagCount = countMetadataTags(tags);
-
     return {
       kind: 'inspected',
       duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
@@ -170,9 +156,9 @@ export async function handleInspect<
       height: Math.max(2, Math.round(height)),
       videoCodec,
       hasAudio: audioTrack !== null,
-      audioCodec: audioCodec ?? null,
-      containerFormat,
-      metadataTagCount,
+      audioCodec: (audioTrack ? await audioTrack.getCodec() : null) ?? null,
+      containerFormat: format.name.toLowerCase(),
+      metadataTagCount: countMetadataTags(tags),
     };
   } finally {
     input.dispose();
@@ -180,79 +166,59 @@ export async function handleInspect<
 }
 
 export async function handleTranscode<
-  TFormat,
-  TSource,
-  TInput extends MediabunnyInputLike,
-  TTarget extends { readonly buffer: ArrayBuffer | null },
-  TOutputFormat,
-  TOutput,
-  TQuality,
+  F,
+  S,
+  I extends MediabunnyInputLike,
+  T extends { readonly buffer: ArrayBuffer | null },
+  OF,
+  O,
+  Q,
 >(
-  mb: MediabunnyLike<TFormat, TSource, TInput, TTarget, TOutputFormat, TOutput, TQuality>,
+  mb: MediabunnyLike<F, S, I, T, OF, O, Q>,
   request: VideoTranscodeRequest,
   onProgress?: (pct: number) => void,
 ): Promise<VideoTranscodeWorkerResult> {
-  const input = new mb.Input({
-    formats: [mb.MP4, mb.QTFF, mb.WEBM, mb.MATROSKA],
-    source: new mb.BlobSource(request.file),
-  });
-
+  const input = openVideoInput(mb, request.file);
   try {
     const target = new mb.BufferTarget();
     const output = new mb.Output({
       format: new mb.Mp4OutputFormat({ fastStart: 'in-memory' }),
       target,
     });
-
-    const discardAudio = request.muteAudio || !request.audioCodec;
-    const videoOptions = {
-      codec: request.videoCodec,
-      width: request.width,
-      height: request.height,
-      fit: 'contain' as const,
-      quality: new mb.Quality({
-        bitrate: request.videoBitrateBps,
-        bitrateMode: 'variable',
-      }),
-      forceTranscode: true,
-      allowTransformationMetadata: false,
-    };
-
-    const audioOptions = discardAudio
-      ? { discard: true as const }
-      : {
-          codec: request.audioCodec,
-          ...(request.audioCodec === 'opus' ? { sampleRate: 48_000 } : {}),
-          quality: new mb.Quality({
-            bitrate: request.audioBitrateBps,
-          }),
-          forceTranscode: true,
-        };
-
     const conversion = await mb.Conversion.init({
       input,
       output,
       tracks: 'primary',
-      trim: {
-        start: request.startSec,
-        end: request.endSec,
-      },
+      trim: { start: request.startSec, end: request.endSec },
       copy: false,
       tags: {},
       showWarnings: false,
-      video: videoOptions,
-      audio: audioOptions,
+      video: {
+        codec: request.videoCodec,
+        width: request.width,
+        height: request.height,
+        fit: 'contain',
+        quality: new mb.Quality({ bitrate: request.videoBitrateBps, bitrateMode: 'variable' }),
+        forceTranscode: true,
+        allowTransformationMetadata: false,
+      },
+      audio:
+        request.muteAudio || !request.audioCodec
+          ? { discard: true }
+          : {
+              codec: request.audioCodec,
+              ...(request.audioCodec === 'opus' ? { sampleRate: 48_000 } : {}),
+              quality: new mb.Quality({ bitrate: request.audioBitrateBps }),
+              forceTranscode: true,
+            },
     });
 
-    const hasUtilizedVideoTrack = conversion.utilizedTracks.some((track) => track.isVideoTrack());
-    if (!conversion.isValid || !hasUtilizedVideoTrack) {
-      const videoDiscardReasons = conversion.discardedTracks
+    if (!conversion.isValid || !conversion.utilizedTracks.some((t) => t.isVideoTrack())) {
+      const videoReasons = conversion.discardedTracks
         .filter((d) => d.track.isVideoTrack())
         .map((d) => d.reason);
       const reasons = (
-        videoDiscardReasons.length > 0
-          ? videoDiscardReasons
-          : conversion.discardedTracks.map((d) => d.reason)
+        videoReasons.length > 0 ? videoReasons : conversion.discardedTracks.map((d) => d.reason)
       ).join(', ');
       throw new Error(
         reasons
@@ -261,33 +227,28 @@ export async function handleTranscode<
       );
     }
 
-    let lastPostedPct = -1;
+    let lastPct = -1;
     conversion.onProgress = (progress: number) => {
-      const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
-      if (pct !== lastPostedPct) {
-        lastPostedPct = pct;
+      const pct = clampNumber(Math.round(progress * 100), 0, 100);
+      if (pct !== lastPct) {
+        lastPct = pct;
         onProgress?.(pct);
       }
     };
 
     await conversion.execute();
-
-    const buffer = target.buffer;
-    if (!buffer || buffer.byteLength === 0) {
+    if (!target.buffer || target.buffer.byteLength === 0) {
       throw new Error('Video export produced an empty MP4 buffer.');
     }
 
-    const bytes = new Uint8Array(buffer);
-    const audioIncluded = conversion.utilizedTracks.some((track) => track.isAudioTrack());
-
     return {
       kind: 'transcoded',
-      bytes,
+      bytes: new Uint8Array(target.buffer),
       mime: 'video/mp4',
       width: request.width,
       height: request.height,
       duration: Math.max(0, request.endSec - request.startSec),
-      audioIncluded,
+      audioIncluded: conversion.utilizedTracks.some((t) => t.isAudioTrack()),
     };
   } finally {
     input.dispose();

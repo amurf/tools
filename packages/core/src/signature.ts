@@ -17,9 +17,7 @@ export interface InkPoint {
   readonly x: number;
   readonly y: number;
 }
-
 export type InkStroke = readonly InkPoint[];
-
 export interface PaintQuadraticBezierOptions {
   readonly color?: SignatureInkColor;
   readonly lineWidth?: number;
@@ -28,75 +26,50 @@ export interface PaintQuadraticBezierOptions {
   readonly scale?: number;
 }
 
-/**
- * Paints smooth quadratic Bézier midpoint ink strokes onto a 2D canvas context.
- * Shared between `@tools/ui`'s `<SignaturePad>` preview and `@tools/engine-pdf`'s high-DPI PNG exporter.
- */
 export function paintQuadraticBezierStrokes(
   ctx: CanvasRenderingContext2D,
   strokes: readonly InkStroke[],
   options: PaintQuadraticBezierOptions = {},
 ): void {
-  const colorStyle = SIGNATURE_INK_STYLES[options.color ?? 'black'];
+  const css = SIGNATURE_INK_STYLES[options.color ?? 'black'].css;
   const scale = options.scale ?? 1;
-  const offsetX = options.offsetX ?? 0;
-  const offsetY = options.offsetY ?? 0;
-  const lineWidth = (options.lineWidth ?? 2.6) * scale;
+  const ox = options.offsetX ?? 0;
+  const oy = options.offsetY ?? 0;
+  const lw = (options.lineWidth ?? 2.6) * scale;
+  const px = (x: number): number => (x - ox) * scale;
+  const py = (y: number): number => (y - oy) * scale;
 
   ctx.save();
-  ctx.strokeStyle = colorStyle.css;
-  ctx.fillStyle = colorStyle.css;
-  ctx.lineWidth = lineWidth;
+  ctx.strokeStyle = css;
+  ctx.fillStyle = css;
+  ctx.lineWidth = lw;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
   for (const stroke of strokes) {
-    if (stroke.length === 0) continue;
     const first = stroke[0];
     if (!first) continue;
-
+    ctx.beginPath();
     if (stroke.length === 1) {
-      ctx.beginPath();
-      ctx.arc(
-        (first.x - offsetX) * scale,
-        (first.y - offsetY) * scale,
-        lineWidth / 2,
-        0,
-        Math.PI * 2,
-      );
+      ctx.arc(px(first.x), py(first.y), lw / 2, 0, Math.PI * 2);
       ctx.fill();
       continue;
     }
-
-    ctx.beginPath();
-    ctx.moveTo((first.x - offsetX) * scale, (first.y - offsetY) * scale);
-
-    if (stroke.length === 2) {
-      const second = stroke[1];
-      if (second) {
-        ctx.lineTo((second.x - offsetX) * scale, (second.y - offsetY) * scale);
-      }
-      ctx.stroke();
-      continue;
-    }
-
+    ctx.moveTo(px(first.x), py(first.y));
     for (let i = 1; i < stroke.length - 1; i += 1) {
-      const current = stroke[i];
+      const cur = stroke[i];
       const next = stroke[i + 1];
-      if (!current || !next) continue;
-      const cx = (current.x - offsetX) * scale;
-      const cy = (current.y - offsetY) * scale;
-      const midX = ((current.x + next.x) / 2 - offsetX) * scale;
-      const midY = ((current.y + next.y) / 2 - offsetY) * scale;
-      ctx.quadraticCurveTo(cx, cy, midX, midY);
+      if (!cur || !next) continue;
+      ctx.quadraticCurveTo(
+        px(cur.x),
+        py(cur.y),
+        px((cur.x + next.x) / 2),
+        py((cur.y + next.y) / 2),
+      );
     }
-
-    const last = stroke[stroke.length - 1];
-    if (last) {
-      ctx.lineTo((last.x - offsetX) * scale, (last.y - offsetY) * scale);
-    }
+    const last = stroke.at(-1);
+    if (last) ctx.lineTo(px(last.x), py(last.y));
     ctx.stroke();
   }
-
   ctx.restore();
 }

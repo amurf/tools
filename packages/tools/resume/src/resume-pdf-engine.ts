@@ -35,16 +35,10 @@ export async function generateResumePdf(doc: ResumeDocument): Promise<GeneratedR
 
   const normalizeText = (raw: string): string =>
     normalizeWinAnsiText(preNormalizePastedBullets(raw));
+  const measureTextWidth = (text: string, fontSize: number, variant: ResumeFontVariant): number =>
+    fonts[variant].widthOfTextAtSize(normalizeText(text).replace(/\n/g, ' '), fontSize);
 
-  const measureTextWidth = (text: string, fontSize: number, variant: ResumeFontVariant): number => {
-    const safe = normalizeText(text).replace(/\n/g, ' ');
-    return fonts[variant].widthOfTextAtSize(safe, fontSize);
-  };
-
-  const plan = planResumeLayout(doc, {
-    measureTextWidth,
-    normalizeText,
-  });
+  const plan = planResumeLayout(doc, { measureTextWidth, normalizeText });
 
   for (const plannedPage of plan.pages) {
     const page = pdfDoc.addPage([plan.pageWidthPt, plan.pageHeightPt]);
@@ -77,18 +71,17 @@ export async function generateResumePdf(doc: ResumeDocument): Promise<GeneratedR
       if (op.linkUrl && op.linkWidth && op.linkWidth > 0) {
         const safeUri = normalizeText(op.linkUrl).replace(/\s+/g, '');
         if (safeUri) {
-          const linkAnnot = pdfDoc.context.obj({
-            Type: 'Annot',
-            Subtype: 'Link',
-            Rect: [op.x, op.y - 2, op.x + op.linkWidth, op.y + op.fontSize],
-            Border: [0, 0, 0],
-            A: {
-              Type: 'Action',
-              S: 'URI',
-              URI: PDFString.of(safeUri),
-            },
-          });
-          annotRefs.push(pdfDoc.context.register(linkAnnot));
+          annotRefs.push(
+            pdfDoc.context.register(
+              pdfDoc.context.obj({
+                Type: 'Annot',
+                Subtype: 'Link',
+                Rect: [op.x, op.y - 2, op.x + op.linkWidth, op.y + op.fontSize],
+                Border: [0, 0, 0],
+                A: { Type: 'Action', S: 'URI', URI: PDFString.of(safeUri) },
+              }),
+            ),
+          );
         }
       }
     }
@@ -99,10 +92,8 @@ export async function generateResumePdf(doc: ResumeDocument): Promise<GeneratedR
   }
 
   stripPdfMetadata(pdfDoc, PDFName);
-  const bytes = await pdfDoc.save({ updateFieldAppearances: false });
-
   return {
-    bytes,
+    bytes: await pdfDoc.save({ updateFieldAppearances: false }),
     pageCount: plan.pages.length,
   };
 }

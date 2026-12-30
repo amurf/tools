@@ -1,25 +1,15 @@
-/**
- * Human-readable byte size formatting shared across all Tools.
- */
 export function formatByteSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-/**
- * Copies a Uint8Array slice into an exact-sized standalone ArrayBuffer
- * suitable for Web Crypto and Blob constructors without SharedArrayBuffer issues.
- */
 export function toExactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   return copy.buffer;
 }
 
-/**
- * Copies plain text to the clipboard using the async Clipboard API.
- */
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   if (!text || typeof navigator === 'undefined') return false;
   try {
@@ -30,9 +20,6 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-/**
- * Loads an HTMLImageElement from an object URL or data URL, resolving to null on decode error.
- */
 export function loadHtmlImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -42,9 +29,6 @@ export function loadHtmlImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-/**
- * Encodes an HTMLCanvasElement to a Blob via `canvas.toBlob`, resolving to null on failure.
- */
 export function canvasToBlob(
   canvas: Pick<HTMLCanvasElement, 'toBlob'>,
   type?: string,
@@ -55,9 +39,6 @@ export function canvasToBlob(
   });
 }
 
-/**
- * Releases Canvas backing store memory immediately (important for iOS Safari's aggregate canvas cap).
- */
 export function releaseCanvas(canvas: HTMLCanvasElement): void {
   canvas.width = 0;
   canvas.height = 0;
@@ -72,24 +53,19 @@ export interface NormalizedBox {
   readonly height: number;
 }
 
-/**
- * Advances a clockwise quarter-turn rotation by 90 degrees.
- */
-export function rotateClockwise90(rotation: QuarterTurnDegrees): QuarterTurnDegrees {
-  if (rotation === 0) return 90;
-  if (rotation === 90) return 180;
-  if (rotation === 180) return 270;
-  return 0;
-}
+const NEXT_ROTATION: Record<QuarterTurnDegrees, QuarterTurnDegrees> = {
+  0: 90,
+  90: 180,
+  180: 270,
+  270: 0,
+};
 
-/**
- * Rotates a normalized (0..1) box 90 degrees clockwise.
- */
-export function rotateNormalizedBox90(box: NormalizedBox): NormalizedBox {
-  return {
-    x: Math.max(0, 1 - (box.y + box.height)),
-    y: box.x,
-    width: box.height,
-    height: box.width,
-  };
-}
+export const rotateClockwise90 = (rotation: QuarterTurnDegrees): QuarterTurnDegrees =>
+  NEXT_ROTATION[rotation];
+
+export const rotateNormalizedBox90 = (box: NormalizedBox): NormalizedBox => ({
+  x: Math.max(0, 1 - (box.y + box.height)),
+  y: box.x,
+  width: box.height,
+  height: box.width,
+});

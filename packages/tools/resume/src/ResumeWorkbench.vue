@@ -3,10 +3,9 @@ import '@tools/ui/styles/workbench.css';
 import { useId } from 'vue';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
   InspectorPanel,
-  ProcessingGuardrailStrip,
   SegmentedControl,
+  ToolFeedbackRegion,
   UiButton,
   UiSwitch,
   UiToast,
@@ -25,56 +24,45 @@ import {
 } from './useResumeWorkbench.ts';
 
 const importInputId = useId();
+const wb = useResumeWorkbench();
 
-const {
-  tool,
-  doc,
-  mobilePane,
-  mobileInspectorOpen,
-  showShortcuts,
-  isDraggingJson,
-  exportingPdf,
-  lastExportedFile,
-  importError,
-  exportError,
-  showDiagnostics,
-  toast,
-  atsPageWarningAccepted,
-  layoutPlan,
-  emptyResume,
-  unsupportedGlyphs,
-  headerMeta,
-  guardrailResult,
-  updateDocument,
-  setTemplate,
-  setPageSize,
-  setDensity,
-  setMobilePane,
-  setSectionVisibility,
-  handleLoadSample,
-  onImportInputChange,
-  onWorkbenchDrop,
-  handleExportPdf,
-  handleExportJson,
-  handleReset,
-} = useResumeWorkbench();
+const INSPECTOR_GROUPS = [
+  {
+    label: 'Template',
+    options: RESUME_TEMPLATE_OPTIONS,
+    get: () => wb.doc.value.template,
+    set: wb.setTemplate,
+  },
+  {
+    label: 'Page size',
+    options: RESUME_PAGE_SIZE_OPTIONS,
+    get: () => wb.doc.value.pageSize,
+    set: wb.setPageSize,
+  },
+  {
+    label: 'Spacing',
+    options: RESUME_DENSITY_OPTIONS,
+    get: () => wb.doc.value.density,
+    set: wb.setDensity,
+  },
+] as const;
 </script>
 
 <template>
   <section
     class="flex w-full flex-1 flex-col gap-3.5 py-1"
-    :class="isDraggingJson ? 'ring-2 ring-border-strong rounded-lg' : ''"
-    @dragover.prevent="isDraggingJson = true"
-    @dragleave.self="isDraggingJson = false"
-    @drop.prevent="onWorkbenchDrop"
+    :class="wb.isDraggingJson.value ? 'ring-2 ring-border-strong rounded-lg' : ''"
+    @dragover.prevent="wb.isDraggingJson.value = true"
+    @dragleave.self="wb.isDraggingJson.value = false"
+    @drop.prevent="wb.onWorkbenchDrop"
   >
     <WorkbenchHeader
-      :title="tool.name"
-      :meta="headerMeta"
+      :title="wb.tool.name"
+      :meta="wb.headerMeta.value"
       :shortcuts="RESUME_SHORTCUTS"
-      :shortcuts-open="showShortcuts"
-      @open-settings="mobileInspectorOpen = true"
-      @update:shortcuts-open="showShortcuts = $event"
+      :shortcuts-open="wb.showShortcuts.value"
+      @open-settings="wb.mobileInspectorOpen.value = true"
+      @update:shortcuts-open="wb.showShortcuts.value = $event"
     >
       <template #actions>
         <label
@@ -89,187 +77,138 @@ const {
           accept=".json,application/json"
           class="sr-only"
           aria-label="Import .resume.json"
-          @change="onImportInputChange"
+          @change="wb.onImportInputChange"
         />
-
         <SegmentedControl
-          :model-value="mobilePane"
+          :model-value="wb.mobilePane.value"
           :options="RESUME_MOBILE_PANE_OPTIONS"
           label="Workspace view"
           compact
           class="lg:hidden"
-          @update:model-value="setMobilePane"
+          @update:model-value="wb.setMobilePane"
         />
       </template>
     </WorkbenchHeader>
 
-    <!-- ATS >3 Page Soft Warning & Active Export Strip -->
-    <ProcessingGuardrailStrip
-      :active="exportingPdf"
+    <ToolFeedbackRegion
+      tool-id="resume"
+      :processing="wb.processing.value"
       status-label="Generating ATS-clean PDF locally…"
       :cancellable="false"
-      :warnings="guardrailResult.softWarnings"
-      :override-accepted="atsPageWarningAccepted"
-      @override="atsPageWarningAccepted = true"
-    />
+      :warnings="wb.guardrailResult.value.softWarnings"
+      :override-accepted="wb.atsPageWarningAccepted.value"
+      :error-message="wb.errorMessage.value"
+      :error-code="wb.errorCode.value"
+      :show-diagnostics="wb.showDiagnostics.value"
+      fallback-error="Could not generate resume PDF locally."
+      file-mime="application/pdf"
+      @override="wb.atsPageWarningAccepted.value = true"
+      @dismiss-error="wb.clearError"
+    >
+      <template #error-actions>
+        <UiButton variant="ghost" compact @click="wb.clearError">Dismiss</UiButton>
+      </template>
+    </ToolFeedbackRegion>
 
-    <!-- Calm Inline Non-Latin Glyph Notice (Standard PDF-14 WinAnsi Policy) -->
     <div
-      v-if="unsupportedGlyphs.length > 0"
+      v-if="wb.unsupportedGlyphs.value.length > 0"
       role="status"
       class="rounded-lg border border-border-strong bg-surface-subtle px-3 py-2 text-xs text-ink-secondary"
     >
       Standard PDF-14 fonts normalize Latin characters automatically. Unsupported non-Latin glyphs
-      ({{ unsupportedGlyphs.slice(0, 8).join(' ') }}) will be replaced with
+      ({{ wb.unsupportedGlyphs.value.slice(0, 8).join(' ') }}) will be replaced with
       <span class="font-mono">?</span> in exported PDFs.
     </div>
 
-    <!-- Import / Export Error Notice -->
-    <DiagnosticsBanner
-      v-if="showDiagnostics"
-      variant="error"
-      :description="exportError || importError || 'Could not generate resume PDF locally.'"
-      :input="{
-        toolId: 'resume',
-        errorCode: 'PDF_EXPORT_FAILED',
-        fileMime: 'application/pdf',
-      }"
-      @dismiss="
-        showDiagnostics = false;
-        exportError = '';
-        importError = '';
-      "
-    />
-
-    <div
-      v-else-if="importError || exportError"
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-surface p-3 text-xs text-danger"
-    >
-      <span>{{ importError || exportError }}</span>
-      <UiButton
-        variant="ghost"
-        compact
-        @click="
-          importError = '';
-          exportError = '';
-        "
-      >
-        Dismiss
-      </UiButton>
-    </div>
-
-    <!-- Main Workbench: Structured Editor + Live Print Preview + Self-Framed Action Bar | Collapsible Inspector -->
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
       <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
-        <!-- Blank-state sample loader (disappears as soon as content exists) -->
         <div
-          v-if="emptyResume"
+          v-if="wb.emptyResume.value"
           class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-surface-subtle px-3.5 py-2.5 text-xs text-ink-secondary"
         >
           <span>
             Start typing below, drop a <span class="font-mono">.resume.json</span> file, or load a
             complete example.
           </span>
-          <UiButton variant="outline" compact @click="handleLoadSample"> Load sample </UiButton>
+          <UiButton variant="outline" compact @click="wb.handleLoadSample"> Load sample </UiButton>
         </div>
 
-        <!-- Side-by-side on lg+, Segmented Edit / Preview on smaller screens -->
         <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-2">
-          <div class="min-w-0" :class="mobilePane === 'edit' ? 'block' : 'hidden lg:block'">
-            <ResumeSectionEditor :doc @update="updateDocument" />
+          <div
+            class="min-w-0"
+            :class="wb.mobilePane.value === 'edit' ? 'block' : 'hidden lg:block'"
+          >
+            <ResumeSectionEditor :doc="wb.doc.value" @update="wb.updateDocument" />
           </div>
-
           <div
             class="flex min-h-0 min-w-0 flex-col"
-            :class="mobilePane === 'preview' ? 'flex' : 'hidden lg:flex'"
+            :class="wb.mobilePane.value === 'preview' ? 'flex' : 'hidden lg:flex'"
           >
             <div class="lg:sticky lg:top-4">
-              <ResumePreviewSheet :plan="layoutPlan" :is-empty="emptyResume" />
+              <ResumePreviewSheet :plan="wb.layoutPlan.value" :is-empty="wb.emptyResume.value" />
             </div>
           </div>
         </div>
 
         <ActionExportBar
-          :share-file="lastExportedFile"
+          :share-file="wb.exportedFile.value"
           clear-label="Reset"
-          :disabled="exportingPdf"
-          @clear="handleReset"
+          :disabled="wb.processing.value"
+          @clear="wb.handleReset"
         >
           <UiButton
             variant="primary"
             shortcut="⌘S"
-            :disabled="exportingPdf"
-            @click="handleExportPdf"
+            :disabled="wb.processing.value"
+            @click="wb.handleExportPdf"
           >
-            {{ exportingPdf ? 'Generating PDF…' : 'Download PDF' }}
+            {{ wb.processing.value ? 'Generating PDF…' : 'Download PDF' }}
           </UiButton>
           <UiButton
             variant="outline"
             shortcut="⌘⇧S"
-            :disabled="exportingPdf"
-            @click="handleExportJson"
+            :disabled="wb.processing.value"
+            @click="wb.handleExportJson"
           >
             Export .resume.json
           </UiButton>
         </ActionExportBar>
       </div>
 
-      <!-- Desktop 268px Inspector / Mobile Bottom Sheet -->
       <InspectorPanel
         title="Layout & sections"
-        :mobile-open="mobileInspectorOpen"
+        :mobile-open="wb.mobileInspectorOpen.value"
         collapsible
-        @update:mobile-open="mobileInspectorOpen = $event"
+        @update:mobile-open="wb.mobileInspectorOpen.value = $event"
       >
-        <div class="space-y-1.5">
-          <p class="text-[11px] font-medium text-ink-secondary">Template</p>
+        <div
+          v-for="(g, idx) in INSPECTOR_GROUPS"
+          :key="g.label"
+          class="space-y-1.5"
+          :class="idx > 0 ? 'border-t border-border pt-3' : ''"
+        >
+          <p class="text-[11px] font-medium text-ink-secondary">{{ g.label }}</p>
           <SegmentedControl
-            :model-value="doc.template"
-            :options="RESUME_TEMPLATE_OPTIONS"
-            label="Template"
-            @update:model-value="setTemplate"
-          />
-        </div>
-
-        <div class="space-y-1.5 border-t border-border pt-3">
-          <p class="text-[11px] font-medium text-ink-secondary">Page size</p>
-          <SegmentedControl
-            :model-value="doc.pageSize"
-            :options="RESUME_PAGE_SIZE_OPTIONS"
-            label="Page size"
-            @update:model-value="setPageSize"
-          />
-        </div>
-
-        <div class="space-y-1.5 border-t border-border pt-3">
-          <p class="text-[11px] font-medium text-ink-secondary">Spacing</p>
-          <SegmentedControl
-            :model-value="doc.density"
-            :options="RESUME_DENSITY_OPTIONS"
-            label="Spacing"
-            @update:model-value="setDensity"
+            :model-value="g.get()"
+            :options="g.options"
+            :label="g.label"
+            @update:model-value="g.set"
           />
         </div>
 
         <div class="space-y-2 border-t border-border pt-3">
           <p class="text-[11px] font-medium text-ink-secondary">Visible sections</p>
           <UiSwitch
-            v-for="sectionKey in doc.sectionOrder"
-            :key="`vis-${sectionKey}`"
-            :model-value="doc.sectionVisibility[sectionKey]"
-            :label="`Show ${RESUME_SECTION_LABELS[sectionKey]}`"
-            @update:model-value="setSectionVisibility(sectionKey, $event)"
+            v-for="k in wb.doc.value.sectionOrder"
+            :key="`vis-${k}`"
+            :model-value="wb.doc.value.sectionVisibility[k]"
+            :label="`Show ${RESUME_SECTION_LABELS[k]}`"
+            @update:model-value="wb.setSectionVisibility(k, $event)"
           />
         </div>
       </InspectorPanel>
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 </template>

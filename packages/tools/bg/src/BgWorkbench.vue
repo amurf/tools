@@ -1,100 +1,31 @@
 <script setup lang="ts">
 import '@tools/ui/styles/workbench.css';
-import { formatByteSize, type DeviceProfile, type HeavyAssetDescriptor } from '@tools/core';
+import { formatByteSize } from '@tools/core';
 import {
   ActionExportBar,
-  FileDropzone,
   HeavyAssetCue,
   InspectorPanel,
-  ProcessingGuardrailStrip,
   StagePreviewFrame,
+  ToolFeedbackRegion,
+  ToolIntakeStage,
   UiButton,
   UiToast,
   WindowDropVeil,
   WorkbenchHeader,
 } from '@tools/ui';
-import DiagnosticsBanner from '@tools/ui/diagnostics';
 import BgInspector from './BgInspector.vue';
 import { getBgHeavyAssetDescriptors } from './bg-assets.ts';
-import type { BgInferenceRunner } from './bg-inference.ts';
-import type { CompositedCutout } from './matte-math.ts';
-import {
-  useBgWorkbench,
-  type DecodedBgImage,
-  type ExportedCutoutBlob,
-  type RenderCutoutOptions,
-} from './useBgWorkbench.ts';
+import { useBgWorkbench, type BgWorkbenchOptions } from './useBgWorkbench.ts';
 
 const {
   heavyAssets = getBgHeavyAssetDescriptors(),
-  isOfflineFn = () => typeof navigator !== 'undefined' && !navigator.onLine,
+  isOfflineFn = undefined,
   inferenceRunner = null,
   decodeImageFn = undefined,
   renderCutoutFn = undefined,
-} = defineProps<{
-  heavyAssets?: readonly HeavyAssetDescriptor[];
-  isOfflineFn?: () => boolean;
-  inferenceRunner?: BgInferenceRunner | null;
-  decodeImageFn?: (source: Blob, device: DeviceProfile) => Promise<DecodedBgImage>;
-  renderCutoutFn?: (
-    cutout: CompositedCutout,
-    options: RenderCutoutOptions,
-  ) => Promise<ExportedCutoutBlob>;
-}>();
+} = defineProps<BgWorkbenchOptions>();
 
-const {
-  tool,
-  session,
-  shortcutsList,
-  assetLoadState,
-  assetDownloadProgress,
-  assetErrorMessage,
-  heavyAssetTotalBytes,
-  sourceFile,
-  originalUrl,
-  decodedImage,
-  processedUrl,
-  previewWidth,
-  previewHeight,
-  previewBytes,
-  shareFile,
-  trimWasEmpty,
-  backdrop,
-  customHex,
-  format,
-  threshold,
-  feather,
-  autoTrim,
-  trimPadding,
-  exportQuality,
-  processing,
-  statusLabel,
-  progressPct,
-  guardrailWarnings,
-  guardrailAccepted,
-  errorMessage,
-  errorCode,
-  showDiagnostics,
-  mobileInspectorOpen,
-  showShortcuts,
-  isWindowDragOver,
-  toast,
-  hasImage,
-  hasMask,
-  busy,
-  exportButtonLabel,
-  cancelAssetDownload,
-  handleDownloadAssets,
-  handleRetryAssets,
-  runSegmentationForCurrentImage,
-  handleFilesPicked,
-  handleCancelProcessing,
-  handleAcceptGuardrail,
-  handleBackdropUpdate,
-  handleDownloadCutout,
-  handleCopyImage,
-  handleWipe,
-} = useBgWorkbench({
+const wb = useBgWorkbench({
   heavyAssets,
   isOfflineFn,
   inferenceRunner,
@@ -104,94 +35,90 @@ const {
 </script>
 
 <template>
-  <!-- STAGE 1: Centered focal dropzone + quiet Heavy Asset cue below -->
-  <section
-    v-if="!hasImage"
-    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
+  <ToolIntakeStage
+    v-if="!wb.source.value"
+    :title="wb.tool.name"
+    description="Cut out portraits and objects locally with instant edge feathering and transparent PNG export."
+    drop-title="Drop an image to remove its background"
+    formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
+    accept="image/jpeg,image/png,image/webp"
+    button-label="Choose image"
+    :error-message="wb.errorMessage.value"
+    @files="wb.handleFilesPicked"
   >
-    <header class="mb-6 text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">
-        {{ tool.name }}
-      </h1>
-      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Cut out portraits and objects locally with instant edge feathering and transparent PNG
-        export.
-      </p>
-    </header>
+    <template #after-dropzone>
+      <div v-if="wb.heavyAssets.state.value !== 'ready'" class="mt-4 w-full">
+        <HeavyAssetCue
+          asset-label="Background removal model"
+          :total-bytes="wb.heavyAssets.totalBytes.value"
+          :state="wb.heavyAssets.state.value"
+          :progress="wb.heavyAssets.progress.value"
+          :error-message="wb.heavyAssets.errorMessage.value"
+          variant="outline"
+          @download="wb.downloadAssets()"
+          @cancel="wb.heavyAssets.cancel"
+          @retry="wb.downloadAssets(true)"
+        />
+      </div>
+    </template>
+  </ToolIntakeStage>
 
-    <FileDropzone
-      title="Drop an image to remove its background"
-      formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
-      accept="image/jpeg,image/png,image/webp"
-      button-label="Choose image"
-      @files="handleFilesPicked"
-    />
-
-    <div v-if="assetLoadState !== 'ready'" class="mt-4 w-full">
-      <HeavyAssetCue
-        asset-label="Background removal model"
-        :total-bytes="heavyAssetTotalBytes"
-        :state="assetLoadState"
-        :progress="assetDownloadProgress"
-        :error-message="assetErrorMessage"
-        variant="outline"
-        @download="handleDownloadAssets"
-        @cancel="cancelAssetDownload"
-        @retry="handleRetryAssets"
-      />
-    </div>
-
-    <div
-      v-if="errorMessage"
-      role="alert"
-      class="mt-3 w-full rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-danger"
-    >
-      {{ errorMessage }}
-    </div>
-  </section>
-
-  <!-- STAGE 2: Active cutout & edge-refinement workbench -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
     <WorkbenchHeader
-      v-model:shortcuts-open="showShortcuts"
-      :title="tool.name"
-      :shortcuts="shortcutsList"
-      @open-settings="mobileInspectorOpen = true"
+      v-model:shortcuts-open="wb.showShortcuts.value"
+      :title="wb.tool.name"
+      :shortcuts="wb.shortcutsList"
+      @open-settings="wb.mobileInspectorOpen.value = true"
     >
       <template #meta>
-        <template v-if="sourceFile && decodedImage">
-          {{ sourceFile.name }} · {{ previewWidth || decodedImage.width }}×{{
-            previewHeight || decodedImage.height
-          }}
-          <template v-if="decodedImage.wasClamped"> · scaled for mobile memory</template>
-          <template v-if="previewBytes > 0"> · {{ formatByteSize(previewBytes) }}</template>
+        {{ wb.source.value.file.name }} ·
+        {{ wb.preview.value?.width ?? wb.source.value.decoded.width }}×{{
+          wb.preview.value?.height ?? wb.source.value.decoded.height
+        }}
+        <template v-if="wb.source.value.decoded.wasClamped"> · scaled for mobile memory</template>
+        <template v-if="wb.preview.value">
+          · {{ formatByteSize(wb.preview.value.bytes) }}
         </template>
       </template>
     </WorkbenchHeader>
 
     <HeavyAssetCue
       asset-label="Background removal model"
-      :total-bytes="heavyAssetTotalBytes"
-      :state="assetLoadState"
-      :progress="assetDownloadProgress"
-      :error-message="assetErrorMessage"
-      @download="handleDownloadAssets"
-      @cancel="cancelAssetDownload"
-      @retry="handleRetryAssets"
+      :total-bytes="wb.heavyAssets.totalBytes.value"
+      :state="wb.heavyAssets.state.value"
+      :progress="wb.heavyAssets.progress.value"
+      :error-message="wb.heavyAssets.errorMessage.value"
+      @download="wb.downloadAssets()"
+      @cancel="wb.heavyAssets.cancel"
+      @retry="wb.downloadAssets(true)"
     />
 
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress="progressPct"
-      :warnings="guardrailWarnings"
-      :override-accepted="guardrailAccepted"
-      @cancel="handleCancelProcessing"
-      @override="handleAcceptGuardrail"
-    />
+    <ToolFeedbackRegion
+      tool-id="bg"
+      :processing="wb.processing.value"
+      :status-label="wb.statusLabel.value"
+      :progress="wb.processingProgress.value"
+      :warnings="wb.guardrails.warnings.value"
+      :override-accepted="wb.guardrails.overrideAccepted.value"
+      :error-message="wb.errorMessage.value"
+      :error-code="wb.errorCode.value || 'BG_SEGMENT_FAILED'"
+      :show-diagnostics="wb.showDiagnostics.value"
+      fallback-error="Local background removal failed to complete."
+      :file-mime="wb.source.value.file.type"
+      :file-size-bytes="wb.source.value.file.size"
+      @cancel="wb.handleCancelProcessing"
+      @override="wb.handleAcceptGuardrail"
+      @dismiss-error="wb.clearError"
+    >
+      <template #error-actions>
+        <UiButton variant="outline" compact @click="wb.runSegmentationForCurrentImage">
+          Retry
+        </UiButton>
+      </template>
+    </ToolFeedbackRegion>
 
     <div
-      v-if="trimWasEmpty"
+      v-if="wb.trimWasEmpty.value"
       role="status"
       class="rounded-md border border-warning bg-surface-subtle px-3.5 py-2 text-xs text-ink-secondary"
     >
@@ -199,99 +126,50 @@ const {
       <strong class="text-ink">Mask threshold</strong> to restore the subject.
     </div>
 
-    <DiagnosticsBanner
-      v-if="showDiagnostics"
-      variant="error"
-      :description="errorMessage || 'Local background removal failed to complete.'"
-      :input="{
-        toolId: 'bg',
-        errorCode: errorCode || 'BG_SEGMENT_FAILED',
-        fileMime: sourceFile?.type,
-        fileSizeBytes: sourceFile?.size,
-      }"
-      @dismiss="
-        showDiagnostics = false;
-        errorMessage = '';
-      "
-    />
-
-    <div
-      v-else-if="errorMessage"
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
-    >
-      <p class="font-medium text-danger">{{ errorMessage }}</p>
-      <UiButton variant="outline" compact @click="runSegmentationForCurrentImage"> Retry </UiButton>
-    </div>
-
     <div class="flex flex-1 flex-col gap-4 md:flex-row">
       <div class="flex min-w-0 flex-1 flex-col gap-3">
         <StagePreviewFrame
-          :original-url
-          :processed-url
+          :original-url="wb.source.value.url"
+          :processed-url="wb.preview.value?.url ?? ''"
           original-label="Original"
           processed-label="Cutout"
-          :alt="sourceFile ? `Background removal preview of ${sourceFile.name}` : 'Cutout preview'"
-          :compare-enabled="Boolean(processedUrl)"
+          :alt="`Background removal preview of ${wb.source.value.file.name}`"
+          :compare-enabled="Boolean(wb.preview.value)"
         />
 
         <ActionExportBar
-          :share-file
+          :share-file="wb.shareFile.value"
           clear-label="Reset"
-          :disabled="busy"
-          @shared="session.markClean()"
-          @clear="handleWipe"
+          :disabled="wb.busy.value"
+          @shared="wb.session.markClean()"
+          @clear="wb.handleWipe"
         >
           <UiButton
             variant="primary"
             shortcut="⌘S"
-            :disabled="!hasMask || busy"
-            @click="handleDownloadCutout"
+            :disabled="!wb.hasMask.value || wb.busy.value"
+            @click="wb.handleDownloadCutout"
           >
-            {{ exportButtonLabel }}
+            {{ wb.exportButtonLabel.value }}
           </UiButton>
           <UiButton
             variant="outline"
             shortcut="⌘C"
-            :disabled="!hasMask || busy"
-            @click="handleCopyImage"
+            :disabled="!wb.hasMask.value || wb.busy.value"
+            @click="wb.handleCopyImage"
           >
             Copy PNG
           </UiButton>
         </ActionExportBar>
       </div>
 
-      <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="Cutout" collapsible>
-        <BgInspector
-          :backdrop
-          :custom-hex
-          :format
-          :threshold
-          :feather
-          :auto-trim
-          :trim-padding
-          :export-quality
-          :disabled="busy"
-          @update:backdrop="handleBackdropUpdate"
-          @update:custom-hex="customHex = $event"
-          @update:format="format = $event"
-          @update:threshold="threshold = $event"
-          @update:feather="feather = $event"
-          @update:auto-trim="autoTrim = $event"
-          @update:trim-padding="trimPadding = $event"
-          @update:export-quality="exportQuality = $event"
-          @replace-file="handleFilesPicked"
-        />
+      <InspectorPanel v-model:mobile-open="wb.mobileInspectorOpen.value" title="Cutout" collapsible>
+        <BgInspector :wb />
       </InspectorPanel>
     </div>
 
-    <WindowDropVeil :visible="isWindowDragOver" />
-
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
+
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

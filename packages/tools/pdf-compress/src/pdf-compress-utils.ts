@@ -1,24 +1,22 @@
-import { BYTES_PER_MB } from '@tools/core';
+import { BYTES_PER_MB, clampNumber } from '@tools/core';
 
 export type CompressionMode = 'lossless' | 'balanced' | 'smallest';
 export type TargetSizePreset = 'none' | '1mb' | '2mb' | '5mb';
 
-export interface CompressionSettings {
+export type CompressionSettings = {
   readonly mode: CompressionMode;
   readonly dpi: number;
   readonly jpegQuality: number;
   readonly grayscale: boolean;
   readonly stripMetadata: boolean;
   readonly targetPreset: TargetSizePreset;
-}
-
-export interface ImagePassConfig {
+};
+export type ImagePassConfig = {
   readonly dpi: number;
   readonly jpegQuality: number;
   readonly grayscale: boolean;
-}
-
-export interface CompressionTelemetry {
+};
+export type CompressionTelemetry = {
   readonly originalBytes: number;
   readonly candidateBytes: number;
   readonly finalBytes: number;
@@ -28,179 +26,111 @@ export interface CompressionTelemetry {
   readonly wasAlreadyOptimal: boolean;
   readonly keptOriginal: boolean;
   readonly meetsTarget: boolean | null;
-}
-
-export interface DownsampledDimensions {
+};
+export type DownsampledDimensions = {
   readonly width: number;
   readonly height: number;
   readonly wasDownscaled: boolean;
-}
+};
 
-const TARGET_PRESET_BYTES: Readonly<Record<TargetSizePreset, number | null>> = {
+const TARGET_BYTES: Readonly<Record<TargetSizePreset, number | null>> = {
   none: null,
-  '1mb': 1 * BYTES_PER_MB,
+  '1mb': BYTES_PER_MB,
   '2mb': 2 * BYTES_PER_MB,
   '5mb': 5 * BYTES_PER_MB,
 };
 
-const MODE_DEFAULTS: Readonly<Record<CompressionMode, CompressionSettings>> = {
-  lossless: {
-    mode: 'lossless',
-    dpi: 150,
-    jpegQuality: 78,
-    grayscale: false,
-    stripMetadata: true,
-    targetPreset: 'none',
-  },
-  balanced: {
-    mode: 'balanced',
-    dpi: 150,
-    jpegQuality: 78,
-    grayscale: false,
-    stripMetadata: true,
-    targetPreset: 'none',
-  },
-  smallest: {
-    mode: 'smallest',
-    dpi: 110,
-    jpegQuality: 58,
-    grayscale: false,
-    stripMetadata: true,
-    targetPreset: 'none',
-  },
-};
+export const getDefaultModeSettings = (mode: CompressionMode): CompressionSettings => ({
+  mode,
+  dpi: mode === 'smallest' ? 110 : 150,
+  jpegQuality: mode === 'smallest' ? 58 : 78,
+  grayscale: false,
+  stripMetadata: true,
+  targetPreset: 'none',
+});
 
-export function getDefaultModeSettings(mode: CompressionMode): CompressionSettings {
-  return { ...MODE_DEFAULTS[mode] };
-}
+export const getTargetSizeBytes = (preset: TargetSizePreset): number | null => TARGET_BYTES[preset];
 
-export function getTargetSizeBytes(preset: TargetSizePreset): number | null {
-  return TARGET_PRESET_BYTES[preset];
-}
-
-export function buildTargetCompressionLadder(
-  settings: CompressionSettings,
-): readonly ImagePassConfig[] {
-  const baseDpi = Math.max(72, Math.min(300, Math.round(settings.dpi)));
-  const baseQuality = Math.max(30, Math.min(95, Math.round(settings.jpegQuality)));
+export function buildTargetCompressionLadder(s: CompressionSettings): readonly ImagePassConfig[] {
   const first: ImagePassConfig = {
-    dpi: baseDpi,
-    jpegQuality: baseQuality,
-    grayscale: settings.grayscale,
+    dpi: clampNumber(Math.round(s.dpi), 72, 300),
+    jpegQuality: clampNumber(Math.round(s.jpegQuality), 30, 95),
+    grayscale: s.grayscale,
   };
-
-  if (settings.targetPreset === 'none') {
-    return [first];
-  }
-
-  const ladder: ImagePassConfig[] = [first];
-  const stepTwo: ImagePassConfig = {
-    dpi: Math.max(96, Math.min(baseDpi - 25, Math.round(baseDpi * 0.78))),
-    jpegQuality: Math.max(42, baseQuality - 16),
-    grayscale: settings.grayscale,
+  if (s.targetPreset === 'none') return [first];
+  const ladder = [first];
+  const add = (dpi: number, jpegQuality: number): void => {
+    const prev = ladder[ladder.length - 1] ?? first;
+    if (dpi < prev.dpi || jpegQuality < prev.jpegQuality)
+      ladder.push({ dpi, jpegQuality, grayscale: s.grayscale });
   };
-  if (stepTwo.dpi < first.dpi || stepTwo.jpegQuality < first.jpegQuality) {
-    ladder.push(stepTwo);
-  }
-
+  add(
+    Math.max(96, Math.min(first.dpi - 25, Math.round(first.dpi * 0.78))),
+    Math.max(42, first.jpegQuality - 16),
+  );
   const prev = ladder[ladder.length - 1] ?? first;
-  const stepThree: ImagePassConfig = {
-    dpi: Math.max(72, Math.min(prev.dpi - 20, 96)),
-    jpegQuality: Math.max(35, prev.jpegQuality - 14),
-    grayscale: settings.grayscale,
-  };
-  if (stepThree.dpi < prev.dpi || stepThree.jpegQuality < prev.jpegQuality) {
-    ladder.push(stepThree);
-  }
-
+  add(Math.max(72, Math.min(prev.dpi - 20, 96)), Math.max(35, prev.jpegQuality - 14));
   return ladder;
 }
 
 export function computeCompressionTelemetry(
   originalBytes: number,
   candidateBytes: number,
-  options: { readonly targetBytes?: number | null; readonly mustUseCandidate?: boolean } = {},
+  opts: { readonly targetBytes?: number | null; readonly mustUseCandidate?: boolean } = {},
 ): CompressionTelemetry {
-  const safeOriginal = Math.max(0, originalBytes);
-  const safeCandidate = Math.max(0, candidateBytes);
-  const mustUseCandidate = options.mustUseCandidate ?? false;
-  const targetBytes = options.targetBytes ?? null;
-
-  const wasAlreadyOptimal = safeCandidate >= safeOriginal;
-  const keptOriginal = wasAlreadyOptimal && !mustUseCandidate;
-  const finalBytes = keptOriginal ? safeOriginal : safeCandidate;
-  const savedBytes = safeOriginal - finalBytes;
-
-  const percentChange = safeOriginal > 0 ? ((finalBytes - safeOriginal) / safeOriginal) * 100 : 0;
-  const roundedPercent = Math.abs(percentChange) < 0.05 ? 0 : percentChange;
-  const sign = roundedPercent > 0 ? '+' : '';
-  const percentLabel = `${sign}${roundedPercent.toFixed(1)}%`;
-
-  const meetsTarget = targetBytes !== null ? finalBytes <= targetBytes : null;
-
+  const [orig, cand] = [Math.max(0, originalBytes), Math.max(0, candidateBytes)];
+  const wasAlreadyOptimal = cand >= orig;
+  const keptOriginal = wasAlreadyOptimal && !(opts.mustUseCandidate ?? false);
+  const finalBytes = keptOriginal ? orig : cand;
+  const percentChange = orig > 0 ? ((finalBytes - orig) / orig) * 100 : 0;
+  const pct = Math.abs(percentChange) < 0.05 ? 0 : percentChange;
+  const target = opts.targetBytes ?? null;
   return {
-    originalBytes: safeOriginal,
-    candidateBytes: safeCandidate,
+    originalBytes: orig,
+    candidateBytes: cand,
     finalBytes,
-    savedBytes,
+    savedBytes: orig - finalBytes,
     percentChange,
-    percentLabel,
+    percentLabel: `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`,
     wasAlreadyOptimal,
     keptOriginal,
-    meetsTarget,
+    meetsTarget: target !== null ? finalBytes <= target : null,
   };
 }
 
 export function computeDownsampledImageDimensions(
-  naturalWidth: number,
-  naturalHeight: number,
-  pageWidthPt: number,
-  pageHeightPt: number,
+  naturalW: number,
+  naturalH: number,
+  pageW: number,
+  pageH: number,
   targetDpi: number,
 ): DownsampledDimensions {
-  const safeW = Math.max(1, Math.round(naturalWidth));
-  const safeH = Math.max(1, Math.round(naturalHeight));
-  const safePageW = pageWidthPt > 0 ? pageWidthPt : 612;
-  const safePageH = pageHeightPt > 0 ? pageHeightPt : 792;
-  const safeDpi = Math.max(72, Math.min(300, targetDpi));
-
-  const maxLongEdgePx = Math.max(1, Math.round((Math.max(safePageW, safePageH) / 72) * safeDpi));
-  const maxShortEdgePx = Math.max(1, Math.round((Math.min(safePageW, safePageH) / 72) * safeDpi));
-
-  const imgLong = Math.max(safeW, safeH);
-  const imgShort = Math.min(safeW, safeH);
-  const scale = Math.min(1, maxLongEdgePx / imgLong, maxShortEdgePx / imgShort);
-
-  if (scale >= 0.99) {
-    return { width: safeW, height: safeH, wasDownscaled: false };
-  }
-
+  const [w, h] = [Math.max(1, Math.round(naturalW)), Math.max(1, Math.round(naturalH))];
+  const [pw, ph] = [pageW > 0 ? pageW : 612, pageH > 0 ? pageH : 792];
+  const dpi = clampNumber(targetDpi, 72, 300);
+  const maxL = Math.max(1, Math.round((Math.max(pw, ph) / 72) * dpi));
+  const maxS = Math.max(1, Math.round((Math.min(pw, ph) / 72) * dpi));
+  const scale = Math.min(1, maxL / Math.max(w, h), maxS / Math.min(w, h));
+  if (scale >= 0.99) return { width: w, height: h, wasDownscaled: false };
   return {
-    width: Math.max(1, Math.round(safeW * scale)),
-    height: Math.max(1, Math.round(safeH * scale)),
+    width: Math.max(1, Math.round(w * scale)),
+    height: Math.max(1, Math.round(h * scale)),
     wasDownscaled: true,
   };
 }
 
-export function buildCompressedPdfName(originalName: string): string {
-  const trimmed = originalName.trim() || 'document';
-  const stem = trimmed.replace(/\.pdf$/i, '').trim() || 'document';
-  return `${stem}-compressed.pdf`;
-}
+export const buildCompressedPdfName = (name: string): string =>
+  `${(name.trim() || 'document').replace(/\.pdf$/i, '').trim() || 'document'}-compressed.pdf`;
 
 export function makeUniquePdfZipNames(names: readonly string[]): string[] {
   const seen = new Map<string, number>();
-  return names.map((rawName) => {
-    const clean = rawName.trim() || 'document-compressed.pdf';
-    const lower = clean.toLowerCase();
-    const count = seen.get(lower) ?? 0;
-    seen.set(lower, count + 1);
-    if (count === 0) {
-      return clean;
-    }
+  return names.map((raw) => {
+    const clean = raw.trim() || 'document-compressed.pdf';
+    const key = clean.toLowerCase();
+    const n = seen.get(key) ?? 0;
+    seen.set(key, n + 1);
+    if (n === 0) return clean;
     const dot = clean.lastIndexOf('.');
-    const stem = dot > 0 ? clean.slice(0, dot) : clean;
-    const ext = dot > 0 ? clean.slice(dot) : '';
-    return `${stem}-${count + 1}${ext}`;
+    return dot > 0 ? `${clean.slice(0, dot)}-${n + 1}${clean.slice(dot)}` : `${clean}-${n + 1}`;
   });
 }

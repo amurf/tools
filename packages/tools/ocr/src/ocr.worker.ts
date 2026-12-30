@@ -2,6 +2,7 @@ import {
   HeavyAssetLoadError,
   WorkerCodedError,
   bindEphemeralWorkerHandler,
+  isRecord,
   loadCachedAssetBytes,
 } from '@tools/core';
 import {
@@ -21,43 +22,27 @@ interface OcrWorkerRequest {
   readonly dpi?: number;
 }
 
+type RawFactoryFn = (options?: Record<string, unknown>) => Promise<unknown>;
+
 function isOcrWorkerRequest(value: unknown): value is OcrWorkerRequest {
-  if (typeof value !== 'object' || value === null) return false;
   return (
-    'rgba' in value &&
-    value.rgba instanceof Uint8ClampedArray &&
-    'width' in value &&
-    typeof value.width === 'number' &&
-    'height' in value &&
-    typeof value.height === 'number' &&
-    'wasmUrl' in value &&
-    typeof value.wasmUrl === 'string' &&
-    'trainedDataUrl' in value &&
-    typeof value.trainedDataUrl === 'string'
+    isRecord(value) &&
+    value['rgba'] instanceof Uint8ClampedArray &&
+    typeof value['width'] === 'number' &&
+    typeof value['height'] === 'number' &&
+    typeof value['wasmUrl'] === 'string' &&
+    typeof value['trainedDataUrl'] === 'string'
   );
 }
 
-type RawFactoryFn = (options?: Record<string, unknown>) => Promise<unknown>;
-
-function isRawFactory(value: unknown): value is RawFactoryFn {
-  return typeof value === 'function';
-}
+const isRawFactory = (value: unknown): value is RawFactoryFn => typeof value === 'function';
 
 function resolveRawFactory(mod: unknown): RawFactoryFn {
-  if (isRawFactory(mod)) {
-    return mod;
-  }
-  if (typeof mod === 'object' && mod !== null && 'default' in mod) {
-    const first = mod.default;
-    if (isRawFactory(first)) {
-      return first;
-    }
-    if (typeof first === 'object' && first !== null && 'default' in first) {
-      const nested = first.default;
-      if (isRawFactory(nested)) {
-        return nested;
-      }
-    }
+  let cur: unknown = mod;
+  for (let depth = 0; depth < 3; depth++) {
+    if (isRawFactory(cur)) return cur;
+    if (!isRecord(cur) || !('default' in cur)) break;
+    cur = cur['default'];
   }
   throw new WorkerCodedError(
     'HEAVY_ASSET_UNAVAILABLE',
@@ -66,14 +51,8 @@ function resolveRawFactory(mod: unknown): RawFactoryFn {
 }
 
 async function createWorkerCore(options: TesseractCoreInitOptions): Promise<TesseractCoreModule> {
-  const coreMod: unknown = await import('tesseract.js-core/tesseract-core-lstm.js');
-  const factory = resolveRawFactory(coreMod);
-  const instance = await factory({
-    wasmBinary: options.wasmBinary,
-    TesseractProgress: options.TesseractProgress,
-    print: options.print,
-    printErr: options.printErr,
-  });
+  const factory = resolveRawFactory(await import('tesseract.js-core/tesseract-core-lstm.js'));
+  const instance = await factory({ ...options });
   if (!isTesseractCoreModule(instance)) {
     throw new WorkerCodedError('HEAVY_ASSET_UNAVAILABLE', 'Invalid Tesseract LSTM module runtime.');
   }
@@ -88,29 +67,25 @@ bindEphemeralWorkerHandler<OcrWorkerRequest, OcrRecognitionResult>({
     if (error instanceof HeavyAssetLoadError) {
       return { code: 'HEAVY_ASSET_UNAVAILABLE', message: error.message };
     }
-    if (error instanceof WorkerCodedError) {
-      return { code: error.code, message: error.message };
-    }
+    if (error instanceof WorkerCodedError) return { code: error.code, message: error.message };
     return {
       message: error instanceof Error ? error.message : 'OCR recognition failed in Web Worker.',
     };
   },
-  handle: async (req, ctx) => {
-    const { rgba, width, height, wasmUrl, trainedDataUrl, dpi } = req;
+  handle: async ({ rgba, width, height, wasmUrl, trainedDataUrl, dpi }, ctx) => {
     const [wasmBinary, trainedData] = await Promise.all([
       loadCachedAssetBytes(wasmUrl, { label: 'OCR WebAssembly engine' }),
       loadCachedAssetBytes(trainedDataUrl, { label: 'English OCR language data' }),
     ]);
-
-    const result = await runTesseractLstmOcr({
-      image: { kind: 'rgba', rgba, width, height },
-      wasmBinary,
-      trainedData,
-      dpi: dpi ?? 150,
-      createCore: createWorkerCore,
-      onProgress: ctx.reportProgress,
-    });
-
-    return { data: result };
+    return {
+      data: await runTesseractLstmOcr({
+        image: { kind: 'rgba', rgba, width, height },
+        wasmBinary,
+        trainedData,
+        dpi: dpi ?? 150,
+        createCore: createWorkerCore,
+        onProgress: ctx.reportProgress,
+      }),
+    };
   },
 });

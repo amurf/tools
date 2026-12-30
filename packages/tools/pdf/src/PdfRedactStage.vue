@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { releaseCanvas } from '@tools/core';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { clampNumber, releaseCanvas } from '@tools/core';
 import { UiButton } from '@tools/ui';
 import type { RedactionBox } from './pdf-engine.ts';
 import type { PageDisplayItem } from './usePdfWorkbench.ts';
@@ -27,115 +27,114 @@ const emit = defineEmits<{
   clearRedactions: [];
 }>();
 
-const redactCanvasRef = ref<HTMLCanvasElement | null>(null);
+const canvasRef = ref<HTMLCanvasElement | null>(null);
 const draftBox = ref<RedactionBox | null>(null);
-let redactDragStart: { readonly x: number; readonly y: number } | null = null;
+let dragStart: { readonly x: number; readonly y: number } | null = null;
 
-function drawRedactCanvas(): void {
-  const canvas = redactCanvasRef.value;
-  if (!canvas || !previewImage) return;
-  if (previewImage.naturalWidth <= 0 || previewImage.naturalHeight <= 0) return;
+const toolbarActions = computed(
+  () =>
+    [
+      {
+        label: 'Prev',
+        variant: 'outline' as const,
+        disabled: pageIndex === 0,
+        onClick: () => emit('prev'),
+      },
+      {
+        label: 'Next',
+        variant: 'outline' as const,
+        disabled: pageIndex >= pageCount - 1,
+        onClick: () => emit('next'),
+      },
+      {
+        label: 'Undo box',
+        variant: 'outline' as const,
+        disabled: page.redactions.length === 0,
+        onClick: () => emit('undoRedaction'),
+      },
+      {
+        label: 'Clear boxes',
+        variant: 'ghost' as const,
+        disabled: page.redactions.length === 0,
+        onClick: () => emit('clearRedactions'),
+      },
+    ] as const,
+);
 
-  canvas.width = previewImage.naturalWidth;
-  canvas.height = previewImage.naturalHeight;
-  const ctx = canvas.getContext('2d');
+function draw(): void {
+  const c = canvasRef.value;
+  if (!c || !previewImage || previewImage.naturalWidth <= 0 || previewImage.naturalHeight <= 0)
+    return;
+  [c.width, c.height] = [previewImage.naturalWidth, previewImage.naturalHeight];
+  const ctx = c.getContext('2d');
   if (!ctx) return;
-
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(previewImage, 0, 0, canvas.width, canvas.height);
-
-  // Draw committed solid black redaction boxes
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.drawImage(previewImage, 0, 0, c.width, c.height);
   ctx.fillStyle = '#000000';
-  for (const box of page.redactions) {
-    ctx.fillRect(
-      box.x * canvas.width,
-      box.y * canvas.height,
-      box.width * canvas.width,
-      box.height * canvas.height,
-    );
-  }
-
-  // Draw live drag box preview
+  for (const b of page.redactions)
+    ctx.fillRect(b.x * c.width, b.y * c.height, b.width * c.width, b.height * c.height);
   const live = draftBox.value;
-  if (live) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
-    ctx.fillRect(
-      live.x * canvas.width,
-      live.y * canvas.height,
-      live.width * canvas.width,
-      live.height * canvas.height,
-    );
-    ctx.strokeStyle = '#fafafa';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(
-      live.x * canvas.width,
-      live.y * canvas.height,
-      live.width * canvas.width,
-      live.height * canvas.height,
-    );
-  }
+  if (!live) return;
+  const [x, y, w, h] = [
+    live.x * c.width,
+    live.y * c.height,
+    live.width * c.width,
+    live.height * c.height,
+  ];
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#fafafa';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, w, h);
 }
 
-function getNormalizedCanvasPoint(event: PointerEvent): { x: number; y: number } | null {
-  const canvas = redactCanvasRef.value;
-  if (!canvas) return null;
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  return {
-    x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-    y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
-  };
+function getPt(e: PointerEvent): { x: number; y: number } | null {
+  const r = canvasRef.value?.getBoundingClientRect();
+  return !r || r.width <= 0 || r.height <= 0
+    ? null
+    : {
+        x: clampNumber((e.clientX - r.left) / r.width, 0, 1),
+        y: clampNumber((e.clientY - r.top) / r.height, 0, 1),
+      };
 }
 
-function onRedactPointerDown(event: PointerEvent): void {
-  const pt = getNormalizedCanvasPoint(event);
+function onDown(e: PointerEvent): void {
+  const pt = getPt(e);
   if (!pt) return;
-  redactDragStart = pt;
+  dragStart = pt;
   draftBox.value = { id: 'draft', x: pt.x, y: pt.y, width: 0, height: 0 };
-  redactCanvasRef.value?.setPointerCapture(event.pointerId);
+  canvasRef.value?.setPointerCapture(e.pointerId);
 }
 
-function onRedactPointerMove(event: PointerEvent): void {
-  if (!redactDragStart) return;
-  const pt = getNormalizedCanvasPoint(event);
-  if (!pt) return;
+function onMove(e: PointerEvent): void {
+  const pt = dragStart ? getPt(e) : null;
+  if (!dragStart || !pt) return;
   draftBox.value = {
     id: 'draft',
-    x: Math.min(redactDragStart.x, pt.x),
-    y: Math.min(redactDragStart.y, pt.y),
-    width: Math.abs(pt.x - redactDragStart.x),
-    height: Math.abs(pt.y - redactDragStart.y),
+    x: Math.min(dragStart.x, pt.x),
+    y: Math.min(dragStart.y, pt.y),
+    width: Math.abs(pt.x - dragStart.x),
+    height: Math.abs(pt.y - dragStart.y),
   };
-  drawRedactCanvas();
+  draw();
 }
 
-function onRedactPointerUp(event: PointerEvent): void {
-  if (!redactDragStart) return;
-  const pt = getNormalizedCanvasPoint(event);
-  const start = redactDragStart;
-  redactDragStart = null;
-  draftBox.value = null;
-
-  if (pt) {
-    const width = Math.abs(pt.x - start.x);
-    const height = Math.abs(pt.y - start.y);
-    if (width >= 0.01 && height >= 0.01) {
+function finishDrag(e?: PointerEvent): void {
+  if (!dragStart && !draftBox.value) return;
+  const start = dragStart;
+  const pt = e && start ? getPt(e) : null;
+  [dragStart, draftBox.value] = [null, null];
+  if (start && pt) {
+    const [width, height] = [Math.abs(pt.x - start.x), Math.abs(pt.y - start.y)];
+    if (width >= 0.01 && height >= 0.01)
       emit('addRedaction', {
         x: Math.min(start.x, pt.x),
         y: Math.min(start.y, pt.y),
         width,
         height,
       });
-    }
   }
-  drawRedactCanvas();
-}
-
-function onRedactPointerCancel(): void {
-  if (!redactDragStart && !draftBox.value) return;
-  redactDragStart = null;
-  draftBox.value = null;
-  drawRedactCanvas();
+  draw();
 }
 
 watch(
@@ -143,16 +142,12 @@ watch(
   async () => {
     if (loading) return;
     await nextTick();
-    drawRedactCanvas();
+    draw();
   },
   { immediate: true },
 );
-
 onBeforeUnmount(() => {
-  const canvas = redactCanvasRef.value;
-  if (canvas) {
-    releaseCanvas(canvas);
-  }
+  if (canvasRef.value) releaseCanvas(canvasRef.value);
 });
 </script>
 
@@ -162,40 +157,23 @@ onBeforeUnmount(() => {
       class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs"
     >
       <div class="flex items-center gap-2 tabular-nums">
-        <span class="font-medium text-ink">
-          Redacting Page {{ pageIndex + 1 }} of {{ pageCount }}
-        </span>
+        <span class="font-medium text-ink"
+          >Redacting Page {{ pageIndex + 1 }} of {{ pageCount }}</span
+        >
         <span class="font-mono text-ink-muted tabular-nums">
           ({{ page.redactions.length }} {{ page.redactions.length === 1 ? 'box' : 'boxes' }})
         </span>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
-        <UiButton variant="outline" compact :disabled="pageIndex === 0" @click="emit('prev')">
-          Prev
-        </UiButton>
         <UiButton
-          variant="outline"
+          v-for="act in toolbarActions"
+          :key="act.label"
+          :variant="act.variant"
           compact
-          :disabled="pageIndex >= pageCount - 1"
-          @click="emit('next')"
+          :disabled="act.disabled"
+          @click="act.onClick"
         >
-          Next
-        </UiButton>
-        <UiButton
-          variant="outline"
-          compact
-          :disabled="page.redactions.length === 0"
-          @click="emit('undoRedaction')"
-        >
-          Undo box
-        </UiButton>
-        <UiButton
-          variant="ghost"
-          compact
-          :disabled="page.redactions.length === 0"
-          @click="emit('clearRedactions')"
-        >
-          Clear boxes
+          {{ act.label }}
         </UiButton>
       </div>
     </div>
@@ -208,14 +186,14 @@ onBeforeUnmount(() => {
       </p>
       <canvas
         v-else
-        ref="redactCanvasRef"
+        ref="canvasRef"
         role="img"
         :aria-label="`Redaction canvas for page ${pageIndex + 1}`"
         class="max-h-[60dvh] max-w-full cursor-crosshair touch-none rounded border border-border bg-paper"
-        @pointerdown="onRedactPointerDown"
-        @pointermove="onRedactPointerMove"
-        @pointerup="onRedactPointerUp"
-        @pointercancel="onRedactPointerCancel"
+        @pointerdown="onDown"
+        @pointermove="onMove"
+        @pointerup="finishDrag"
+        @pointercancel="finishDrag()"
       />
     </div>
 

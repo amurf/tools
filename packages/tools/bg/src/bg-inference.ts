@@ -1,4 +1,9 @@
-import { createEphemeralWorkerRunner, WorkerRunnerError, type WorkerLike } from '@tools/core';
+import {
+  createEphemeralWorkerRunner,
+  isRecord,
+  WorkerRunnerError,
+  type WorkerLike,
+} from '@tools/core';
 import { resolveOrtWasmUrl, U2NETP_MODEL_URL } from './bg-assets.ts';
 import { preprocessRgbaToU2NetTensor, U2NETP_INPUT_SIZE } from './matte-math.ts';
 
@@ -10,7 +15,6 @@ export type BgInferenceErrorCode =
 
 export class BgInferenceError extends Error {
   readonly code: BgInferenceErrorCode;
-
   constructor(code: BgInferenceErrorCode, message: string) {
     super(message);
     this.name = 'BgInferenceError';
@@ -24,19 +28,16 @@ export interface SegmentationInput {
   readonly height: number;
   readonly onProgress?: (progress: number) => void;
 }
-
 export interface SegmentationMaskResult {
   readonly mask: Uint8ClampedArray;
   readonly width: number;
   readonly height: number;
 }
-
 export interface BgInferenceRunner {
   readonly segment: (input: SegmentationInput) => Promise<SegmentationMaskResult>;
   readonly cancel: () => void;
   readonly dispose: () => void;
 }
-
 export interface CreateBgInferenceRunnerOptions {
   readonly createWorker?: () => WorkerLike;
   readonly modelUrl?: string;
@@ -51,39 +52,46 @@ interface BgWorkerPayload {
 }
 
 function parseSegmentationResult(raw: unknown): SegmentationMaskResult {
-  if (typeof raw !== 'object' || raw === null) {
-    throw new Error('Worker returned malformed segmentation payload.');
-  }
-  if (!('mask' in raw) || !('width' in raw) || !('height' in raw)) {
-    throw new Error('Worker segmentation payload is missing fields.');
-  }
-  const { mask, width, height } = raw;
   if (
-    !(mask instanceof Uint8ClampedArray) ||
-    typeof width !== 'number' ||
-    typeof height !== 'number'
+    !isRecord(raw) ||
+    !(raw.mask instanceof Uint8ClampedArray) ||
+    typeof raw.width !== 'number' ||
+    typeof raw.height !== 'number'
   ) {
-    throw new Error('Worker segmentation payload has invalid types.');
+    throw new Error('Worker segmentation payload has invalid fields.');
   }
-  return { mask, width, height };
+  return { mask: raw.mask, width: raw.width, height: raw.height };
 }
 
-/**
- * Clean inference adapter wrapping `onnxruntime-web` behind a single-shot ephemeral Web Worker.
- * Terminates the Worker immediately after extracting the 320x320 alpha mask so WASM linear memory
- * is reclaimed right away while edge-feathering and backdrop compositing run on Canvas.
- */
+function mapSegmentError(err: unknown): BgInferenceError {
+  if (err instanceof BgInferenceError) return err;
+  if (err instanceof WorkerRunnerError) {
+    if (err.code === 'WORKER_CANCELLED' || err.code === 'WORKER_DISPOSED') {
+      return new BgInferenceError('CANCELLED', 'Background removal cancelled.');
+    }
+    if (err.workerCode === 'OFFLINE_UNCACHED' || err.workerCode === 'HEAVY_ASSET_UNAVAILABLE') {
+      return new BgInferenceError(
+        'OFFLINE_UNCACHED',
+        'Background removal model needs a one-time download while online.',
+      );
+    }
+    return new BgInferenceError('INFERENCE_FAILED', err.message);
+  }
+  return new BgInferenceError(
+    'INFERENCE_FAILED',
+    err instanceof Error ? err.message : 'Local background segmentation failed.',
+  );
+}
+
+/** Ephemeral Worker inference adapter for `onnxruntime-web` u2netp segmentation. */
 export function createBgInferenceRunner(
   options: CreateBgInferenceRunnerOptions = {},
 ): BgInferenceRunner {
-  const createWorker =
-    options.createWorker ??
-    (() => new Worker(new URL('./bg.worker.ts', import.meta.url), { type: 'module' }));
   const modelUrl = options.modelUrl ?? U2NETP_MODEL_URL;
   const ortWasmUrl = options.ortWasmUrl ?? resolveOrtWasmUrl();
-
   const runner = createEphemeralWorkerRunner<BgWorkerPayload, SegmentationMaskResult>(
-    createWorker,
+    options.createWorker ??
+      (() => new Worker(new URL('./bg.worker.ts', import.meta.url), { type: 'module' })),
     parseSegmentationResult,
   );
 
@@ -99,59 +107,22 @@ export function createBgInferenceRunner(
           'Image dimensions or pixel buffer are invalid.',
         );
       }
-
       const tensorData = preprocessRgbaToU2NetTensor(
         input.rgba,
         input.width,
         input.height,
         U2NETP_INPUT_SIZE,
       );
-
       try {
         return await runner.run(
-          {
-            tensorData,
-            modelSize: U2NETP_INPUT_SIZE,
-            modelUrl,
-            ortWasmUrl,
-          },
-          {
-            transfer: [tensorData.buffer],
-            onProgress: input.onProgress,
-          },
+          { tensorData, modelSize: U2NETP_INPUT_SIZE, modelUrl, ortWasmUrl },
+          { transfer: [tensorData.buffer], onProgress: input.onProgress },
         );
-      } catch (error: unknown) {
-        if (error instanceof WorkerRunnerError) {
-          if (error.code === 'WORKER_CANCELLED' || error.code === 'WORKER_DISPOSED') {
-            throw new BgInferenceError('CANCELLED', 'Background removal cancelled.');
-          }
-          if (
-            error.workerCode === 'OFFLINE_UNCACHED' ||
-            error.workerCode === 'HEAVY_ASSET_UNAVAILABLE'
-          ) {
-            throw new BgInferenceError(
-              'OFFLINE_UNCACHED',
-              'Background removal model needs a one-time download while online.',
-            );
-          }
-          throw new BgInferenceError('INFERENCE_FAILED', error.message);
-        }
-        if (error instanceof BgInferenceError) {
-          throw error;
-        }
-        throw new BgInferenceError(
-          'INFERENCE_FAILED',
-          error instanceof Error ? error.message : 'Local background segmentation failed.',
-        );
+      } catch (err: unknown) {
+        throw mapSegmentError(err);
       }
     },
-
-    cancel(): void {
-      runner.cancel();
-    },
-
-    dispose(): void {
-      runner.dispose();
-    },
+    cancel: () => runner.cancel(),
+    dispose: () => runner.dispose(),
   };
 }

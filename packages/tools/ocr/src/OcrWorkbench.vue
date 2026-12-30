@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import '@tools/ui/styles/workbench.css';
-import { shallowRef } from 'vue';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
-  FileDropzone,
   HeavyAssetCue,
   InspectorDisclosure,
   InspectorPanel,
-  ProcessingGuardrailStrip,
   SegmentedControl,
+  ToolFeedbackRegion,
+  ToolIntakeStage,
   UiButton,
   UiInput,
   UiSwitch,
@@ -19,152 +17,74 @@ import {
   WorkbenchHeader,
 } from '@tools/ui';
 import OcrCropCanvas from './OcrCropCanvas.vue';
-import { useOcrWorkbench } from './useOcrWorkbench.ts';
+import {
+  OCR_EDITOR_FONT_OPTIONS,
+  OCR_EXPORT_FORMAT_OPTIONS,
+  OCR_MOBILE_TAB_OPTIONS,
+  OCR_SHORTCUTS,
+  useOcrWorkbench,
+} from './useOcrWorkbench.ts';
 
-const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
+const wb = useOcrWorkbench();
+const { source, processing, heavyAssets, guardrails } = wb;
 
-const {
-  tool,
-  session,
-  OCR_TOTAL_DISPLAY_BYTES,
-  shortcutsList,
-  mobileTabOptions,
-  exportFormatOptions,
-  editorFontOptions,
-  heavyAssetState,
-  heavyAssetProgress,
-  heavyAssetError,
-  sourceKind,
-  sourceSize,
-  isWindowDragOver,
-  sourceMime,
-  imagePreviewUrl,
-  pdfTotalPages,
-  pdfPreviewPage,
-  pageRangeInput,
-  rotation,
-  cropRect,
-  grayscaleContrast,
-  unwrapParagraphs,
-  exportFormat,
-  editorFont,
-  mobileTab,
-  showAdvanced,
-  mobileInspectorOpen,
-  showShortcuts,
-  extractedText,
-  hasRunOcr,
-  downloadUrl,
-  downloadName,
-  downloadFile,
-  processing,
-  processingProgress,
-  statusLabel,
-  guardrailWarnings,
-  guardrailAccepted,
-  errorMessage,
-  errorCode,
-  showDiagnostics,
-  toast,
-  hasActiveFile,
-  blockedByGuardrail,
-  pageSelectionResult,
-  pageSelectionError,
-  textStats,
-  averageConfidence,
-  sourceSummary,
-  setMobileTab,
-  setExportFormat,
-  setEditorFont,
-  handleCancelAssetDownload,
-  handleDownloadAssetsAndRun,
-  handleRetryAssetsAndRun,
-  runOcr,
-  loadPdfPagePreview,
-  handleFilesPicked,
-  handleRotate90,
-  handleOverrideGuardrail,
-  handleCancel,
-  handleTextEdited,
-  handleCopied,
-  handleCopyError,
-  handleDownloaded,
-  handleWipe,
-} = useOcrWorkbench(downloadAnchorRef);
+const SWITCHES = [
+  [wb.grayscaleContrast, 'Auto-contrast & grayscale', 'Boost dim receipt photos & shadows'],
+  [wb.unwrapParagraphs, 'Unwrap paragraphs', 'Join wrapped lines (off preserves breaks)'],
+] as const;
 </script>
 
 <template>
-  <!-- STAGE 1: Centered dropzone -->
-  <section
-    v-if="!hasActiveFile"
-    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 py-8"
+  <ToolIntakeStage
+    v-if="!source"
+    :title="wb.tool.name"
+    description="Extract English text locally from screenshots, photos, and scanned PDFs."
+    drop-title="Drop or paste an image or scanned PDF"
+    drop-description="English text only"
+    formats="PNG · JPEG · WEBP · PDF · PASTE ⌘/Ctrl+V"
+    accept="image/png,image/jpeg,image/webp,application/pdf"
+    button-label="Choose image or PDF"
+    :processing
+    :status-label="wb.statusLabel.value"
+    :progress="wb.processingProgress.value"
+    :error-message="wb.errorMessage.value"
+    @files="wb.handleFilesPicked"
+    @cancel="wb.handleCancel"
   >
-    <header class="text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">
-        {{ tool.name }}
-      </h1>
-      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Extract English text locally from screenshots, photos, and scanned PDFs.
-      </p>
-    </header>
+    <template #after-dropzone>
+      <div class="mt-4 w-full">
+        <HeavyAssetCue
+          asset-label="English OCR engine & language data"
+          :total-bytes="wb.OCR_TOTAL_DISPLAY_BYTES"
+          :state="heavyAssets.state.value"
+          :progress="heavyAssets.progress.value"
+          :error-message="heavyAssets.errorMessage.value"
+          action-label="Download OCR engine"
+          variant="outline"
+          @download="wb.downloadAssetsAndRun()"
+          @cancel="heavyAssets.cancel"
+          @retry="wb.downloadAssetsAndRun(true)"
+        />
+      </div>
+    </template>
+  </ToolIntakeStage>
 
-    <div v-if="processing" class="w-full">
-      <ProcessingGuardrailStrip
-        :active="processing"
-        :status-label
-        :progress="processingProgress"
-        @cancel="handleCancel"
-      />
-    </div>
-
-    <FileDropzone
-      title="Drop or paste an image or scanned PDF"
-      description="English text only"
-      formats="PNG · JPEG · WEBP · PDF · PASTE ⌘/Ctrl+V"
-      accept="image/png,image/jpeg,image/webp,application/pdf"
-      :disabled="processing"
-      button-label="Choose image or PDF"
-      @files="handleFilesPicked"
-    />
-
-    <div class="w-full">
-      <HeavyAssetCue
-        asset-label="English OCR engine & language data"
-        :total-bytes="OCR_TOTAL_DISPLAY_BYTES"
-        :state="heavyAssetState"
-        :progress="heavyAssetProgress"
-        :error-message="heavyAssetError"
-        action-label="Download OCR engine"
-        variant="outline"
-        @download="handleDownloadAssetsAndRun"
-        @cancel="handleCancelAssetDownload"
-        @retry="handleRetryAssetsAndRun"
-      />
-    </div>
-
-    <p v-if="errorMessage" role="alert" class="text-center text-xs text-danger">
-      {{ errorMessage }}
-    </p>
-  </section>
-
-  <!-- STAGE 2: Active OCR Workbench -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
     <WorkbenchHeader
-      :title="tool.name"
-      :meta="sourceSummary"
-      :shortcuts="shortcutsList"
-      :shortcuts-open="showShortcuts"
-      @open-settings="mobileInspectorOpen = true"
-      @update:shortcuts-open="showShortcuts = $event"
+      v-model:shortcuts-open="wb.showShortcuts.value"
+      :title="wb.tool.name"
+      :meta="wb.sourceSummary.value"
+      :shortcuts="OCR_SHORTCUTS"
+      @open-settings="wb.mobileInspectorOpen.value = true"
     >
       <template #actions>
         <div class="lg:hidden">
           <SegmentedControl
-            :model-value="mobileTab"
-            :options="mobileTabOptions"
+            :model-value="wb.mobileTab.value"
+            :options="OCR_MOBILE_TAB_OPTIONS"
             label="OCR panel view"
             compact
-            @update:model-value="setMobileTab"
+            @update:model-value="wb.mobileTab.value = $event === 'text' ? 'text' : 'source'"
           />
         </div>
       </template>
@@ -172,123 +92,110 @@ const {
 
     <HeavyAssetCue
       asset-label="English OCR engine & language data"
-      :total-bytes="OCR_TOTAL_DISPLAY_BYTES"
-      :state="heavyAssetState"
-      :progress="heavyAssetProgress"
-      :error-message="heavyAssetError"
+      :total-bytes="wb.OCR_TOTAL_DISPLAY_BYTES"
+      :state="heavyAssets.state.value"
+      :progress="heavyAssets.progress.value"
+      :error-message="heavyAssets.errorMessage.value"
       action-label="Download OCR & extract"
-      @download="handleDownloadAssetsAndRun"
-      @cancel="handleCancelAssetDownload"
-      @retry="handleRetryAssetsAndRun"
+      @download="wb.downloadAssetsAndRun()"
+      @cancel="heavyAssets.cancel"
+      @retry="wb.downloadAssetsAndRun(true)"
     />
 
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress="processingProgress"
-      :warnings="guardrailWarnings"
-      :override-accepted="guardrailAccepted"
-      @cancel="handleCancel"
-      @override="handleOverrideGuardrail"
-    />
-
-    <DiagnosticsBanner
-      v-if="showDiagnostics"
-      variant="error"
-      :description="errorMessage || 'Local OCR failed to complete.'"
-      :input="{
-        toolId: 'ocr',
-        errorCode: errorCode || 'PROCESSING_FAILED',
-        fileMime: sourceMime || undefined,
-        fileSizeBytes: sourceSize,
-      }"
-      @dismiss="
-        showDiagnostics = false;
-        errorMessage = '';
-      "
-    />
-
-    <div
-      v-else-if="errorMessage"
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-strong bg-surface p-3 text-xs text-danger"
+    <ToolFeedbackRegion
+      tool-id="ocr"
+      :processing
+      :status-label="wb.statusLabel.value"
+      :progress="wb.processingProgress.value"
+      :warnings="guardrails.warnings.value"
+      :override-accepted="guardrails.overrideAccepted.value"
+      :error-message="wb.errorMessage.value"
+      :error-code="wb.errorCode.value || 'PROCESSING_FAILED'"
+      :show-diagnostics="wb.showDiagnostics.value"
+      fallback-error="Local OCR failed to complete."
+      :file-mime="source.mime || undefined"
+      :file-size-bytes="source.size"
+      @cancel="wb.handleCancel"
+      @override="wb.handleOverrideGuardrail"
+      @dismiss-error="wb.clearError"
     >
-      <span>{{ errorMessage }}</span>
-      <UiButton variant="outline" compact @click="handleWipe">Choose another file</UiButton>
-    </div>
+      <template #error-actions>
+        <UiButton variant="outline" compact @click="wb.handleWipe">Choose another file</UiButton>
+      </template>
+    </ToolFeedbackRegion>
 
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row">
-      <!-- Main Stage + Pinned Action Bar -->
       <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div class="grid min-h-0 flex-1 gap-3 lg:grid-cols-2">
-          <!-- Source / Optional Region Crop Canvas -->
           <div
             :class="[
               'flex min-h-0 flex-col gap-2',
-              mobileTab === 'source' ? 'flex' : 'hidden lg:flex',
+              wb.mobileTab.value === 'source' ? 'flex' : 'hidden lg:flex',
             ]"
           >
             <OcrCropCanvas
-              :image-url="imagePreviewUrl"
-              :rotation
-              :crop-rect
+              :image-url="source.previewUrl"
+              :rotation="wb.rotation.value"
+              :crop-rect="wb.cropRect.value"
               :disabled="processing"
-              @update:crop-rect="cropRect = $event"
+              @update:crop-rect="wb.cropRect.value = $event"
             />
 
             <div
-              v-if="sourceKind === 'pdf' && pdfTotalPages > 1"
+              v-if="source.kind === 'pdf' && source.pdfTotalPages > 1"
               class="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs"
             >
               <UiButton
                 variant="outline"
                 compact
-                :disabled="processing || pdfPreviewPage <= 1"
-                @click="loadPdfPagePreview(pdfPreviewPage - 1)"
+                :disabled="processing || source.pdfPreviewPage <= 1"
+                @click="wb.loadPdfPagePreview(source.pdfPreviewPage - 1)"
               >
                 Prev page
               </UiButton>
               <span class="font-mono text-ink-secondary tabular-nums">
-                Preview page {{ pdfPreviewPage }} / {{ pdfTotalPages }}
+                Preview page {{ source.pdfPreviewPage }} / {{ source.pdfTotalPages }}
               </span>
               <UiButton
                 variant="outline"
                 compact
-                :disabled="processing || pdfPreviewPage >= pdfTotalPages"
-                @click="loadPdfPagePreview(pdfPreviewPage + 1)"
+                :disabled="processing || source.pdfPreviewPage >= source.pdfTotalPages"
+                @click="wb.loadPdfPagePreview(source.pdfPreviewPage + 1)"
               >
                 Next page
               </UiButton>
             </div>
           </div>
 
-          <!-- Editable Extracted Text Output Pane -->
           <div
             :class="[
               'flex min-h-64 flex-col rounded-lg border border-border bg-surface p-3.5',
-              mobileTab === 'text' ? 'flex' : 'hidden lg:flex',
+              wb.mobileTab.value === 'text' ? 'flex' : 'hidden lg:flex',
             ]"
           >
             <UiTextarea
-              :model-value="extractedText"
+              :model-value="wb.extractedText.value"
               label="Extracted text"
               :rows="12"
-              :monospace="editorFont === 'mono'"
+              :monospace="wb.editorFont.value === 'mono'"
               :disabled="processing"
               :spellcheck="false"
               :placeholder="
-                heavyAssetState !== 'ready'
+                heavyAssets.state.value !== 'ready'
                   ? 'Download the English OCR engine above to extract text locally…'
                   : 'Run OCR to extract English text locally…'
               "
-              @update:model-value="handleTextEdited"
+              @update:model-value="wb.handleTextEdited"
             >
               <template #label-action>
-                <span v-if="hasRunOcr" class="font-mono text-[11px] text-ink-muted tabular-nums">
-                  {{ textStats.words.toLocaleString() }} words ·
-                  {{ textStats.characters.toLocaleString() }} chars
-                  <template v-if="averageConfidence !== null">
-                    · {{ averageConfidence }}% conf
+                <span
+                  v-if="wb.ocrPages.value !== null"
+                  class="font-mono text-[11px] text-ink-muted tabular-nums"
+                >
+                  {{ wb.textStats.value.words.toLocaleString() }} words ·
+                  {{ wb.textStats.value.characters.toLocaleString() }} chars
+                  <template v-if="wb.averageConfidence.value !== null">
+                    · {{ wb.averageConfidence.value }}% conf
                   </template>
                 </span>
               </template>
@@ -296,64 +203,53 @@ const {
           </div>
         </div>
 
-        <!-- Pinned Bottom Action / Export Bar -->
         <ActionExportBar
-          :copy-text="extractedText"
+          :copy-text="wb.extractedText.value"
           copy-label="Copy text"
-          :download-url
-          :download-name
-          :download-label="`Download .${exportFormat}`"
+          :download-url="wb.exportedUrl.value"
+          :download-name="wb.exportedName.value"
+          :download-label="`Download .${wb.exportFormat.value}`"
           download-variant="outline"
-          :share-file="downloadFile"
+          :share-file="wb.exportedFile.value"
           clear-label="Reset"
           :disabled="processing"
-          @copied="handleCopied"
-          @copy-error="handleCopyError"
-          @downloaded="handleDownloaded"
-          @shared="session.markClean()"
-          @clear="handleWipe"
+          @copied="wb.handleCopied"
+          @copy-error="wb.handleCopyError"
+          @downloaded="wb.handleDownloaded"
+          @shared="wb.session.markClean()"
+          @clear="wb.handleWipe"
         >
           <UiButton
-            :variant="extractedText || heavyAssetState !== 'ready' ? 'outline' : 'primary'"
+            :variant="
+              wb.extractedText.value || heavyAssets.state.value !== 'ready' ? 'outline' : 'primary'
+            "
             :disabled="
               processing ||
-              heavyAssetState === 'downloading' ||
-              blockedByGuardrail ||
-              (sourceKind === 'pdf' && !pageSelectionResult.ok)
+              heavyAssets.state.value === 'downloading' ||
+              guardrails.isBlocked.value ||
+              (source.kind === 'pdf' && !wb.pageSelection.value.ok)
             "
-            @click="runOcr"
+            @click="wb.runOcr"
           >
-            {{ hasRunOcr ? 'Re-run OCR' : 'Extract text' }}
+            {{ wb.ocrPages.value !== null ? 'Re-run OCR' : 'Extract text' }}
           </UiButton>
         </ActionExportBar>
-        <a
-          v-if="downloadUrl && downloadName"
-          ref="downloadAnchorRef"
-          :href="downloadUrl"
-          :download="downloadName"
-          class="sr-only"
-          tabindex="-1"
-          aria-hidden="true"
-        >
-          Hidden text download
-        </a>
       </div>
 
-      <!-- Desktop 268px Inspector / Mobile Bottom Sheet -->
       <InspectorPanel
         title="OCR options"
-        :mobile-open="mobileInspectorOpen"
+        :mobile-open="wb.mobileInspectorOpen.value"
         collapsible
-        @update:mobile-open="mobileInspectorOpen = $event"
+        @update:mobile-open="wb.mobileInspectorOpen.value = $event"
       >
         <UiInput
-          v-if="sourceKind === 'pdf'"
-          v-model="pageRangeInput"
+          v-if="source.kind === 'pdf'"
+          v-model="wb.pageRangeInput.value"
           label="Pages to OCR"
           placeholder="All (e.g. 1-3, 5)"
           monospace
           :disabled="processing"
-          :hint="pageSelectionError || `1–${Math.max(1, pdfTotalPages)} pages`"
+          :hint="wb.pageSelectionError.value || `1–${Math.max(1, source.pdfTotalPages)} pages`"
         />
 
         <UiButton
@@ -362,57 +258,48 @@ const {
           class="w-full"
           shortcut="R"
           :disabled="processing"
-          @click="handleRotate90"
+          @click="wb.handleRotate90"
         >
           Rotate 90°
         </UiButton>
 
         <div class="space-y-2.5 border-t border-border pt-3">
           <UiSwitch
-            v-model="grayscaleContrast"
-            label="Auto-contrast & grayscale"
-            description="Boost dim receipt photos & shadows"
-            :disabled="processing"
-          />
-          <UiSwitch
-            v-model="unwrapParagraphs"
-            label="Unwrap paragraphs"
-            description="Join wrapped lines (off preserves breaks)"
+            v-for="[model, label, description] in SWITCHES"
+            :key="label"
+            v-model="model.value"
+            :label
+            :description
             :disabled="processing"
           />
         </div>
 
-        <InspectorDisclosure v-model="showAdvanced" label="Advanced">
+        <InspectorDisclosure v-model="wb.showAdvanced.value" label="Advanced">
           <div class="space-y-1.5">
             <p class="text-[11px] font-medium text-ink-secondary">Export format</p>
             <SegmentedControl
-              :model-value="exportFormat"
-              :options="exportFormatOptions"
+              :model-value="wb.exportFormat.value"
+              :options="OCR_EXPORT_FORMAT_OPTIONS"
               label="Export format"
-              @update:model-value="setExportFormat"
+              @update:model-value="wb.exportFormat.value = $event === 'md' ? 'md' : 'txt'"
             />
           </div>
 
           <div class="space-y-1.5">
             <p class="text-[11px] font-medium text-ink-secondary">Text font</p>
             <SegmentedControl
-              :model-value="editorFont"
-              :options="editorFontOptions"
+              :model-value="wb.editorFont.value"
+              :options="OCR_EDITOR_FONT_OPTIONS"
               label="Text font"
-              @update:model-value="setEditorFont"
+              @update:model-value="wb.editorFont.value = $event === 'sans' ? 'sans' : 'mono'"
             />
           </div>
         </InspectorDisclosure>
       </InspectorPanel>
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 
-  <WindowDropVeil :visible="isWindowDragOver" />
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

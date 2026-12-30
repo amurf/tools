@@ -3,17 +3,16 @@ import {
   BYTES_PER_MB,
   detectDeviceProfile,
   evaluateGuardrails,
-  getToolById,
+  moveArrayItem,
   toExactArrayBuffer,
   triggerBrowserDownload,
   type GuardrailPolicy,
 } from '@tools/core';
 import {
-  isPrimaryModifier,
+  cmdKeyShortcut,
+  escapeKeyShortcut,
   useKeyboardShortcuts,
-  useToast,
-  useToolSession,
-  useWindowFileIntake,
+  useWorkbenchBase,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@tools/ui';
@@ -46,22 +45,18 @@ export const INVOICE_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: 'Esc', label: 'Close panel / blur field' },
   { keys: '?', label: 'Toggle shortcuts' },
 ];
-
 export const INVOICE_MOBILE_PANE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'edit', label: 'Edit' },
   { value: 'preview', label: 'Preview' },
 ];
-
 export const INVOICE_PAGE_SIZE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'a4', label: 'A4' },
   { value: 'letter', label: 'US Letter' },
 ];
-
 export const INVOICE_TAX_MODE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'global', label: 'Global' },
   { value: 'per-line', label: 'Per-line' },
 ];
-
 export const INVOICE_DISCOUNT_TYPE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'none', label: 'None' },
   { value: 'percent', label: '%' },
@@ -90,42 +85,26 @@ export const INVOICE_GUARDRAIL_POLICY: GuardrailPolicy = {
 };
 
 export function useInvoiceWorkbench() {
-  const tool = getToolById('invoice');
-  const session = useToolSession();
+  const base = useWorkbenchBase({
+    toolId: 'invoice',
+    defaultStatus: 'Generating vector PDF locally…',
+    defaultErrorCode: 'INVOICE_ERROR',
+    intake: { preventDropNavigation: () => true },
+  });
 
-  // Active in-memory invoice state (100% stateless — zero browser storage)
   const draft = ref<InvoiceDraft>(createDefaultInvoiceDraft());
   const logoAsset = shallowRef<ProcessedLogoAsset | null>(null);
   const logoUrl = ref('');
   const logoRawBytes = ref(0);
   const includeItemsInTemplate = ref(true);
-
   const mobilePane = ref<'edit' | 'preview'>('edit');
-  const mobileInspectorOpen = ref(false);
-  const showShortcuts = ref(false);
   const isDraggingJson = ref(false);
   const customCurrencyOpen = ref(false);
-
-  const exporting = ref(false);
   const guardrailAccepted = ref(false);
-  const lastExportedFile = shallowRef<File | null>(null);
-  const errorMessage = ref('');
-  const errorCode = ref('INVOICE_ERROR');
-  const showDiagnostics = ref(false);
-  const toast = useToast();
+  let lastJsonUrl = '';
 
-  const totals = computed(() =>
-    calculateInvoiceTotals({
-      lineItems: draft.value.lineItems,
-      taxMode: draft.value.taxMode,
-      globalTaxRate: draft.value.globalTaxRate,
-      discountType: draft.value.discountType,
-      discountValue: draft.value.discountValue,
-    }),
-  );
-
+  const totals = computed(() => calculateInvoiceTotals(draft.value));
   const unsupportedWinAnsiChars = computed(() => findUnsupportedInvoiceWinAnsiChars(draft.value));
-
   const guardrailResult = computed(() =>
     evaluateGuardrails(INVOICE_GUARDRAIL_POLICY, {
       device: detectDeviceProfile(),
@@ -133,70 +112,55 @@ export function useInvoiceWorkbench() {
       totalBytes: logoRawBytes.value,
     }),
   );
-
   const needsGuardrailOverride = computed(
     () => guardrailResult.value.hasSoftWarning && !guardrailAccepted.value,
   );
 
   watch(
-    () => guardrailResult.value.softWarnings.map((warning) => warning.code).join(','),
+    () => guardrailResult.value.softWarnings.map((w) => w.code).join(','),
     (next, prev) => {
-      if (next !== prev) {
-        guardrailAccepted.value = false;
-      }
+      if (next !== prev) guardrailAccepted.value = false;
     },
   );
 
   const headerSummary = computed(() => {
-    const modeLabel = INVOICE_MODE_LABELS[draft.value.mode];
-    const count = draft.value.lineItems.length;
-    const itemLabel = count === 1 ? '1 item' : `${count} items`;
-    const totalStr = formatCents(totals.value.totalCents, draft.value.currencySymbol);
-    return `${modeLabel} · ${itemLabel} · ${totalStr} · Stays on your device`;
+    const n = draft.value.lineItems.length;
+    return `${INVOICE_MODE_LABELS[draft.value.mode]} · ${n === 1 ? '1 item' : `${n} items`} · ${formatCents(totals.value.totalCents, draft.value.currencySymbol)} · Stays on your device`;
   });
-
   const logoInfo = computed(() =>
     logoAsset.value ? `${logoAsset.value.width}×${logoAsset.value.height} PNG · EXIF stripped` : '',
   );
-
-  const matchedCurrencyPreset = computed(() =>
+  const matchedPreset = computed(() =>
     INVOICE_CURRENCY_PRESETS.find(
-      (preset) =>
-        preset.code === draft.value.currencyCode && preset.symbol === draft.value.currencySymbol,
+      (p) => p.code === draft.value.currencyCode && p.symbol === draft.value.currencySymbol,
     ),
   );
-
   const isCustomCurrency = computed(
-    () => customCurrencyOpen.value || matchedCurrencyPreset.value === undefined,
+    () => customCurrencyOpen.value || matchedPreset.value === undefined,
   );
-
   const selectedCurrencyPreset = computed(() =>
-    isCustomCurrency.value ? 'CUSTOM' : (matchedCurrencyPreset.value?.code ?? 'CUSTOM'),
+    isCustomCurrency.value ? 'CUSTOM' : (matchedPreset.value?.code ?? 'CUSTOM'),
   );
 
   function updateDraft(next: InvoiceDraft): void {
     draft.value = next;
-    errorMessage.value = '';
-    session.markDirty();
+    base.clearError();
+    base.session.markDirty();
   }
 
-  function setPageSize(value: string): void {
-    if (value === 'a4' || value === 'letter') {
-      updateDraft({ ...draft.value, pageSize: value satisfies InvoicePageSize });
+  const setPageSize = (v: string) => {
+    if (v === 'a4' || v === 'letter')
+      updateDraft({ ...draft.value, pageSize: v satisfies InvoicePageSize });
+  };
+  const setTaxMode = (v: string) => {
+    if (v === 'global' || v === 'per-line')
+      updateDraft({ ...draft.value, taxMode: v satisfies InvoiceTaxMode });
+  };
+  const setDiscountType = (v: string) => {
+    if (v === 'none' || v === 'percent' || v === 'fixed') {
+      updateDraft({ ...draft.value, discountType: v satisfies InvoiceDiscountType });
     }
-  }
-
-  function setTaxMode(value: string): void {
-    if (value === 'global' || value === 'per-line') {
-      updateDraft({ ...draft.value, taxMode: value satisfies InvoiceTaxMode });
-    }
-  }
-
-  function setDiscountType(value: string): void {
-    if (value === 'none' || value === 'percent' || value === 'fixed') {
-      updateDraft({ ...draft.value, discountType: value satisfies InvoiceDiscountType });
-    }
-  }
+  };
 
   function onCurrencyPresetChange(event: Event): void {
     if (!(event.target instanceof HTMLSelectElement)) return;
@@ -205,49 +169,33 @@ export function useInvoiceWorkbench() {
       customCurrencyOpen.value = true;
       return;
     }
-    const preset = INVOICE_CURRENCY_PRESETS.find((entry) => entry.code === selectedCode);
+    const preset = INVOICE_CURRENCY_PRESETS.find((e) => e.code === selectedCode);
     if (preset) {
       customCurrencyOpen.value = false;
-      updateDraft({
-        ...draft.value,
-        currencyCode: preset.code,
-        currencySymbol: preset.symbol,
-      });
+      updateDraft({ ...draft.value, currencyCode: preset.code, currencySymbol: preset.symbol });
     }
   }
 
-  function addLineItem(): void {
-    updateDraft({
-      ...draft.value,
-      lineItems: [...draft.value.lineItems, createEmptyLineItem()],
-    });
-  }
+  const addLineItem = () =>
+    updateDraft({ ...draft.value, lineItems: [...draft.value.lineItems, createEmptyLineItem()] });
 
   function duplicateLineItem(index: number): void {
     const target = draft.value.lineItems[index];
     if (!target) return;
-    const copy = { ...target, id: createInvoiceLineId() };
     const next = [...draft.value.lineItems];
-    next.splice(index + 1, 0, copy);
+    next.splice(index + 1, 0, { ...target, id: createInvoiceLineId() });
     updateDraft({ ...draft.value, lineItems: next });
   }
 
   function removeLineItem(index: number): void {
     if (draft.value.lineItems.length <= 1) return;
-    const next = draft.value.lineItems.filter((_, idx) => idx !== index);
-    updateDraft({ ...draft.value, lineItems: next });
+    updateDraft({ ...draft.value, lineItems: draft.value.lineItems.filter((_, i) => i !== index) });
   }
 
   function moveLineItem(index: number, delta: -1 | 1): void {
-    const targetIndex = index + delta;
-    if (targetIndex < 0 || targetIndex >= draft.value.lineItems.length) return;
-    const next = [...draft.value.lineItems];
-    const moving = next[index];
-    const swapping = next[targetIndex];
-    if (!moving || !swapping) return;
-    next[index] = swapping;
-    next[targetIndex] = moving;
-    updateDraft({ ...draft.value, lineItems: next });
+    const target = index + delta;
+    if (target < 0 || target >= draft.value.lineItems.length) return;
+    updateDraft({ ...draft.value, lineItems: moveArrayItem(draft.value.lineItems, index, target) });
   }
 
   function clearLogo(): void {
@@ -256,104 +204,91 @@ export function useInvoiceWorkbench() {
       logoAsset.value = null;
     }
     if (logoUrl.value) {
-      session.urls.revoke(logoUrl.value);
+      base.session.urls.revoke(logoUrl.value);
       logoUrl.value = '';
     }
     logoRawBytes.value = 0;
   }
 
   async function handleLogoUpload(file: File): Promise<void> {
-    errorMessage.value = '';
+    base.clearError();
     try {
       const processed = await processLogoImage(file);
       clearLogo();
       logoRawBytes.value = file.size;
       guardrailAccepted.value = false;
       logoAsset.value = processed;
-      const blob = new Blob([toExactArrayBuffer(processed.bytes)], { type: processed.mime });
-      logoUrl.value = session.urls.create(blob);
-      session.markDirty();
-      toast.show('Logo cleaned (EXIF stripped)', 'success');
+      logoUrl.value = base.session.urls.create(
+        new Blob([toExactArrayBuffer(processed.bytes)], { type: processed.mime }),
+      );
+      base.session.markDirty();
+      base.toast.show('Logo cleaned (EXIF stripped)', 'success');
     } catch {
-      if (!logoAsset.value) {
-        logoRawBytes.value = 0;
-      }
-      errorCode.value = 'LOGO_DECODE_FAILED';
-      errorMessage.value = 'Could not process logo image. Use PNG or JPEG.';
+      if (!logoAsset.value) logoRawBytes.value = 0;
+      base.setError('Could not process logo image. Use PNG or JPEG.', 'LOGO_DECODE_FAILED', false);
     }
-  }
-
-  let lastExportUrl = '';
-
-  function triggerBlobDownload(blob: Blob, filename: string): void {
-    if (lastExportUrl) {
-      session.urls.revoke(lastExportUrl);
-      lastExportUrl = '';
-    }
-    const url = session.urls.create(blob);
-    lastExportUrl = url;
-    triggerBrowserDownload(url, filename);
   }
 
   async function handleDownloadPdf(): Promise<void> {
-    if (exporting.value || needsGuardrailOverride.value) return;
-    exporting.value = true;
-    errorMessage.value = '';
-    showDiagnostics.value = false;
-
+    if (base.processing.value || needsGuardrailOverride.value) return;
+    base.processing.value = true;
+    base.clearError();
     try {
-      const result = await generateInvoicePdf(draft.value, { logo: logoAsset.value });
+      const res = await generateInvoicePdf(draft.value, { logo: logoAsset.value });
       const filename = buildInvoiceFilename(draft.value, 'pdf');
-      const blob = new Blob([toExactArrayBuffer(result.bytes)], { type: 'application/pdf' });
-      lastExportedFile.value = new File([blob], filename, { type: 'application/pdf' });
-      triggerBlobDownload(blob, filename);
-      session.markClean();
-
-      const pageNote = result.pageCount > 1 ? ` (${result.pageCount} pages)` : '';
-      const glyphNote = result.hadWinAnsiSubstitutions ? ' · non-Latin chars normalized' : '';
-      toast.show(`Downloaded ${filename}${pageNote}${glyphNote}`, 'success');
+      base.setExport(
+        new Blob([toExactArrayBuffer(res.bytes)], { type: 'application/pdf' }),
+        filename,
+      );
+      base.session.markClean();
+      const pageNote = res.pageCount > 1 ? ` (${res.pageCount} pages)` : '';
+      const glyphNote = res.hadWinAnsiSubstitutions ? ' · non-Latin chars normalized' : '';
+      base.toast.show(`Downloaded ${filename}${pageNote}${glyphNote}`, 'success');
     } catch {
-      errorCode.value = 'PDF_EXPORT_FAILED';
-      errorMessage.value = 'Could not generate the invoice PDF. Please review fields and retry.';
-      showDiagnostics.value = true;
+      base.setError(
+        'Could not generate the invoice PDF. Please review fields and retry.',
+        'PDF_EXPORT_FAILED',
+        true,
+      );
     } finally {
-      exporting.value = false;
+      base.processing.value = false;
     }
   }
 
   function handleExportJson(): void {
-    errorMessage.value = '';
+    base.clearError();
     const json = serializeInvoiceTemplate(draft.value, {
       includeLineItems: includeItemsInTemplate.value,
     });
     const filename = buildInvoiceFilename(draft.value, 'invoice.json');
-    const blob = new Blob([json], { type: 'application/json' });
-    triggerBlobDownload(blob, filename);
-    session.markClean();
-    toast.show(`Exported ${filename}`, 'success');
+    if (lastJsonUrl) base.session.urls.revoke(lastJsonUrl);
+    lastJsonUrl = base.session.urls.create(new Blob([json], { type: 'application/json' }));
+    triggerBrowserDownload(lastJsonUrl, filename);
+    base.session.markClean();
+    base.toast.show(`Exported ${filename}`, 'success');
   }
 
   async function importTemplateFile(file: File): Promise<void> {
-    errorMessage.value = '';
+    base.clearError();
     try {
-      const rawText = await file.text();
-      const parsed = parseInvoiceTemplateJson(rawText, { byteLength: file.size });
+      const parsed = parseInvoiceTemplateJson(await file.text(), { byteLength: file.size });
       if (!parsed.ok) {
-        errorCode.value = parsed.errorCode;
-        errorMessage.value = parsed.message;
+        base.setError(parsed.message, parsed.errorCode, false);
         return;
       }
-
-      const hydratedItems =
+      const lineItems =
         parsed.draft.lineItems.length > 0 ? parsed.draft.lineItems : [createEmptyLineItem()];
       guardrailAccepted.value = false;
       customCurrencyOpen.value = false;
-      draft.value = { ...parsed.draft, lineItems: hydratedItems };
-      session.markDirty();
-      toast.show('Template imported locally', 'success');
+      draft.value = { ...parsed.draft, lineItems };
+      base.session.markDirty();
+      base.toast.show('Template imported locally', 'success');
     } catch {
-      errorCode.value = 'TEMPLATE_READ_FAILED';
-      errorMessage.value = 'Could not read the selected .invoice.json file.';
+      base.setError(
+        'Could not read the selected .invoice.json file.',
+        'TEMPLATE_READ_FAILED',
+        false,
+      );
     }
   }
 
@@ -361,9 +296,7 @@ export function useInvoiceWorkbench() {
     if (!(event.target instanceof HTMLInputElement)) return;
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (file) {
-      void importTemplateFile(file);
-    }
+    if (file) void importTemplateFile(file);
   }
 
   function onWorkbenchDrop(event: DragEvent): void {
@@ -371,14 +304,11 @@ export function useInvoiceWorkbench() {
     const file = event.dataTransfer?.files[0];
     if (!file) return;
     const lower = file.name.toLowerCase();
-    if (lower.endsWith('.json') || file.type === 'application/json') {
-      void importTemplateFile(file);
-    } else if (
+    if (lower.endsWith('.json') || file.type === 'application/json') void importTemplateFile(file);
+    else if (
       file.type === 'image/png' ||
       file.type === 'image/jpeg' ||
-      lower.endsWith('.png') ||
-      lower.endsWith('.jpg') ||
-      lower.endsWith('.jpeg')
+      /\.(?:png|jpe?g)$/i.test(lower)
     ) {
       void handleLogoUpload(file);
     }
@@ -386,100 +316,42 @@ export function useInvoiceWorkbench() {
 
   function resetSession(): void {
     clearLogo();
-    lastExportUrl = '';
+    lastJsonUrl = '';
     draft.value = createDefaultInvoiceDraft();
     guardrailAccepted.value = false;
     customCurrencyOpen.value = false;
-    lastExportedFile.value = null;
-    errorMessage.value = '';
-    showDiagnostics.value = false;
-    session.urls.revokeAll();
-    session.markClean();
-    toast.show('Invoice fields reset', 'default');
+    base.resetBase();
+    base.toast.show('Invoice fields reset', 'default');
   }
 
-  useWindowFileIntake({
-    preventDropNavigation: () => true,
-  });
-
-  session.onDispose(() => {
-    clearLogo();
-    lastExportedFile.value = null;
-  });
+  base.session.onDispose(clearLogo);
 
   useKeyboardShortcuts(() => [
-    {
-      id: 'add-item',
-      keys: '⌘/Ctrl + ↵',
-      label: 'Add line item',
+    cmdKeyShortcut('add-item', 'Enter', 'Add line item', addLineItem, { allowInInput: true }),
+    cmdKeyShortcut('export-json', 's', 'Export .invoice.json', handleExportJson, {
+      shift: true,
       allowInInput: true,
-      match: (e) => isPrimaryModifier(e) && e.key === 'Enter',
-      handler: () => addLineItem(),
-    },
-    {
-      id: 'export-json',
-      keys: '⌘/Ctrl + Shift + S',
-      label: 'Export .invoice.json',
+    }),
+    cmdKeyShortcut('export-pdf', 's', 'Download PDF', () => void handleDownloadPdf(), {
       allowInInput: true,
-      match: (e) => isPrimaryModifier(e) && e.shiftKey && e.key.toLowerCase() === 's',
-      handler: () => {
-        handleExportJson();
-      },
-    },
-    {
-      id: 'export-pdf',
-      keys: '⌘/Ctrl + S',
-      label: 'Download PDF',
-      allowInInput: true,
-      match: (e) => isPrimaryModifier(e) && !e.shiftKey && e.key.toLowerCase() === 's',
-      handler: () => {
-        void handleDownloadPdf();
-      },
-    },
-    {
-      id: 'toggle-shortcuts',
-      keys: '?',
-      label: 'Toggle shortcuts',
-      match: (e) => e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        showShortcuts.value = !showShortcuts.value;
-      },
-    },
-    {
-      id: 'escape',
-      keys: 'Esc',
-      label: 'Close panel / blur field',
-      allowInInput: true,
-      match: (e) => e.key === 'Escape',
-      handler: () => {
-        if (showShortcuts.value) {
-          showShortcuts.value = false;
-        } else if (mobileInspectorOpen.value) {
-          mobileInspectorOpen.value = false;
-        } else if (document.activeElement instanceof HTMLElement) {
-          document.activeElement.blur();
-        }
-      },
-    },
+    }),
+    base.shortcutsToggleDef(),
+    escapeKeyShortcut(() => {
+      if (base.showShortcuts.value) base.showShortcuts.value = false;
+      else if (base.mobileInspectorOpen.value) base.mobileInspectorOpen.value = false;
+      else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    }, 'Close panel / blur field'),
   ]);
 
   return {
-    tool,
+    ...base,
     draft,
     logoUrl,
     includeItemsInTemplate,
     mobilePane,
-    mobileInspectorOpen,
-    showShortcuts,
     isDraggingJson,
-    exporting,
     guardrailAccepted,
     needsGuardrailOverride,
-    lastExportedFile,
-    errorMessage,
-    errorCode,
-    showDiagnostics,
-    toast,
     totals,
     unsupportedWinAnsiChars,
     guardrailResult,

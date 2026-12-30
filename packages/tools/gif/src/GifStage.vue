@@ -1,29 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { formatByteSize } from '@tools/core';
+import { clampNumber, formatByteSize } from '@tools/core';
 import { SegmentedControl, UiButton, UiSlider, UiSwitch } from '@tools/ui';
 import { formatTimestamp } from './gif-schedule.ts';
-import type { FrameGrabScope, GifWorkbenchMode } from './GifInspector.vue';
+import type {
+  FrameGrabScope,
+  GifOutputPreview,
+  GifWorkbenchMode,
+  StillOutputPreview,
+} from './useGifWorkbench.ts';
 
-export interface GifOutputPreview {
-  readonly url: string;
-  readonly filename: string;
-  readonly bytes: number;
-  readonly width: number;
-  readonly height: number;
-  readonly frameCount: number;
-  readonly stale: boolean;
-}
-
-export interface StillOutputPreview {
-  readonly url: string;
-  readonly filename: string;
-  readonly bytes: number;
-  readonly width: number;
-  readonly height: number;
-  readonly timestampSeconds: number;
-  readonly mime: 'image/png' | 'image/jpeg';
-}
+export type { GifOutputPreview, StillOutputPreview };
 
 const {
   videoUrl,
@@ -68,25 +55,24 @@ const emit = defineEmits<{
   downloadStill: [item: StillOutputPreview];
 }>();
 
+const STEP_BTNS = [
+  { label: '−0.05s', shortcut: ',', delta: -0.05 },
+  { label: '+0.05s', shortcut: '.', delta: 0.05 },
+] as const;
+
 const stageTab = ref<'source' | 'result'>('source');
-
 const hasResult = computed(
-  () => (mode === 'gif' && gifOutput !== null) || (mode === 'frame' && stillOutputs.length > 0),
+  () => (mode === 'gif' && !!gifOutput) || (mode === 'frame' && stillOutputs.length > 0),
 );
-
 const showTrimControls = computed(() => mode === 'gif' || frameScope === 'multi');
-
 const stageTabOptions = computed(() => [
   { value: 'source', label: 'Source video' },
-  {
-    value: 'result',
-    label: mode === 'gif' ? 'Encoded GIF' : `Captured (${stillOutputs.length})`,
-  },
+  { value: 'result', label: mode === 'gif' ? 'Encoded GIF' : `Captured (${stillOutputs.length})` },
 ]);
-
 const activeView = computed<'source' | 'result'>(() =>
   stageTab.value === 'result' && hasResult.value ? 'result' : 'source',
 );
+const sourceDisabled = computed(() => busy || activeView.value !== 'source');
 
 const gifPlatformFitLabel = computed(() => {
   if (!gifOutput) return '';
@@ -96,50 +82,42 @@ const gifPlatformFitLabel = computed(() => {
   return 'Over 10 MB — lower width or FPS for smaller uploads';
 });
 
-const clipDurationLabel = computed(() => formatTimestamp(Math.max(0, trimEnd - trimStart)));
-
-const trimStartX = computed(() => {
-  if (!showTrimControls.value || duration <= 0) return 0;
-  return Math.max(0, Math.min(1000, (trimStart / duration) * 1000));
+const timeline = computed(() => {
+  const startX =
+    showTrimControls.value && duration > 0
+      ? clampNumber((trimStart / duration) * 1000, 0, 1000)
+      : 0;
+  const endX =
+    showTrimControls.value && duration > 0
+      ? clampNumber((trimEnd / duration) * 1000, 0, 1000)
+      : 1000;
+  return {
+    startX,
+    spanW: showTrimControls.value && duration > 0 ? Math.max(4, endX - startX) : 1000,
+    playheadX: duration > 0 ? clampNumber((currentTime / duration) * 1000 - 2, 0, 996) : 0,
+  };
 });
 
-const trimSpanWidth = computed(() => {
-  if (!showTrimControls.value || duration <= 0) return 1000;
-  const endX = Math.max(0, Math.min(1000, (trimEnd / duration) * 1000));
-  return Math.max(4, endX - trimStartX.value);
-});
+const trimSliders = computed(() => [
+  { label: 'Trim start', value: trimStart, onUpdate: (v: number) => emit('update:trimStart', v) },
+  { label: 'Trim end', value: trimEnd, onUpdate: (v: number) => emit('update:trimEnd', v) },
+]);
 
-const playheadX = computed(() => {
-  if (duration <= 0) return 0;
-  return Math.max(0, Math.min(996, (currentTime / duration) * 1000 - 2));
-});
-
-function setVideoElement(el: unknown): void {
+const setVideoElement = (el: unknown): void =>
   emit('videoMounted', el instanceof HTMLVideoElement ? el : null);
-}
 
 function onVideoTimeUpdate(event: Event): void {
-  const target = event.target;
-  if (target instanceof HTMLVideoElement) {
-    emit('timeUpdate', target.currentTime);
-  }
+  if (event.target instanceof HTMLVideoElement) emit('timeUpdate', event.target.currentTime);
 }
 
 function onStageTabChange(value: string): void {
-  if (value === 'source' || value === 'result') {
-    stageTab.value = value;
-  }
+  if (value === 'source' || value === 'result') stageTab.value = value;
 }
 
-function showResultPreview(): void {
-  stageTab.value = 'result';
-}
-
-function showSourcePreview(): void {
-  stageTab.value = 'source';
-}
-
-defineExpose({ showResultPreview, showSourcePreview });
+defineExpose({
+  showResultPreview: () => (stageTab.value = 'result'),
+  showSourcePreview: () => (stageTab.value = 'source'),
+});
 </script>
 
 <template>
@@ -188,9 +166,9 @@ defineExpose({ showResultPreview, showSourcePreview });
         class="max-h-[44dvh] max-w-full rounded border border-border/60"
       />
       <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
-        <span class="font-mono font-medium text-ink tabular-nums">
-          {{ formatByteSize(gifOutput.bytes) }}
-        </span>
+        <span class="font-mono font-medium text-ink tabular-nums">{{
+          formatByteSize(gifOutput.bytes)
+        }}</span>
         <span class="font-mono text-ink-secondary tabular-nums">
           {{ gifOutput.width }}×{{ gifOutput.height }} · {{ gifOutput.frameCount }} frames
         </span>
@@ -249,43 +227,34 @@ defineExpose({ showResultPreview, showSourcePreview });
       </ul>
     </div>
 
-    <!-- Transport & Scrub Controls -->
     <div class="space-y-3 border-t border-border bg-surface px-3 py-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1.5">
           <UiButton
             variant="outline"
             compact
-            :disabled="busy || activeView !== 'source'"
+            :disabled="sourceDisabled"
             shortcut="Space"
             @click="emit('togglePlay')"
           >
             {{ isPlaying ? 'Pause' : 'Play' }}
           </UiButton>
           <UiButton
+            v-for="btn in STEP_BTNS"
+            :key="btn.shortcut"
             variant="outline"
             compact
-            :disabled="busy || activeView !== 'source'"
-            shortcut=","
-            @click="emit('stepTime', -0.05)"
+            :disabled="sourceDisabled"
+            :shortcut="btn.shortcut"
+            @click="emit('stepTime', btn.delta)"
           >
-            −0.05s
+            {{ btn.label }}
           </UiButton>
-          <UiButton
-            variant="outline"
-            compact
-            :disabled="busy || activeView !== 'source'"
-            shortcut="."
-            @click="emit('stepTime', 0.05)"
-          >
-            +0.05s
-          </UiButton>
-
           <template v-if="showTrimControls">
             <UiButton
               variant="ghost"
               compact
-              :disabled="busy || activeView !== 'source'"
+              :disabled="sourceDisabled"
               shortcut="I"
               @click="emit('setInAtCurrent')"
             >
@@ -294,7 +263,7 @@ defineExpose({ showResultPreview, showSourcePreview });
             <UiButton
               variant="ghost"
               compact
-              :disabled="busy || activeView !== 'source'"
+              :disabled="sourceDisabled"
               shortcut="O"
               @click="emit('setOutAtCurrent')"
             >
@@ -316,8 +285,14 @@ defineExpose({ showResultPreview, showSourcePreview });
           class="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle"
           aria-hidden="true"
         >
-          <rect :x="trimStartX" :width="trimSpanWidth" y="0" height="8" class="fill-accent/30" />
-          <rect :x="playheadX" y="0" width="4" height="8" class="fill-accent" />
+          <rect
+            :x="timeline.startX"
+            :width="timeline.spanW"
+            y="0"
+            height="8"
+            class="fill-accent/30"
+          />
+          <rect :x="timeline.playheadX" y="0" width="4" height="8" class="fill-accent" />
         </svg>
 
         <UiSlider
@@ -327,46 +302,36 @@ defineExpose({ showResultPreview, showSourcePreview });
           :max="duration"
           :step="0.05"
           :value-label="formatTimestamp(currentTime)"
-          :disabled="busy || activeView !== 'source'"
-          @update:model-value="(val) => emit('seekTo', val)"
+          :disabled="sourceDisabled"
+          @update:model-value="emit('seekTo', $event)"
         />
       </div>
 
-      <!-- Trim Start / End Controls (GIF & Multi-frame range) -->
       <template v-if="showTrimControls">
         <div class="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
           <UiSlider
-            :model-value="trimStart"
-            label="Trim start"
+            v-for="slider in trimSliders"
+            :key="slider.label"
+            :model-value="slider.value"
+            :label="slider.label"
             :min="0"
             :max="duration"
             :step="0.1"
-            :value-label="formatTimestamp(trimStart)"
+            :value-label="formatTimestamp(slider.value)"
             :disabled="busy"
-            @update:model-value="(val) => emit('update:trimStart', val)"
-          />
-
-          <UiSlider
-            :model-value="trimEnd"
-            label="Trim end"
-            :min="0"
-            :max="duration"
-            :step="0.1"
-            :value-label="formatTimestamp(trimEnd)"
-            :disabled="busy"
-            @update:model-value="(val) => emit('update:trimEnd', val)"
+            @update:model-value="slider.onUpdate"
           />
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span class="font-mono text-ink-secondary tabular-nums">
-            Clip duration: {{ clipDurationLabel }}
+            Clip duration: {{ formatTimestamp(Math.max(0, trimEnd - trimStart)) }}
           </span>
           <UiSwitch
             :model-value="loopPreview"
             label="Loop trimmed range"
             :disabled="busy"
-            @update:model-value="(val) => emit('update:loopPreview', val)"
+            @update:model-value="emit('update:loopPreview', $event)"
           />
         </div>
       </template>

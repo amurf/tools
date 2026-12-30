@@ -1,17 +1,13 @@
-<script lang="ts">
-const DIAG_INPUT = {
-  toolId: 'about',
-  errorCode: 'MANUAL_REPORT',
-} as const;
-</script>
-
 <script setup lang="ts">
 import { ref, shallowRef, useId, type Component } from 'vue';
 import { TOOLS_NAME, TOOLS_REPO_URL, TOOLS_SPONSORS_URL } from '@tools/core';
 import { usePwaState } from '../pwa.ts';
 
+const DIAG_INPUT = {
+  toolId: 'about',
+  errorCode: 'MANUAL_REPORT',
+} as const;
 const { canInstall, promptInstall, offlineUi, loadOfflineUi } = usePwaState();
-
 const idPrefix = useId();
 const showDiagnostics = ref(false);
 const DiagnosticsBannerComp = shallowRef<Component | null>(null);
@@ -46,7 +42,6 @@ async function openWarmup(auto: boolean): Promise<void> {
         Local-only browser tools with no accounts, no analytics, and no remote servers.
       </p>
     </header>
-
     <div class="flex flex-col gap-3">
       <section
         :aria-labelledby="`${idPrefix}-privacy`"
@@ -58,7 +53,6 @@ async function openWarmup(auto: boolean): Promise<void> {
           <code class="text-ink">sessionStorage</code>, or <code class="text-ink">IndexedDB</code>
           writes, enforced by a zero-egress Content Security Policy.
         </p>
-
         <ol class="grid gap-2 sm:grid-cols-2">
           <li
             class="rounded-md border border-border bg-canvas p-3 text-xs leading-relaxed text-ink-secondary"
@@ -73,7 +67,6 @@ async function openWarmup(auto: boolean): Promise<void> {
             After loading once, cached pages and tools continue running locally.
           </li>
         </ol>
-
         <div class="flex flex-col gap-2">
           <component
             :is="offlineUi.OfflineWarmupPanel"
@@ -103,12 +96,11 @@ async function openWarmup(auto: boolean): Promise<void> {
       >
         <div>
           <h2 :id="`${idPrefix}-oss`" class="text-sm font-medium text-ink">Open source</h2>
-          <p class="text-xs leading-relaxed text-ink-secondary">
+          <p class="mt-1 text-xs leading-relaxed text-ink-secondary">
             MIT License — inspect, audit, or self-host all of {{ TOOLS_NAME }}.
           </p>
         </div>
-
-        <div class="flex flex-wrap items-center gap-4 text-xs">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
           <a :href="TOOLS_REPO_URL" target="_blank" rel="noopener noreferrer" class="ui-link">
             View repository on GitHub ↗
           </a>
@@ -124,7 +116,6 @@ async function openWarmup(auto: boolean): Promise<void> {
             Third-party notices ↗
           </a>
         </div>
-
         <component
           :is="DiagnosticsBannerComp"
           v-if="showDiagnostics && DiagnosticsBannerComp"
@@ -139,11 +130,10 @@ async function openWarmup(auto: boolean): Promise<void> {
       >
         <div>
           <h2 :id="`${idPrefix}-support`" class="text-sm font-medium text-ink">Support</h2>
-          <p class="text-xs leading-relaxed text-ink-secondary">
+          <p class="mt-1 text-xs leading-relaxed text-ink-secondary">
             Free and ad-free forever. Optional sponsorship covers maintenance and hosting.
           </p>
         </div>
-
         <div class="flex flex-wrap items-center text-xs">
           <a :href="TOOLS_SPONSORS_URL" target="_blank" rel="noopener noreferrer" class="ui-link">
             Sponsor on GitHub ↗
@@ -157,7 +147,7 @@ async function openWarmup(auto: boolean): Promise<void> {
       >
         <div>
           <p class="text-sm font-medium text-ink">Install as an app</p>
-          <p class="text-xs leading-relaxed text-ink-secondary">
+          <p class="mt-1 text-xs leading-relaxed text-ink-secondary">
             Launch {{ TOOLS_NAME }} from your desktop or Home Screen.
           </p>
         </div>

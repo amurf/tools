@@ -1,3 +1,5 @@
+import { clampNumber, formatClockTime, sanitizeFileStem } from '@tools/core';
+
 export type GifTargetWidth = 320 | 480 | 640 | 800;
 export type GifFps = 5 | 8 | 10 | 12 | 15;
 export type GifPaletteSize = 64 | 128 | 256;
@@ -16,7 +18,6 @@ export interface FrameScheduleInput {
   readonly fps: GifFps;
   readonly speed: GifPlaybackSpeed;
 }
-
 export interface FrameSchedule {
   readonly clipDurationSeconds: number;
   readonly outputDurationSeconds: number;
@@ -24,130 +25,78 @@ export interface FrameSchedule {
   readonly delayMs: number;
   readonly timestamps: readonly number[];
 }
-
 export interface OutputDimensions {
   readonly width: number;
   readonly height: number;
 }
 
-/**
- * Computes deterministic frame timestamps and GIF centisecond-aligned frame delay
- * for a trimmed clip range, target FPS, and playback speed multiplier.
- */
+const safePos = (v: number, fallback = 0): number =>
+  Number.isFinite(v) ? Math.max(0, v) : fallback;
+const round6 = (v: number): number => Number(v.toFixed(6));
+
 export function buildFrameSchedule(input: FrameScheduleInput): FrameSchedule {
-  const safeStart = Number.isFinite(input.trimStart) ? Math.max(0, input.trimStart) : 0;
-  const rawEnd = Number.isFinite(input.trimEnd) ? Math.max(0, input.trimEnd) : safeStart;
-  const safeEnd = Math.max(safeStart, rawEnd);
+  const start = safePos(input.trimStart);
+  const end = Math.max(start, safePos(input.trimEnd, start));
   const fps = Math.max(1, input.fps);
   const speed = Math.max(0.25, input.speed);
-
-  const clipDurationSeconds = safeEnd - safeStart;
-  const outputDurationSeconds = clipDurationSeconds / speed;
+  const clipDurationSeconds = end - start;
   const delayMs = Math.max(20, Math.round(100 / fps) * 10);
-
   if (clipDurationSeconds <= 0.0001) {
     return {
       clipDurationSeconds: 0,
       outputDurationSeconds: 0,
       frameCount: 1,
       delayMs,
-      timestamps: [Number(safeStart.toFixed(6))],
+      timestamps: [round6(start)],
     };
   }
-
+  const outputDurationSeconds = clipDurationSeconds / speed;
   const frameCount = Math.max(1, Math.round(outputDurationSeconds * fps));
-  const sourceStepSeconds = speed / fps;
-  const timestamps: number[] = [];
-
-  for (let i = 0; i < frameCount; i++) {
-    const t = Math.min(safeEnd, safeStart + i * sourceStepSeconds);
-    timestamps.push(Number(t.toFixed(6)));
-  }
-
   return {
     clipDurationSeconds,
     outputDurationSeconds,
     frameCount,
     delayMs,
-    timestamps,
+    timestamps: Array.from({ length: frameCount }, (_, i) =>
+      round6(Math.min(end, start + (i * speed) / fps)),
+    ),
   };
 }
 
-/**
- * Generates evenly spaced inclusive timestamps across a trim range for multi-frame still grabs.
- */
 export function buildEvenlySpacedTimestamps(
   trimStart: number,
   trimEnd: number,
   count: number,
 ): readonly number[] {
-  const safeStart = Number.isFinite(trimStart) ? Math.max(0, trimStart) : 0;
-  const safeEnd = Math.max(safeStart, Number.isFinite(trimEnd) ? Math.max(0, trimEnd) : safeStart);
-  const safeCount = Math.max(1, Math.floor(count));
-
-  if (safeCount === 1 || safeEnd - safeStart <= 0.0001) {
-    return [Number(safeStart.toFixed(6))];
-  }
-
-  const span = safeEnd - safeStart;
-  const result: number[] = [];
-  for (let i = 0; i < safeCount; i++) {
-    const t = safeStart + (i / (safeCount - 1)) * span;
-    result.push(Number(t.toFixed(6)));
-  }
-  return result;
+  const start = safePos(trimStart);
+  const span = Math.max(start, safePos(trimEnd, start)) - start;
+  const n = Math.max(1, Math.floor(count));
+  if (n === 1 || span <= 0.0001) return [round6(start)];
+  return Array.from({ length: n }, (_, i) => round6(start + (i / (n - 1)) * span));
 }
 
-/**
- * Computes aspect-locked GIF dimensions capped at <= 800 px without upscaling small sources.
- */
 export function computeGifOutputDimensions(
   sourceWidth: number,
   sourceHeight: number,
   targetWidth: number,
 ): OutputDimensions {
-  const safeSourceW = Math.max(1, Math.round(sourceWidth));
-  const safeSourceH = Math.max(1, Math.round(sourceHeight));
-  const cappedTarget = Math.max(1, Math.min(GIF_MAX_WIDTH_PX, Math.round(targetWidth)));
-  const width = Math.min(safeSourceW, cappedTarget);
-  const height = Math.max(1, Math.round((width / safeSourceW) * safeSourceH));
-  return { width, height };
+  const sw = Math.max(1, Math.round(sourceWidth));
+  const sh = Math.max(1, Math.round(sourceHeight));
+  const width = Math.min(sw, clampNumber(Math.round(targetWidth), 1, GIF_MAX_WIDTH_PX));
+  return { width, height: Math.max(1, Math.round((width / sw) * sh)) };
 }
 
-function sanitizeBaseName(originalName: string): string {
-  const stripped = originalName.replace(/\.[^/.]+$/, '').trim();
-  const normalized = stripped
-    .replace(/[^a-zA-Z0-9_-]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '');
-  return normalized || 'clip';
-}
-
-export function buildGifOutputFilename(originalName: string): string {
-  return `${sanitizeBaseName(originalName)}.gif`;
-}
-
-export function buildFrameFilename(
+export const buildGifOutputFilename = (originalName: string): string =>
+  `${sanitizeFileStem(originalName, 'clip')}.gif`;
+export const buildFrameFilename = (
   originalName: string,
   timestampSeconds: number,
   format: StillFrameFormat,
-): string {
-  const ext = format === 'jpeg' ? 'jpg' : 'png';
-  const safeTime = Math.max(0, Number.isFinite(timestampSeconds) ? timestampSeconds : 0).toFixed(2);
-  return `${sanitizeBaseName(originalName)}-frame-${safeTime}s.${ext}`;
-}
-
-export function buildFramesZipFilename(originalName: string): string {
-  return `${sanitizeBaseName(originalName)}-frames.zip`;
-}
-
-export function formatTimestamp(seconds: number): string {
-  const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
-  if (safe < 60) {
-    return `${safe.toFixed(2)}s`;
-  }
-  const mins = Math.floor(safe / 60);
-  const rem = safe - mins * 60;
-  const remStr = rem < 10 ? `0${rem.toFixed(1)}` : rem.toFixed(1);
-  return `${mins}:${remStr}`;
-}
+): string =>
+  `${sanitizeFileStem(originalName, 'clip')}-frame-${safePos(timestampSeconds).toFixed(2)}s.${format === 'jpeg' ? 'jpg' : 'png'}`;
+export const buildFramesZipFilename = (originalName: string): string =>
+  `${sanitizeFileStem(originalName, 'clip')}-frames.zip`;
+export const formatTimestamp = (seconds: number): string => {
+  const s = safePos(seconds);
+  return s < 60 ? `${s.toFixed(2)}s` : formatClockTime(s, 1);
+};

@@ -2,9 +2,8 @@ import type { Component } from 'vue';
 import type { ToolId } from '@tools/core';
 
 export type ToolModule = { readonly default: Component };
-type ToolLoader = () => Promise<ToolModule>;
 
-const TOOL_LOADERS: Readonly<Record<ToolId, ToolLoader>> = {
+const TOOL_LOADERS: Readonly<Record<ToolId, () => Promise<ToolModule>>> = {
   pdf: () => import('@tools/pdf'),
   'pdf-compress': () => import('@tools/pdf-compress'),
   'pdf-to-image': () => import('@tools/pdf-to-image'),
@@ -25,40 +24,28 @@ const TOOL_LOADERS: Readonly<Record<ToolId, ToolLoader>> = {
   lock: () => import('@tools/secret-locker'),
 };
 
-const loadedToolModules = new Map<ToolId, ToolModule>();
-const inflightToolLoads = new Map<ToolId, Promise<ToolModule>>();
+const loaded = new Map<ToolId, ToolModule>();
+const inflight = new Map<ToolId, Promise<ToolModule>>();
 
 export function getCachedToolComponent(toolId: ToolId): Component | null {
-  if (import.meta.env.SSR) return null;
-  return loadedToolModules.get(toolId)?.default ?? null;
+  return import.meta.env.SSR ? null : (loaded.get(toolId)?.default ?? null);
 }
 
 export function loadToolModule(toolId: ToolId): Promise<ToolModule> {
-  if (!import.meta.env.SSR) {
-    const cached = loadedToolModules.get(toolId);
-    if (cached) return Promise.resolve(cached);
-    const inflight = inflightToolLoads.get(toolId);
-    if (inflight) return inflight;
-  }
+  if (import.meta.env.SSR) return TOOL_LOADERS[toolId]();
+  const cached = loaded.get(toolId);
+  if (cached) return Promise.resolve(cached);
+  const pending = inflight.get(toolId);
+  if (pending) return pending;
 
-  const promise = TOOL_LOADERS[toolId]().then(
-    (mod) => {
-      if (!import.meta.env.SSR) {
-        loadedToolModules.set(toolId, mod);
-        inflightToolLoads.delete(toolId);
-      }
+  const promise = TOOL_LOADERS[toolId]()
+    .then((mod) => {
+      loaded.set(toolId, mod);
       return mod;
-    },
-    (error: unknown) => {
-      if (!import.meta.env.SSR) {
-        inflightToolLoads.delete(toolId);
-      }
-      throw error;
-    },
-  );
-
-  if (!import.meta.env.SSR) {
-    inflightToolLoads.set(toolId, promise);
-  }
+    })
+    .finally(() => {
+      inflight.delete(toolId);
+    });
+  inflight.set(toolId, promise);
   return promise;
 }

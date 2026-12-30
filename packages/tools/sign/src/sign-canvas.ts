@@ -1,10 +1,9 @@
-import { drawOverlaySelectionHandles, SIGNATURE_INK_STYLES } from '@tools/core';
+import { clampNumber, drawOverlaySelectionHandles, SIGNATURE_INK_STYLES } from '@tools/core';
 import type { SignatureInkColor } from '@tools/engine-pdf';
 import type { PlacedStamp } from './sign-types.ts';
 
-export function getInkCssColor(color: SignatureInkColor | undefined): string {
-  return color ? SIGNATURE_INK_STYLES[color].css : SIGNATURE_INK_STYLES.black.css;
-}
+export const getInkCssColor = (color: SignatureInkColor | undefined): string =>
+  SIGNATURE_INK_STYLES[color ?? 'black'].css;
 
 export interface DrawSignStageOptions {
   readonly canvas: HTMLCanvasElement;
@@ -14,53 +13,36 @@ export interface DrawSignStageOptions {
   readonly stampImages: ReadonlyMap<string, HTMLImageElement>;
 }
 
-/**
- * Renders the active PDF page, all placed image/text stamps, and CSP-safe selection/resize/delete
- * handles directly onto an HTML `<canvas>` (zero inline `:style` positioning).
- */
 export function drawSignStageCanvas(options: DrawSignStageOptions): void {
   const { canvas, pageImage, pageStamps, selectedStampId, stampImages } = options;
   if (pageImage.naturalWidth <= 0 || pageImage.naturalHeight <= 0) return;
-
   if (canvas.width !== pageImage.naturalWidth || canvas.height !== pageImage.naturalHeight) {
     canvas.width = pageImage.naturalWidth;
     canvas.height = pageImage.naturalHeight;
   }
-
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const w = canvas.width;
-  const h = canvas.height;
+  const { width: w, height: h } = canvas;
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(pageImage, 0, 0, w, h);
 
-  // Scale handle visuals cleanly relative to canvas resolution
-  const rectScale = Math.max(1, Math.min(2.2, w / 640));
-
-  for (const stamp of pageStamps) {
-    const sx = stamp.rect.x * w;
-    const sy = stamp.rect.y * h;
-    const sw = stamp.rect.width * w;
-    const sh = stamp.rect.height * h;
-
-    if (stamp.kind === 'image') {
-      const img = stampImages.get(stamp.assetId);
-      if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
-        ctx.drawImage(img, sx, sy, sw, sh);
-      }
-    } else if (stamp.text) {
+  const scale = clampNumber(w / 640, 1, 2.2);
+  for (const s of pageStamps) {
+    const [sx, sy, sw, sh] = [s.rect.x * w, s.rect.y * h, s.rect.width * w, s.rect.height * h];
+    if (s.kind === 'image') {
+      const img = stampImages.get(s.assetId);
+      if (img && img.naturalWidth > 0 && img.naturalHeight > 0) ctx.drawImage(img, sx, sy, sw, sh);
+    } else if (s.text) {
       ctx.save();
-      const fontSize = Math.max(12, Math.min(48, sh * 0.72));
-      ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif`;
-      ctx.fillStyle = getInkCssColor(stamp.inkColor);
+      ctx.font = `500 ${clampNumber(sh * 0.72, 12, 48)}px -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif`;
+      ctx.fillStyle = getInkCssColor(s.inkColor);
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(stamp.text, sx, sy + sh * 0.84, sw);
+      ctx.fillText(s.text, sx, sy + sh * 0.84, sw);
       ctx.restore();
     }
-
-    if (stamp.id === selectedStampId) {
-      drawOverlaySelectionHandles(ctx, { x: sx, y: sy, width: sw, height: sh }, rectScale);
+    if (s.id === selectedStampId) {
+      drawOverlaySelectionHandles(ctx, { x: sx, y: sy, width: sw, height: sh }, scale);
     }
   }
 }

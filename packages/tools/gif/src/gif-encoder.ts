@@ -1,3 +1,5 @@
+import { clampNumber } from '@tools/core';
+
 export interface GifEncodeRequest {
   readonly width: number;
   readonly height: number;
@@ -7,10 +9,6 @@ export interface GifEncodeRequest {
   readonly loop: boolean;
 }
 
-/**
- * Quantizes and LZW-encodes an RGBA frame sequence into a GIF89a binary buffer
- * using dynamically imported `gifenc` (pure JS, MIT, zero SharedArrayBuffer).
- */
 export async function encodeRgbaFramesToGif(
   request: GifEncodeRequest,
   onProgress?: (progress: number) => void,
@@ -20,9 +18,9 @@ export async function encodeRgbaFramesToGif(
     throw new Error('GIF encoder requires non-empty frames and positive dimensions.');
   }
 
-  const expectedByteLength = width * height * 4;
-  const clampedColors = Math.max(2, Math.min(256, Math.round(maxColors)));
-  const safeDelayMs = Math.max(20, Math.round(delayMs));
+  const expectedBytes = width * height * 4;
+  const clampedColors = clampNumber(Math.round(maxColors), 2, 256);
+  const delay = Math.max(20, Math.round(delayMs));
   const repeat = loop ? 0 : -1;
 
   const { GIFEncoder, quantize, applyPalette } = await import('gifenc');
@@ -30,27 +28,19 @@ export async function encodeRgbaFramesToGif(
 
   for (let i = 0; i < frames.length; i++) {
     const frame = frames[i];
-    if (!frame || frame.byteLength !== expectedByteLength) {
+    if (!frame || frame.byteLength !== expectedBytes) {
       throw new Error(`Frame ${i} has unexpected RGBA byte length.`);
     }
-
     const quantized = quantize(frame, clampedColors, { format: 'rgb565' });
     const palette = quantized.length > 0 ? quantized : ([[0, 0, 0]] as const);
-    const indexed = applyPalette(frame, palette, 'rgb565');
-
-    encoder.writeFrame(indexed, width, height, {
+    encoder.writeFrame(applyPalette(frame, palette, 'rgb565'), width, height, {
       palette,
-      delay: safeDelayMs,
+      delay,
       repeat,
     });
-
-    const pct = Math.min(100, Math.round(((i + 1) / frames.length) * 100));
-    onProgress?.(pct);
+    onProgress?.(Math.min(100, Math.round(((i + 1) / frames.length) * 100)));
   }
 
   encoder.finish();
-  const raw = encoder.bytes();
-  const standalone = new Uint8Array(raw.byteLength);
-  standalone.set(raw);
-  return standalone;
+  return new Uint8Array(encoder.bytes());
 }

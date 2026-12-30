@@ -1,21 +1,20 @@
-import { IOS_MAX_CANVAS_PIXELS, type DeviceProfile, type QuarterTurnDegrees } from '@tools/core';
+import {
+  clampNumber,
+  IOS_MAX_CANVAS_PIXELS,
+  type DeviceProfile,
+  type QuarterTurnDegrees,
+} from '@tools/core';
 
 export const DESKTOP_MAX_STITCH_PIXELS = 64_000_000;
 export const MAX_STITCH_CANVAS_EDGE_PX = 16_384;
 export const ID_SHEET_DPI = 300;
 export const MM_PER_INCH = 25.4;
 
-/** ISO/IEC 7810 ID-1 standard credit/driver's-license/ID card physical dimensions (mm). */
-export const ISO_ID1_MM = {
-  width: 85.6,
-  height: 53.98,
-} as const;
-
+export const ISO_ID1_MM = { width: 85.6, height: 53.98 } as const;
 export const PAPER_DIMENSIONS_MM = {
   a4: { width: 210, height: 297 },
   letter: { width: 215.9, height: 279.4 },
 } as const;
-
 export const PAPER_DIMENSIONS_PT = {
   a4: { width: 595.28, height: 841.89 },
   letter: { width: 612, height: 792 },
@@ -37,19 +36,12 @@ export interface StitchImageDescriptor {
 }
 
 export interface SeamTrim {
-  /** Pixels trimmed from the bottom of the upper image (normalized to output width). */
   readonly bottomTrimPx: number;
-  /** Pixels trimmed from the top of the lower image (e.g. phone status bar / nav header). */
   readonly topTrimPx: number;
-  /** Overlapping scroll pixels trimmed from the top of the lower image (cumulative with topTrimPx). */
   readonly overlapPx: number;
 }
 
-export const EMPTY_SEAM_TRIM: SeamTrim = {
-  bottomTrimPx: 0,
-  topTrimPx: 0,
-  overlapPx: 0,
-};
+export const EMPTY_SEAM_TRIM: SeamTrim = { bottomTrimPx: 0, topTrimPx: 0, overlapPx: 0 };
 
 export interface StitchLayoutOptions {
   readonly mode: StitchLayoutMode;
@@ -64,7 +56,6 @@ export interface StitchLayoutOptions {
 }
 
 export interface StitchSourceCrop {
-  /** Post-rotation source pixel coordinates. */
   readonly sx: number;
   readonly sy: number;
   readonly sw: number;
@@ -101,6 +92,18 @@ export interface StitchLayoutPlan {
   readonly placements: readonly StitchPlacement[];
 }
 
+interface RotatedEntry {
+  readonly item: StitchImageDescriptor;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface RawLayout {
+  readonly width: number;
+  readonly height: number;
+  readonly placements: StitchPlacement[];
+}
+
 export function getRotatedDimensions(
   naturalWidth: number,
   naturalHeight: number,
@@ -108,20 +111,14 @@ export function getRotatedDimensions(
 ): { readonly width: number; readonly height: number } {
   const safeW = Math.max(1, Math.round(naturalWidth));
   const safeH = Math.max(1, Math.round(naturalHeight));
-  if (rotation === 90 || rotation === 270) {
-    return { width: safeH, height: safeW };
-  }
-  return { width: safeW, height: safeH };
+  return rotation === 90 || rotation === 270
+    ? { width: safeH, height: safeW }
+    : { width: safeW, height: safeH };
 }
 
-export function mmToPixels(mm: number, dpi = ID_SHEET_DPI): number {
-  return Math.max(1, Math.round((mm / MM_PER_INCH) * dpi));
-}
+export const mmToPixels = (mm: number, dpi = ID_SHEET_DPI): number =>
+  Math.max(1, Math.round((mm / MM_PER_INCH) * dpi));
 
-/**
- * Clamps stitched canvas dimensions strictly within `<= 16 MP` on mobile/iOS Safari
- * and `<= 64 MP` on desktop (and within GPU max edge), preserving aspect ratio.
- */
 export function clampStitchDimensions(
   naturalWidth: number,
   naturalHeight: number,
@@ -132,31 +129,17 @@ export function clampStitchDimensions(
   const maxPixels =
     device.isMobile || device.isIosSafari ? IOS_MAX_CANVAS_PIXELS : DESKTOP_MAX_STITCH_PIXELS;
 
-  let scale = 1;
-  const longestEdge = Math.max(safeW, safeH);
-  if (longestEdge > MAX_STITCH_CANVAS_EDGE_PX) {
-    scale = Math.min(scale, MAX_STITCH_CANVAS_EDGE_PX / longestEdge);
-  }
-  const area = safeW * safeH;
-  if (area > maxPixels) {
-    scale = Math.min(scale, Math.sqrt(maxPixels / area));
-  }
-
+  const scale = Math.min(
+    1,
+    MAX_STITCH_CANVAS_EDGE_PX / Math.max(safeW, safeH),
+    Math.sqrt(maxPixels / (safeW * safeH)),
+  );
   if (scale >= 1) {
-    return {
-      width: safeW,
-      height: safeH,
-      scale: 1,
-      wasClamped: false,
-      maxPixels,
-    };
+    return { width: safeW, height: safeH, scale: 1, wasClamped: false, maxPixels };
   }
 
-  let width = Math.max(1, Math.floor(safeW * scale));
-  let height = Math.max(1, Math.floor(safeH * scale));
-  width = Math.min(width, MAX_STITCH_CANVAS_EDGE_PX);
-  height = Math.min(height, MAX_STITCH_CANVAS_EDGE_PX);
-
+  let width = clampNumber(Math.floor(safeW * scale), 1, MAX_STITCH_CANVAS_EDGE_PX);
+  let height = clampNumber(Math.floor(safeH * scale), 1, MAX_STITCH_CANVAS_EDGE_PX);
   while (width * height > maxPixels) {
     if (width >= height && width > 1) width -= 1;
     else if (height > 1) height -= 1;
@@ -172,67 +155,77 @@ export function clampStitchDimensions(
   };
 }
 
-function fitRectInsideBox(
-  itemW: number,
-  itemH: number,
+const fullPlacement = (
+  e: RotatedEntry,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+): StitchPlacement => ({
+  itemId: e.item.id,
+  rotation: e.item.rotation,
+  sourceCrop: { sx: 0, sy: 0, sw: e.width, sh: e.height },
+  dx,
+  dy,
+  dw,
+  dh,
+});
+
+function fitInsideBox(
+  e: RotatedEntry,
   boxX: number,
   boxY: number,
   boxW: number,
   boxH: number,
-): { readonly dx: number; readonly dy: number; readonly dw: number; readonly dh: number } {
-  const scale = Math.min(boxW / Math.max(1, itemW), boxH / Math.max(1, itemH));
-  const dw = Math.max(1, itemW * scale);
-  const dh = Math.max(1, itemH * scale);
-  const dx = boxX + (boxW - dw) / 2;
-  const dy = boxY + (boxH - dh) / 2;
-  return { dx, dy, dw, dh };
+): StitchPlacement {
+  const scale = Math.min(boxW / Math.max(1, e.width), boxH / Math.max(1, e.height));
+  const dw = Math.max(1, e.width * scale);
+  const dh = Math.max(1, e.height * scale);
+  return fullPlacement(e, boxX + (boxW - dw) / 2, boxY + (boxH - dh) / 2, dw, dh);
 }
 
 function computeVerticalLayout(
-  items: readonly StitchImageDescriptor[],
+  entries: readonly RotatedEntry[],
   gap: number,
   margin: number,
   seamTrims: readonly SeamTrim[],
-): { readonly width: number; readonly height: number; readonly placements: StitchPlacement[] } {
-  const rotated = items.map((item) => ({
-    item,
-    dims: getRotatedDimensions(item.naturalWidth, item.naturalHeight, item.rotation),
-  }));
-  const targetW = Math.max(...rotated.map((r) => r.dims.width));
+): RawLayout {
+  const targetW = Math.max(...entries.map((e) => e.width));
   const placements: StitchPlacement[] = [];
   let cursorY = margin;
 
-  for (let i = 0; i < rotated.length; i++) {
-    const entry = rotated[i];
-    if (!entry) continue;
-    const { item, dims } = entry;
-    const normScale = targetW / dims.width;
-    const normH = dims.height * normScale;
-
+  entries.forEach((entry, i) => {
+    const normScale = targetW / entry.width;
+    const normH = entry.height * normScale;
     const upperSeam = i > 0 ? seamTrims[i - 1] : undefined;
-    const lowerSeam = i < rotated.length - 1 ? seamTrims[i] : undefined;
+    const lowerSeam = i < entries.length - 1 ? seamTrims[i] : undefined;
 
-    const rawTopSlice = Math.max(0, (upperSeam?.topTrimPx ?? 0) + (upperSeam?.overlapPx ?? 0));
-    const topSliceNorm = Math.min(rawTopSlice, Math.max(0, normH - 1));
-    const rawBottomSlice = Math.max(0, lowerSeam?.bottomTrimPx ?? 0);
-    const bottomSliceNorm = Math.min(rawBottomSlice, Math.max(0, normH - topSliceNorm - 1));
-    const visibleNormH = Math.max(1, normH - topSliceNorm - bottomSliceNorm);
-
-    const sy = topSliceNorm / normScale;
-    const sh = Math.max(1, dims.height - (topSliceNorm + bottomSliceNorm) / normScale);
+    const topNorm = Math.min(
+      Math.max(0, (upperSeam?.topTrimPx ?? 0) + (upperSeam?.overlapPx ?? 0)),
+      Math.max(0, normH - 1),
+    );
+    const botNorm = Math.min(
+      Math.max(0, lowerSeam?.bottomTrimPx ?? 0),
+      Math.max(0, normH - topNorm - 1),
+    );
+    const visibleH = Math.max(1, normH - topNorm - botNorm);
 
     placements.push({
-      itemId: item.id,
-      rotation: item.rotation,
-      sourceCrop: { sx: 0, sy, sw: dims.width, sh },
+      itemId: entry.item.id,
+      rotation: entry.item.rotation,
+      sourceCrop: {
+        sx: 0,
+        sy: topNorm / normScale,
+        sw: entry.width,
+        sh: Math.max(1, entry.height - (topNorm + botNorm) / normScale),
+      },
       dx: margin,
       dy: cursorY,
       dw: targetW,
-      dh: visibleNormH,
+      dh: visibleH,
     });
-
-    cursorY += visibleNormH + (i < rotated.length - 1 ? gap : 0);
-  }
+    cursorY += visibleH + (i < entries.length - 1 ? gap : 0);
+  });
 
   return {
     width: Math.max(1, Math.round(targetW + margin * 2)),
@@ -242,37 +235,19 @@ function computeVerticalLayout(
 }
 
 function computeHorizontalLayout(
-  items: readonly StitchImageDescriptor[],
+  entries: readonly RotatedEntry[],
   gap: number,
   margin: number,
-): { readonly width: number; readonly height: number; readonly placements: StitchPlacement[] } {
-  const rotated = items.map((item) => ({
-    item,
-    dims: getRotatedDimensions(item.naturalWidth, item.naturalHeight, item.rotation),
-  }));
-  const targetH = Math.max(...rotated.map((r) => r.dims.height));
+): RawLayout {
+  const targetH = Math.max(...entries.map((e) => e.height));
   const placements: StitchPlacement[] = [];
   let cursorX = margin;
 
-  for (let i = 0; i < rotated.length; i++) {
-    const entry = rotated[i];
-    if (!entry) continue;
-    const { item, dims } = entry;
-    const normScale = targetH / dims.height;
-    const normW = dims.width * normScale;
-
-    placements.push({
-      itemId: item.id,
-      rotation: item.rotation,
-      sourceCrop: { sx: 0, sy: 0, sw: dims.width, sh: dims.height },
-      dx: cursorX,
-      dy: margin,
-      dw: normW,
-      dh: targetH,
-    });
-
-    cursorX += normW + (i < rotated.length - 1 ? gap : 0);
-  }
+  entries.forEach((entry, i) => {
+    const normW = entry.width * (targetH / entry.height);
+    placements.push(fullPlacement(entry, cursorX, margin, normW, targetH));
+    cursorX += normW + (i < entries.length - 1 ? gap : 0);
+  });
 
   return {
     width: Math.max(1, Math.round(cursorX + margin)),
@@ -282,23 +257,15 @@ function computeHorizontalLayout(
 }
 
 function computeGridLayout(
-  items: readonly StitchImageDescriptor[],
+  entries: readonly RotatedEntry[],
   gap: number,
   margin: number,
   gridColumns: GridColumns,
-): { readonly width: number; readonly height: number; readonly placements: StitchPlacement[] } {
-  const rotated = items.map((item) => ({
-    item,
-    dims: getRotatedDimensions(item.naturalWidth, item.naturalHeight, item.rotation),
-  }));
-
-  const cols = Math.min(gridColumns, Math.max(1, rotated.length));
-  const rows = Math.ceil(rotated.length / cols);
-
-  const cellW = Math.max(...rotated.map((r) => r.dims.width));
-  const ratios = rotated
-    .map((r) => r.dims.height / Math.max(1, r.dims.width))
-    .toSorted((a, b) => a - b);
+): RawLayout {
+  const cols = Math.min(gridColumns, Math.max(1, entries.length));
+  const rows = Math.ceil(entries.length / cols);
+  const cellW = Math.max(...entries.map((e) => e.width));
+  const ratios = entries.map((e) => e.height / Math.max(1, e.width)).toSorted((a, b) => a - b);
   const mid = Math.floor(ratios.length / 2);
   const medianRatio =
     ratios.length % 2 === 1
@@ -306,136 +273,81 @@ function computeGridLayout(
       : ((ratios[mid - 1] ?? 1) + (ratios[mid] ?? 1)) / 2;
   const cellH = Math.max(1, Math.round(cellW * medianRatio));
 
-  const placements: StitchPlacement[] = [];
-  for (let i = 0; i < rotated.length; i++) {
-    const entry = rotated[i];
-    if (!entry) continue;
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    const cellX = margin + col * (cellW + gap);
-    const cellY = margin + row * (cellH + gap);
-    const fitted = fitRectInsideBox(
-      entry.dims.width,
-      entry.dims.height,
-      cellX,
-      cellY,
-      cellW,
-      cellH,
-    );
-
-    placements.push({
-      itemId: entry.item.id,
-      rotation: entry.item.rotation,
-      sourceCrop: { sx: 0, sy: 0, sw: entry.dims.width, sh: entry.dims.height },
-      ...fitted,
-    });
-  }
-
   return {
     width: Math.max(1, Math.round(cols * cellW + (cols - 1) * gap + margin * 2)),
     height: Math.max(1, Math.round(rows * cellH + (rows - 1) * gap + margin * 2)),
-    placements,
+    placements: entries.map((e, i) =>
+      fitInsideBox(
+        e,
+        margin + (i % cols) * (cellW + gap),
+        margin + Math.floor(i / cols) * (cellH + gap),
+        cellW,
+        cellH,
+      ),
+    ),
   };
 }
 
 function computeIdSheetLayout(
-  items: readonly StitchImageDescriptor[],
+  entries: readonly RotatedEntry[],
   gap: number,
   margin: number,
   paper: IdSheetPaper,
   sizing: IdSheetSizing,
-): { readonly width: number; readonly height: number; readonly placements: StitchPlacement[] } {
+): RawLayout {
   const paperMm = PAPER_DIMENSIONS_MM[paper];
   const sheetW = mmToPixels(paperMm.width);
   const sheetH = mmToPixels(paperMm.height);
-  const rotated = items.map((item) => ({
-    item,
-    dims: getRotatedDimensions(item.naturalWidth, item.naturalHeight, item.rotation),
-  }));
-
-  const count = rotated.length;
-  const printMarginPx = Math.max(mmToPixels(15), margin * 3);
-  const baseGapPx = mmToPixels(12) + gap * 2;
-  const placements: StitchPlacement[] = [];
+  const count = entries.length;
+  const printMargin = Math.max(mmToPixels(15), margin * 3);
+  const baseGap = mmToPixels(12) + gap * 2;
+  const availH = Math.max(1, sheetH - printMargin * 2);
 
   if (sizing === 'iso-id1') {
     let slotW = mmToPixels(ISO_ID1_MM.width);
     let slotH = mmToPixels(ISO_ID1_MM.height);
-    let slotGap = baseGapPx;
-
-    const maxAvailH = Math.max(1, sheetH - printMarginPx * 2);
+    let slotGap = baseGap;
     const rawTotalH = count * slotH + Math.max(0, count - 1) * slotGap;
-    if (rawTotalH > maxAvailH) {
-      const shrink = maxAvailH / rawTotalH;
+    if (rawTotalH > availH) {
+      const shrink = availH / rawTotalH;
       slotW = Math.max(1, slotW * shrink);
       slotH = Math.max(1, slotH * shrink);
-      slotGap = slotGap * shrink;
+      slotGap *= shrink;
     }
-
-    const totalH = count * slotH + Math.max(0, count - 1) * slotGap;
-    const startY = (sheetH - totalH) / 2;
+    const startY = (sheetH - (count * slotH + Math.max(0, count - 1) * slotGap)) / 2;
     const slotX = (sheetW - slotW) / 2;
-
-    for (let i = 0; i < count; i++) {
-      const entry = rotated[i];
-      if (!entry) continue;
-      const slotY = startY + i * (slotH + slotGap);
-      const fitted = fitRectInsideBox(
-        entry.dims.width,
-        entry.dims.height,
-        slotX,
-        slotY,
-        slotW,
-        slotH,
-      );
-      placements.push({
-        itemId: entry.item.id,
-        rotation: entry.item.rotation,
-        sourceCrop: { sx: 0, sy: 0, sw: entry.dims.width, sh: entry.dims.height },
-        ...fitted,
-      });
-    }
-  } else {
-    const availW = Math.max(1, sheetW - printMarginPx * 2);
-    const availH = Math.max(1, sheetH - printMarginPx * 2);
-    const rawHeights = rotated.map((r) => availW * (r.dims.height / Math.max(1, r.dims.width)));
-    const rawGapsTotal = Math.max(0, count - 1) * baseGapPx;
-    const rawStackH = rawHeights.reduce((sum, h) => sum + h, 0) + rawGapsTotal;
-    const fitScale = rawStackH > availH ? availH / rawStackH : 1;
-
-    const scaledGap = baseGapPx * fitScale;
-    const scaledHeights = rawHeights.map((h) => Math.max(1, h * fitScale));
-    const scaledW = Math.max(1, availW * fitScale);
-    const totalH =
-      scaledHeights.reduce((sum, h) => sum + h, 0) + Math.max(0, count - 1) * scaledGap;
-
-    let cursorY = (sheetH - totalH) / 2;
-    const dx = (sheetW - scaledW) / 2;
-
-    for (let i = 0; i < count; i++) {
-      const entry = rotated[i];
-      const dh = scaledHeights[i] ?? 1;
-      if (!entry) continue;
-      placements.push({
-        itemId: entry.item.id,
-        rotation: entry.item.rotation,
-        sourceCrop: { sx: 0, sy: 0, sw: entry.dims.width, sh: entry.dims.height },
-        dx,
-        dy: cursorY,
-        dw: scaledW,
-        dh,
-      });
-      cursorY += dh + scaledGap;
-    }
+    return {
+      width: sheetW,
+      height: sheetH,
+      placements: entries.map((e, i) =>
+        fitInsideBox(e, slotX, startY + i * (slotH + slotGap), slotW, slotH),
+      ),
+    };
   }
 
-  return { width: sheetW, height: sheetH, placements };
+  const availW = Math.max(1, sheetW - printMargin * 2);
+  const rawHeights = entries.map((e) => availW * (e.height / Math.max(1, e.width)));
+  const rawStackH = rawHeights.reduce((s, h) => s + h, 0) + Math.max(0, count - 1) * baseGap;
+  const fitScale = rawStackH > availH ? availH / rawStackH : 1;
+  const scaledGap = baseGap * fitScale;
+  const scaledHeights = rawHeights.map((h) => Math.max(1, h * fitScale));
+  const scaledW = Math.max(1, availW * fitScale);
+  const totalH = scaledHeights.reduce((s, h) => s + h, 0) + Math.max(0, count - 1) * scaledGap;
+
+  let cursorY = (sheetH - totalH) / 2;
+  const dx = (sheetW - scaledW) / 2;
+  return {
+    width: sheetW,
+    height: sheetH,
+    placements: entries.map((e, i) => {
+      const dh = scaledHeights[i] ?? 1;
+      const placed = fullPlacement(e, dx, cursorY, scaledW, dh);
+      cursorY += dh + scaledGap;
+      return placed;
+    }),
+  };
 }
 
-/**
- * Computes deterministic output geometry and source crops for all 4 Stitch layout modes,
- * enforcing mobile (`<= 16 MP`) and desktop (`<= 64 MP`) canvas ceilings without distortion.
- */
 export function computeStitchLayout(
   items: readonly StitchImageDescriptor[],
   options: StitchLayoutOptions,
@@ -461,34 +373,25 @@ export function computeStitchLayout(
     };
   }
 
-  const gap = Math.max(0, Math.min(64, Math.round(options.gapPx)));
-  const margin = Math.max(0, Math.min(120, Math.round(options.marginPx)));
+  const gap = clampNumber(Math.round(options.gapPx), 0, 64);
+  const margin = clampNumber(Math.round(options.marginPx), 0, 120);
+  const entries: RotatedEntry[] = items.map((item) => ({
+    item,
+    ...getRotatedDimensions(item.naturalWidth, item.naturalHeight, item.rotation),
+  }));
 
-  let raw: {
-    readonly width: number;
-    readonly height: number;
-    readonly placements: StitchPlacement[];
-  };
-
-  switch (options.mode) {
-    case 'vertical':
-      raw = computeVerticalLayout(items, gap, margin, options.seamTrims);
-      break;
-    case 'horizontal':
-      raw = computeHorizontalLayout(items, gap, margin);
-      break;
-    case 'grid':
-      raw = computeGridLayout(items, gap, margin, options.gridColumns);
-      break;
-    case 'id-sheet':
-      raw = computeIdSheetLayout(items, gap, margin, options.idSheetPaper, options.idSheetSizing);
-      break;
-  }
+  const raw =
+    options.mode === 'vertical'
+      ? computeVerticalLayout(entries, gap, margin, options.seamTrims)
+      : options.mode === 'horizontal'
+        ? computeHorizontalLayout(entries, gap, margin)
+        : options.mode === 'grid'
+          ? computeGridLayout(entries, gap, margin, options.gridColumns)
+          : computeIdSheetLayout(entries, gap, margin, options.idSheetPaper, options.idSheetSizing);
 
   const clamped = clampStitchDimensions(raw.width, raw.height, device);
   const scale = clamped.wasClamped ? clamped.scale : 1;
-
-  const placements: StitchPlacement[] = clamped.wasClamped
+  const placements = clamped.wasClamped
     ? raw.placements.map((p) => ({
         ...p,
         dx: p.dx * scale,
