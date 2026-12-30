@@ -160,7 +160,10 @@ async function safeCachePut(cache: Cache | null, url: string, response: Response
 async function safeCacheDelete(cache: Cache | null, url: string): Promise<void> {
   if (!cache) return;
   try {
-    await cache.delete(url);
+    const deleted = await cache.delete(url);
+    if (deleted) {
+      notifyAssetCacheChanged(url);
+    }
   } catch {
     // Ignore Cache Storage errors in restricted contexts (e.g., Firefox Private Browsing).
   }
@@ -338,12 +341,12 @@ async function readValidCachedEntry(cache: Cache | null, url: string): Promise<U
   }
 }
 
-type AssetCacheListener = (url: string) => void;
+type AssetCacheListener = (url?: string) => void;
 const assetCacheListeners = new Set<AssetCacheListener>();
 
 /**
- * Subscribes to same-tab `suite-lazy-assets` cache writes so `OfflineStore` and `useHeavyAssets`
- * stay synchronized without global browser events or cross-tab side effects.
+ * Subscribes to same-tab `suite-lazy-assets` cache writes and evictions so `OfflineStore`
+ * and `useHeavyAssets` stay synchronized without global browser events or cross-tab side effects.
  */
 export function subscribeAssetCacheChanges(listener: AssetCacheListener): () => void {
   assetCacheListeners.add(listener);
@@ -352,7 +355,11 @@ export function subscribeAssetCacheChanges(listener: AssetCacheListener): () => 
   };
 }
 
-function notifyAssetCached(url: string): void {
+/**
+ * Notifies same-tab subscribers that a cached asset (or the cache as a whole when `url` is
+ * omitted) was written or evicted.
+ */
+export function notifyAssetCacheChanged(url?: string): void {
   for (const listener of assetCacheListeners) {
     try {
       listener(url);
@@ -436,7 +443,7 @@ export async function cacheValidatedAsset(
 
   if (cache) {
     await safeCachePut(cache, url, createCacheableAssetResponse(bytes, response));
-    notifyAssetCached(url);
+    notifyAssetCacheChanged(url);
   }
 
   return { fetched: true, byteLength: bytes.byteLength };
@@ -472,7 +479,7 @@ export async function loadCachedAssetBytes(
 
   if (cache && url.startsWith('/assets/')) {
     await safeCachePut(cache, url, createCacheableAssetResponse(bytes, response));
-    notifyAssetCached(url);
+    notifyAssetCacheChanged(url);
   }
 
   return bytes;

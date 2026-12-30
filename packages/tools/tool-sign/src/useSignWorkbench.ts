@@ -7,6 +7,8 @@ import {
   toExactArrayBuffer,
   triggerBrowserDownload,
   type NormalizedBox,
+  type OverlayPoint,
+  type OverlayViewportSize,
 } from '@suite/core';
 import type * as PdfEngineNs from '@suite/engine-pdf';
 import type {
@@ -24,12 +26,16 @@ import {
   useToast,
   useToolSession,
   useWindowFileIntake,
+  type PdfOverlayPointerAction,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
+import { drawSignStageCanvas } from './sign-canvas.ts';
 import {
+  STAMP_OVERLAY_BOUNDS,
   buildSignedFilename,
   createCenteredStampRect,
+  hitTestPageStamps,
   type PlacedStamp,
   type SessionStampAsset,
 } from './sign-types.ts';
@@ -521,7 +527,7 @@ export function useSignWorkbench() {
     wipeAllState();
   });
 
-  useWindowFileIntake({
+  const { isWindowDragOver } = useWindowFileIntake({
     multiple: false,
     canDropFiles: () => !hasDocument.value && !processing.value,
     onDropFiles: (files) => {
@@ -626,11 +632,62 @@ export function useSignWorkbench() {
     },
   ]);
 
+  const canvasAriaLabel = computed(
+    () =>
+      `PDF page ${currentPageIndex.value + 1} signing canvas with ${currentPageStamps.value.length} placed stamp${currentPageStamps.value.length === 1 ? '' : 's'}`,
+  );
+
+  const canvasRenderKey = computed(
+    () => [currentPageStamps.value, selectedStampId.value, stampImageMap.value.size] as const,
+  );
+
+  function drawSignCanvas(canvas: HTMLCanvasElement, pageImage: HTMLImageElement): void {
+    drawSignStageCanvas({
+      canvas,
+      pageImage,
+      pageStamps: currentPageStamps.value,
+      selectedStampId: selectedStampId.value,
+      stampImages: stampImageMap.value,
+    });
+  }
+
+  function handleSignPointerDown(
+    point: OverlayPoint,
+    viewport: OverlayViewportSize,
+  ): PdfOverlayPointerAction {
+    const hit = hitTestPageStamps(currentPageStamps.value, selectedStampId.value, point, viewport);
+    if (!hit) {
+      selectedStampId.value = null;
+      return { kind: 'handled' };
+    }
+    if (hit.target === 'delete') {
+      deleteStampById(hit.stampId);
+      return { kind: 'handled' };
+    }
+    const stamp = currentPageStamps.value.find((entry) => entry.id === hit.stampId);
+    if (!stamp) return { kind: 'handled' };
+    selectedStampId.value = stamp.id;
+    return {
+      kind: 'drag',
+      mode: hit.target,
+      id: stamp.id,
+      startRect: stamp.rect,
+      aspectRatio: stamp.aspectRatio,
+      lockAspect: stamp.kind === 'image',
+    };
+  }
+
   return {
     tool,
+    isWindowDragOver,
     NON_PKI_DISCLOSURE,
     shortcutsList: SIGN_SHORTCUTS,
     flattenOptions: SIGN_FLATTEN_OPTIONS,
+    overlayBounds: STAMP_OVERLAY_BOUNDS,
+    canvasAriaLabel,
+    canvasRenderKey,
+    drawSignCanvas,
+    handleSignPointerDown,
     pdfFileName,
     pdfByteSize,
     pageCount,
@@ -651,6 +708,7 @@ export function useSignWorkbench() {
     showShortcuts,
     guardrailWarnings,
     guardrailAccepted,
+    acceptGuardrailOverride: guardrails.acceptOverride,
     processing,
     processingProgress,
     statusLabel,

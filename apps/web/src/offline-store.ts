@@ -67,6 +67,7 @@ export interface CreateOfflineStoreOptions {
   readonly cacheStorage?: CacheStorage;
   readonly fetchImpl?: typeof fetch;
   readonly isOffline?: () => boolean;
+  readonly attachListeners?: boolean;
 }
 
 export interface OfflineStore {
@@ -457,6 +458,9 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
   let standardAbortCtrl: AbortController | null = null;
   let bulkHeavyAbortCtrl: AbortController | null = null;
   let disposed = false;
+  let activeStoreDownloads = 0;
+  let inspectInFlight: Promise<void> | null = null;
+  let inspectPending = false;
   const isDisposed = (): boolean => disposed;
   const toolAbortCtrls = new Map<string, AbortController>();
 
@@ -492,7 +496,7 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
     return toolStates.value[toolId] ?? IDLE_PROGRESS;
   }
 
-  async function inspectCachedTools(loaded: OfflineAssetsManifest): Promise<void> {
+  async function runInspectCachedTools(loaded: OfflineAssetsManifest): Promise<void> {
     if (isDisposed()) return;
     const allTools = getAllManifestTools(loaded);
     if (allTools.length === 0) return;
@@ -500,24 +504,56 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
       cacheStorage: options.cacheStorage,
     });
     if (isDisposed()) return;
-    const updates: Record<string, ToolOfflineProgress> = {};
+    let changed = false;
+    const nextStates: Record<string, ToolOfflineProgress> = { ...toolStates.value };
     for (const tool of allTools) {
-      if (toolStates.value[tool.toolId]?.state === 'running') continue;
+      const current = toolStates.value[tool.toolId];
+      if (current?.state === 'running') continue;
       if (cachedIds.has(tool.toolId)) {
         const total = tool.assets.length + 1;
-        updates[tool.toolId] = { state: 'ready', done: total, total };
+        if (current?.state !== 'ready' || current.done !== total || current.total !== total) {
+          nextStates[tool.toolId] = { state: 'ready', done: total, total };
+          changed = true;
+        }
+      } else if (current?.state === 'ready') {
+        nextStates[tool.toolId] = IDLE_PROGRESS;
+        changed = true;
       }
     }
-    if (Object.keys(updates).length > 0) {
-      toolStates.value = { ...toolStates.value, ...updates };
+    if (changed) {
+      toolStates.value = nextStates;
     }
-    if (
-      standardState.value === 'idle' &&
+    const allStandardCached =
       loaded.standard.tools.length > 0 &&
-      loaded.standard.tools.every((entry) => toolStates.value[entry.toolId]?.state === 'ready')
-    ) {
+      loaded.standard.tools.every((entry) => toolStates.value[entry.toolId]?.state === 'ready');
+    if (standardState.value === 'idle' && allStandardCached) {
       standardState.value = 'ready';
+    } else if (standardState.value === 'ready' && !allStandardCached) {
+      standardState.value = 'idle';
     }
+  }
+
+  async function inspectCachedTools(loaded: OfflineAssetsManifest): Promise<void> {
+    if (isDisposed()) return;
+    if (inspectInFlight) {
+      inspectPending = true;
+      await inspectInFlight;
+      return;
+    }
+    const run = (async () => {
+      try {
+        await runInspectCachedTools(loaded);
+        while (inspectPending && !isDisposed()) {
+          inspectPending = false;
+          const currentManifest = manifest.value ?? loaded;
+          await runInspectCachedTools(currentManifest);
+        }
+      } finally {
+        inspectInFlight = null;
+      }
+    })();
+    inspectInFlight = run;
+    await run;
   }
 
   async function ensureLoaded(): Promise<OfflineAssetsManifest | null> {
@@ -562,6 +598,7 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
     const totalCount = tool.assets.length + 1;
     setToolState(toolId, { state: 'running', done: 0, total: totalCount });
 
+    activeStoreDownloads += 1;
     try {
       await warmUpTool(tool, {
         signal: ctrl.signal,
@@ -585,6 +622,7 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
         setToolState(toolId, { state: 'error', done: 0, total: 0 });
       }
     } finally {
+      activeStoreDownloads -= 1;
       if (toolAbortCtrls.get(toolId) === ctrl) {
         toolAbortCtrls.delete(toolId);
       }
@@ -603,6 +641,7 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
     standardDone.value = 0;
     standardTotal.value = 0;
 
+    activeStoreDownloads += 1;
     try {
       const loaded =
         manifest.value ??
@@ -640,6 +679,7 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
         standardState.value = 'error';
       }
     } finally {
+      activeStoreDownloads -= 1;
       if (standardAbortCtrl === ctrl) {
         standardAbortCtrl = null;
       }
@@ -662,6 +702,7 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
     bulkHeavyDone.value = 0;
     bulkHeavyTotal.value = 0;
 
+    activeStoreDownloads += 1;
     try {
       await warmUpAllHeavyTools(targets, {
         signal: ctrl.signal,
@@ -686,6 +727,7 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
         bulkHeavyState.value = 'error';
       }
     } finally {
+      activeStoreDownloads -= 1;
       if (bulkHeavyAbortCtrl === ctrl) {
         bulkHeavyAbortCtrl = null;
       }
@@ -705,11 +747,8 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
     toolAbortCtrls.clear();
   }
 
-  const unsubscribeCacheChanges = subscribeAssetCacheChanges(() => {
-    if (manifest.value) {
-      void inspectCachedTools(manifest.value);
-    }
-  });
+  const shouldAttachListeners = typeof window !== 'undefined' && options.attachListeners !== false;
+  let unsubscribeCacheChanges: (() => void) | null = null;
 
   const onOnline = (): void => {
     isOnline.value = true;
@@ -725,7 +764,11 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
     cancelAll();
   };
 
-  if (typeof window !== 'undefined') {
+  if (shouldAttachListeners) {
+    unsubscribeCacheChanges = subscribeAssetCacheChanges(() => {
+      if (activeStoreDownloads > 0 || !manifest.value) return;
+      void inspectCachedTools(manifest.value);
+    });
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('pagehide', onPageHide);
@@ -764,8 +807,9 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
     cleanup() {
       disposed = true;
       cancelAll();
-      unsubscribeCacheChanges();
-      if (typeof window !== 'undefined') {
+      unsubscribeCacheChanges?.();
+      unsubscribeCacheChanges = null;
+      if (shouldAttachListeners) {
         window.removeEventListener('online', onOnline);
         window.removeEventListener('offline', onOffline);
         window.removeEventListener('pagehide', onPageHide);
@@ -782,7 +826,7 @@ const storesByApp = new WeakMap<App, OfflineStore>();
 export function useOfflineStore(): OfflineStore {
   const app = getCurrentInstance()?.appContext.app;
   if (!app) {
-    return createOfflineStore().store;
+    return createOfflineStore({ attachListeners: false }).store;
   }
   let store = storesByApp.get(app);
   if (!store) {

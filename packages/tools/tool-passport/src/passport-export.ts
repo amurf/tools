@@ -248,21 +248,17 @@ export async function exportSinglePassportJpeg(
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Canvas 2D context unavailable.');
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const { createImageCodecRunner, stripJpegMetadata } = await import('@suite/engine-image');
-        const runner = createImageCodecRunner();
-        try {
-          const encoded = await runner.encode({
-            rgba: imageData.data,
-            width: canvas.width,
-            height: canvas.height,
-            format: 'jpeg',
-            quality,
-            allowNativeFallback: false,
-          });
-          return stripJpegMetadata(encoded.bytes);
-        } finally {
-          runner.dispose();
-        }
+        const { encodeCleanImage } = await import('@suite/engine-image');
+        const encoded = await encodeCleanImage({
+          rgba: imageData.data,
+          width: canvas.width,
+          height: canvas.height,
+          format: 'jpeg',
+          quality,
+          preferWasm: true,
+          allowNativeFallback: false,
+        });
+        return encoded.bytes;
       };
     }
 

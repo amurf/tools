@@ -10,6 +10,7 @@ import {
   StagePreviewFrame,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import ScanInspector from './ScanInspector.vue';
@@ -21,6 +22,7 @@ const quadCanvasRef = ref<InstanceType<typeof ScanQuadCanvas> | null>(null);
 
 const {
   tool,
+  isWindowDragOver,
   stageCameraInputId,
   stageCameraInputRef,
   shortcutsList,
@@ -43,6 +45,7 @@ const {
   exportedFile,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   errorMessage,
   errorCode,
   showDiagnostics,
@@ -169,7 +172,7 @@ const {
         :warnings="guardrailWarnings"
         :override-accepted="guardrailAccepted"
         @cancel="cancelPendingWork"
-        @override="guardrailAccepted = true"
+        @override="acceptGuardrailOverride"
       />
 
       <DiagnosticsBanner
@@ -296,4 +299,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

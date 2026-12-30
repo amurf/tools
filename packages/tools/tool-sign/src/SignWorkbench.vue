@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import '@suite/ui/styles/workbench.css';
-import { computed } from 'vue';
-import { formatByteSize, type OverlayPoint, type OverlayViewportSize } from '@suite/core';
+import { formatByteSize } from '@suite/core';
 import {
   ActionExportBar,
   DiagnosticsBanner,
@@ -14,18 +13,22 @@ import {
   SuiteButton,
   SuiteSwitch,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
-  type PdfOverlayPointerAction,
 } from '@suite/ui';
 import SignatureCreatorPanel from './SignatureCreatorPanel.vue';
-import { drawSignStageCanvas } from './sign-canvas.ts';
-import { hitTestPageStamps, STAMP_OVERLAY_BOUNDS } from './sign-types.ts';
 import { useSignWorkbench } from './useSignWorkbench.ts';
 
 const {
   tool,
+  isWindowDragOver,
   shortcutsList,
   flattenOptions,
+  overlayBounds,
+  canvasAriaLabel,
+  canvasRenderKey,
+  drawSignCanvas,
+  handleSignPointerDown,
   pdfFileName,
   pdfByteSize,
   pageCount,
@@ -34,9 +37,7 @@ const {
   pagePreviewImage,
   pageLoading,
   sessionAssets,
-  stampImageMap,
   placedStamps,
-  selectedStampId,
   undoStack,
   redoStack,
   flattenMode,
@@ -46,6 +47,7 @@ const {
   showShortcuts,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   processing,
   processingProgress,
   statusLabel,
@@ -55,7 +57,6 @@ const {
   toast,
   exportedFile,
   hasDocument,
-  currentPageStamps,
   selectedStamp,
   blockedByGuardrail,
   signedPageCount,
@@ -76,51 +77,6 @@ const {
   cancelProcessing,
   wipeAllState,
 } = useSignWorkbench();
-
-const canvasAriaLabel = computed(
-  () =>
-    `PDF page ${currentPageIndex.value + 1} signing canvas with ${currentPageStamps.value.length} placed stamp${currentPageStamps.value.length === 1 ? '' : 's'}`,
-);
-
-const canvasRenderKey = computed(
-  () => [currentPageStamps.value, selectedStampId.value, stampImageMap.value.size] as const,
-);
-
-function drawSignCanvas(canvas: HTMLCanvasElement, pageImage: HTMLImageElement): void {
-  drawSignStageCanvas({
-    canvas,
-    pageImage,
-    pageStamps: currentPageStamps.value,
-    selectedStampId: selectedStampId.value,
-    stampImages: stampImageMap.value,
-  });
-}
-
-function handleSignPointerDown(
-  point: OverlayPoint,
-  viewport: OverlayViewportSize,
-): PdfOverlayPointerAction {
-  const hit = hitTestPageStamps(currentPageStamps.value, selectedStampId.value, point, viewport);
-  if (!hit) {
-    selectedStampId.value = null;
-    return { kind: 'handled' };
-  }
-  if (hit.target === 'delete') {
-    deleteStampById(hit.stampId);
-    return { kind: 'handled' };
-  }
-  const stamp = currentPageStamps.value.find((entry) => entry.id === hit.stampId);
-  if (!stamp) return { kind: 'handled' };
-  selectedStampId.value = stamp.id;
-  return {
-    kind: 'drag',
-    mode: hit.target,
-    id: stamp.id,
-    startRect: stamp.rect,
-    aspectRatio: stamp.aspectRatio,
-    lockAspect: stamp.kind === 'image',
-  };
-}
 </script>
 
 <template>
@@ -241,7 +197,7 @@ function handleSignPointerDown(
       :warnings="guardrailWarnings"
       :override-accepted="guardrailAccepted"
       @cancel="cancelProcessing"
-      @override="guardrailAccepted = true"
+      @override="acceptGuardrailOverride"
     />
 
     <!-- Inline error banner -->
@@ -319,7 +275,7 @@ function handleSignPointerDown(
           :aria-label="canvasAriaLabel"
           :loading="pageLoading"
           :render-key="canvasRenderKey"
-          :bounds="STAMP_OVERLAY_BOUNDS"
+          :bounds="overlayBounds"
           :draw="drawSignCanvas"
           :on-pointer-down-hit="handleSignPointerDown"
           @preview-rect="onPreviewStampRect"
@@ -396,4 +352,6 @@ function handleSignPointerDown(
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

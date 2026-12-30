@@ -3,16 +3,15 @@ import {
   PDF_SIZE_GUARDRAIL_RULE,
   createPdfPagesGuardrailRule,
   detectDeviceProfile,
-  evaluateGuardrails,
   formatByteSize,
   getToolById,
   toExactArrayBuffer,
   triggerBrowserDownload,
   type GuardrailPolicy,
-  type GuardrailWarning,
 } from '@suite/core';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
@@ -110,8 +109,9 @@ export function usePdfCompressWorkbench() {
   const statusLabel = ref<string>('Compacting PDF locally…');
   const zipBuilding = ref<boolean>(false);
 
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref<boolean>(false);
+  const guardrails = useGuardrails(PDF_COMPRESS_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const intakeErrorMessage = ref<string>('');
   const errorMessage = ref<string>('');
   const errorCode = ref<PdfCompressErrorCode | ''>('');
@@ -175,9 +175,7 @@ export function usePdfCompressWorkbench() {
     items.value.filter((it) => it.inspection.hasSignatures),
   );
 
-  const blockedByGuardrail = computed<boolean>(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const blockedByGuardrail = guardrails.isBlocked;
 
   const headerSummary = computed<string>(() => {
     const count = items.value.length;
@@ -223,14 +221,11 @@ export function usePdfCompressWorkbench() {
       0,
     );
     const maxPages = items.value.reduce((max, it) => Math.max(max, it.inspection.pageCount), 0);
-    const check = evaluateGuardrails(PDF_COMPRESS_GUARDRAIL_POLICY, {
-      device: detectDeviceProfile(),
+    guardrails.evaluate({
       totalBytes: maxFileBytes,
       pageCount: Math.max(maxPages, totalPages.value),
       fileCount: items.value.length,
     });
-    guardrailWarnings.value = check.softWarnings;
-    guardrailAccepted.value = !check.hasSoftWarning;
   }
 
   async function renderPreviewsForActiveItem(): Promise<void> {
@@ -512,7 +507,7 @@ export function usePdfCompressWorkbench() {
   }
 
   function acceptGuardrailOverride(): void {
-    guardrailAccepted.value = true;
+    guardrails.acceptOverride();
     void compressAllItems();
   }
 
@@ -565,8 +560,7 @@ export function usePdfCompressWorkbench() {
     revokeAllItems();
     processing.value = false;
     processingProgress.value = null;
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     intakeErrorMessage.value = '';
     errorMessage.value = '';
     errorCode.value = '';
@@ -652,7 +646,7 @@ export function usePdfCompressWorkbench() {
     },
   ]);
 
-  useWindowFileIntake({
+  const { isWindowDragOver } = useWindowFileIntake({
     canDropFiles: () => items.value.length === 0 && !processing.value,
     onDropFiles: (files) => {
       void handleFilesPicked(files);
@@ -665,6 +659,7 @@ export function usePdfCompressWorkbench() {
 
   return {
     tool,
+    isWindowDragOver,
     shortcutsList: PDF_COMPRESS_SHORTCUTS,
     items,
     activeIndex,

@@ -3,20 +3,19 @@ import {
   copyTextToClipboard,
   createImageMegapixelGuardrailRule,
   detectDeviceProfile,
-  evaluateGuardrails,
   formatByteSize,
   getToolById,
   loadHtmlImage,
   rotateClockwise90,
   rotateNormalizedBox90,
   type GuardrailPolicy,
-  type GuardrailWarning,
   type NormalizedBox,
   type QuarterTurnDegrees,
 } from '@suite/core';
 import {
   hasNonEmptySelection,
   isPrimaryModifier,
+  useGuardrails,
   useHeavyAssets,
   useKeyboardShortcuts,
   useToast,
@@ -164,8 +163,9 @@ export function useOcrWorkbench(
   const processing = ref(false);
   const processingProgress = ref<number | null>(null);
   const statusLabel = ref('Running local OCR…');
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrails = useGuardrails(OCR_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const errorMessage = ref('');
   const errorCode = ref<OcrErrorCode | ''>('');
   const showDiagnostics = ref(false);
@@ -178,9 +178,7 @@ export function useOcrWorkbench(
   let pickSeq = 0;
 
   const hasActiveFile = computed(() => sourceKind.value !== null);
-  const blockedByGuardrail = computed(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const blockedByGuardrail = guardrails.isBlocked;
 
   const pageSelectionResult = computed(() =>
     parseOcrPageSelection(pageRangeInput.value, Math.max(0, pdfTotalPages.value)),
@@ -284,29 +282,22 @@ export function useOcrWorkbench(
   }
 
   function updateGuardrails(): boolean {
-    const device = detectDeviceProfile();
     if (sourceKind.value === 'pdf') {
       const pagesCount = pageSelectionResult.value.ok
         ? pageSelectionResult.value.pages.length
         : pdfTotalPages.value;
-      const check = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
-        device,
+      const check = guardrails.evaluate({
         totalBytes: sourceSize.value,
         pageCount: pagesCount,
       });
-      guardrailWarnings.value = check.softWarnings;
-      guardrailAccepted.value = !check.hasSoftWarning;
       return check.hasSoftWarning;
     }
 
-    const check = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
-      device,
+    const check = guardrails.evaluate({
       totalBytes: sourceSize.value,
       imageWidth: imageWidth.value,
       imageHeight: imageHeight.value,
     });
-    guardrailWarnings.value = check.softWarnings;
-    guardrailAccepted.value = !check.hasSoftWarning;
     return check.hasSoftWarning;
   }
 
@@ -619,7 +610,7 @@ export function useOcrWorkbench(
   }
 
   function handleOverrideGuardrail(): void {
-    guardrailAccepted.value = true;
+    guardrails.acceptOverride();
     if (heavyAssetState.value === 'ready') {
       void runOcr();
     }
@@ -681,8 +672,7 @@ export function useOcrWorkbench(
     extractedText.value = '';
     hasRunOcr.value = false;
     userEditedText.value = false;
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     errorMessage.value = '';
     errorCode.value = '';
     showDiagnostics.value = false;
@@ -692,7 +682,7 @@ export function useOcrWorkbench(
     session.reset();
   }
 
-  useWindowFileIntake({
+  const { isWindowDragOver } = useWindowFileIntake({
     multiple: false,
     canDropFiles: () => !processing.value,
     onDropFiles: (files) => {
@@ -813,6 +803,7 @@ export function useOcrWorkbench(
     heavyAssetError,
     sourceKind,
     sourceSize,
+    isWindowDragOver,
     sourceMime,
     imagePreviewUrl,
     pdfTotalPages,

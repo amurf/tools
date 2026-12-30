@@ -1,22 +1,43 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import type { SignatureInkColor } from '@suite/core';
+import { computed, ref } from 'vue';
+import type { InkStroke, SignatureInkColor } from '@suite/core';
 import SegmentedControl, { type SegmentedOption } from './SegmentedControl.vue';
 import SignaturePad, { type SignaturePadStroke } from './SignaturePad.vue';
 
 type CaptureMode = 'draw' | 'type';
 
 const {
+  mode = undefined,
+  inkColor = undefined,
+  strokes = undefined,
+  typedName = undefined,
   disabled = false,
   strokeWidth = 2.8,
+  canvasWidth = 420,
+  canvasHeight = 160,
+  typedCanvasHeight = 110,
+  showModeSwitch = true,
+  showInkPicker = true,
   showDisclosure = true,
 } = defineProps<{
+  mode?: CaptureMode;
+  inkColor?: SignatureInkColor;
+  strokes?: readonly InkStroke[];
+  typedName?: string;
   disabled?: boolean;
   strokeWidth?: number;
+  canvasWidth?: number;
+  canvasHeight?: number;
+  typedCanvasHeight?: number;
+  showModeSwitch?: boolean;
+  showInkPicker?: boolean;
   showDisclosure?: boolean;
 }>();
 
 const emit = defineEmits<{
+  'update:inkColor': [value: SignatureInkColor];
+  'update:strokes': [value: readonly InkStroke[]];
+  'update:typedName': [value: string];
   submitStrokes: [
     payload: {
       readonly strokes: readonly SignaturePadStroke[];
@@ -26,8 +47,15 @@ const emit = defineEmits<{
   submitTyped: [payload: { readonly text: string; readonly inkColor: SignatureInkColor }];
 }>();
 
-const sigMode = ref<CaptureMode>('draw');
-const inkColor = ref<SignatureInkColor>('black');
+const internalMode = ref<CaptureMode>('draw');
+const internalInkColor = ref<SignatureInkColor>('black');
+const internalStrokes = ref<readonly InkStroke[]>([]);
+const internalTypedName = ref('');
+
+const activeMode = computed<CaptureMode>(() => mode ?? internalMode.value);
+const activeInkColor = computed<SignatureInkColor>(() => inkColor ?? internalInkColor.value);
+const activeStrokes = computed<readonly InkStroke[]>(() => strokes ?? internalStrokes.value);
+const activeTypedName = computed<string>(() => typedName ?? internalTypedName.value);
 const signaturePadRef = ref<InstanceType<typeof SignaturePad> | null>(null);
 
 const modeOptions: readonly SegmentedOption[] = [
@@ -42,29 +70,41 @@ const inkOptions: readonly SegmentedOption[] = [
 
 function setSigMode(next: string): void {
   if (next === 'draw' || next === 'type') {
-    sigMode.value = next;
+    internalMode.value = next;
   }
 }
 
 function setInkColor(next: string): void {
   if (next === 'black' || next === 'navy') {
-    inkColor.value = next;
+    internalInkColor.value = next;
+    emit('update:inkColor', next);
   }
 }
 
+function setStrokes(next: readonly InkStroke[]): void {
+  internalStrokes.value = next;
+  emit('update:strokes', next);
+}
+
+function setTypedName(next: string): void {
+  internalTypedName.value = next;
+  emit('update:typedName', next);
+}
+
 function clearInkPad(): void {
+  setStrokes([]);
   signaturePadRef.value?.clearInkPad();
 }
 
-function handleStrokes(strokes: readonly SignaturePadStroke[]): void {
-  if (strokes.length === 0) return;
-  emit('submitStrokes', { strokes, inkColor: inkColor.value });
+function handleStrokes(submittedStrokes: readonly SignaturePadStroke[]): void {
+  if (submittedStrokes.length === 0) return;
+  emit('submitStrokes', { strokes: submittedStrokes, inkColor: activeInkColor.value });
 }
 
 function handleTyped(text: string): void {
   const trimmed = text.trim();
   if (!trimmed) return;
-  emit('submitTyped', { text: trimmed, inkColor: inkColor.value });
+  emit('submitTyped', { text: trimmed, inkColor: activeInkColor.value });
 }
 
 defineExpose({
@@ -74,20 +114,20 @@ defineExpose({
 
 <template>
   <div class="space-y-3">
-    <div class="space-y-1.5">
+    <div v-if="showModeSwitch && mode === undefined" class="space-y-1.5">
       <p class="text-[11px] font-medium text-ink-secondary">Signature style</p>
       <SegmentedControl
-        :model-value="sigMode"
+        :model-value="activeMode"
         :options="modeOptions"
         label="Signature style"
         @update:model-value="setSigMode"
       />
     </div>
 
-    <div class="space-y-1.5">
+    <div v-if="showInkPicker" class="space-y-1.5">
       <p class="text-[11px] font-medium text-ink-secondary">Ink color</p>
       <SegmentedControl
-        :model-value="inkColor"
+        :model-value="activeInkColor"
         :options="inkOptions"
         label="Signature ink color"
         @update:model-value="setInkColor"
@@ -96,13 +136,17 @@ defineExpose({
 
     <SignaturePad
       ref="signaturePadRef"
-      :mode="sigMode"
-      :ink-color
+      :strokes="activeStrokes"
+      :typed-name="activeTypedName"
+      :mode="activeMode"
+      :ink-color="activeInkColor"
       :disabled
-      :canvas-width="420"
-      :canvas-height="160"
-      :typed-canvas-height="110"
+      :canvas-width
+      :canvas-height
+      :typed-canvas-height
       :stroke-width
+      @update:strokes="setStrokes"
+      @update:typed-name="setTypedName"
       @submit-strokes="handleStrokes"
       @submit-typed="handleTyped"
     />

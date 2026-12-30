@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, type ComputedRef, type Ref, type ShallowRef } from 'vue';
+import { computed, ref, shallowRef, type ComputedRef } from 'vue';
 import {
   detectDeviceProfile,
   evaluateGuardrails,
@@ -18,11 +18,11 @@ export interface UseGuardrailsOptions {
 
 export interface GuardrailsController {
   readonly device: DeviceProfile;
-  readonly warnings: ShallowRef<readonly GuardrailWarning[]>;
+  readonly warnings: ComputedRef<readonly GuardrailWarning[]>;
   readonly hasWarnings: ComputedRef<boolean>;
-  readonly overrideAccepted: Ref<boolean>;
-  readonly canProceedWithOverride: Ref<boolean>;
-  readonly fatalFlags: ShallowRef<GuardrailFatalFlags>;
+  readonly overrideAccepted: ComputedRef<boolean>;
+  readonly canProceedWithOverride: ComputedRef<boolean>;
+  readonly fatalFlags: ComputedRef<GuardrailFatalFlags>;
   readonly isBlocked: ComputedRef<boolean>;
   readonly evaluate: (metrics: GuardrailMetricsInput) => GuardrailResult;
   readonly acceptOverride: () => void;
@@ -38,6 +38,8 @@ const EMPTY_FATAL_FLAGS: GuardrailFatalFlags = {
 /**
  * Reactive guardrail state module paired with `ProcessingGuardrailStrip`.
  * Owns device detection, warning evaluation, soft-warning override, and reset lifecycle.
+ * Uses `computed()` read-only views instead of Vue's `readonly()` proxy helper so no Proxy
+ * handlers are hoisted into the Shell runtime chunk (ADR-0001).
  */
 export function useGuardrails(
   policy: GuardrailPolicy,
@@ -56,7 +58,7 @@ export function useGuardrails(
 
   function evaluate(metrics: GuardrailMetricsInput): GuardrailResult {
     const result = evaluateGuardrails(policy, {
-      device,
+      device: options.device ?? detectDeviceProfile(),
       ...metrics,
     });
     warnings.value = result.softWarnings;
@@ -80,11 +82,11 @@ export function useGuardrails(
 
   return {
     device,
-    warnings,
+    warnings: computed(() => warnings.value),
     hasWarnings,
-    overrideAccepted,
-    canProceedWithOverride,
-    fatalFlags,
+    overrideAccepted: computed(() => overrideAccepted.value),
+    canProceedWithOverride: computed(() => canProceedWithOverride.value),
+    fatalFlags: computed(() => fatalFlags.value),
     isBlocked,
     evaluate,
     acceptOverride,

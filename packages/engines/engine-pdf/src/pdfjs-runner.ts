@@ -1,5 +1,11 @@
 import type * as PdfJsNs from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { canvasToBlob, releaseCanvas, type QuarterTurnDegrees } from '@suite/core';
+import {
+  canvasToBlob,
+  releaseCanvas,
+  stripPngMetadata,
+  toExactArrayBuffer,
+  type QuarterTurnDegrees,
+} from '@suite/core';
 
 export const PDF_MAX_THUMBNAIL_PIXELS = 500_000; // <= 0.5 MP per SPEC §2.1 & §5.1
 export const PDF_MOBILE_MAX_RASTER_PIXELS = 16_000_000; // <= 16 MP mobile Safari safety ceiling
@@ -125,9 +131,23 @@ export function computePdfRasterScale(
   if (!isMobile) {
     return desiredScale;
   }
-  const area = Math.max(1, pageWidthPt * pageHeightPt);
-  const maxMobileScale = Math.sqrt(PDF_MOBILE_MAX_RASTER_PIXELS / area);
-  return Math.max(0.5, Math.min(desiredScale, maxMobileScale));
+  const safeW = Math.max(1, pageWidthPt);
+  const safeH = Math.max(1, pageHeightPt);
+  const rawWidth = Math.max(1, Math.round(safeW * desiredScale));
+  const rawHeight = Math.max(1, Math.round(safeH * desiredScale));
+  if (rawWidth * rawHeight <= PDF_MOBILE_MAX_RASTER_PIXELS) {
+    return desiredScale;
+  }
+  const areaFactor = Math.sqrt(PDF_MOBILE_MAX_RASTER_PIXELS / (rawWidth * rawHeight));
+  const clampedScale = desiredScale * areaFactor;
+  let width = Math.max(1, Math.floor(safeW * clampedScale));
+  let height = Math.max(1, Math.floor(safeH * clampedScale));
+  while (width * height > PDF_MOBILE_MAX_RASTER_PIXELS) {
+    if (width >= height && width > 1) width -= 1;
+    else if (height > 1) height -= 1;
+    else break;
+  }
+  return Math.min(width / safeW, height / safeH);
 }
 
 /**
@@ -350,12 +370,20 @@ export async function renderPdfPageToBlob(
 
       if (options.signal?.aborted) return null;
 
-      const blob = await canvasToBlob(
+      const rawBlob = await canvasToBlob(
         canvas,
         mime,
         mime === 'image/jpeg' ? options.quality : undefined,
       );
-      if (!blob) return null;
+      if (!rawBlob) return null;
+
+      const blob =
+        mime === 'image/png'
+          ? new Blob(
+              [toExactArrayBuffer(stripPngMetadata(new Uint8Array(await rawBlob.arrayBuffer())))],
+              { type: 'image/png' },
+            )
+          : rawBlob;
 
       return { blob, width: canvas.width, height: canvas.height };
     } finally {
@@ -366,6 +394,32 @@ export async function renderPdfPageToBlob(
   } finally {
     releaseCanvas(canvas);
     await session.destroy();
+  }
+}
+
+async function renderThumbnailPage(
+  page: Awaited<
+    ReturnType<Awaited<ReturnType<EphemeralPdfSession['openDocument']>['promise']>['getPage']>
+  >,
+  maxPixels: number,
+  quality: number,
+): Promise<Blob | null> {
+  const baseVp = page.getViewport({ scale: 1 });
+  const scale = computePdfThumbnailScale(baseVp.width, baseVp.height, maxPixels);
+  const viewport = page.getViewport({ scale });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(viewport.width));
+  canvas.height = Math.max(1, Math.round(viewport.height));
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    prepareCanvasBackdrop(ctx, canvas.width, canvas.height, '#ffffff');
+    await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' }).promise;
+    return await canvasToBlob(canvas, 'image/jpeg', quality);
+  } finally {
+    releaseCanvas(canvas);
+    page.cleanup();
   }
 }
 
@@ -385,31 +439,13 @@ export async function renderPdfThumbnailsSequential(
     for (const pageIndex of pageIndices) {
       if (options.shouldCancel?.() || options.signal?.aborted) break;
       const page = await pdf.getPage(pageIndex + 1);
-      const baseVp = page.getViewport({ scale: 1 });
-      const scale = computePdfThumbnailScale(
-        baseVp.width,
-        baseVp.height,
+      const blob = await renderThumbnailPage(
+        page,
         options.maxPixels ?? PDF_MAX_THUMBNAIL_PIXELS,
+        options.quality ?? 0.78,
       );
-      const viewport = page.getViewport({ scale });
-
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(viewport.width));
-      canvas.height = Math.max(1, Math.round(viewport.height));
-      try {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          prepareCanvasBackdrop(ctx, canvas.width, canvas.height, '#ffffff');
-          await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' })
-            .promise;
-          const blob = await canvasToBlob(canvas, 'image/jpeg', options.quality ?? 0.78);
-          if (blob && !options.shouldCancel?.() && !options.signal?.aborted) {
-            onThumbnail(pageIndex, blob);
-          }
-        }
-      } finally {
-        releaseCanvas(canvas);
-        page.cleanup();
+      if (blob && !options.shouldCancel?.() && !options.signal?.aborted) {
+        onThumbnail(pageIndex, blob);
       }
     }
   } finally {
@@ -621,31 +657,13 @@ export async function inspectPdfPagesAndThumbnails(
     for (const meta of metas) {
       if (options.shouldCancel?.() || options.signal?.aborted) break;
       const page = await pdf.getPage(meta.pageNumber);
-      const baseVp = page.getViewport({ scale: 1 });
-      const scale = computePdfThumbnailScale(
-        baseVp.width,
-        baseVp.height,
+      const blob = await renderThumbnailPage(
+        page,
         options.maxPixels ?? PDF_MAX_THUMBNAIL_PIXELS,
+        options.quality ?? 0.8,
       );
-      const viewport = page.getViewport({ scale });
-
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(viewport.width));
-      canvas.height = Math.max(1, Math.round(viewport.height));
-      try {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          prepareCanvasBackdrop(ctx, canvas.width, canvas.height, '#ffffff');
-          await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' })
-            .promise;
-          const blob = await canvasToBlob(canvas, 'image/jpeg', options.quality ?? 0.8);
-          if (blob && !options.shouldCancel?.() && !options.signal?.aborted) {
-            callbacks.onThumbnail(meta.pageNumber, blob);
-          }
-        }
-      } finally {
-        releaseCanvas(canvas);
-        page.cleanup();
+      if (blob && !options.shouldCancel?.() && !options.signal?.aborted) {
+        callbacks.onThumbnail(meta.pageNumber, blob);
       }
     }
 
@@ -727,8 +745,20 @@ export async function createMultiDocPdfRasterizer(
     const background = options.background ?? '#ffffff';
 
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(viewport.width));
-    canvas.height = Math.max(1, Math.round(viewport.height));
+    let width = Math.max(1, wasClamped ? Math.floor(viewport.width) : Math.round(viewport.width));
+    let height = Math.max(
+      1,
+      wasClamped ? Math.floor(viewport.height) : Math.round(viewport.height),
+    );
+    if (options.isMobile) {
+      while (width * height > PDF_MOBILE_MAX_RASTER_PIXELS) {
+        if (width >= height && width > 1) width -= 1;
+        else if (height > 1) height -= 1;
+        else break;
+      }
+    }
+    canvas.width = width;
+    canvas.height = height;
     try {
       const ctx = canvas.getContext('2d');
       if (!ctx) {

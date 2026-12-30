@@ -1,5 +1,5 @@
 /// <reference types="vite-ssg" />
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
@@ -22,12 +22,15 @@ import {
 import { readHeavyAssetsManifest } from '../../scripts/fetch-heavy-assets.mjs';
 import { buildTwoTierOfflineManifest } from '../../scripts/offline-manifest.mjs';
 import { TOOL_COPY } from './src/index-copy.ts';
+import { TOOL_PACKAGE_BY_ID } from './src/tool-packages.ts';
 
 const unheadNoopPath = path.resolve(import.meta.dirname, 'src/unhead-noop.ts');
-const toolLoaderFilePath = path.resolve(import.meta.dirname, 'src/toolLoaders.ts');
 const distDir = path.resolve(import.meta.dirname, 'dist');
 const distGraphPath = path.resolve(import.meta.dirname, '.cache/dist-graph.json');
 let capturedDistGraph: DistGraph | null = null;
+const TOOL_PACKAGES_BY_ROUTE: Readonly<Record<string, string>> = Object.fromEntries(
+  SUITE_TOOLS.map((tool) => [tool.route, TOOL_PACKAGE_BY_ID[tool.id]]),
+);
 const TOOL_ROUTES = SUITE_TOOLS.map((tool) => tool.route);
 // Non-zero match index in full URL ensures Workbox RegExpRoute restricts matching to sameOrigin.
 const TOOL_ROUTES_REGEX = new RegExp(
@@ -42,15 +45,11 @@ function writeOfflineAssetsManifest(): void {
   const assetsDir = path.join(distDir, 'assets');
   if (!existsSync(assetsDir)) return;
   const heavyAssetsManifest = readHeavyAssetsManifest();
-  const routesSource = existsSync(toolLoaderFilePath)
-    ? readFileSync(toolLoaderFilePath, 'utf8')
-    : '';
   const distGraph = capturedDistGraph ?? readDistGraph(distGraphPath);
   const manifest = buildTwoTierOfflineManifest({
     distDir,
     tools: SUITE_TOOLS,
     heavyAssetsManifest,
-    routesSource,
     distGraph,
   });
   writeFileSync(path.join(distDir, 'offline-assets.json'), JSON.stringify(manifest));
@@ -205,7 +204,9 @@ function suiteOfflineManifestPlugin(): Plugin {
       if (isSsrBuild) return;
       const hasClientAssets = Object.keys(bundle).some((key) => key.startsWith('assets/'));
       if (!hasClientAssets) return;
-      capturedDistGraph = extractDistGraphFromBundle(bundle);
+      capturedDistGraph = extractDistGraphFromBundle(bundle, {
+        toolPackagesByRoute: TOOL_PACKAGES_BY_ROUTE,
+      });
       writeDistGraph(distGraphPath, capturedDistGraph);
     },
     closeBundle() {

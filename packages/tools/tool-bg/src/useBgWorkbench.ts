@@ -494,8 +494,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     previewBlob.value = null;
     shareFile.value = null;
     trimWasEmpty.value = false;
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     errorMessage.value = '';
     errorCode.value = '';
     showDiagnostics.value = false;

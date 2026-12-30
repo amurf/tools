@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { onBeforeUnmount, ref, watch } from 'vue';
 import {
   moveOverlayRect,
   resizeOverlayRect,
@@ -139,12 +139,11 @@ function finishPointer(): void {
 }
 
 watch(
-  () => [pageImage, renderKey] as const,
-  async () => {
-    await nextTick();
+  () => [pageImage, renderKey, canvasRef.value] as const,
+  () => {
     redraw();
   },
-  { deep: true, immediate: true },
+  { deep: true, immediate: true, flush: 'post' },
 );
 
 onBeforeUnmount(() => {

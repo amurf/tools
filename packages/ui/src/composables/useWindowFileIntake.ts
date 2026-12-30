@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, readonly, ref, type DeepReadonly, type Ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, type ComputedRef } from 'vue';
 import { isEditableTarget } from './useKeyboardShortcuts.ts';
 
 export interface UseWindowFileIntakeOptions {
@@ -21,7 +21,7 @@ export interface UseWindowFileIntakeOptions {
 }
 
 export interface WindowFileIntakeController {
-  readonly isWindowDragOver: DeepReadonly<Ref<boolean>>;
+  readonly isWindowDragOver: ComputedRef<boolean>;
 }
 
 function extractClipboardFiles(event: ClipboardEvent, mimePrefix?: string): File[] {
@@ -137,6 +137,9 @@ export function useWindowFileIntake(
       window.addEventListener('dragenter', onDragEnter);
       window.addEventListener('dragover', onDragOver);
       window.addEventListener('dragleave', onDragLeave);
+      // Capture-phase drop always clears drag-veil state even when a local <FileDropzone @drop.stop>
+      // handles the drop and stops bubbling before bubble-phase `onDrop` runs.
+      window.addEventListener('drop', resetDragState, true);
       window.addEventListener('drop', onDrop);
       window.addEventListener('dragend', resetDragState);
       window.addEventListener('blur', resetDragState);
@@ -152,6 +155,7 @@ export function useWindowFileIntake(
       window.removeEventListener('dragenter', onDragEnter);
       window.removeEventListener('dragover', onDragOver);
       window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', resetDragState, true);
       window.removeEventListener('drop', onDrop);
       window.removeEventListener('dragend', resetDragState);
       window.removeEventListener('blur', resetDragState);
@@ -163,6 +167,6 @@ export function useWindowFileIntake(
   });
 
   return {
-    isWindowDragOver: readonly(isWindowDragOver),
+    isWindowDragOver: computed(() => isWindowDragOver.value),
   };
 }

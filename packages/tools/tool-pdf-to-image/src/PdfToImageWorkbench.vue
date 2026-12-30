@@ -10,6 +10,7 @@ import {
   StagePreviewFrame,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import PdfToImageInspector from './PdfToImageInspector.vue';
@@ -17,6 +18,7 @@ import { usePdfToImageWorkbench } from './usePdfToImageWorkbench.ts';
 
 const {
   tool,
+  isWindowDragOver,
   shortcutsList,
   viewModeOptions,
   inputBytes,
@@ -39,6 +41,7 @@ const {
   exportedFile,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   errorMessage,
   errorCode,
   showDiagnostics,
@@ -137,7 +140,7 @@ const {
       :warnings="guardrailWarnings"
       :override-accepted="guardrailAccepted"
       @cancel="handleCancel"
-      @override="guardrailAccepted = true"
+      @override="acceptGuardrailOverride"
     />
 
     <DiagnosticsBanner
@@ -350,4 +353,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>
