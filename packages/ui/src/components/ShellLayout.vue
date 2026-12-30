@@ -14,13 +14,6 @@ const emit = defineEmits<{
 
 <template>
   <div class="ui-safe-shell flex flex-col bg-canvas text-ink">
-    <header
-      v-if="status !== 'idle'"
-      class="mx-auto flex w-full max-w-6xl items-center justify-end px-5 pt-4 pb-2"
-    >
-      <StatusPill :status @reload="emit('reload')" />
-    </header>
-
     <main class="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 py-6">
       <slot />
     </main>
@@ -28,5 +21,9 @@ const emit = defineEmits<{
     <QuietFooter :is-about-page>
       <slot name="footer-action" />
     </QuietFooter>
+
+    <div v-if="status !== 'idle'" class="ui-shell-status">
+      <StatusPill :status @reload="emit('reload')" />
+    </div>
   </div>
 </template>

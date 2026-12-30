@@ -1,5 +1,5 @@
 /// <reference types="vite-ssg" />
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import vue from '@vitejs/plugin-vue';
@@ -121,14 +121,30 @@ function getRouteMeta(route: string): {
   };
 }
 
+let cachedShellFontHref: string | null = null;
+
+function resolveShellFontHref(): string | null {
+  if (cachedShellFontHref !== null) return cachedShellFontHref;
+  const assetsDir = path.join(distDir, 'assets');
+  if (!existsSync(assetsDir)) return null;
+  const fontFile = readdirSync(assetsDir).find((file) => /^geist-.*\.woff2$/i.test(file));
+  if (!fontFile) return null;
+  cachedShellFontHref = `/assets/${fontFile}`;
+  return cachedShellFontHref;
+}
+
 function injectRouteHeadMeta(html: string, route: string): string {
   const meta = getRouteMeta(route);
+  const fontHref = resolveShellFontHref();
   const safeTitle = escapeHtmlAttr(meta.title);
   const safeDesc = escapeHtmlAttr(meta.description);
   const safeSiteName = escapeHtmlAttr(TOOLS_NAME);
   const safeOgImage = escapeHtmlAttr(OG_IMAGE_URL);
 
   const tags = [
+    fontHref
+      ? `<link rel="preload" as="font" type="font/woff2" crossorigin href="${escapeHtmlAttr(fontHref)}">`
+      : '',
     `<meta name="description" content="${safeDesc}">`,
     meta.noIndex
       ? `<meta name="robots" content="noindex">`
