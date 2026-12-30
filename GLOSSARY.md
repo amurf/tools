@@ -39,3 +39,11 @@ _Avoid_: Shared library, utility, plugin
 **Heavy Asset**:
 A large on-demand data or runtime payload that a **Tool** fetches only when needed and excludes from **amrf/Tools**' default offline warm-up unless explicitly opted into.
 _Avoid_: Model blob, precache asset, bundle
+
+**Guardrail**:
+A soft, user-overridable warning in a **Tool** that flags a large input workload before processing so the user can protect device responsiveness or explicitly continue.
+_Avoid_: Hard limit, block, validation error
+
+**Hard Ceiling**:
+A non-overridable safety bound in a **Tool** or **Engine** that refuses an untrusted protocol payload or asset exceeding safe format or browser-hardware limits.
+_Avoid_: Soft warning, guardrail, quota

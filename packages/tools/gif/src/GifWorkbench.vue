@@ -118,7 +118,8 @@ const {
 
       <DiagnosticsBanner
         v-if="errorBanner"
-        :input="errorBanner"
+        :input="errorBanner.input"
+        :description="errorBanner.description"
         variant="error"
         heading="Could not open video"
         class="w-full"
@@ -160,7 +161,8 @@ const {
 
       <DiagnosticsBanner
         v-if="errorBanner"
-        :input="errorBanner"
+        :input="errorBanner.input"
+        :description="errorBanner.description"
         variant="error"
         heading="Export error"
         @dismiss="errorBanner = null"

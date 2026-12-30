@@ -117,7 +117,6 @@ const {
       :input="{
         toolId: 'sign',
         errorCode,
-        message: errorMessage,
         fileMime: 'application/pdf',
         fileSizeBytes: pdfByteSize || undefined,
       }"
@@ -205,7 +204,6 @@ const {
       :input="{
         toolId: 'sign',
         errorCode,
-        message: errorMessage,
         fileMime: 'application/pdf',
         fileSizeBytes: pdfByteSize,
       }"

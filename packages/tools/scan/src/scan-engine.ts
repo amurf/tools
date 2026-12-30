@@ -1,4 +1,5 @@
 import {
+  buildSafeZipBlob,
   createEphemeralWorkerRunner,
   toExactArrayBuffer,
   WorkerRunnerError,
@@ -349,14 +350,13 @@ export async function exportScannedImages(
     throw new ScanEngineError('CANCELLED', 'Image export cancelled.');
   }
 
-  const { downloadZip } = await import('client-zip');
   const entries = pages.map((pageData, index) => ({
     name: `scan-page-${String(index + 1).padStart(2, '0')}.${ext}`,
     input: pageData.bytes,
   }));
 
-  const zipResponse = downloadZip(entries);
-  const bytes = new Uint8Array(await zipResponse.arrayBuffer());
+  const zipBlob = await buildSafeZipBlob(entries);
+  const bytes = new Uint8Array(await zipBlob.arrayBuffer());
   options.onProgress?.(100);
 
   return {

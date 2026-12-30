@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   buildCompressedBatchZip,
   compressPdfDocument,
+  inflateFlateStream,
   inspectPdfForCompression,
   type EmbeddedImageReencoder,
 } from './pdf-compress-engine.ts';
@@ -269,6 +270,29 @@ async function inflatingCompactor(bytes: Uint8Array): Promise<Uint8Array> {
   return larger;
 }
 
+async function deflateBytes(raw: Uint8Array): Promise<Uint8Array> {
+  const stream = new CompressionStream('deflate');
+  const writer = stream.writable.getWriter();
+  const writePromise = writer.write(new Uint8Array(raw)).then(() => writer.close());
+  const reader = stream.readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let next = await reader.read();
+  while (!next.done) {
+    chunks.push(next.value);
+    total += next.value.byteLength;
+    next = await reader.read();
+  }
+  await writePromise;
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
 describe('pdf-compress-engine', () => {
   it('(a) shrinks a bloated synthetic PDF under lossless qpdf-wasm compaction while preserving extracted text', async () => {
     const bloated = await makeBloatedSyntheticPdf();
@@ -484,5 +508,53 @@ describe('pdf-compress-engine', () => {
     expect(result.imagesInspected).toBe(3);
     expect(reencoderCalls).toBe(1);
     expect(result.imagesOptimized).toBe(1);
+  });
+
+  it('(f) aborts oversized Flate decompression early and skips Flate-bomb image streams gracefully', async () => {
+    const normalPayload = new Uint8Array(4096).fill(42);
+    const compressedNormal = await deflateBytes(normalPayload);
+    const inflatedNormal = await inflateFlateStream(compressedNormal, 8192);
+    expect(inflatedNormal).not.toBeNull();
+    expect(inflatedNormal?.byteLength).toBe(4096);
+    expect(inflatedNormal?.[0]).toBe(42);
+
+    // Highly compressible 512 KB stream must abort early when capped at 8 KB
+    const bombPayload = new Uint8Array(512 * 1024);
+    const compressedBomb = await deflateBytes(bombPayload);
+    expect(compressedBomb.byteLength).toBeLessThan(2048);
+    expect(await inflateFlateStream(compressedBomb, 8192)).toBeNull();
+
+    // Embed the Flate-bomb image stream in a PDF claiming small 20x20 dimensions
+    const { loadPdfLib } = await import('@tools/engine-pdf');
+    const { PDFDocument, PDFName, PDFRawStream } = await loadPdfLib();
+
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([612, 792]);
+    const bombDict = doc.context.obj({
+      Type: 'XObject',
+      Subtype: 'Image',
+      Width: 20,
+      Height: 20,
+      ColorSpace: 'DeviceRGB',
+      BitsPerComponent: 8,
+      Filter: 'FlateDecode',
+      Length: compressedBomb.byteLength,
+    });
+    const bombRef = doc.context.register(PDFRawStream.of(bombDict, compressedBomb));
+    page.node.Resources()?.set(PDFName.of('XObject'), doc.context.obj({ ImBomb: bombRef }));
+    const pdfBytes = await doc.save({ useObjectStreams: false });
+
+    let reencoderCalls = 0;
+    const result = await compressPdfDocument(pdfBytes, getDefaultModeSettings('balanced'), {
+      compactPdf: async (bytes) => bytes,
+      reencodeImage: async (input) => {
+        reencoderCalls += 1;
+        return deterministicTestReencoder(input);
+      },
+    });
+
+    expect(result.imagesInspected).toBe(1);
+    expect(reencoderCalls).toBe(0);
+    expect(result.imagesOptimized).toBe(0);
   });
 });

@@ -19,7 +19,6 @@ describe('DiagnosticsBanner', () => {
         input: {
           toolId: 'about',
           errorCode: 'MANUAL_REPORT',
-          message: 'Diagnostics check from About page.',
           browser: 'Chrome 135',
           os: 'macOS 15.2',
           viewport: '1440x900',

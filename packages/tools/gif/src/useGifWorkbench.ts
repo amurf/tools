@@ -152,7 +152,10 @@ export function useGifWorkbench(
   const mobileInspectorOpen = ref(false);
   const shortcutsOpen = ref(false);
   const toast = useToast();
-  const errorBanner = ref<DiagnosticsInput | null>(null);
+  const errorBanner = ref<{
+    readonly input: DiagnosticsInput;
+    readonly description: string;
+  } | null>(null);
 
   const gifOutput = ref<GifOutputPreview | null>(null);
   const gifShareFile = shallowRef<File | null>(null);
@@ -353,11 +356,13 @@ export function useGifWorkbench(
         return;
       }
       errorBanner.value = {
-        toolId: 'gif',
-        errorCode: error instanceof VideoFrameError ? error.code : 'UNSUPPORTED_VIDEO',
-        message: 'Could not read this video file. Your browser may not support its codec.',
-        fileMime: file.type || 'video/unknown',
-        fileSizeBytes: file.size,
+        input: {
+          toolId: 'gif',
+          errorCode: error instanceof VideoFrameError ? error.code : 'UNSUPPORTED_VIDEO',
+          fileMime: file.type || 'video/unknown',
+          fileSizeBytes: file.size,
+        },
+        description: 'Could not read this video file. Your browser may not support its codec.',
       };
     } finally {
       releaseVideoElement(probeVideo);
@@ -567,11 +572,13 @@ export function useGifWorkbench(
         return;
       }
       errorBanner.value = {
-        toolId: 'gif',
-        errorCode: error instanceof GifEncodeError ? error.code : 'ENCODE_FAILED',
-        message: 'Failed to encode animated GIF.',
-        fileMime: videoFile.value.type || 'video/unknown',
-        fileSizeBytes: videoFile.value.size,
+        input: {
+          toolId: 'gif',
+          errorCode: error instanceof GifEncodeError ? error.code : 'ENCODE_FAILED',
+          fileMime: videoFile.value.type || 'video/unknown',
+          fileSizeBytes: videoFile.value.size,
+        },
+        description: 'Failed to encode animated GIF.',
       };
     } finally {
       releaseOffscreenVideo();
@@ -645,11 +652,13 @@ export function useGifWorkbench(
         return;
       }
       errorBanner.value = {
-        toolId: 'gif',
-        errorCode: error instanceof VideoFrameError ? error.code : 'CAPTURE_FAILED',
-        message: 'Could not capture still frame.',
-        fileMime: videoFile.value.type || 'video/unknown',
-        fileSizeBytes: videoFile.value.size,
+        input: {
+          toolId: 'gif',
+          errorCode: error instanceof VideoFrameError ? error.code : 'CAPTURE_FAILED',
+          fileMime: videoFile.value.type || 'video/unknown',
+          fileSizeBytes: videoFile.value.size,
+        },
+        description: 'Could not capture still frame.',
       };
     } finally {
       releaseOffscreenVideo();
@@ -726,11 +735,13 @@ export function useGifWorkbench(
         return;
       }
       errorBanner.value = {
-        toolId: 'gif',
-        errorCode: error instanceof VideoFrameError ? error.code : 'CAPTURE_FAILED',
-        message: 'Could not extract video frames.',
-        fileMime: videoFile.value.type || 'video/unknown',
-        fileSizeBytes: videoFile.value.size,
+        input: {
+          toolId: 'gif',
+          errorCode: error instanceof VideoFrameError ? error.code : 'CAPTURE_FAILED',
+          fileMime: videoFile.value.type || 'video/unknown',
+          fileSizeBytes: videoFile.value.size,
+        },
+        description: 'Could not extract video frames.',
       };
     } finally {
       releaseOffscreenVideo();

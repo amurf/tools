@@ -148,7 +148,6 @@ const {
       :input="{
         toolId: 'compress',
         errorCode: errorCode || 'COMPRESS_FAILED',
-        message: errorMessage || 'Image compression failed.',
         fileMime: activeItem?.file.type,
         fileSizeBytes: activeItem?.file.size,
       }"

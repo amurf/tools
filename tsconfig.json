@@ -12,6 +12,7 @@
     "packages/tools/*/src/**/*.ts",
     "packages/tools/*/src/**/*.d.ts",
     "packages/tools/*/src/**/*.vue",
-    "e2e/**/*.ts"
+    "e2e/**/*.ts",
+    "vite.config.ts"
   ]
 }

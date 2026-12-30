@@ -30,7 +30,6 @@ export interface DiagnosticsInput {
   readonly toolsVersion?: string;
   readonly toolId?: DiagnosticsToolId;
   readonly errorCode?: string;
-  readonly message?: string;
   readonly browser?: string;
   readonly os?: string;
   readonly viewport?: string;
@@ -41,6 +40,87 @@ export interface DiagnosticsInput {
   readonly fileSizeBucket?: FileSizeBucket;
 }
 
+export const DIAGNOSTIC_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  ABORTED: 'The local operation was cancelled.',
+  BG_SEGMENT_FAILED: 'Local background removal failed to complete.',
+  CANCELLED: 'The local operation was cancelled.',
+  CANVAS_LIMIT_EXCEEDED: 'This image exceeds browser canvas size limits.',
+  CAPTURE_FAILED: 'Could not capture frames from this video locally.',
+  COMPRESS_FAILED: 'Local image compression failed to complete.',
+  CRYPTO_FAILED: 'Local encryption or decryption failed to complete.',
+  CRYPTO_FILE_LOCK_FAILED: 'Could not encrypt the file locally.',
+  CRYPTO_FILE_UNLOCK_FAILED: 'Could not decrypt the file locally.',
+  CRYPTO_LOCK_FAILED: 'Could not encrypt the message locally.',
+  CRYPTO_UNLOCK_FAILED: 'Could not decrypt the message locally.',
+  DECODE_FAILED: 'Could not decode this image locally.',
+  EDIT_FAILED: 'Local image export failed to complete.',
+  EMPTY_INPUT: 'No input was provided to process.',
+  EMPTY_PASSPHRASE: 'A passphrase is required before continuing.',
+  EMPTY_PDF: 'This PDF has no readable pages.',
+  ENCODE_FAILED: 'Could not encode the output locally.',
+  ENCRYPTED_PDF: 'This PDF is password-protected or encrypted.',
+  EXPORT_FAILED: 'Local file export failed to complete.',
+  FILE_TOO_LARGE: 'This file exceeds the maximum supported size.',
+  FILL_ERROR: 'Local PDF form editing failed to complete.',
+  HEAVY_ASSET_UNAVAILABLE: 'The required offline model is not cached on this device yet.',
+  IMAGE_DECODE_FAILED: 'Could not decode this image locally.',
+  IMAGE_EXPORT_FAILED: 'Could not export the image locally.',
+  INFERENCE_FAILED: 'Local image processing failed to complete.',
+  INVALID_ASSET_URL: 'The requested local asset address is invalid.',
+  INVALID_ENVELOPE: 'The encrypted payload format is invalid or corrupted.',
+  INVALID_IMAGE: 'Could not read this image file locally.',
+  INVALID_INPUT: 'Could not open this file locally.',
+  INVALID_JSON: 'This file is not valid JSON.',
+  INVALID_PDF: 'Could not read this PDF file locally.',
+  INVALID_QUAD: 'The document crop corners are invalid.',
+  INVALID_SCHEMA: 'This file does not match the expected template format.',
+  INVOICE_ERROR: 'Local invoice export failed to complete.',
+  KDF_UNAVAILABLE: 'The local key derivation module could not be loaded.',
+  LOAD_FAILED: 'Could not load this file locally.',
+  LOGO_DECODE_FAILED: 'Could not decode the selected logo image locally.',
+  MANUAL_REPORT: 'Manual diagnostics report.',
+  NETWORK_ERROR: 'Could not download the required local asset.',
+  OFFLINE_UNCACHED: 'This tool asset is not cached for offline use yet.',
+  OVERLAP_DETECT_FAILED: 'Could not detect image overlap automatically.',
+  PASSPORT_EXPORT_FAILED: 'Could not export the passport photo locally.',
+  PASSPORT_LOAD_FAILED: 'Could not open this photo locally.',
+  PAYLOAD_TOO_LARGE: 'The input exceeds the maximum supported size.',
+  PDF_ENCRYPTED: 'This PDF is password-protected or encrypted.',
+  PDF_EXPORT_FAILED: 'Could not generate the PDF locally.',
+  PDF_FAILED: 'Local PDF processing failed to complete.',
+  PDF_LOAD_FAILED: 'Could not open this PDF file locally.',
+  PDF_RENDER_FAILED: 'Could not render a PDF page preview locally.',
+  PDF_TO_IMAGE_FAILED: 'Could not convert PDF pages to images locally.',
+  PREVIEW_RENDER_FAILED: 'Could not render the local preview.',
+  PROCESSING_FAILED: 'Local processing failed to complete.',
+  PROCESS_FAILED: 'Local document scan processing failed to complete.',
+  RENDER_FAILED: 'Could not render this document locally.',
+  SEEK_FAILED: 'Could not seek to the requested video frame.',
+  SIGN_ERROR: 'Local PDF signing failed to complete.',
+  STITCH_EXPORT_FAILED: 'Could not stitch the images locally.',
+  TEMPLATE_READ_FAILED: 'Could not read the saved template file locally.',
+  TOOL_ERROR: 'A local tool operation failed to complete.',
+  TRANSCODE_FAILED: 'Local video encoding failed to complete.',
+  UNKNOWN_ERROR: 'An unexpected local error occurred.',
+  UNSUPPORTED_BROWSER: 'This browser does not support local video encoding.',
+  UNSUPPORTED_FILE: 'This file type is not supported by this tool.',
+  UNSUPPORTED_SCHEMA_VERSION: 'This saved template version is not supported.',
+  UNSUPPORTED_VERSION: 'This format version is not supported.',
+  UNSUPPORTED_VIDEO: 'Could not read this video file in this browser.',
+  WASM_LOAD_FAILED: 'Could not load the local processing runtime.',
+  WASM_UNAVAILABLE: 'The local processing module is unavailable offline.',
+  WEBP_OFFLINE_UNAVAILABLE: 'WebP export is not cached for offline use yet.',
+  WORKER_BUSY: 'A background task is already running.',
+  WORKER_CANCELLED: 'The background task was cancelled.',
+  WORKER_DISPOSED: 'The local background worker was closed before finishing.',
+  WORKER_RUNTIME_ERROR: 'The local background worker stopped unexpectedly.',
+  WORKER_UNAVAILABLE: 'Local background processing is unavailable in this browser.',
+  WRONG_KIND: 'This encrypted payload does not match the selected mode.',
+  WRONG_PASSPHRASE: 'The passphrase did not unlock this encrypted payload.',
+};
+
+const DEFAULT_DIAGNOSTIC_MESSAGE = 'An unexpected local error occurred.';
+
 export interface EnvironmentLike {
   readonly userAgent?: string;
   readonly onLine?: boolean;
@@ -49,155 +129,91 @@ export interface EnvironmentLike {
   readonly isStandalone?: boolean;
 }
 
-const ALLOWED_TOOL_IDS: ReadonlySet<string> = new Set<DiagnosticsToolId>([
-  ...TOOLS.map((tool) => tool.id),
-  'shell',
-  'about',
-]);
-
-const ALLOWED_FILE_SIZE_BUCKETS: ReadonlySet<string> = new Set<FileSizeBucket>([
+const ALLOWED_TOOL_IDS = new Set<string>([...TOOLS.map((t) => t.id), 'shell', 'about']);
+const BUCKET_THRESHOLDS: readonly (readonly [number, FileSizeBucket])[] = [
+  [1, '< 1 MB'],
+  [10, '1-10 MB'],
+  [25, '10-25 MB'],
+  [50, '25-50 MB'],
+  [100, '50-100 MB'],
+  [200, '100-200 MB'],
+];
+const ALLOWED_BUCKETS = new Set<string>([
   'none',
-  '< 1 MB',
-  '1-10 MB',
-  '10-25 MB',
-  '25-50 MB',
-  '50-100 MB',
-  '100-200 MB',
+  ...BUCKET_THRESHOLDS.map(([, b]) => b),
   '> 200 MB',
 ]);
 
-const MIME_PATTERN = /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/i;
-const VIEWPORT_PATTERN = /^\d{2,5}x\d{2,5}$/;
-const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i;
+const MIME_RE = /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/i;
+const VIEWPORT_RE = /^\d{2,5}x\d{2,5}$/;
+const VERSION_RE = /^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i;
+const BROWSER_LABEL_RE = /^(?:Chrome|Edge|Firefox|Safari)(?: \d+(?:\.\d+)?)?$|^Unknown$/;
+const OS_LABEL_RE = /^(?:iOS|Android|macOS)(?: \d+(?:\.\d+)?)?$|^Windows$|^Linux$|^Unknown$/;
 const MB = 1024 * 1024;
 
 export function toFileSizeBucket(bytes?: number): FileSizeBucket {
-  if (bytes === undefined || !Number.isFinite(bytes) || bytes <= 0) {
-    return 'none';
+  if (bytes === undefined || !Number.isFinite(bytes) || bytes <= 0) return 'none';
+  for (const [mb, label] of BUCKET_THRESHOLDS) {
+    if (bytes < mb * MB) return label;
   }
-  if (bytes < MB) return '< 1 MB';
-  if (bytes < 10 * MB) return '1-10 MB';
-  if (bytes < 25 * MB) return '10-25 MB';
-  if (bytes < 50 * MB) return '25-50 MB';
-  if (bytes < 100 * MB) return '50-100 MB';
-  if (bytes < 200 * MB) return '100-200 MB';
   return '> 200 MB';
 }
 
-function sanitizeCode(raw: string | undefined): string {
-  if (!raw) return 'MANUAL_REPORT';
-  const cleaned = raw
-    .toUpperCase()
-    .replace(/[^A-Z0-9_-]/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, 48);
-  return cleaned || 'UNKNOWN_ERROR';
+const sanitizeCode = (raw?: string): string =>
+  !raw
+    ? 'MANUAL_REPORT'
+    : raw
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_|_$/g, '')
+        .slice(0, 48) || 'UNKNOWN_ERROR';
+
+function sanitizeEnvironmentLabel(raw: string | undefined, pattern: RegExp): string {
+  const trimmed = (raw ?? '').trim();
+  return pattern.test(trimmed) ? trimmed : 'Unknown';
 }
 
-function sanitizeMessage(raw: string | undefined): string {
-  if (!raw) return 'Manual diagnostics report.';
-  // Take only the first line so stack frames never survive.
-  const firstLine = raw.split(/\r?\n/)[0] ?? '';
-  const scrubbed = firstLine
-    // Strip URLs and URL #fragments
-    .replace(/\b(?:https?|blob|file|data):\/\/[^\s)]+/gi, '[redacted-url]')
-    .replace(/#[A-Za-z0-9_-]{4,}/g, '[redacted-fragment]')
-    // Strip Unix / Windows file paths and common file names with extensions
-    .replace(
-      /(?:[A-Za-z]:\\|\/(?:Users|home|var|tmp|etc|mnt|Volumes)\/)[^\s,;)]+/g,
-      '[redacted-path]',
-    )
-    .replace(
-      /\b[\w.-]+\.(?:pdf|png|jpe?g|webp|heic|enc|zip|txt|json|csv|docx?|xlsx?)\b/gi,
-      '[redacted-file]',
-    )
-    // Strip stack-frame syntax if inline
-    .replace(/\bat\s+\S+\s+\([^)]+\)/g, '')
-    // Strip EXIF GPS / coordinate patterns
-    .replace(/\b\d{1,3}°\s*\d{1,2}'\s*[\d.]+"?\s*[NSEW]\b/gi, '[redacted]')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 140);
-  return scrubbed || 'An unexpected local error occurred.';
-}
-
-function sanitizeShortLabel(raw: string | undefined, fallback: string): string {
-  if (!raw) return fallback;
-  const cleaned = raw
-    .replace(/[^A-Za-z0-9 ._-]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 40);
-  return cleaned || fallback;
-}
-
-function sanitizeMime(raw: string | undefined): string {
-  if (!raw) return 'none';
-  const base = (raw.split(';')[0] ?? '').trim().toLowerCase();
-  return MIME_PATTERN.test(base) ? base : 'none';
-}
-
-function sanitizeViewport(raw: string | undefined): string {
-  if (!raw) return 'unknown';
-  const trimmed = raw.trim().toLowerCase();
-  return VIEWPORT_PATTERN.test(trimmed) ? trimmed : 'unknown';
-}
-
-function isDiagnosticsToolId(value: string): value is DiagnosticsToolId {
-  return ALLOWED_TOOL_IDS.has(value);
-}
-
-function sanitizeToolId(raw: string | undefined): DiagnosticsToolId {
-  if (raw && isDiagnosticsToolId(raw)) {
-    return raw;
+function matchUaTable(
+  ua: string,
+  rules: readonly (readonly [RegExp, string, boolean?])[],
+): string | null {
+  for (const [re, name, replaceUnderscore] of rules) {
+    const m = re.exec(ua);
+    if (m?.[1]) return `${name} ${replaceUnderscore ? m[1].replace('_', '.') : m[1]}`;
   }
-  return 'shell';
+  return null;
 }
 
-function sanitizeBucket(
-  raw: FileSizeBucket | undefined,
-  bytes: number | undefined,
-): FileSizeBucket {
-  if (raw && ALLOWED_FILE_SIZE_BUCKETS.has(raw)) {
-    return raw;
-  }
-  return toFileSizeBucket(bytes);
-}
+const BROWSER_RULES: readonly (readonly [RegExp, string])[] = [
+  [/Edg(?:A|iOS)?\/(\d+(?:\.\d+)?)/, 'Edge'],
+  [/(?:Firefox|FxiOS)\/(\d+(?:\.\d+)?)/, 'Firefox'],
+  [/CriOS\/(\d+(?:\.\d+)?)/, 'Chrome'],
+  [/Chrome\/(\d+(?:\.\d+)?)/, 'Chrome'],
+  [/Version\/(\d+(?:\.\d+)?).*Safari\//, 'Safari'],
+];
+
+const OS_RULES: readonly (readonly [RegExp, string, boolean?])[] = [
+  [/(?:iPhone|iPad|iPod).*?OS (\d+[_.]\d+)/, 'iOS', true],
+  [/Android (\d+(?:\.\d+)?)/, 'Android'],
+  [/Mac OS X (\d+[_.]\d+)/, 'macOS', true],
+];
 
 export function parseBrowserLabel(userAgent: string): string {
-  const edg = /Edg(?:A|iOS)?\/(\d+(?:\.\d+)?)/.exec(userAgent);
-  if (edg?.[1]) return `Edge ${edg[1]}`;
-
-  const firefox = /(?:Firefox|FxiOS)\/(\d+(?:\.\d+)?)/.exec(userAgent);
-  if (firefox?.[1]) return `Firefox ${firefox[1]}`;
-
-  const crios = /CriOS\/(\d+(?:\.\d+)?)/.exec(userAgent);
-  if (crios?.[1]) return `Chrome ${crios[1]}`;
-
-  const chrome = /Chrome\/(\d+(?:\.\d+)?)/.exec(userAgent);
-  if (chrome?.[1]) return `Chrome ${chrome[1]}`;
-
-  const safari = /Version\/(\d+(?:\.\d+)?).*Safari\//.exec(userAgent);
-  if (safari?.[1]) return `Safari ${safari[1]}`;
-
-  if (userAgent.includes('Safari/')) return 'Safari';
-  return 'Unknown';
+  return (
+    matchUaTable(userAgent, BROWSER_RULES) ?? (userAgent.includes('Safari/') ? 'Safari' : 'Unknown')
+  );
 }
 
 export function parseOsLabel(userAgent: string): string {
-  const ios = /(?:iPhone|iPad|iPod).*?OS (\d+[_.]\d+)/.exec(userAgent);
-  if (ios?.[1]) return `iOS ${ios[1].replace('_', '.')}`;
-
-  const android = /Android (\d+(?:\.\d+)?)/.exec(userAgent);
-  if (android?.[1]) return `Android ${android[1]}`;
-
-  const macos = /Mac OS X (\d+[_.]\d+)/.exec(userAgent);
-  if (macos?.[1]) return `macOS ${macos[1].replace('_', '.')}`;
-
-  if (userAgent.includes('Windows NT')) return 'Windows';
-  if (userAgent.includes('Linux')) return 'Linux';
-  return 'Unknown';
+  return (
+    matchUaTable(userAgent, OS_RULES) ??
+    (userAgent.includes('Windows NT')
+      ? 'Windows'
+      : userAgent.includes('Linux')
+        ? 'Linux'
+        : 'Unknown')
+  );
 }
 
 export function collectEnvironmentDiagnostics(env?: EnvironmentLike): {
@@ -207,85 +223,72 @@ export function collectEnvironmentDiagnostics(env?: EnvironmentLike): {
   readonly isOffline: boolean;
   readonly isPWA: boolean;
 } {
-  const hasWindow = typeof window !== 'undefined';
+  const hasWin = typeof window !== 'undefined';
   const hasNav = typeof navigator !== 'undefined';
-
   const ua = env?.userAgent ?? (hasNav ? navigator.userAgent : '');
   const onLine = env?.onLine ?? (hasNav ? navigator.onLine : true);
-  const width = env?.innerWidth ?? (hasWindow ? window.innerWidth : 0);
-  const height = env?.innerHeight ?? (hasWindow ? window.innerHeight : 0);
-
-  let isStandalone = env?.isStandalone ?? false;
-  if (env?.isStandalone === undefined && hasWindow) {
-    const standaloneMedia =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(display-mode: standalone)').matches;
-    const iosStandalone = hasNav && Reflect.get(navigator, 'standalone') === true;
-    isStandalone = standaloneMedia || iosStandalone;
-  }
+  const width = env?.innerWidth ?? (hasWin ? window.innerWidth : 0);
+  const height = env?.innerHeight ?? (hasWin ? window.innerHeight : 0);
+  const isPWA =
+    env?.isStandalone ??
+    (hasWin &&
+      ((typeof window.matchMedia === 'function' &&
+        window.matchMedia('(display-mode: standalone)').matches) ||
+        (hasNav && Reflect.get(navigator, 'standalone') === true)));
 
   return {
     browser: parseBrowserLabel(ua),
     os: parseOsLabel(ua),
     viewport: width > 0 && height > 0 ? `${Math.round(width)}x${Math.round(height)}` : 'unknown',
     isOffline: !onLine,
-    isPWA: isStandalone,
+    isPWA,
   };
 }
 
-/**
- * Constructs a strictly allowlisted DiagnosticsReport.
- * Any unknown properties, stack traces, filenames, #fragments, EXIF, or secrets are discarded.
- */
 export function buildDiagnosticsReport(
   input: DiagnosticsInput = {},
   env?: EnvironmentLike,
 ): DiagnosticsReport {
   const detected = collectEnvironmentDiagnostics(env);
-  const versionCandidate = input.toolsVersion?.trim() ?? TOOLS_VERSION;
+  const version = input.toolsVersion?.trim() ?? TOOLS_VERSION;
+  const mime = (input.fileMime?.split(';')[0] ?? '').trim().toLowerCase();
+  const vp = (input.viewport ?? detected.viewport).trim().toLowerCase();
+  const errorCode = sanitizeCode(input.errorCode);
+  const message = Object.hasOwn(DIAGNOSTIC_ERROR_MESSAGES, errorCode)
+    ? (DIAGNOSTIC_ERROR_MESSAGES[errorCode] ?? DEFAULT_DIAGNOSTIC_MESSAGE)
+    : DEFAULT_DIAGNOSTIC_MESSAGE;
 
   return {
-    toolsVersion: VERSION_PATTERN.test(versionCandidate) ? versionCandidate : TOOLS_VERSION,
-    toolId: sanitizeToolId(input.toolId),
-    errorCode: sanitizeCode(input.errorCode),
-    message: sanitizeMessage(input.message),
-    browser: sanitizeShortLabel(input.browser ?? detected.browser, 'Unknown'),
-    os: sanitizeShortLabel(input.os ?? detected.os, 'Unknown'),
-    viewport: sanitizeViewport(input.viewport ?? detected.viewport),
+    toolsVersion: VERSION_RE.test(version) ? version : TOOLS_VERSION,
+    toolId: input.toolId && ALLOWED_TOOL_IDS.has(input.toolId) ? input.toolId : 'shell',
+    errorCode,
+    message,
+    browser: sanitizeEnvironmentLabel(input.browser ?? detected.browser, BROWSER_LABEL_RE),
+    os: sanitizeEnvironmentLabel(input.os ?? detected.os, OS_LABEL_RE),
+    viewport: VIEWPORT_RE.test(vp) ? vp : 'unknown',
     isOffline: input.isOffline ?? detected.isOffline,
     isPWA: input.isPWA ?? detected.isPWA,
-    fileMime: sanitizeMime(input.fileMime),
-    fileSizeBucket: sanitizeBucket(input.fileSizeBucket, input.fileSizeBytes),
+    fileMime: MIME_RE.test(mime) ? mime : 'none',
+    fileSizeBucket:
+      input.fileSizeBucket && ALLOWED_BUCKETS.has(input.fileSizeBucket)
+        ? input.fileSizeBucket
+        : toFileSizeBucket(input.fileSizeBytes),
   };
 }
 
 export function formatDiagnosticsMarkdown(report: DiagnosticsReport): string {
   const safe = buildDiagnosticsReport(report);
-  return [
-    `- toolsVersion: ${safe.toolsVersion}`,
-    `- toolId: ${safe.toolId}`,
-    `- errorCode: ${safe.errorCode}`,
-    `- message: ${safe.message}`,
-    `- browser: ${safe.browser}`,
-    `- os: ${safe.os}`,
-    `- viewport: ${safe.viewport}`,
-    `- isOffline: ${safe.isOffline ? 'true' : 'false'}`,
-    `- isPWA: ${safe.isPWA ? 'true' : 'false'}`,
-    `- fileMime: ${safe.fileMime}`,
-    `- fileSizeBucket: ${safe.fileSizeBucket}`,
-  ].join('\n');
+  return Object.entries(safe)
+    .map(([key, val]) => `- ${key}: ${String(val)}`)
+    .join('\n');
 }
 
-export function buildGitHubIssueUrl(report: DiagnosticsReport, customTitle?: string): string {
+export function buildGitHubIssueUrl(report: DiagnosticsReport): string {
   const safe = buildDiagnosticsReport(report);
-  const title = sanitizeMessage(customTitle ?? `[${safe.toolId}] ${safe.errorCode}`);
-  const markdown = formatDiagnosticsMarkdown(safe);
-
   const params = new URLSearchParams({
     template: 'bug_report.yml',
-    title,
-    diagnostics: markdown,
+    title: `[${safe.toolId}] ${safe.errorCode}`,
+    diagnostics: formatDiagnosticsMarkdown(safe),
   });
-
   return `${TOOLS_REPO_URL}/issues/new?${params.toString()}`;
 }
