@@ -22,7 +22,7 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
       g.VideoDecoder = undefined;
     });
 
-    await page.goto('/video', { waitUntil: 'networkidle' });
+    await page.goto('/video');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Video Trimmer & Compressor' }),
     ).toBeVisible();
@@ -45,7 +45,7 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/video', { waitUntil: 'networkidle' });
+    await page.goto('/video');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Video Trimmer & Compressor' }),
     ).toBeVisible();
@@ -62,7 +62,7 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW did not activate');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     const mp4Fixture = await makeSyntheticMp4Fixture(page, probe);
     expect(mp4Fixture.subarray(4, 8).toString('ascii')).toBe('ftyp');
@@ -157,7 +157,7 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
 
     // Switch to Airplane Mode (offline), hard-reload /video, and complete another export offline
     await setOfflineMode(context, page, true);
-    await page.reload({ waitUntil: 'load' });
+    await page.reload();
     await expect(page.getByLabel('Choose video', { exact: true })).toBeVisible({ timeout: 10_000 });
 
     await page.getByLabel('Choose video', { exact: true }).setInputFiles({

@@ -23,7 +23,7 @@
     "check:shell-size": "pnpm --filter @tools/web build:client && node scripts/check-bundle-budget.mjs --shell-only",
     "check:licenses": "node scripts/check-licenses.mjs",
     "smoke:prod": "node scripts/smoke-prod.mjs",
-    "verify:fast": "pnpm check && pnpm typecheck && pnpm test:unit && pnpm check:boundaries && pnpm check:templates && pnpm check:licenses",
+    "verify:fast": "node scripts/verify-fast.mjs",
     "verify:build": "pnpm build && pnpm check:bundle",
     "verify": "pnpm verify:fast && pnpm verify:build && pnpm test:e2e"
   },

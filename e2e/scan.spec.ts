@@ -65,7 +65,7 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/scan', { waitUntil: 'networkidle' });
+    await page.goto('/scan');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Document & Receipt Scanner' }),
     ).toBeVisible();
@@ -180,12 +180,12 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/scan', { waitUntil: 'networkidle' });
+    await page.goto('/scan');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW did not activate');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     const photo = await makeSyntheticDocumentPhoto(page, 'receipt');
 
@@ -208,7 +208,7 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
 
     // Switch to Airplane Mode (offline), hard-reload /scan, and export a fresh scanned PDF
     await setOfflineMode(context, page, true);
-    await page.reload({ waitUntil: 'load' });
+    await page.reload();
     await expect(
       page.getByRole('heading', { level: 1, name: 'Document & Receipt Scanner' }),
     ).toBeVisible({ timeout: 10_000 });
