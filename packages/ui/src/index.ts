@@ -30,6 +30,7 @@ export { default as SuiteSwitch } from './components/SuiteSwitch.vue';
 export { default as SuiteTextarea } from './components/SuiteTextarea.vue';
 export { default as SuiteToast } from './components/SuiteToast.vue';
 export { default as ToolLazyLoader } from './components/ToolLazyLoader.vue';
+export { default as WindowDropVeil } from './components/WindowDropVeil.vue';
 export { default as WorkbenchHeader } from './components/WorkbenchHeader.vue';
 export {
   hasNonEmptySelection,
@@ -55,4 +56,5 @@ export { useToolSession } from './composables/useToolSession.ts';
 export {
   useWindowFileIntake,
   type UseWindowFileIntakeOptions,
+  type WindowFileIntakeController,
 } from './composables/useWindowFileIntake.ts';

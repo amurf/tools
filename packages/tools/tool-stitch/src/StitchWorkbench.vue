@@ -91,7 +91,6 @@ const {
         formats="PNG · JPEG · WEBP"
         accept=".jpg,.jpeg,.png,.webp,image/*"
         multiple
-        enable-paste
         button-label="Choose images"
         @files="handleFilesPicked"
       />

@@ -573,7 +573,11 @@ export function useSignWorkbench() {
   });
 
   useWindowFileIntake({
-    preventDropNavigation: () => hasDocument.value,
+    multiple: false,
+    canDropFiles: () => !hasDocument.value && !processing.value,
+    onDropFiles: (files) => {
+      void handlePdfFiles(files);
+    },
   });
 
   useKeyboardShortcuts(() => [

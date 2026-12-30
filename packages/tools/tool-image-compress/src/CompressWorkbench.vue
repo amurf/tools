@@ -86,7 +86,6 @@ const {
       formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
       accept=".jpg,.jpeg,.png,.webp,image/*"
       multiple
-      enable-paste
       button-label="Choose images"
       @files="handleFilesPicked"
     />

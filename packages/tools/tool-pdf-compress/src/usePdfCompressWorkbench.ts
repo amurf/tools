@@ -653,7 +653,10 @@ export function usePdfCompressWorkbench() {
   ]);
 
   useWindowFileIntake({
-    preventDropNavigation: () => items.value.length > 0,
+    canDropFiles: () => items.value.length === 0 && !processing.value,
+    onDropFiles: (files) => {
+      void handleFilesPicked(files);
+    },
   });
 
   onBeforeUnmount(() => {

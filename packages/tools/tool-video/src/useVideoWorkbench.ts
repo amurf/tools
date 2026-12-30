@@ -448,15 +448,9 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   });
 
   useWindowFileIntake({
-    preventDropNavigation: () =>
-      !(
-        !sourceFile.value &&
-        capabilitiesChecked.value &&
-        capabilities.value.supported &&
-        !processing.value
-      ),
+    multiple: false,
     canDropFiles: () =>
-      Boolean(sourceFile.value) && capabilities.value.supported && !processing.value,
+      capabilitiesChecked.value && capabilities.value.supported && !processing.value,
     onDropFiles: (files) => {
       void handleFiles(files);
     },

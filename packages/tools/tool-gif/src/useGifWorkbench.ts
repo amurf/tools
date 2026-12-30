@@ -875,7 +875,7 @@ export function useGifWorkbench(
   ]);
 
   useWindowFileIntake({
-    preventDropNavigation: () => hasVideo.value,
+    multiple: false,
     canDropFiles: () => !busy.value,
     onDropFiles: (files) => {
       void handleFiles(files);

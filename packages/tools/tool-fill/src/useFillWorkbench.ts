@@ -927,7 +927,11 @@ export function useFillWorkbench() {
   ]);
 
   useWindowFileIntake({
-    preventDropNavigation: () => hasDocument.value,
+    multiple: false,
+    canDropFiles: () => !hasDocument.value && !processing.value,
+    onDropFiles: (files) => {
+      void handlePdfFiles(files);
+    },
   });
 
   session.onDispose(() => {

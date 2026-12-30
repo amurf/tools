@@ -582,7 +582,11 @@ export function useStitchWorkbench(
   }
 
   useWindowFileIntake({
-    canPaste: () => items.value.length > 0 && !processing.value,
+    canDropFiles: () => !processing.value,
+    onDropFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+    canPaste: () => !processing.value,
     onPasteFiles: (files) => {
       void handleFilesPicked(files);
     },

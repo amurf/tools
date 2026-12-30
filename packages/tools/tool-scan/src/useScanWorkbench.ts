@@ -16,6 +16,7 @@ import {
   useKeyboardShortcuts,
   useToast,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -789,6 +790,18 @@ export function useScanWorkbench(refs?: {
       },
     },
   ]);
+
+  useWindowFileIntake({
+    canDropFiles: () => !processing.value,
+    onDropFiles: (files) => {
+      void handleIncomingFiles(files);
+    },
+    canPaste: () => !processing.value,
+    pasteMimePrefix: 'image/',
+    onPasteFiles: (files) => {
+      void handleIncomingFiles(files);
+    },
+  });
 
   session.onDispose(() => {
     cancelPendingWork();

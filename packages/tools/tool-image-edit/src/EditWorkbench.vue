@@ -97,7 +97,6 @@ const {
       title="Drop an image to edit or redact"
       formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
       accept=".jpg,.jpeg,.png,.webp,image/*"
-      enable-paste
       button-label="Choose image"
       @files="handleFilesPicked"
     />

@@ -10,6 +10,7 @@ import {
   StagePreviewFrame,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import DiagnosticsBanner from '@suite/ui/diagnostics';
@@ -76,6 +77,7 @@ const {
   showDiagnostics,
   mobileInspectorOpen,
   showShortcuts,
+  isWindowDragOver,
   toast,
   hasImage,
   hasMask,
@@ -121,7 +123,6 @@ const {
       title="Drop an image to remove its background"
       formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
       accept="image/jpeg,image/png,image/webp"
-      enable-paste
       button-label="Choose image"
       @files="handleFilesPicked"
     />
@@ -286,6 +287,8 @@ const {
         />
       </InspectorPanel>
     </div>
+
+    <WindowDropVeil :visible="isWindowDragOver" />
 
     <SuiteToast
       :message="toast.message.value"

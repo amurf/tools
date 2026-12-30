@@ -17,6 +17,7 @@ import {
   useKeyboardShortcuts,
   useToast,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -692,6 +693,13 @@ export function usePdfWorkbench() {
       },
     },
   ]);
+
+  useWindowFileIntake({
+    canDropFiles: () => !processing.value,
+    onDropFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+  });
 
   return {
     tool,

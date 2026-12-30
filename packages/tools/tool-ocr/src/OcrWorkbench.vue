@@ -120,7 +120,6 @@ const {
       description="English text only"
       formats="PNG · JPEG · WEBP · PDF · PASTE ⌘/Ctrl+V"
       accept="image/png,image/jpeg,image/webp,application/pdf"
-      enable-paste
       :disabled="processing"
       button-label="Choose image or PDF"
       @files="handleFilesPicked"

@@ -13,6 +13,7 @@ import {
   useKeyboardShortcuts,
   useToast,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -471,6 +472,18 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
       },
     },
   ]);
+
+  useWindowFileIntake({
+    canDropFiles: () => !processing.value,
+    onDropFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+    canPaste: () => !processing.value,
+    pasteMimePrefix: 'image/',
+    onPasteFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+  });
 
   return {
     tool,

@@ -693,15 +693,14 @@ export function useOcrWorkbench(
   }
 
   useWindowFileIntake({
-    preventDropNavigation: () => hasActiveFile.value,
+    multiple: false,
     canDropFiles: () => !processing.value,
     onDropFiles: (files) => {
       void handleFilesPicked(files);
     },
-    canPaste: () => hasActiveFile.value && !processing.value,
+    canPaste: () => !processing.value,
     onPasteFiles: (files) => {
-      const first = files[0];
-      if (first) void handleFilesPicked([first]);
+      void handleFilesPicked(files);
     },
   });
 

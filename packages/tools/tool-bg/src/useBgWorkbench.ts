@@ -512,12 +512,16 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     }, 30);
   });
 
-  useWindowFileIntake({
-    canPaste: () => hasImage.value && !busy.value,
+  const { isWindowDragOver } = useWindowFileIntake({
+    multiple: false,
+    canDropFiles: () => !busy.value,
+    onDropFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+    canPaste: () => !busy.value,
     pasteMimePrefix: 'image/',
     onPasteFiles: (files) => {
-      const first = files[0];
-      if (first) void handleFilesPicked([first]);
+      void handleFilesPicked(files);
     },
   });
 
@@ -637,6 +641,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     showDiagnostics,
     mobileInspectorOpen,
     showShortcuts,
+    isWindowDragOver,
     toast,
     hasImage,
     hasMask,
