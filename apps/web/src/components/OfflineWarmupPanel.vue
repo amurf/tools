@@ -36,7 +36,7 @@ onBeforeUnmount(() => {
         </span>
         <button
           type="button"
-          class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border-strong px-2.5 text-xs text-ink hover:bg-surface-subtle cursor-pointer md:min-h-7"
+          class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong px-2.5 text-xs text-ink hover:bg-surface-subtle cursor-pointer md:min-h-7"
           @click="store.cancelAllStandard()"
         >
           Cancel
@@ -74,7 +74,7 @@ onBeforeUnmount(() => {
       </span>
       <button
         type="button"
-        class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border-strong bg-accent px-3 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer md:min-h-8"
+        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong bg-accent px-3 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer md:min-h-8"
         @click="store.downloadAllStandard()"
       >
         Retry
@@ -90,15 +90,18 @@ onBeforeUnmount(() => {
       </span>
       <button
         type="button"
-        class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border-strong bg-accent px-3 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer md:min-h-8"
+        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong bg-accent px-3 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer md:min-h-8"
         @click="store.ensureLoaded()"
       >
         Retry
       </button>
     </div>
 
-    <div v-else-if="store.manifest.value" class="flex flex-wrap items-center justify-between gap-2">
-      <div class="space-y-0.5">
+    <div
+      v-else-if="store.manifest.value"
+      class="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div class="min-w-0 flex-1 space-y-0.5">
         <p class="text-xs font-medium text-ink">
           Standard offline tools (<span class="tabular-nums">{{
             store.standardToolCount.value
@@ -116,7 +119,7 @@ onBeforeUnmount(() => {
         v-if="store.isOnline.value"
         type="button"
         :aria-label="`Download all standard (${formatByteSize(store.standardTotalBytes.value)})`"
-        class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border-strong bg-accent px-3 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer md:min-h-8"
+        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong bg-accent px-3 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer md:min-h-8"
         @click="store.downloadAllStandard()"
       >
         Download all standard
@@ -154,8 +157,8 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="store.heavyTools.value.length > 0" class="space-y-2.5 border-t border-border pt-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="space-y-0.5">
+      <div class="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div class="min-w-0 flex-1 space-y-0.5">
           <p class="text-xs font-medium text-ink">Optional heavy offline tools</p>
           <p class="text-xs text-ink-secondary">
             Opt-in ML &amp; OCR models (<span class="font-mono tabular-nums">{{
@@ -173,7 +176,7 @@ onBeforeUnmount(() => {
           "
           type="button"
           :aria-label="`Download all heavy (${formatByteSize(store.heavyTotalBytes.value)})`"
-          class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border-strong px-2.5 text-xs font-medium text-ink hover:bg-surface-subtle cursor-pointer md:min-h-7"
+          class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong px-2.5 text-xs font-medium text-ink hover:bg-surface-subtle cursor-pointer md:min-h-7"
           @click="store.downloadAllHeavy()"
         >
           Download all heavy
@@ -187,7 +190,7 @@ onBeforeUnmount(() => {
           </span>
           <button
             type="button"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border-strong px-2.5 text-xs text-ink hover:bg-surface-subtle cursor-pointer md:min-h-7"
+            class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong px-2.5 text-xs text-ink hover:bg-surface-subtle cursor-pointer md:min-h-7"
             @click="store.cancelAllHeavy()"
           >
             Cancel all

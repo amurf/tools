@@ -6,6 +6,7 @@
 @import 'tailwindcss/theme' reference;
 @import 'tailwindcss/utilities' source("..");
 @source "../../../tools";
+@source "../../../../apps/web/src/components";
 @theme reference {
   --color-canvas: var(--ui-canvas);
   --color-surface: var(--ui-surface);
