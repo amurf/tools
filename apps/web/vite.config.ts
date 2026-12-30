@@ -153,6 +153,23 @@ function isWorkbenchUiModule(rawId: string): boolean {
 let isSsrBuild = false;
 const toolsPlugins: Plugin[] = [
   {
+    name: 'tools-split-css-layers',
+    enforce: 'post',
+    transform(code, id) {
+      const cleanId = normalizeId(id).split('?', 1)[0] ?? '';
+      if (!cleanId.endsWith('/app.css') && !cleanId.endsWith('/workbench.css')) return null;
+      const next = liftResponsiveUtilityLayers(code);
+      return next === code ? null : { code: next, map: null };
+    },
+    generateBundle(_options, bundle) {
+      for (const [fileName, item] of Object.entries(bundle)) {
+        if (item.type !== 'asset' || !fileName.endsWith('.css') || typeof item.source !== 'string')
+          continue;
+        item.source = liftResponsiveUtilityLayers(item.source);
+      }
+    },
+  },
+  {
     name: 'tools-html-metadata',
     transformIndexHtml: (html) => ({
       html: replaceHtmlTitle(html, TOOLS_NAME),
