@@ -125,7 +125,11 @@ export function createBgInferenceRunner(
           if (error.code === 'WORKER_CANCELLED' || error.code === 'WORKER_DISPOSED') {
             throw new BgInferenceError('CANCELLED', 'Background removal cancelled.');
           }
-          if (error.message.includes('OFFLINE_UNCACHED')) {
+          if (
+            error.workerCode === 'OFFLINE_UNCACHED' ||
+            error.workerCode === 'HEAVY_ASSET_UNAVAILABLE' ||
+            error.message.includes('OFFLINE_UNCACHED')
+          ) {
             throw new BgInferenceError(
               'OFFLINE_UNCACHED',
               'Background removal model needs a one-time download while online.',

@@ -59,6 +59,19 @@ function classifyWorkerError(error: unknown): PdfCompressError {
     return new PdfCompressError('CANCELLED', 'PDF compression cancelled.');
   }
 
+  if (error instanceof WorkerRunnerError && error.workerCode === 'ENCRYPTED_PDF') {
+    return new PdfCompressError(
+      'ENCRYPTED_PDF',
+      'This PDF is password-protected or encrypted. Unlock it before compressing.',
+    );
+  }
+  if (error instanceof WorkerRunnerError && error.workerCode === 'WASM_UNAVAILABLE') {
+    return new PdfCompressError(
+      'WASM_UNAVAILABLE',
+      "PDF compression isn't saved for offline use yet. Reconnect once (or download tools for offline use in About) and retry.",
+    );
+  }
+
   const rawMessage = error instanceof Error ? error.message : String(error);
   if (/ENCRYPTED_PDF|password|encrypted/i.test(rawMessage)) {
     return new PdfCompressError(
@@ -99,27 +112,17 @@ export function createQpdfCompactorRunner(
     parsePdfBytes,
   );
 
-  const onAbort = (): void => {
-    runner.cancel();
-  };
-
   async function compact(bytes: Uint8Array, callOptions?: QpdfCompactOptions): Promise<Uint8Array> {
-    const signal = callOptions?.signal;
-    if (signal?.aborted) {
-      throw new PdfCompressError('CANCELLED', 'PDF compression cancelled.');
-    }
-
-    signal?.addEventListener('abort', onAbort, { once: true });
-
     const copy = new Uint8Array(bytes.byteLength);
     copy.set(bytes);
 
     try {
-      return await runner.run({ bytes: copy }, { transfer: [copy.buffer] });
+      return await runner.run(
+        { bytes: copy },
+        { transfer: [copy.buffer], signal: callOptions?.signal },
+      );
     } catch (error: unknown) {
       throw classifyWorkerError(error);
-    } finally {
-      signal?.removeEventListener('abort', onAbort);
     }
   }
 

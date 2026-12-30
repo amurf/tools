@@ -1,7 +1,13 @@
-import { HeavyAssetLoadError, loadCachedAssetBytes } from '@suite/core';
+import {
+  HeavyAssetLoadError,
+  WorkerCodedError,
+  bindEphemeralWorkerHandler,
+  loadCachedAssetBytes,
+} from '@suite/core';
 import {
   isTesseractCoreModule,
   runTesseractLstmOcr,
+  type OcrRecognitionResult,
   type TesseractCoreInitOptions,
   type TesseractCoreModule,
 } from './ocr-core.ts';
@@ -53,7 +59,10 @@ function resolveRawFactory(mod: unknown): RawFactoryFn {
       }
     }
   }
-  throw new Error('HEAVY_ASSET_UNAVAILABLE: Could not resolve Tesseract LSTM core loader.');
+  throw new WorkerCodedError(
+    'HEAVY_ASSET_UNAVAILABLE',
+    'Could not resolve Tesseract LSTM core loader.',
+  );
 }
 
 async function createWorkerCore(options: TesseractCoreInitOptions): Promise<TesseractCoreModule> {
@@ -66,45 +75,42 @@ async function createWorkerCore(options: TesseractCoreInitOptions): Promise<Tess
     printErr: options.printErr,
   });
   if (!isTesseractCoreModule(instance)) {
-    throw new Error('HEAVY_ASSET_UNAVAILABLE: Invalid Tesseract LSTM module runtime.');
+    throw new WorkerCodedError('HEAVY_ASSET_UNAVAILABLE', 'Invalid Tesseract LSTM module runtime.');
   }
   return instance;
 }
 
-self.addEventListener('message', (event: MessageEvent<unknown>) => {
-  void (async () => {
-    try {
-      if (!isOcrWorkerRequest(event.data)) {
-        self.postMessage({ type: 'error', message: 'Invalid OCR worker request.' });
-        return;
-      }
-
-      const { rgba, width, height, wasmUrl, trainedDataUrl, dpi } = event.data;
-      const [wasmBinary, trainedData] = await Promise.all([
-        loadCachedAssetBytes(wasmUrl, { label: 'OCR WebAssembly engine' }),
-        loadCachedAssetBytes(trainedDataUrl, { label: 'English OCR language data' }),
-      ]);
-
-      const result = await runTesseractLstmOcr({
-        image: { kind: 'rgba', rgba, width, height },
-        wasmBinary,
-        trainedData,
-        dpi: dpi ?? 150,
-        createCore: createWorkerCore,
-        onProgress: (progress) => {
-          self.postMessage({ type: 'progress', progress });
-        },
-      });
-
-      self.postMessage({ type: 'result', data: result });
-    } catch (error: unknown) {
-      const message =
-        error instanceof HeavyAssetLoadError
-          ? `HEAVY_ASSET_UNAVAILABLE: ${error.message}`
-          : error instanceof Error
-            ? error.message
-            : 'OCR recognition failed in Web Worker.';
-      self.postMessage({ type: 'error', message });
+bindEphemeralWorkerHandler<OcrWorkerRequest, OcrRecognitionResult>({
+  validate: isOcrWorkerRequest,
+  invalidRequestMessage: 'Invalid OCR worker request.',
+  defaultErrorMessage: 'OCR recognition failed in Web Worker.',
+  mapError: (error) => {
+    if (error instanceof HeavyAssetLoadError) {
+      return { code: 'HEAVY_ASSET_UNAVAILABLE', message: error.message };
     }
-  })();
+    if (error instanceof WorkerCodedError) {
+      return { code: error.code, message: error.message };
+    }
+    return {
+      message: error instanceof Error ? error.message : 'OCR recognition failed in Web Worker.',
+    };
+  },
+  handle: async (req, ctx) => {
+    const { rgba, width, height, wasmUrl, trainedDataUrl, dpi } = req;
+    const [wasmBinary, trainedData] = await Promise.all([
+      loadCachedAssetBytes(wasmUrl, { label: 'OCR WebAssembly engine' }),
+      loadCachedAssetBytes(trainedDataUrl, { label: 'English OCR language data' }),
+    ]);
+
+    const result = await runTesseractLstmOcr({
+      image: { kind: 'rgba', rgba, width, height },
+      wasmBinary,
+      trainedData,
+      dpi: dpi ?? 150,
+      createCore: createWorkerCore,
+      onProgress: ctx.reportProgress,
+    });
+
+    return { data: result };
+  },
 });

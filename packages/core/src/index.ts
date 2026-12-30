@@ -107,15 +107,21 @@ export {
 } from './guardrails.ts';
 
 export {
+  WorkerCodedError,
   WorkerRunnerError,
+  bindEphemeralWorkerHandler,
   createEphemeralWorkerRunner,
+  type BindEphemeralWorkerOptions,
   type EphemeralWorkerRunner,
   type RunWorkerOptions,
   type WorkerEnvelope,
   type WorkerErrorEventLike,
+  type WorkerHandlerContext,
+  type WorkerHandlerResult,
   type WorkerLike,
   type WorkerMessageEventLike,
   type WorkerRunnerErrorCode,
+  type WorkerScopeLike,
 } from './worker-runner.ts';
 
 export {
