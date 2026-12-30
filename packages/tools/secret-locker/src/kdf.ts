@@ -1,8 +1,4 @@
-import {
-  createEphemeralWorkerRunner,
-  WorkerRunnerError,
-  type EphemeralWorkerRunner,
-} from '@tools/core';
+import { createEphemeralWorkerRunner, WorkerRunnerError } from '@tools/core';
 import { SecretLockerError, type Argon2Params, type KeyDeriver } from './envelope.ts';
 
 interface Argon2Request {
@@ -14,9 +10,7 @@ interface Argon2Request {
 }
 
 function parseKeyBytes(raw: unknown): Uint8Array {
-  if (raw instanceof Uint8Array && raw.byteLength === 32) {
-    return raw;
-  }
+  if (raw instanceof Uint8Array && raw.byteLength === 32) return raw;
   throw new Error('Argon2id worker returned an invalid key.');
 }
 
@@ -26,12 +20,9 @@ export interface Argon2KeyRunner {
   readonly dispose: () => void;
 }
 
-/**
- * Runs hash-wasm Argon2id strictly inside an ephemeral Web Worker terminated
- * immediately after key derivation. Never downgrades to a weaker KDF.
- */
+/** Runs Argon2id strictly inside an ephemeral Web Worker; never downgrades KDF. */
 export function createArgon2KeyRunner(): Argon2KeyRunner {
-  const runner: EphemeralWorkerRunner<Argon2Request, Uint8Array> = createEphemeralWorkerRunner(
+  const runner = createEphemeralWorkerRunner<Argon2Request, Uint8Array>(
     () => new Worker(new URL('./argon2.worker.ts', import.meta.url), { type: 'module' }),
     parseKeyBytes,
   );
@@ -42,16 +33,9 @@ export function createArgon2KeyRunner(): Argon2KeyRunner {
     params: Argon2Params,
   ): Promise<Uint8Array> => {
     try {
-      const saltCopy = new Uint8Array(salt.byteLength);
-      saltCopy.set(salt);
+      const saltCopy = salt.slice();
       return await runner.run(
-        {
-          passphrase,
-          salt: saltCopy,
-          memoryKiB: params.memoryKiB,
-          iterations: params.iterations,
-          parallelism: params.parallelism,
-        },
+        { passphrase, salt: saltCopy, ...params },
         { transfer: [saltCopy.buffer] },
       );
     } catch (error: unknown) {

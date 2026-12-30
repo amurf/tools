@@ -3,7 +3,6 @@ declare module 'gifenc' {
     | readonly [number, number, number]
     | readonly [number, number, number, number];
   export type GifPalette = readonly GifColor[];
-
   export interface GifWriteFrameOptions {
     readonly palette?: GifPalette | null;
     readonly delay?: number;
@@ -14,7 +13,6 @@ declare module 'gifenc' {
     readonly dispose?: number;
     readonly first?: boolean;
   }
-
   export interface GifEncoderInstance {
     reset(): void;
     finish(): void;
@@ -23,12 +21,10 @@ declare module 'gifenc' {
     writeHeader(): void;
     writeFrame(index: Uint8Array, width: number, height: number, opts?: GifWriteFrameOptions): void;
   }
-
   export function GIFEncoder(options?: {
     readonly initialCapacity?: number;
     readonly auto?: boolean;
   }): GifEncoderInstance;
-
   export function quantize(
     rgba: Uint8Array | Uint8ClampedArray,
     maxColors: number,
@@ -40,7 +36,6 @@ declare module 'gifenc' {
       readonly clearAlphaColor?: number;
     },
   ): GifPalette;
-
   export function applyPalette(
     rgba: Uint8Array | Uint8ClampedArray,
     palette: GifPalette,

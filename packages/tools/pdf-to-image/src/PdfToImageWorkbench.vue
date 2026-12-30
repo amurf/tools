@@ -3,11 +3,10 @@ import '@tools/ui/styles/workbench.css';
 import { formatByteSize } from '@tools/core';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
-  FileDropzone,
-  ProcessingGuardrailStrip,
   SegmentedControl,
   StagePreviewFrame,
+  ToolFeedbackRegion,
+  ToolIntakeStage,
   UiButton,
   UiToast,
   WindowDropVeil,
@@ -16,235 +15,146 @@ import {
 import PdfToImageInspector from './PdfToImageInspector.vue';
 import { usePdfToImageWorkbench } from './usePdfToImageWorkbench.ts';
 
-const {
-  tool,
-  isWindowDragOver,
-  shortcutsList,
-  viewModeOptions,
-  inputBytes,
-  pages,
-  activePageNumber,
-  viewMode,
-  format,
-  dpi,
-  quality,
-  transparentBackground,
-  rangeText,
-  rangeError,
-  previewUrl,
-  previewLoading,
-  mobileInspectorOpen,
-  showShortcuts,
-  processing,
-  processingProgress,
-  statusLabel,
-  exportedFile,
-  guardrailWarnings,
-  guardrailAccepted,
-  acceptGuardrailOverride,
-  errorMessage,
-  errorCode,
-  showDiagnostics,
-  toast,
-  selectedPageNumbers,
-  activePage,
-  activeDimensions,
-  blockedByGuardrail,
-  exportButtonLabel,
-  previewMetaLabel,
-  getPageDimensions,
-  handleFilesPicked,
-  togglePageSelected,
-  selectAllPages,
-  clearPageSelection,
-  handleApplyRange,
-  setViewMode,
-  openPreviewForPage,
-  switchFormatFromOfflineFallback,
-  handleExport,
-  handleCancel,
-  handleRetryFailedAction,
-  handleWipe,
-} = usePdfToImageWorkbench();
+const wb = usePdfToImageWorkbench();
 </script>
 
 <template>
-  <!-- STAGE 1: Centered PDF Intake -->
-  <section
-    v-if="pages.length === 0"
-    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
-  >
-    <header class="mb-6 text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">
-        {{ tool.name }}
-      </h1>
-      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Render PDF pages to high-DPI PNG, JPEG, or WebP images locally.
-      </p>
-    </header>
+  <ToolIntakeStage
+    v-if="wb.pages.value.length === 0"
+    :title="wb.tool.name"
+    description="Render PDF pages to high-DPI PNG, JPEG, or WebP images locally."
+    drop-title="Drop a PDF to convert to images"
+    formats="PDF"
+    accept=".pdf,application/pdf"
+    button-label="Choose PDF"
+    :processing="wb.processing.value"
+    :status-label="wb.statusLabel.value"
+    :progress="wb.processingProgress.value"
+    :error-message="wb.errorMessage.value"
+    @files="wb.handleFilesPicked"
+    @cancel="wb.handleCancel"
+  />
 
-    <FileDropzone
-      title="Drop a PDF to convert to images"
-      formats="PDF"
-      accept=".pdf,application/pdf"
-      button-label="Choose PDF"
-      :disabled="processing"
-      @files="handleFilesPicked"
-    />
-
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress="processingProgress"
-      class="mt-4 w-full"
-      @cancel="handleCancel"
-    />
-
-    <div
-      v-if="errorMessage"
-      role="alert"
-      class="mt-4 w-full rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
-    >
-      <p class="font-medium text-danger">{{ errorMessage }}</p>
-    </div>
-  </section>
-
-  <!-- STAGE 2: Page Selection Grid / Single-Page Preview + Output Inspector -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
     <WorkbenchHeader
-      v-model:shortcuts-open="showShortcuts"
-      :title="tool.name"
-      :shortcuts="shortcutsList"
-      @open-settings="mobileInspectorOpen = true"
+      v-model:shortcuts-open="wb.showShortcuts.value"
+      :title="wb.tool.name"
+      :shortcuts="wb.shortcutsList"
+      @open-settings="wb.mobileInspectorOpen.value = true"
     >
       <template #meta>
-        {{ pages.length }} {{ pages.length === 1 ? 'page' : 'pages' }} ·
-        {{ formatByteSize(inputBytes) }} · {{ selectedPageNumbers.length }} selected
+        {{ wb.pages.value.length }} {{ wb.pages.value.length === 1 ? 'page' : 'pages' }} ·
+        {{ formatByteSize(wb.inputBytes.value) }} ·
+        {{ wb.selectedPageNumbers.value.length }} selected
       </template>
 
       <template #actions>
         <SegmentedControl
-          :model-value="viewMode"
-          :options="viewModeOptions"
+          :model-value="wb.viewMode.value"
+          :options="wb.viewModeOptions"
           label="PDF view mode"
           compact
-          @update:model-value="setViewMode"
+          @update:model-value="wb.setViewMode"
         />
       </template>
     </WorkbenchHeader>
 
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress="processingProgress"
-      :warnings="guardrailWarnings"
-      :override-accepted="guardrailAccepted"
-      @cancel="handleCancel"
-      @override="acceptGuardrailOverride"
-    />
-
-    <DiagnosticsBanner
-      v-if="showDiagnostics"
-      variant="error"
-      :description="errorMessage || 'PDF to Image conversion failed.'"
-      :input="{
-        toolId: 'pdf-to-image',
-        errorCode: errorCode || 'PDF_TO_IMAGE_FAILED',
-        message: errorMessage,
-        fileMime: 'application/pdf',
-        fileSizeBytes: inputBytes,
-      }"
-      @dismiss="
-        showDiagnostics = false;
-        errorMessage = '';
-      "
-    />
-
-    <div
-      v-else-if="errorMessage"
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
+    <ToolFeedbackRegion
+      tool-id="pdf-to-image"
+      :processing="wb.processing.value"
+      :status-label="wb.statusLabel.value"
+      :progress="wb.processingProgress.value"
+      :warnings="wb.guardrails.warnings.value"
+      :override-accepted="wb.guardrails.overrideAccepted.value"
+      :error-message="wb.errorMessage.value"
+      :error-code="wb.errorCode.value || 'PDF_TO_IMAGE_FAILED'"
+      :show-diagnostics="wb.showDiagnostics.value"
+      fallback-error="PDF to Image conversion failed."
+      file-mime="application/pdf"
+      :file-size-bytes="wb.inputBytes.value"
+      @cancel="wb.handleCancel"
+      @override="wb.guardrails.acceptOverride"
+      @dismiss-error="wb.clearError"
     >
-      <p class="font-medium text-danger">{{ errorMessage }}</p>
-      <div class="flex flex-wrap items-center gap-1.5">
-        <template v-if="errorCode === 'WEBP_OFFLINE_UNAVAILABLE'">
-          <UiButton variant="outline" compact @click="switchFormatFromOfflineFallback('png')">
+      <template #error-actions>
+        <template v-if="wb.errorCode.value === 'WEBP_OFFLINE_UNAVAILABLE'">
+          <UiButton variant="outline" compact @click="wb.switchFormatFromOfflineFallback('png')">
             Switch to PNG
           </UiButton>
-          <UiButton variant="outline" compact @click="switchFormatFromOfflineFallback('jpeg')">
+          <UiButton variant="outline" compact @click="wb.switchFormatFromOfflineFallback('jpeg')">
             Switch to JPEG
           </UiButton>
         </template>
-        <UiButton v-else variant="outline" compact @click="handleRetryFailedAction">
+        <UiButton v-else variant="outline" compact @click="wb.handleRetryFailedAction">
           Retry
         </UiButton>
-      </div>
-    </div>
+      </template>
+    </ToolFeedbackRegion>
 
     <div class="flex flex-1 flex-col gap-4 md:flex-row">
-      <!-- Main Stage: Thumbnail Grid OR Single-Page Zoomable Preview -->
       <div class="flex min-w-0 flex-1 flex-col gap-3">
-        <!-- SINGLE-PAGE ZOOMABLE PREVIEW -->
-        <div v-if="viewMode === 'preview' && activePage" class="flex flex-1 flex-col gap-2.5">
+        <div
+          v-if="wb.viewMode.value === 'preview' && wb.activePage.value"
+          class="flex flex-1 flex-col gap-2.5"
+        >
           <div
             class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs"
           >
             <div class="flex items-center gap-2 font-mono tabular-nums">
               <span class="font-medium text-ink">
-                Page {{ activePage.pageNumber }} of {{ pages.length }}
+                Page {{ wb.activePage.value.pageNumber }} of {{ wb.pages.value.length }}
               </span>
-              <span v-if="activeDimensions" class="text-ink-muted">
-                {{ activeDimensions.width }} × {{ activeDimensions.height }} px
+              <span v-if="wb.activeDimensions.value" class="text-ink-muted">
+                {{ wb.activeDimensions.value.width }} × {{ wb.activeDimensions.value.height }} px
               </span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               <UiButton
                 variant="outline"
                 compact
-                :disabled="activePageNumber <= 1"
-                @click="activePageNumber = Math.max(1, activePageNumber - 1)"
+                :disabled="wb.activePageNumber.value <= 1"
+                @click="wb.stepPage(-1)"
               >
                 Prev
               </UiButton>
               <UiButton
                 variant="outline"
                 compact
-                :disabled="activePageNumber >= pages.length"
-                @click="activePageNumber = Math.min(pages.length, activePageNumber + 1)"
+                :disabled="wb.activePageNumber.value >= wb.pages.value.length"
+                @click="wb.stepPage(1)"
               >
                 Next
               </UiButton>
               <UiButton
-                :variant="activePage.selected ? 'primary' : 'outline'"
+                :variant="wb.activePage.value.selected ? 'primary' : 'outline'"
                 compact
-                @click="togglePageSelected(activePage.pageNumber)"
+                @click="wb.togglePageSelected(wb.activePage.value.pageNumber)"
               >
-                {{ activePage.selected ? 'Selected' : 'Select page' }}
+                {{ wb.activePage.value.selected ? 'Selected' : 'Select page' }}
               </UiButton>
             </div>
           </div>
 
           <StagePreviewFrame
-            :original-label="`Page ${activePage.pageNumber}`"
-            :processed-label="previewMetaLabel"
-            :processed-url="previewUrl"
-            :alt="`Preview of page ${activePage.pageNumber}`"
+            :original-label="`Page ${wb.activePage.value.pageNumber}`"
+            :processed-label="wb.previewMetaLabel.value"
+            :processed-url="wb.previewUrl.value"
+            :alt="`Preview of page ${wb.activePage.value.pageNumber}`"
             :compare-enabled="false"
           >
             <p class="font-mono text-xs text-ink-secondary">
-              {{ previewLoading ? 'Rendering page preview…' : 'No preview available' }}
+              {{ wb.previewLoading.value ? 'Rendering page preview…' : 'No preview available' }}
             </p>
           </StagePreviewFrame>
         </div>
 
-        <!-- LAZY THUMBNAIL GRID -->
         <ul
           v-else
           aria-label="PDF pages"
           class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
         >
           <li
-            v-for="page in pages"
+            v-for="page in wb.pages.value"
             :key="page.pageNumber"
             class="group flex flex-col rounded-lg border bg-surface p-2 transition-colors"
             :class="
@@ -262,12 +172,12 @@ const {
                   :checked="page.selected"
                   :aria-label="`Select page ${page.pageNumber}`"
                   class="h-4 w-4 accent-accent cursor-pointer"
-                  @change="togglePageSelected(page.pageNumber)"
+                  @change="wb.togglePageSelected(page.pageNumber)"
                 />
                 <span>{{ page.pageNumber }}</span>
               </label>
               <span class="truncate font-mono text-[11px] text-ink-muted tabular-nums">
-                {{ getPageDimensions(page).width }}×{{ getPageDimensions(page).height }}
+                {{ wb.getPageDimensions(page).width }}×{{ wb.getPageDimensions(page).height }}
               </span>
             </div>
 
@@ -276,7 +186,7 @@ const {
               :aria-pressed="page.selected"
               :aria-label="`Toggle selection for page ${page.pageNumber}`"
               class="ui-checker-backdrop flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded border border-border p-1 cursor-pointer"
-              @click="togglePageSelected(page.pageNumber)"
+              @click="wb.togglePageSelected(page.pageNumber)"
             >
               <img
                 v-if="page.thumbnailUrl"
@@ -290,7 +200,7 @@ const {
             <div
               class="mt-2 flex items-center justify-end transition-opacity"
               :class="
-                page.pageNumber === activePageNumber
+                page.pageNumber === wb.activePageNumber.value
                   ? 'opacity-100'
                   : 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100'
               "
@@ -299,7 +209,7 @@ const {
                 type="button"
                 :aria-label="`Preview page ${page.pageNumber}`"
                 class="inline-flex min-h-11 items-center justify-center rounded border border-border px-2.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7"
-                @click="openPreviewForPage(page.pageNumber)"
+                @click="wb.openPreviewForPage(page.pageNumber)"
               >
                 Preview
               </button>
@@ -307,52 +217,49 @@ const {
           </li>
         </ul>
 
-        <!-- Pinned mobile bottom bar / crisp desktop action bar -->
         <ActionExportBar
-          :share-file="exportedFile"
+          :share-file="wb.exportedFile.value"
           clear-label="Reset"
-          :disabled="processing"
-          @clear="handleWipe"
+          :disabled="wb.processing.value"
+          @clear="wb.handleWipe"
         >
           <UiButton
             variant="primary"
-            :disabled="processing || blockedByGuardrail || selectedPageNumbers.length === 0"
+            :disabled="
+              wb.processing.value ||
+              wb.guardrails.isBlocked.value ||
+              wb.selectedPageNumbers.value.length === 0
+            "
             shortcut="⌘S"
-            @click="handleExport"
+            @click="wb.handleExport"
           >
-            {{ exportButtonLabel }}
+            {{ wb.exportButtonLabel.value }}
           </UiButton>
         </ActionExportBar>
       </div>
 
-      <!-- Desktop 268px Inspector / Mobile Bottom Sheet -->
       <PdfToImageInspector
-        v-model:mobile-open="mobileInspectorOpen"
-        v-model:format="format"
-        v-model:dpi="dpi"
-        v-model:quality="quality"
-        v-model:transparent-background="transparentBackground"
-        v-model:range-text="rangeText"
-        :range-error
-        :active-page-number
-        :active-dimensions
-        :selected-count="selectedPageNumbers.length"
-        :total-pages="pages.length"
-        :disabled="processing"
-        @apply-range="handleApplyRange"
-        @select-all="selectAllPages"
-        @clear-selection="clearPageSelection"
-        @replace-file="handleFilesPicked"
+        v-model:mobile-open="wb.mobileInspectorOpen.value"
+        v-model:format="wb.format.value"
+        v-model:dpi="wb.dpi.value"
+        v-model:quality="wb.quality.value"
+        v-model:transparent-background="wb.transparentBackground.value"
+        v-model:range-text="wb.rangeText.value"
+        :range-error="wb.rangeError.value"
+        :active-page-number="wb.activePageNumber.value"
+        :active-dimensions="wb.activeDimensions.value"
+        :selected-count="wb.selectedPageNumbers.value.length"
+        :total-pages="wb.pages.value.length"
+        :disabled="wb.processing.value"
+        @apply-range="wb.handleApplyRange"
+        @select-all="wb.selectAllPages"
+        @clear-selection="wb.clearPageSelection"
+        @replace-file="wb.handleFilesPicked"
       />
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 
-  <WindowDropVeil :visible="isWindowDragOver" />
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

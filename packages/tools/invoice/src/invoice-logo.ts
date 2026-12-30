@@ -33,25 +33,13 @@ export interface ProcessLogoOptions {
   readonly createCanvas?: () => LogoCanvasLike;
 }
 
-export function detectLogoMime(bytes: Uint8Array): 'image/png' | 'image/jpeg' | null {
-  if (
-    bytes.byteLength >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  ) {
-    return 'image/png';
-  }
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
+export function detectLogoMime(bytes: Uint8Array): 'image/png' | 'image/jpeg' | null {
+  if (bytes.byteLength >= 8 && PNG_SIG.every((b, i) => bytes[i] === b)) return 'image/png';
   if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return 'image/jpeg';
   }
-
   return null;
 }
 
@@ -61,10 +49,7 @@ export function computeClampedLogoDimensions(
   maxWidth: number = LOGO_MAX_WIDTH_PX,
   maxHeight: number = LOGO_MAX_HEIGHT_PX,
 ): { readonly width: number; readonly height: number } {
-  if (naturalWidth <= 0 || naturalHeight <= 0) {
-    return { width: 1, height: 1 };
-  }
-
+  if (naturalWidth <= 0 || naturalHeight <= 0) return { width: 1, height: 1 };
   const scale = Math.min(1, maxWidth / naturalWidth, maxHeight / naturalHeight);
   return {
     width: Math.max(1, Math.round(naturalWidth * scale)),
@@ -82,21 +67,17 @@ export async function processLogoImage(
 ): Promise<ProcessedLogoAsset> {
   const inputBytes = new Uint8Array(await file.arrayBuffer());
   const detectedMime = detectLogoMime(inputBytes);
-  if (!detectedMime) {
-    throw new Error('Logo must be a valid PNG or JPEG image.');
-  }
+  if (!detectedMime) throw new Error('Logo must be a valid PNG or JPEG image.');
 
   const { computeAspectFitDimensions, encodeCanvasToCleanImage } =
     await import('@tools/engine-image');
-  const tempBlob = new Blob([inputBytes], { type: detectedMime });
-  const tempUrl = URL.createObjectURL(tempBlob);
+  const tempUrl = URL.createObjectURL(new Blob([inputBytes], { type: detectedMime }));
   const canvas = options.createCanvas ? options.createCanvas() : document.createElement('canvas');
 
   try {
     const image = options.loadImage
       ? await options.loadImage(tempUrl)
       : await loadHtmlImage(tempUrl);
-
     if (!image || image.naturalWidth <= 0 || image.naturalHeight <= 0) {
       throw new Error('Logo image has invalid dimensions.');
     }
@@ -107,24 +88,15 @@ export async function processLogoImage(
       options.maxWidth ?? LOGO_MAX_WIDTH_PX,
       options.maxHeight ?? LOGO_MAX_HEIGHT_PX,
     );
-
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Could not initialize 2D canvas context to re-encode logo.');
-    }
-
+    if (!ctx) throw new Error('Could not initialize 2D canvas context to re-encode logo.');
     ctx.drawImage(image, 0, 0, width, height);
 
     try {
       const encoded = await encodeCanvasToCleanImage(canvas, { format: 'png' });
-      return {
-        bytes: encoded.bytes,
-        mime: 'image/png',
-        width,
-        height,
-      };
+      return { bytes: encoded.bytes, mime: 'image/png', width, height };
     } catch (error: unknown) {
       throw new Error('Could not re-encode logo as clean PNG.', { cause: error });
     }

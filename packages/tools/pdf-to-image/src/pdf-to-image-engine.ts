@@ -1,13 +1,7 @@
-import { toExactArrayBuffer, type QuarterTurnDegrees } from '@tools/core';
+import { downloadZip } from 'client-zip';
+import { isRecord, toExactArrayBuffer, type QuarterTurnDegrees } from '@tools/core';
 import type { ImageCodecRunner } from '@tools/engine-image';
 import type { EphemeralPdfSession } from '@tools/engine-pdf';
-
-export interface PdfInspectSession {
-  readonly openDocument: (bytes: Uint8Array) => {
-    readonly promise: ReturnType<EphemeralPdfSession['openDocument']>['promise'];
-  };
-  readonly destroy: () => Promise<void>;
-}
 import {
   formatPageFilename,
   formatToMime,
@@ -16,6 +10,12 @@ import {
   type PdfRenderDpi,
 } from './pdf-to-image-utils.ts';
 
+export type PdfInspectSession = {
+  readonly openDocument: (bytes: Uint8Array) => {
+    readonly promise: ReturnType<EphemeralPdfSession['openDocument']>['promise'];
+  };
+  readonly destroy: () => Promise<void>;
+};
 export type PdfToImageErrorCode =
   | 'ENCRYPTED_PDF'
   | 'INVALID_PDF'
@@ -25,7 +25,6 @@ export type PdfToImageErrorCode =
 
 export class PdfToImageError extends Error {
   readonly code: PdfToImageErrorCode;
-
   constructor(code: PdfToImageErrorCode, message: string) {
     super(message);
     this.name = 'PdfToImageError';
@@ -33,51 +32,45 @@ export class PdfToImageError extends Error {
   }
 }
 
-export interface PdfPageMeta {
+export type PdfPageMeta = {
   readonly pageNumber: number;
   readonly widthPt: number;
   readonly heightPt: number;
   readonly rotation: QuarterTurnDegrees;
-}
-
-export interface RenderedPageRaster {
+};
+export type RenderedPageRaster = {
   readonly width: number;
   readonly height: number;
   readonly wasClamped: boolean;
   readonly bytes?: Uint8Array;
   readonly mime?: string;
   readonly rgba?: Uint8ClampedArray;
-}
-
-export interface ExportPageRasterizeOptions {
+};
+export type ExportPageRasterizeOptions = {
   readonly format: PdfImageFormat;
   readonly dpi: PdfRenderDpi;
   readonly quality: number;
   readonly transparentBackground: boolean;
   readonly isMobile: boolean;
   readonly signal?: AbortSignal;
-}
-
+};
 export type ExportPageRasterizer = (
   pageNumber: number,
   options: ExportPageRasterizeOptions,
 ) => Promise<RenderedPageRaster>;
-
 export type WebpRgbaEncoder = (
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
   quality: number,
 ) => Promise<Uint8Array>;
-
-export interface ExportProgress {
+export type ExportProgress = {
   readonly current: number;
   readonly total: number;
   readonly pageNumber: number;
   readonly percent: number;
-}
-
-export interface ExportPdfToImageOptions {
+};
+export type ExportPdfToImageOptions = {
   readonly format: PdfImageFormat;
   readonly dpi: PdfRenderDpi;
   readonly quality: number;
@@ -88,9 +81,8 @@ export interface ExportPdfToImageOptions {
   readonly onProgress?: (progress: ExportProgress) => void;
   readonly rasterizePage?: ExportPageRasterizer;
   readonly encodeWebp?: WebpRgbaEncoder;
-}
-
-export interface PdfToImageExportResult {
+};
+export type PdfToImageExportResult = {
   readonly kind: 'single' | 'zip';
   readonly blob: Blob;
   readonly bytes: Uint8Array;
@@ -99,93 +91,57 @@ export interface PdfToImageExportResult {
   readonly pageCount: number;
   readonly filenames: readonly string[];
   readonly wasClampedAny: boolean;
-}
+};
 
-function isAbortLike(error: unknown, signal?: AbortSignal): boolean {
-  if (signal?.aborted) return true;
-  if (error instanceof PdfToImageError && error.code === 'CANCELLED') return true;
-  if (error instanceof DOMException && error.name === 'AbortError') return true;
-  if (error instanceof Error && (error.name === 'AbortException' || error.name === 'AbortError')) {
-    return true;
-  }
-  return false;
-}
+const isAbort = (err: unknown, signal?: AbortSignal): boolean =>
+  Boolean(signal?.aborted) ||
+  (err instanceof PdfToImageError && err.code === 'CANCELLED') ||
+  (err instanceof DOMException && err.name === 'AbortError') ||
+  (err instanceof Error && (err.name === 'AbortException' || err.name === 'AbortError'));
 
-function readErrorCode(error: unknown): string | number | undefined {
-  if (typeof error === 'object' && error !== null && 'code' in error) {
-    const code = error.code;
-    if (typeof code === 'string' || typeof code === 'number') {
-      return code;
-    }
-  }
-  return undefined;
-}
+const errCode = (err: unknown): string | number | undefined =>
+  isRecord(err) && (typeof err.code === 'string' || typeof err.code === 'number')
+    ? err.code
+    : undefined;
 
-/**
- * Classifies unknown errors from `pdfjs-dist` into calm, actionable `PdfToImageError` values.
- */
-export function classifyPdfError(error: unknown, signal?: AbortSignal): PdfToImageError {
-  if (isAbortLike(error, signal)) {
-    return new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
-  }
-  if (error instanceof PdfToImageError) {
-    return error;
-  }
-  const name = error instanceof Error ? error.name : '';
-  const message = error instanceof Error ? error.message : String(error);
-  const code = readErrorCode(error);
-
-  if (code === 'CANCELLED') {
-    return new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
-  }
-
+export function classifyPdfError(err: unknown, signal?: AbortSignal): PdfToImageError {
+  if (isAbort(err, signal)) return new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
+  if (err instanceof PdfToImageError) return err;
+  const [name, msg, code] = [
+    err instanceof Error ? err.name : '',
+    err instanceof Error ? err.message : String(err),
+    errCode(err),
+  ];
+  if (code === 'CANCELLED') return new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
   if (
     code === 'ENCRYPTED_PDF' ||
     name === 'PasswordException' ||
     code === 1 ||
     code === 2 ||
-    /password|encrypted/i.test(message)
-  ) {
+    /password|encrypted/i.test(msg)
+  )
     return new PdfToImageError(
       'ENCRYPTED_PDF',
       'This PDF is password-protected or encrypted. Unlock it first before converting pages to images.',
     );
-  }
-
-  if (code === 'INVALID_PDF' || name === 'InvalidPDFException' || /invalid pdf/i.test(message)) {
+  if (code === 'INVALID_PDF' || name === 'InvalidPDFException' || /invalid pdf/i.test(msg))
     return new PdfToImageError(
       'INVALID_PDF',
       'This file does not appear to be a valid PDF document.',
     );
-  }
-
   return new PdfToImageError(
     'RENDER_FAILED',
     'Could not read or render this PDF locally (if offline, download tools in About while online).',
   );
 }
 
-async function stripExportedImageMetadata(
-  bytes: Uint8Array,
-  format: PdfImageFormat,
-): Promise<Uint8Array> {
-  const { stripJpegMetadata, stripPngMetadata, stripWebpMetadata } =
-    await import('@tools/engine-image');
-  if (format === 'webp') return stripWebpMetadata(bytes);
-  return format === 'png' ? stripPngMetadata(bytes) : stripJpegMetadata(bytes);
-}
-
-/**
- * Inspects a PDF's page count + visual dimensions and sequentially renders <= 0.5 MP thumbnails
- * (concurrency = 1) using an ephemeral `pdfjs-dist` worker that terminates in `finally`.
- */
 export async function inspectPdfAndRenderThumbnails(
   pdfBytes: Uint8Array,
   callbacks: {
     readonly onMeta: (pages: readonly PdfPageMeta[]) => void;
     readonly onThumbnail: (pageNumber: number, blob: Blob) => void;
   },
-  options: {
+  opts: {
     readonly shouldCancel?: () => boolean;
     readonly signal?: AbortSignal;
     readonly createSession?: (signal?: AbortSignal) => Promise<PdfInspectSession>;
@@ -193,20 +149,16 @@ export async function inspectPdfAndRenderThumbnails(
 ): Promise<readonly PdfPageMeta[]> {
   const { inspectPdfPagesAndThumbnails } = await import('@tools/engine-pdf');
   try {
-    return await inspectPdfPagesAndThumbnails(pdfBytes, callbacks, options);
-  } catch (error: unknown) {
-    throw classifyPdfError(error, options.signal);
+    return await inspectPdfPagesAndThumbnails(pdfBytes, callbacks, opts);
+  } catch (err: unknown) {
+    throw classifyPdfError(err, opts.signal);
   }
 }
 
-/**
- * Renders a single PDF page preview image Blob (with optional transparency for PNG/WebP)
- * and terminates its ephemeral `pdfjs-dist` worker immediately in `finally`.
- */
 export async function renderSinglePagePreview(
   pdfBytes: Uint8Array,
   pageNumber: number,
-  options: {
+  opts: {
     readonly format: PdfImageFormat;
     readonly dpi: PdfRenderDpi;
     readonly transparentBackground: boolean;
@@ -215,240 +167,184 @@ export async function renderSinglePagePreview(
   },
 ): Promise<Blob | null> {
   const { renderPdfPageToBlob } = await import('@tools/engine-pdf');
-  const useTransparent = options.format !== 'jpeg' && options.transparentBackground;
   try {
-    const rendered = await renderPdfPageToBlob(pdfBytes, pageNumber, {
-      dpi: options.dpi,
+    const res = await renderPdfPageToBlob(pdfBytes, pageNumber, {
+      dpi: opts.dpi,
       maxEdgePx: 1600,
-      isMobile: options.isMobile,
-      background: useTransparent ? 'transparent' : '#ffffff',
+      isMobile: opts.isMobile,
+      background: opts.format !== 'jpeg' && opts.transparentBackground ? 'transparent' : '#ffffff',
       mime: 'image/png',
-      signal: options.signal,
+      signal: opts.signal,
     });
-    return rendered?.blob ?? null;
-  } catch (error: unknown) {
-    if (isAbortLike(error, options.signal)) return null;
-    throw classifyPdfError(error, options.signal);
+    return res?.blob ?? null;
+  } catch (err: unknown) {
+    if (isAbort(err, opts.signal)) return null;
+    throw classifyPdfError(err, opts.signal);
   }
 }
 
-async function createBrowserExportRasterizer(
-  pdfBytes: Uint8Array,
-  signal?: AbortSignal,
-): Promise<{
-  readonly rasterize: ExportPageRasterizer;
-  readonly cleanup: () => Promise<void>;
-}> {
+async function createBrowserRasterizer(pdfBytes: Uint8Array, signal?: AbortSignal) {
   const { createMultiDocPdfRasterizer } = await import('@tools/engine-pdf');
-  const multiDoc = await createMultiDocPdfRasterizer(signal);
-
-  const rasterize: ExportPageRasterizer = async (pageNumber, opts) => {
-    const useTransparent = opts.format !== 'jpeg' && opts.transparentBackground;
+  const multi = await createMultiDocPdfRasterizer(signal);
+  const rasterize: ExportPageRasterizer = async (page, opts) => {
     try {
-      return await multiDoc.withRasterizedPage(
+      return await multi.withRasterizedPage(
         'source',
         pdfBytes,
-        pageNumber,
+        page,
         {
           isMobile: opts.isMobile,
           dpi: opts.dpi,
-          background: useTransparent ? 'transparent' : '#ffffff',
+          background:
+            opts.format !== 'jpeg' && opts.transparentBackground ? 'transparent' : '#ffffff',
           signal: opts.signal,
         },
         async ({ canvas, ctx, width, height, wasClamped }) => {
-          if (opts.format === 'webp') {
-            const imageData = ctx.getImageData(0, 0, width, height);
-            return {
-              width,
-              height,
-              wasClamped,
-              rgba: imageData.data,
-            };
-          }
-
+          if (opts.format === 'webp')
+            return { width, height, wasClamped, rgba: ctx.getImageData(0, 0, width, height).data };
           const { encodeCanvasToCleanImage } = await import('@tools/engine-image');
-          const encoded = await encodeCanvasToCleanImage(canvas, {
+          const enc = await encodeCanvasToCleanImage(canvas, {
             format: opts.format,
             quality: opts.quality,
           });
-          return {
-            width,
-            height,
-            wasClamped,
-            bytes: encoded.bytes,
-            mime: encoded.mime,
-          };
+          return { width, height, wasClamped, bytes: enc.bytes, mime: enc.mime };
         },
       );
-    } catch (error: unknown) {
-      throw classifyPdfError(error, opts.signal);
+    } catch (err: unknown) {
+      throw classifyPdfError(err, opts.signal);
     }
   };
-
-  return {
-    rasterize,
-    cleanup: () => multiDoc.cleanup(),
-  };
+  return { rasterize, cleanup: () => multi.cleanup() };
 }
 
-/**
- * Sequentially renders selected PDF pages (concurrency = 1) to PNG, JPEG, or Safari-safe WebP
- * with zero EXIF/PDF metadata, returning a direct single-page file or a deterministic
- * zero-padded `.zip` archive via lazy `client-zip`.
- */
+async function encodePageBytes(
+  raster: RenderedPageRaster,
+  opts: ExportPdfToImageOptions,
+  expectedMime: string,
+  getWebp: () => Promise<ImageCodecRunner>,
+): Promise<Uint8Array> {
+  if (opts.format !== 'webp') {
+    if (!raster.bytes || raster.bytes.byteLength === 0)
+      throw new PdfToImageError('RENDER_FAILED', 'Missing encoded image bytes.');
+    if (raster.mime && raster.mime !== expectedMime)
+      throw new PdfToImageError(
+        'RENDER_FAILED',
+        `Unexpected image MIME type "${raster.mime}" (expected ${expectedMime}).`,
+      );
+    return raster.bytes;
+  }
+  const { hasWebpSignature } = await import('@tools/engine-image');
+  if (raster.bytes && hasWebpSignature(raster.bytes)) return raster.bytes;
+  if (!raster.rgba)
+    throw new PdfToImageError('RENDER_FAILED', 'Missing pixel data for WebP encoding.');
+  let out: Uint8Array;
+  try {
+    out = opts.encodeWebp
+      ? await opts.encodeWebp(raster.rgba, raster.width, raster.height, opts.quality)
+      : (
+          await (
+            await getWebp()
+          ).encode({
+            rgba: raster.rgba,
+            width: raster.width,
+            height: raster.height,
+            format: 'webp',
+            quality: opts.quality,
+            allowNativeFallback: false,
+          })
+        ).bytes;
+  } catch (err: unknown) {
+    if (isAbort(err, opts.signal) || errCode(err) === 'CANCELLED')
+      throw new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
+    if (errCode(err) === 'WASM_UNAVAILABLE')
+      throw new PdfToImageError(
+        'WEBP_OFFLINE_UNAVAILABLE',
+        'WebP encoder needs a one-time download while online. Switch to PNG or JPEG to export offline now.',
+      );
+    throw new PdfToImageError('RENDER_FAILED', 'Could not encode WebP image.');
+  }
+  if (!hasWebpSignature(out))
+    throw new PdfToImageError('RENDER_FAILED', 'WebP encoder did not produce a valid WebP image.');
+  return out;
+}
+
 export async function exportPdfPagesToImages(
   pdfBytes: Uint8Array,
   sourceFileName: string,
   totalPages: number,
   selectedPages: readonly number[],
-  options: ExportPdfToImageOptions,
+  opts: ExportPdfToImageOptions,
 ): Promise<PdfToImageExportResult> {
-  const orderedPages = Array.from(
+  const ordered = Array.from(
     new Set(selectedPages.filter((p) => Number.isInteger(p) && p >= 1 && p <= totalPages)),
   ).toSorted((a, b) => a - b);
-
-  if (orderedPages.length === 0) {
+  if (ordered.length === 0)
     throw new PdfToImageError('RENDER_FAILED', 'Select at least one page to convert.');
-  }
 
-  const effectiveTransparent = options.format !== 'jpeg' && options.transparentBackground;
-  const expectedMime = formatToMime(options.format);
+  const transparentBackground = opts.format !== 'jpeg' && opts.transparentBackground;
+  const expectedMime = formatToMime(opts.format);
+  const browser = opts.rasterizePage ? null : await createBrowserRasterizer(pdfBytes, opts.signal);
+  const rasterize = opts.rasterizePage ?? browser?.rasterize;
 
-  const browserRasterizer = options.rasterizePage
-    ? null
-    : await createBrowserExportRasterizer(pdfBytes, options.signal);
-  const rasterizeFn = options.rasterizePage ?? browserRasterizer?.rasterize;
-
-  let webpRunner: ImageCodecRunner | null = null;
-  const onAbortWebp = (): void => {
-    webpRunner?.cancel();
+  const webpBox: { current: ImageCodecRunner | null } = { current: null };
+  const getWebp = async (): Promise<ImageCodecRunner> => {
+    webpBox.current ??= (await import('@tools/engine-image')).createImageCodecRunner();
+    return webpBox.current;
   };
-  options.signal?.addEventListener('abort', onAbortWebp, { once: true });
+  const onAbort = (): void => webpBox.current?.cancel();
+  opts.signal?.addEventListener('abort', onAbort, { once: true });
 
   const entries: { readonly name: string; readonly input: Uint8Array }[] = [];
   const filenames: string[] = [];
   let wasClampedAny = false;
+  const cancelled = (): boolean =>
+    (opts.shouldCancel?.() ?? false) || (opts.signal?.aborted ?? false);
+  const customEnc =
+    opts.rasterizePage !== undefined || (opts.format === 'webp' && opts.encodeWebp !== undefined);
 
   try {
-    if (!rasterizeFn) {
-      throw new PdfToImageError('RENDER_FAILED', 'PDF rasterizer unavailable.');
-    }
-
-    for (let i = 0; i < orderedPages.length; i += 1) {
-      if (options.shouldCancel?.() || options.signal?.aborted) {
-        throw new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
-      }
-
-      const pageNumber = orderedPages[i];
-      if (pageNumber === undefined) continue;
-
-      const raster = await rasterizeFn(pageNumber, {
-        format: options.format,
-        dpi: options.dpi,
-        quality: options.quality,
-        transparentBackground: effectiveTransparent,
-        isMobile: options.isMobile,
-        signal: options.signal,
+    if (!rasterize) throw new PdfToImageError('RENDER_FAILED', 'PDF rasterizer unavailable.');
+    for (const [i, pageNumber] of ordered.entries()) {
+      if (cancelled()) throw new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
+      const raster = await rasterize(pageNumber, {
+        format: opts.format,
+        dpi: opts.dpi,
+        quality: opts.quality,
+        transparentBackground,
+        isMobile: opts.isMobile,
+        signal: opts.signal,
       });
+      if (cancelled()) throw new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
+      if (raster.wasClamped) wasClampedAny = true;
 
-      if (options.shouldCancel?.() || options.signal?.aborted) {
-        throw new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
+      let bytes = await encodePageBytes(raster, opts, expectedMime, getWebp);
+      if (customEnc) {
+        const imgMod = await import('@tools/engine-image');
+        bytes =
+          opts.format === 'webp'
+            ? imgMod.stripWebpMetadata(bytes)
+            : opts.format === 'png'
+              ? imgMod.stripPngMetadata(bytes)
+              : imgMod.stripJpegMetadata(bytes);
       }
-
-      if (raster.wasClamped) {
-        wasClampedAny = true;
-      }
-
-      let outputBytes: Uint8Array;
-      if (options.format === 'webp') {
-        const { hasWebpSignature, createImageCodecRunner } = await import('@tools/engine-image');
-        if (raster.bytes && hasWebpSignature(raster.bytes)) {
-          outputBytes = raster.bytes;
-        } else if (raster.rgba) {
-          try {
-            if (options.encodeWebp) {
-              outputBytes = await options.encodeWebp(
-                raster.rgba,
-                raster.width,
-                raster.height,
-                options.quality,
-              );
-            } else {
-              webpRunner ??= createImageCodecRunner();
-              const encoded = await webpRunner.encode({
-                rgba: raster.rgba,
-                width: raster.width,
-                height: raster.height,
-                format: 'webp',
-                quality: options.quality,
-                allowNativeFallback: false,
-              });
-              outputBytes = encoded.bytes;
-            }
-          } catch (error: unknown) {
-            if (isAbortLike(error, options.signal) || readErrorCode(error) === 'CANCELLED') {
-              throw new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
-            }
-            if (readErrorCode(error) === 'WASM_UNAVAILABLE') {
-              throw new PdfToImageError(
-                'WEBP_OFFLINE_UNAVAILABLE',
-                'WebP encoder needs a one-time download while online. Switch to PNG or JPEG to export offline now.',
-              );
-            }
-            throw new PdfToImageError('RENDER_FAILED', 'Could not encode WebP image.');
-          }
-
-          if (!hasWebpSignature(outputBytes)) {
-            throw new PdfToImageError(
-              'RENDER_FAILED',
-              'WebP encoder did not produce a valid WebP image.',
-            );
-          }
-        } else {
-          throw new PdfToImageError('RENDER_FAILED', 'Missing pixel data for WebP encoding.');
-        }
-      } else {
-        if (!raster.bytes || raster.bytes.byteLength === 0) {
-          throw new PdfToImageError('RENDER_FAILED', 'Missing encoded image bytes.');
-        }
-        if (raster.mime && raster.mime !== expectedMime) {
-          throw new PdfToImageError(
-            'RENDER_FAILED',
-            `Unexpected image MIME type "${raster.mime}" (expected ${expectedMime}).`,
-          );
-        }
-        outputBytes = raster.bytes;
-      }
-
-      const usedCustomEncoder =
-        options.rasterizePage !== undefined ||
-        (options.format === 'webp' && options.encodeWebp !== undefined);
-      const cleanBytes = usedCustomEncoder
-        ? await stripExportedImageMetadata(outputBytes, options.format)
-        : outputBytes;
-      const filename = formatPageFilename(sourceFileName, pageNumber, totalPages, options.format);
-      filenames.push(filename);
-      entries.push({ name: filename, input: cleanBytes });
-
-      options.onProgress?.({
+      const name = formatPageFilename(sourceFileName, pageNumber, totalPages, opts.format);
+      filenames.push(name);
+      entries.push({ name, input: bytes });
+      opts.onProgress?.({
         current: i + 1,
-        total: orderedPages.length,
+        total: ordered.length,
         pageNumber,
-        percent: Math.round(((i + 1) / orderedPages.length) * 100),
+        percent: Math.round(((i + 1) / ordered.length) * 100),
       });
     }
 
-    if (entries.length === 1) {
-      const single = entries[0];
-      if (!single) {
-        throw new PdfToImageError('RENDER_FAILED', 'No image was generated.');
-      }
-      const blob = new Blob([toExactArrayBuffer(single.input)], { type: expectedMime });
+    if (entries.length === 1 && entries[0]) {
+      const s = entries[0];
       return {
         kind: 'single',
-        blob,
-        bytes: single.input,
-        filename: single.name,
+        blob: new Blob([toExactArrayBuffer(s.input)], { type: expectedMime }),
+        bytes: s.input,
+        filename: s.name,
         mime: expectedMime,
         pageCount: 1,
         filenames,
@@ -456,28 +352,22 @@ export async function exportPdfPagesToImages(
       };
     }
 
-    const { downloadZip } = await import('client-zip');
-    const zipBlob = await downloadZip(entries).blob();
-    const zipBytes = new Uint8Array(await zipBlob.arrayBuffer());
-    const zipFilename = formatZipFilename(sourceFileName);
-
+    const zipBytes = new Uint8Array(await downloadZip(entries).arrayBuffer());
     return {
       kind: 'zip',
       blob: new Blob([toExactArrayBuffer(zipBytes)], { type: 'application/zip' }),
       bytes: zipBytes,
-      filename: zipFilename,
+      filename: formatZipFilename(sourceFileName),
       mime: 'application/zip',
       pageCount: entries.length,
       filenames,
       wasClampedAny,
     };
-  } catch (error: unknown) {
-    throw classifyPdfError(error, options.signal);
+  } catch (err: unknown) {
+    throw classifyPdfError(err, opts.signal);
   } finally {
-    options.signal?.removeEventListener('abort', onAbortWebp);
-    webpRunner?.dispose();
-    if (browserRasterizer) {
-      await browserRasterizer.cleanup();
-    }
+    opts.signal?.removeEventListener('abort', onAbort);
+    webpBox.current?.dispose();
+    if (browser) await browser.cleanup();
   }
 }

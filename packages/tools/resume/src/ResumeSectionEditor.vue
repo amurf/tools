@@ -1,29 +1,18 @@
 <script setup lang="ts">
 import { ref, useId, watch } from 'vue';
+import { moveArrayItem } from '@tools/core';
 import { UiButton, UiInput, UiTextarea } from '@tools/ui';
-import ResumeCredentialsSection from './ResumeCredentialsSection.vue';
-import ResumeExperienceSection from './ResumeExperienceSection.vue';
-import ResumeOptionalSections from './ResumeOptionalSections.vue';
+import ResumeListSection from './ResumeListSection.vue';
 import {
   RESUME_SECTION_LABELS,
   nextResumeItemId,
-  type ResumeCertificationItem,
   type ResumeDocument,
-  type ResumeEducationItem,
-  type ResumeExperienceItem,
   type ResumeLink,
-  type ResumeProjectItem,
   type ResumeSectionKey,
-  type ResumeSkillGroup,
 } from './resume-schema.ts';
 
-const { doc } = defineProps<{
-  doc: ResumeDocument;
-}>();
-
-const emit = defineEmits<{
-  update: [next: ResumeDocument];
-}>();
+const { doc } = defineProps<{ doc: ResumeDocument }>();
+const emit = defineEmits<{ update: [next: ResumeDocument] }>();
 
 const idPrefix = useId();
 const optionalOpen = ref<Record<'projects' | 'certifications', boolean>>({
@@ -31,157 +20,81 @@ const optionalOpen = ref<Record<'projects' | 'certifications', boolean>>({
   certifications: doc.certifications.length > 0,
 });
 
+const BASICS_FIELDS = [
+  { key: 'fullName', label: 'Full name', placeholder: 'Jordan Ellis' },
+  { key: 'headline', label: 'Role / Headline', placeholder: 'Senior Software Engineer' },
+  { key: 'location', label: 'Location', placeholder: 'Portland, OR' },
+  { key: 'email', label: 'Email', placeholder: 'jordan@example.com' },
+  { key: 'phone', label: 'Phone', placeholder: '+1 (555) 018-4200' },
+  { key: 'website', label: 'Website', placeholder: 'https://jordan.example.dev' },
+] as const;
+
+const DIRS = [
+  { d: -1 as const, icon: '↑', word: 'up' },
+  { d: 1 as const, icon: '↓', word: 'down' },
+] as const;
+
 watch(
-  () => doc.projects.length,
-  (nextLen, prevLen) => {
-    if (prevLen === 0 && nextLen > 0) {
-      optionalOpen.value = { ...optionalOpen.value, projects: true };
+  () => [doc.projects.length, doc.certifications.length] as const,
+  ([np, nc], [pp, pc]) => {
+    if ((pp === 0 && np > 0) || (pc === 0 && nc > 0)) {
+      optionalOpen.value = {
+        projects: optionalOpen.value.projects || (pp === 0 && np > 0),
+        certifications: optionalOpen.value.certifications || (pc === 0 && nc > 0),
+      };
     }
   },
 );
 
-watch(
-  () => doc.certifications.length,
-  (nextLen, prevLen) => {
-    if (prevLen === 0 && nextLen > 0) {
-      optionalOpen.value = { ...optionalOpen.value, certifications: true };
-    }
-  },
-);
-
-function updateBasics(patch: Partial<ResumeDocument['basics']>): void {
-  emit('update', {
-    ...doc,
-    basics: { ...doc.basics, ...patch },
-  });
-}
-
-function addProfileLink(): void {
-  const next: ResumeLink = { id: nextResumeItemId('link'), label: '', url: '' };
-  updateBasics({ links: [...doc.basics.links, next] });
-}
-
-function updateProfileLink(id: string, patch: Partial<ResumeLink>): void {
-  updateBasics({
-    links: doc.basics.links.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-  });
-}
-
-function removeProfileLink(id: string): void {
-  updateBasics({ links: doc.basics.links.filter((item) => item.id !== id) });
-}
-
-function moveSection(index: number, delta: -1 | 1): void {
-  const target = index + delta;
-  if (target < 0 || target >= doc.sectionOrder.length) return;
-  const copy = [...doc.sectionOrder];
-  const current = copy[index];
-  const swapped = copy[target];
-  if (current === undefined || swapped === undefined) return;
-  copy[index] = swapped;
-  copy[target] = current;
-  emit('update', { ...doc, sectionOrder: copy });
-}
-
-function isSectionExpanded(key: ResumeSectionKey): boolean {
-  if (key === 'projects') {
-    return optionalOpen.value.projects;
-  }
-  if (key === 'certifications') {
-    return optionalOpen.value.certifications;
-  }
-  return true;
-}
-
-function toggleOptionalSection(key: 'projects' | 'certifications'): void {
-  optionalOpen.value = {
-    ...optionalOpen.value,
-    [key]: !optionalOpen.value[key],
-  };
-}
-
-function updateSummary(value: string): void {
-  emit('update', { ...doc, summary: value });
-}
-
-function updateExperience(next: ResumeExperienceItem[]): void {
-  emit('update', { ...doc, experience: next });
-}
-
-function updateEducation(next: ResumeEducationItem[]): void {
-  emit('update', { ...doc, education: next });
-}
-
-function updateSkills(next: ResumeSkillGroup[]): void {
-  emit('update', { ...doc, skills: next });
-}
-
-function updateProjects(next: ResumeProjectItem[]): void {
-  if (next.length > doc.projects.length) {
+function patchDoc(p: Partial<ResumeDocument>): void {
+  if (p.projects && p.projects.length > doc.projects.length) {
     optionalOpen.value = { ...optionalOpen.value, projects: true };
   }
-  emit('update', { ...doc, projects: next });
-}
-
-function updateCertifications(next: ResumeCertificationItem[]): void {
-  if (next.length > doc.certifications.length) {
+  if (p.certifications && p.certifications.length > doc.certifications.length) {
     optionalOpen.value = { ...optionalOpen.value, certifications: true };
   }
-  emit('update', { ...doc, certifications: next });
+  emit('update', { ...doc, ...p });
 }
+
+const updateBasics = (p: Partial<ResumeDocument['basics']>) =>
+  patchDoc({ basics: { ...doc.basics, ...p } });
+const addLink = () =>
+  updateBasics({
+    links: [...doc.basics.links, { id: nextResumeItemId('link'), label: '', url: '' }],
+  });
+const patchLink = (id: string, p: Partial<ResumeLink>) =>
+  updateBasics({ links: doc.basics.links.map((l) => (l.id === id ? { ...l, ...p } : l)) });
+const isOpen = (k: ResumeSectionKey) =>
+  k === 'projects'
+    ? optionalOpen.value.projects
+    : k === 'certifications'
+      ? optionalOpen.value.certifications
+      : true;
+const toggleOpt = (k: 'projects' | 'certifications') => {
+  optionalOpen.value = { ...optionalOpen.value, [k]: !optionalOpen.value[k] };
+};
 </script>
 
 <template>
   <div class="space-y-3.5">
-    <!-- Header / Contact Card -->
     <section
       :aria-labelledby="`${idPrefix}-header`"
       class="rounded-lg border border-border bg-surface p-3.5"
     >
       <div class="mb-3 flex items-center justify-between border-b border-border pb-2">
         <h2 :id="`${idPrefix}-header`" class="text-xs font-medium text-ink">Header & Contact</h2>
-        <UiButton variant="outline" compact @click="addProfileLink">+ Link</UiButton>
+        <UiButton variant="outline" compact @click="addLink">+ Link</UiButton>
       </div>
-
       <div class="grid gap-2.5 sm:grid-cols-2">
         <UiInput
-          :model-value="doc.basics.fullName"
-          label="Full name"
-          placeholder="Jordan Ellis"
-          @update:model-value="updateBasics({ fullName: $event })"
-        />
-        <UiInput
-          :model-value="doc.basics.headline"
-          label="Role / Headline"
-          placeholder="Senior Software Engineer"
-          @update:model-value="updateBasics({ headline: $event })"
-        />
-        <UiInput
-          :model-value="doc.basics.location"
-          label="Location"
-          placeholder="Portland, OR"
-          @update:model-value="updateBasics({ location: $event })"
-        />
-        <UiInput
-          :model-value="doc.basics.email"
-          label="Email"
-          placeholder="jordan@example.com"
-          @update:model-value="updateBasics({ email: $event })"
-        />
-        <UiInput
-          :model-value="doc.basics.phone"
-          label="Phone"
-          placeholder="+1 (555) 018-4200"
-          @update:model-value="updateBasics({ phone: $event })"
-        />
-        <UiInput
-          :model-value="doc.basics.website"
-          label="Website"
-          placeholder="https://jordan.example.dev"
-          @update:model-value="updateBasics({ website: $event })"
+          v-for="f in BASICS_FIELDS"
+          :key="f.key"
+          :model-value="doc.basics[f.key]"
+          :label="f.label"
+          :placeholder="f.placeholder"
+          @update:model-value="updateBasics({ [f.key]: $event })"
         />
       </div>
-
       <div v-if="doc.basics.links.length > 0" class="mt-3 space-y-2 border-t border-border pt-2.5">
         <div
           v-for="(link, idx) in doc.basics.links"
@@ -192,19 +105,19 @@ function updateCertifications(next: ResumeCertificationItem[]): void {
             :model-value="link.label"
             :label="`Link ${idx + 1} label`"
             placeholder="GitHub"
-            @update:model-value="updateProfileLink(link.id, { label: $event })"
+            @update:model-value="patchLink(link.id, { label: $event })"
           />
           <UiInput
             :model-value="link.url"
             :label="`Link ${idx + 1} URL`"
             placeholder="https://github.com/username"
-            @update:model-value="updateProfileLink(link.id, { url: $event })"
+            @update:model-value="patchLink(link.id, { url: $event })"
           />
           <UiButton
             variant="ghost"
             compact
             :aria-label="`Remove link ${idx + 1}`"
-            @click="removeProfileLink(link.id)"
+            @click="updateBasics({ links: doc.basics.links.filter((l) => l.id !== link.id) })"
           >
             Remove
           </UiButton>
@@ -212,101 +125,60 @@ function updateCertifications(next: ResumeCertificationItem[]): void {
       </div>
     </section>
 
-    <!-- Ordered, Toggleable ATS Sections -->
     <section
-      v-for="(sectionKey, sIdx) in doc.sectionOrder"
-      :key="sectionKey"
-      :aria-labelledby="`${idPrefix}-sec-${sectionKey}`"
+      v-for="(sec, sIdx) in doc.sectionOrder"
+      :key="sec"
+      :aria-labelledby="`${idPrefix}-sec-${sec}`"
       class="rounded-lg border border-border bg-surface p-3.5"
-      :class="doc.sectionVisibility[sectionKey] ? '' : 'opacity-60'"
+      :class="doc.sectionVisibility[sec] ? '' : 'opacity-60'"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
         <div class="flex items-center gap-2">
-          <h2 :id="`${idPrefix}-sec-${sectionKey}`" class="text-xs font-medium text-ink">
-            {{ RESUME_SECTION_LABELS[sectionKey] }}
+          <h2 :id="`${idPrefix}-sec-${sec}`" class="text-xs font-medium text-ink">
+            {{ RESUME_SECTION_LABELS[sec] }}
           </h2>
-          <span
-            v-if="!doc.sectionVisibility[sectionKey]"
-            class="font-mono text-[11px] text-ink-muted"
-          >
+          <span v-if="!doc.sectionVisibility[sec]" class="font-mono text-[11px] text-ink-muted">
             Hidden
           </span>
           <button
-            v-if="sectionKey === 'projects' || sectionKey === 'certifications'"
+            v-if="sec === 'projects' || sec === 'certifications'"
             type="button"
             class="ui-touch-target inline-flex items-center rounded px-1.5 text-[11px] text-ink-muted hover:text-ink cursor-pointer md:min-h-6"
-            :aria-expanded="isSectionExpanded(sectionKey)"
-            @click="toggleOptionalSection(sectionKey)"
+            :aria-expanded="isOpen(sec)"
+            @click="toggleOpt(sec)"
           >
-            {{ isSectionExpanded(sectionKey) ? 'Collapse ▾' : 'Expand ▸' }}
+            {{ isOpen(sec) ? 'Collapse ▾' : 'Expand ▸' }}
           </button>
         </div>
-
         <div class="flex items-center gap-1">
           <UiButton
+            v-for="dir in DIRS"
+            :key="dir.word"
             variant="ghost"
             compact
-            :disabled="sIdx === 0"
-            :aria-label="`Move ${RESUME_SECTION_LABELS[sectionKey]} up`"
-            @click="moveSection(sIdx, -1)"
+            :disabled="dir.d === -1 ? sIdx === 0 : sIdx === doc.sectionOrder.length - 1"
+            :aria-label="`Move ${RESUME_SECTION_LABELS[sec]} ${dir.word}`"
+            @click="patchDoc({ sectionOrder: moveArrayItem(doc.sectionOrder, sIdx, sIdx + dir.d) })"
           >
-            ↑
-          </UiButton>
-          <UiButton
-            variant="ghost"
-            compact
-            :disabled="sIdx === doc.sectionOrder.length - 1"
-            :aria-label="`Move ${RESUME_SECTION_LABELS[sectionKey]} down`"
-            @click="moveSection(sIdx, 1)"
-          >
-            ↓
+            {{ dir.icon }}
           </UiButton>
         </div>
       </div>
 
-      <!-- SUMMARY -->
-      <div v-if="sectionKey === 'summary' && doc.sectionVisibility.summary" class="mt-3">
+      <div v-if="sec === 'summary' && doc.sectionVisibility.summary" class="mt-3">
         <UiTextarea
           :model-value="doc.summary"
           label="Summary text"
           :rows="3"
           placeholder="Concise 2–3 sentence summary of your impact, domain focus, and core strengths…"
-          @update:model-value="updateSummary"
+          @update:model-value="patchDoc({ summary: $event })"
         />
       </div>
-
-      <ResumeExperienceSection
-        v-else-if="sectionKey === 'experience' && doc.sectionVisibility.experience"
-        :items="doc.experience"
-        @update="updateExperience"
-      />
-
-      <ResumeCredentialsSection
-        v-else-if="
-          (sectionKey === 'education' && doc.sectionVisibility.education) ||
-          (sectionKey === 'skills' && doc.sectionVisibility.skills)
-        "
-        :mode="sectionKey"
-        :education="doc.education"
-        :skills="doc.skills"
-        @update:education="updateEducation"
-        @update:skills="updateSkills"
-      />
-
-      <ResumeOptionalSections
-        v-else-if="
-          (sectionKey === 'projects' &&
-            doc.sectionVisibility.projects &&
-            isSectionExpanded('projects')) ||
-          (sectionKey === 'certifications' &&
-            doc.sectionVisibility.certifications &&
-            isSectionExpanded('certifications'))
-        "
-        :mode="sectionKey"
-        :projects="doc.projects"
-        :certifications="doc.certifications"
-        @update:projects="updateProjects"
-        @update:certifications="updateCertifications"
+      <ResumeListSection
+        v-else-if="sec !== 'summary' && doc.sectionVisibility[sec] && isOpen(sec)"
+        :mode="sec"
+        :doc
+        @update="patchDoc"
       />
     </section>
   </div>

@@ -1,12 +1,11 @@
-import { computed, onMounted, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue';
-import { BYTES_PER_MB, formatByteSize, getToolById, type GuardrailPolicy } from '@tools/core';
+import { computed, onMounted, ref, shallowRef, type Ref } from 'vue';
+import { BYTES_PER_MB, formatByteSize, type GuardrailPolicy } from '@tools/core';
 import {
-  isPrimaryModifier,
-  useGuardrails,
+  cmdKeyShortcut,
+  escapeKeyShortcut,
+  plainKeyShortcut,
   useKeyboardShortcuts,
-  useToast,
-  useToolSession,
-  useWindowFileIntake,
+  useWorkbenchBase,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@tools/ui';
@@ -14,7 +13,6 @@ import {
   VideoEngineError,
   createVideoEngine,
   type VideoEngine,
-  type VideoEngineErrorCode,
   type VideoMetadata,
 } from './video-engine.ts';
 import {
@@ -39,6 +37,19 @@ export interface VideoStageHandle {
   getCurrentPlayhead(): number;
   releaseMediaElement(): void;
 }
+export interface VideoExportSettings {
+  readonly sizePreset: VideoSizePreset;
+  readonly customTargetMb: string;
+  readonly resolutionPreset: VideoResolutionPreset;
+  readonly muteAudio: boolean;
+  readonly loopTrimRange: boolean;
+  readonly customBitrateKbpsText: string;
+}
+export interface VideoWorkbenchOptions {
+  readonly detectCapabilities?: () => Promise<WebCodecsCapabilities>;
+  readonly createEngine?: () => VideoEngine;
+  readonly stageRef?: Ref<VideoStageHandle | null>;
+}
 
 export const VIDEO_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: 'Space', label: 'Play / pause preview' },
@@ -49,19 +60,10 @@ export const VIDEO_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: 'Esc', label: 'Cancel / close panel' },
   { keys: '?', label: 'Toggle shortcuts' },
 ];
-
 export const VIDEO_PREVIEW_TOGGLE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'source', label: 'Source' },
   { value: 'output', label: 'Output' },
 ];
-
-export interface VideoWorkbenchOptions {
-  readonly detectCapabilities?: () => Promise<WebCodecsCapabilities>;
-  readonly createEngine?: () => VideoEngine;
-  readonly stageRef?: Ref<VideoStageHandle | null>;
-  readonly downloadAnchorRef?: ShallowRef<HTMLAnchorElement | null>;
-}
-
 export const VIDEO_GUARDRAIL_POLICY: GuardrailPolicy = {
   rules: [
     {
@@ -83,332 +85,304 @@ export const VIDEO_GUARDRAIL_POLICY: GuardrailPolicy = {
   ],
 };
 
+const EMPTY_CAPABILITIES: WebCodecsCapabilities = {
+  supported: false,
+  videoDecodeSupported: false,
+  videoEncodeSupported: false,
+  audioEncodeSupported: false,
+  preferredVideoCodec: null,
+  preferredAudioCodec: null,
+  unsupportedReason: null,
+};
+
 export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   const detectCapabilities = options.detectCapabilities ?? detectWebCodecsCapabilities;
-  const createEngine = options.createEngine ?? createVideoEngine;
   const stageRef = options.stageRef ?? ref<VideoStageHandle | null>(null);
-  const downloadAnchorRef = options.downloadAnchorRef ?? shallowRef<HTMLAnchorElement | null>(null);
-
-  const tool = getToolById('video');
-  const session = useToolSession();
 
   const capabilitiesChecked = ref(false);
-  const capabilities = ref<WebCodecsCapabilities>({
-    supported: false,
-    videoDecodeSupported: false,
-    videoEncodeSupported: false,
-    audioEncodeSupported: false,
-    preferredVideoCodec: null,
-    preferredAudioCodec: null,
-    unsupportedReason: null,
-  });
-
+  const capabilities = ref<WebCodecsCapabilities>(EMPTY_CAPABILITIES);
   const sourceFile = shallowRef<File | null>(null);
   const sourceUrl = ref('');
   const metadata = ref<VideoMetadata | null>(null);
   const trimStart = ref(0);
   const trimEnd = ref(0);
-
-  const sizePreset = ref<VideoSizePreset>('discord');
-  const customTargetMb = ref(String(DEFAULT_CUSTOM_TARGET_MB));
-  const resolutionPreset = ref<VideoResolutionPreset>('original');
-  const muteAudio = ref(false);
-  const loopTrimRange = ref(true);
-  const customBitrateKbpsText = ref('');
-
   const previewSource = ref<'source' | 'output'>('source');
-  const exportedUrl = ref('');
-  const exportedName = ref('');
   const exportedBytes = ref(0);
-  const exportedFile = shallowRef<File | null>(null);
+  const settings = shallowRef<VideoExportSettings>({
+    sizePreset: 'discord',
+    customTargetMb: String(DEFAULT_CUSTOM_TARGET_MB),
+    resolutionPreset: 'original',
+    muteAudio: false,
+    loopTrimRange: true,
+    customBitrateKbpsText: '',
+  });
 
-  const mobileInspectorOpen = ref(false);
-  const showShortcuts = ref(false);
-  const processing = ref(false);
-  const processingProgress = ref<number | null>(null);
-  const statusLabel = ref('Inspecting video…');
-  const guardrails = useGuardrails(VIDEO_GUARDRAIL_POLICY);
-  const guardrailWarnings = guardrails.warnings;
-  const guardrailAccepted = guardrails.overrideAccepted;
-  const errorMessage = ref('');
-  const errorCode = ref<VideoEngineErrorCode | ''>('');
-  const showDiagnostics = ref(false);
-  const toast = useToast('success');
+  const base = useWorkbenchBase({
+    toolId: 'video',
+    guardrailPolicy: VIDEO_GUARDRAIL_POLICY,
+    defaultStatus: 'Inspecting video…',
+    toastTone: 'success',
+    intake: {
+      multiple: false,
+      canDropFiles: () =>
+        capabilitiesChecked.value && capabilities.value.supported && !base.processing.value,
+      onDropFiles: (files) => void handleFiles(files),
+    },
+  });
 
-  const engine: VideoEngine = session.manageWorker(createEngine());
-  let exportStartTimeMs = 0;
+  const engine = base.session.manageWorker((options.createEngine ?? createVideoEngine)());
 
   const trimmedDuration = computed(() => Math.max(0, trimEnd.value - trimStart.value));
-
-  const isTrimmed = computed(() => {
-    if (!metadata.value) return false;
-    return trimStart.value > 0.05 || metadata.value.duration - trimEnd.value > 0.05;
-  });
-
-  const outputDimensions = computed(() => {
-    const meta = metadata.value;
-    if (!meta) {
-      return { width: 1280, height: 720, wasResized: false };
-    }
-    return computeTargetDimensions(meta.width, meta.height, resolutionPreset.value);
-  });
-
-  const effectiveMute = computed(() => {
-    if (!metadata.value?.hasAudio) return true;
-    if (!capabilities.value.audioEncodeSupported) return true;
-    return muteAudio.value;
-  });
-
-  const parsedCustomTargetMb = computed(() => {
-    const n = Number(customTargetMb.value);
-    return Number.isFinite(n) && n > 0 ? n : DEFAULT_CUSTOM_TARGET_MB;
-  });
-
-  const parsedCustomBitrateKbps = computed<number | null>(() => {
-    const trimmed = customBitrateKbpsText.value.trim();
-    if (!trimmed) return null;
-    const n = Number(trimmed);
-    return Number.isFinite(n) && n > 0 ? n : null;
-  });
-
-  const bitratePlan = computed(() =>
-    computeBitratePlan({
-      preset: sizePreset.value,
+  const isTrimmed = computed(
+    () =>
+      metadata.value !== null &&
+      (trimStart.value > 0.05 || metadata.value.duration - trimEnd.value > 0.05),
+  );
+  const outputDimensions = computed(() =>
+    metadata.value
+      ? computeTargetDimensions(
+          metadata.value.width,
+          metadata.value.height,
+          settings.value.resolutionPreset,
+        )
+      : { width: 1280, height: 720, wasResized: false },
+  );
+  const effectiveMute = computed(
+    () =>
+      !metadata.value?.hasAudio ||
+      !capabilities.value.audioEncodeSupported ||
+      settings.value.muteAudio,
+  );
+  const bitratePlan = computed(() => {
+    const s = settings.value;
+    const targetNum = Number(s.customTargetMb);
+    const kbps = s.customBitrateKbpsText.trim()
+      ? Number(s.customBitrateKbpsText.trim())
+      : Number.NaN;
+    return computeBitratePlan({
+      preset: s.sizePreset,
       durationSeconds: Math.max(0.1, trimmedDuration.value),
       width: outputDimensions.value.width,
       height: outputDimensions.value.height,
       hasAudio: metadata.value?.hasAudio ?? false,
       muteAudio: effectiveMute.value,
-      customTargetMb: parsedCustomTargetMb.value,
-      customVideoBitrateKbps: parsedCustomBitrateKbps.value,
-    }),
-  );
+      customTargetMb:
+        Number.isFinite(targetNum) && targetNum > 0 ? targetNum : DEFAULT_CUSTOM_TARGET_MB,
+      customVideoBitrateKbps: Number.isFinite(kbps) && kbps > 0 ? kbps : null,
+    });
+  });
 
   const headerSummary = computed(() => {
-    const meta = metadata.value;
-    const file = sourceFile.value;
-    if (!meta || !file) return '';
-    const dimText = outputDimensions.value.wasResized
-      ? `${meta.width}×${meta.height} → ${outputDimensions.value.width}×${outputDimensions.value.height}`
-      : `${outputDimensions.value.width}×${outputDimensions.value.height}`;
+    if (!metadata.value || !sourceFile.value) return '';
+    const d = outputDimensions.value;
+    const dimText = d.wasResized
+      ? `${metadata.value.width}×${metadata.value.height} → ${d.width}×${d.height}`
+      : `${d.width}×${d.height}`;
     const sizeText =
       exportedBytes.value > 0
-        ? `${formatByteSize(file.size)} → ${formatByteSize(exportedBytes.value)} (${formatSavingsDelta(file.size, exportedBytes.value)})`
-        : formatByteSize(file.size);
+        ? `${formatByteSize(sourceFile.value.size)} → ${formatByteSize(exportedBytes.value)} (${formatSavingsDelta(sourceFile.value.size, exportedBytes.value)})`
+        : formatByteSize(sourceFile.value.size);
     return `${dimText} · ${formatTimecode(trimmedDuration.value)} · ${sizeText}`;
   });
 
-  const savingsReadout = computed(() => {
-    const file = sourceFile.value;
-    if (!file || exportedBytes.value <= 0) return '';
-    return `${formatByteSize(file.size)} → ${formatByteSize(exportedBytes.value)} · ${formatSavingsDelta(file.size, exportedBytes.value)}`;
-  });
+  const savingsReadout = computed(() =>
+    sourceFile.value && exportedBytes.value > 0
+      ? `${formatByteSize(sourceFile.value.size)} → ${formatByteSize(exportedBytes.value)} · ${formatSavingsDelta(sourceFile.value.size, exportedBytes.value)}`
+      : '',
+  );
 
-  const canExport = computed(() => {
-    if (!sourceFile.value || !metadata.value || processing.value) return false;
-    if (!capabilities.value.supported) return false;
-    if (guardrails.isBlocked.value) return false;
-    return true;
-  });
+  const canExport = computed(
+    () =>
+      sourceFile.value !== null &&
+      metadata.value !== null &&
+      !base.processing.value &&
+      capabilities.value.supported &&
+      !base.guardrails.isBlocked.value,
+  );
 
   function refreshGuardrails(): void {
-    const file = sourceFile.value;
-    if (!file || !metadata.value) {
-      guardrails.reset();
-      return;
+    if (!sourceFile.value || !metadata.value) base.guardrails.reset();
+    else {
+      base.guardrails.evaluate({
+        totalBytes: sourceFile.value.size,
+        durationSeconds: trimmedDuration.value,
+      });
     }
-    guardrails.evaluate({
-      totalBytes: file.size,
-      durationSeconds: trimmedDuration.value,
-    });
   }
 
   function clearExportedOutput(): void {
-    const oldUrl = exportedUrl.value;
-    if (previewSource.value === 'output') {
-      stageRef.value?.releaseMediaElement();
-    }
-    exportedUrl.value = '';
-    exportedName.value = '';
+    if (previewSource.value === 'output') stageRef.value?.releaseMediaElement();
     exportedBytes.value = 0;
-    exportedFile.value = null;
     previewSource.value = 'source';
-    if (oldUrl) {
-      session.urls.revoke(oldUrl);
+    base.clearExport();
+  }
+
+  function patchSettings(patch: Partial<VideoExportSettings>): void {
+    settings.value = { ...settings.value, ...patch };
+    if (
+      base.exportedUrl.value &&
+      (patch.sizePreset !== undefined ||
+        patch.customTargetMb !== undefined ||
+        patch.resolutionPreset !== undefined ||
+        patch.muteAudio !== undefined ||
+        patch.customBitrateKbpsText !== undefined)
+    ) {
+      clearExportedOutput();
+      base.session.markDirty();
+    }
+  }
+
+  let activeOpSeq = 0;
+
+  async function runVideoOp(
+    opts: {
+      readonly status: string;
+      readonly progress?: number | null;
+      readonly fallbackCode: 'INVALID_INPUT' | 'TRANSCODE_FAILED';
+      readonly fallbackMsg: string;
+      readonly cancelToast?: string;
+      readonly onError?: () => void;
+    },
+    task: () => Promise<void>,
+  ): Promise<void> {
+    const seq = ++activeOpSeq;
+    base.clearError();
+    base.processing.value = true;
+    base.processingProgress.value = opts.progress ?? null;
+    base.statusLabel.value = opts.status;
+    try {
+      await task();
+    } catch (err) {
+      if (seq !== activeOpSeq) return;
+      opts.onError?.();
+      if (err instanceof VideoEngineError && err.code === 'CANCELLED') {
+        if (opts.cancelToast) base.toast.show(opts.cancelToast, 'default');
+        return;
+      }
+      base.setError(
+        err instanceof Error ? err.message : opts.fallbackMsg,
+        err instanceof VideoEngineError ? err.code : opts.fallbackCode,
+        true,
+      );
+    } finally {
+      if (seq === activeOpSeq) {
+        base.processing.value = false;
+        base.processingProgress.value = null;
+      }
     }
   }
 
   async function handleFiles(files: File[]): Promise<void> {
     const picked = files[0];
     if (!picked || !capabilities.value.supported) return;
-
     engine.cancel();
     stageRef.value?.releaseMediaElement();
     clearExportedOutput();
-    if (sourceUrl.value) {
-      session.urls.revoke(sourceUrl.value);
-      sourceUrl.value = '';
-    }
+    if (sourceUrl.value) base.session.urls.revoke(sourceUrl.value);
+    sourceUrl.value = '';
+    base.guardrails.reset();
 
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
-    guardrails.reset();
-    processing.value = true;
-    processingProgress.value = null;
-    statusLabel.value = 'Inspecting video…';
-
-    try {
-      const inspected = await engine.inspectVideo(picked);
-      if (inspected.duration <= 0) {
-        throw new VideoEngineError('INVALID_INPUT', 'Video duration could not be determined.');
-      }
-
-      sourceFile.value = picked;
-      metadata.value = inspected;
-      sourceUrl.value = session.urls.create(picked);
-      const range = clampTrimRange(0, inspected.duration, inspected.duration);
-      trimStart.value = range.start;
-      trimEnd.value = range.end;
-      muteAudio.value = !inspected.hasAudio || !capabilities.value.audioEncodeSupported;
-      session.markDirty();
-      refreshGuardrails();
-    } catch (err) {
-      sourceFile.value = null;
-      metadata.value = null;
-      if (err instanceof VideoEngineError && err.code === 'CANCELLED') {
-        return;
-      }
-      const code: VideoEngineErrorCode =
-        err instanceof VideoEngineError ? err.code : 'INVALID_INPUT';
-      errorCode.value = code;
-      errorMessage.value =
-        err instanceof Error ? err.message : 'Could not open this video file locally.';
-      showDiagnostics.value = true;
-    } finally {
-      processing.value = false;
-      processingProgress.value = null;
-    }
+    await runVideoOp(
+      {
+        status: 'Inspecting video…',
+        fallbackCode: 'INVALID_INPUT',
+        fallbackMsg: 'Could not open this video file locally.',
+        onError: () => {
+          sourceFile.value = null;
+          metadata.value = null;
+        },
+      },
+      async () => {
+        const inspected = await engine.inspectVideo(picked);
+        if (inspected.duration <= 0) {
+          throw new VideoEngineError('INVALID_INPUT', 'Video duration could not be determined.');
+        }
+        sourceFile.value = picked;
+        metadata.value = inspected;
+        sourceUrl.value = base.session.urls.create(picked);
+        const range = clampTrimRange(0, inspected.duration, inspected.duration);
+        trimStart.value = range.start;
+        trimEnd.value = range.end;
+        settings.value = {
+          ...settings.value,
+          muteAudio: !inspected.hasAudio || !capabilities.value.audioEncodeSupported,
+        };
+        base.session.markDirty();
+        refreshGuardrails();
+      },
+    );
   }
 
-  function updateTrimStart(value: number): void {
-    const meta = metadata.value;
-    if (!meta) return;
-    const clamped = clampTrimRange(value, trimEnd.value, meta.duration);
+  function updateTrim(start: number, end: number): void {
+    if (!metadata.value) return;
+    const clamped = clampTrimRange(start, end, metadata.value.duration);
     trimStart.value = clamped.start;
     trimEnd.value = clamped.end;
     clearExportedOutput();
     refreshGuardrails();
-  }
-
-  function updateTrimEnd(value: number): void {
-    const meta = metadata.value;
-    if (!meta) return;
-    const clamped = clampTrimRange(trimStart.value, value, meta.duration);
-    trimStart.value = clamped.start;
-    trimEnd.value = clamped.end;
-    clearExportedOutput();
-    refreshGuardrails();
-  }
-
-  function updateStatusWithEta(pct: number): void {
-    processingProgress.value = pct;
-    const elapsedSec = (Date.now() - exportStartTimeMs) / 1000;
-    if (pct >= 5 && pct < 100 && elapsedSec >= 1) {
-      const remainingSec = Math.max(1, Math.round((elapsedSec * (100 - pct)) / pct));
-      statusLabel.value = `Encoding MP4 locally… ~${remainingSec}s left`;
-    } else {
-      statusLabel.value = 'Encoding MP4 locally…';
-    }
-  }
-
-  function triggerImmediateDownload(url: string, filename: string): void {
-    const anchor = downloadAnchorRef.value;
-    if (!anchor) return;
-    anchor.href = url;
-    anchor.download = filename;
-    anchor.click();
   }
 
   async function handleExport(): Promise<void> {
     const file = sourceFile.value;
-    const meta = metadata.value;
     const videoCodec = capabilities.value.preferredVideoCodec;
-    if (!file || !meta || !videoCodec || !canExport.value) return;
-
+    if (!file || !metadata.value || !videoCodec || !canExport.value) return;
     clearExportedOutput();
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
-    processing.value = true;
-    processingProgress.value = 0;
-    statusLabel.value = 'Encoding MP4 locally…';
-    exportStartTimeMs = Date.now();
+    const startMs = Date.now();
 
-    try {
-      const dims = outputDimensions.value;
-      const plan = bitratePlan.value;
-      const result = await engine.transcodeVideo({
-        file,
-        startSec: trimStart.value,
-        endSec: trimEnd.value,
-        width: dims.width,
-        height: dims.height,
-        videoBitrateBps: plan.videoBitrateBps,
-        audioBitrateBps: plan.audioBitrateBps,
-        muteAudio: effectiveMute.value,
-        videoCodec,
-        audioCodec: effectiveMute.value ? null : capabilities.value.preferredAudioCodec,
-        onProgress: updateStatusWithEta,
-      });
-
-      const filename = buildOutputFileName(file.name, { isTrimmed: isTrimmed.value });
-      const url = session.urls.create(result.blob);
-      exportedUrl.value = url;
-      exportedName.value = filename;
-      exportedBytes.value = result.bytes.byteLength;
-      exportedFile.value = new File([result.blob], filename, { type: result.mime });
-      previewSource.value = 'output';
-      session.markClean();
-      triggerImmediateDownload(url, filename);
-      if (!effectiveMute.value && !result.audioIncluded) {
-        toast.show(
-          `Exported ${formatByteSize(result.bytes.byteLength)} MP4 without audio — this browser could not encode the audio track.`,
-          'warning',
+    await runVideoOp(
+      {
+        status: 'Encoding MP4 locally…',
+        progress: 0,
+        fallbackCode: 'TRANSCODE_FAILED',
+        fallbackMsg: 'Video encoding failed in this browser.',
+        cancelToast: 'Export cancelled',
+      },
+      async () => {
+        const { width, height } = outputDimensions.value;
+        const plan = bitratePlan.value;
+        const result = await engine.transcodeVideo({
+          file,
+          startSec: trimStart.value,
+          endSec: trimEnd.value,
+          width,
+          height,
+          videoBitrateBps: plan.videoBitrateBps,
+          audioBitrateBps: plan.audioBitrateBps,
+          muteAudio: effectiveMute.value,
+          videoCodec,
+          audioCodec: effectiveMute.value ? null : capabilities.value.preferredAudioCodec,
+          onProgress: (pct) => {
+            base.processingProgress.value = pct;
+            const elapsed = (Date.now() - startMs) / 1000;
+            base.statusLabel.value =
+              pct >= 5 && pct < 100 && elapsed >= 1
+                ? `Encoding MP4 locally… ~${Math.max(1, Math.round((elapsed * (100 - pct)) / pct))}s left`
+                : 'Encoding MP4 locally…';
+          },
+        });
+        base.setExport(result.blob, buildOutputFileName(file.name, { isTrimmed: isTrimmed.value }));
+        exportedBytes.value = result.bytes.byteLength;
+        previewSource.value = 'output';
+        base.session.markClean();
+        const droppedAudio = !effectiveMute.value && !result.audioIncluded;
+        base.toast.show(
+          droppedAudio
+            ? `Exported ${formatByteSize(result.bytes.byteLength)} MP4 without audio — this browser could not encode the audio track.`
+            : `Exported ${formatByteSize(result.bytes.byteLength)} MP4`,
+          droppedAudio ? 'warning' : 'success',
         );
-      } else {
-        toast.show(`Exported ${formatByteSize(result.bytes.byteLength)} MP4`, 'success');
-      }
-    } catch (err) {
-      if (err instanceof VideoEngineError && err.code === 'CANCELLED') {
-        toast.show('Export cancelled', 'default');
-        return;
-      }
-      const code: VideoEngineErrorCode =
-        err instanceof VideoEngineError ? err.code : 'TRANSCODE_FAILED';
-      errorCode.value = code;
-      errorMessage.value =
-        err instanceof Error ? err.message : 'Video encoding failed in this browser.';
-      showDiagnostics.value = true;
-    } finally {
-      processing.value = false;
-      processingProgress.value = null;
-    }
+      },
+    );
   }
 
   function handleCancel(): void {
     engine.cancel();
-    processing.value = false;
-    processingProgress.value = null;
-  }
-
-  function dismissError(): void {
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
+    base.processing.value = false;
+    base.processingProgress.value = null;
   }
 
   function wipeSession(): void {
+    activeOpSeq += 1;
     stageRef.value?.releaseMediaElement();
     clearExportedOutput();
     sourceUrl.value = '';
@@ -416,36 +390,8 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     metadata.value = null;
     trimStart.value = 0;
     trimEnd.value = 0;
-    guardrails.reset();
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
-    mobileInspectorOpen.value = false;
-    showShortcuts.value = false;
-    session.reset();
+    base.resetBase();
   }
-
-  function handlePreviewModeChange(value: string): void {
-    if (value === 'source' || value === 'output') {
-      previewSource.value = value;
-    }
-  }
-
-  watch([sizePreset, customTargetMb, resolutionPreset, muteAudio, customBitrateKbpsText], () => {
-    if (exportedUrl.value) {
-      clearExportedOutput();
-      session.markDirty();
-    }
-  });
-
-  const { isWindowDragOver } = useWindowFileIntake({
-    multiple: false,
-    canDropFiles: () =>
-      capabilitiesChecked.value && capabilities.value.supported && !processing.value,
-    onDropFiles: (files) => {
-      void handleFiles(files);
-    },
-  });
 
   onMounted(async () => {
     capabilities.value = await detectCapabilities();
@@ -453,98 +399,46 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   });
 
   useKeyboardShortcuts(() => [
-    {
-      id: 'video-shortcuts',
-      keys: '?',
-      label: 'Toggle shortcuts',
-      match: (e) => e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey,
-      handler: () => {
-        showShortcuts.value = !showShortcuts.value;
-      },
-    },
-    {
-      id: 'video-escape',
-      keys: 'Esc',
-      label: 'Cancel / close panel',
-      match: (e) => e.key === 'Escape',
-      allowInInput: true,
-      handler: () => {
-        if (processing.value) {
-          handleCancel();
-        } else if (showShortcuts.value) {
-          showShortcuts.value = false;
-        } else if (mobileInspectorOpen.value) {
-          mobileInspectorOpen.value = false;
-        }
-      },
-    },
-    {
-      id: 'video-play-pause',
-      keys: 'Space',
-      label: 'Play / pause preview',
-      match: (e) =>
-        e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey && !!sourceFile.value,
-      handler: () => {
-        stageRef.value?.togglePlayback();
-      },
-    },
-    {
-      id: 'video-set-in',
-      keys: 'I',
-      label: 'Set trim Start (In)',
-      match: (e) =>
-        e.key.toLowerCase() === 'i' && !e.ctrlKey && !e.metaKey && !e.altKey && !!sourceFile.value,
-      handler: () => {
-        const time = stageRef.value?.getCurrentPlayhead();
-        if (time !== undefined) {
-          updateTrimStart(time);
-        }
-      },
-    },
-    {
-      id: 'video-set-out',
-      keys: 'O',
-      label: 'Set trim End (Out)',
-      match: (e) =>
-        e.key.toLowerCase() === 'o' && !e.ctrlKey && !e.metaKey && !e.altKey && !!sourceFile.value,
-      handler: () => {
-        const time = stageRef.value?.getCurrentPlayhead();
-        if (time !== undefined) {
-          updateTrimEnd(time);
-        }
-      },
-    },
-    {
-      id: 'video-mute',
-      keys: 'M',
-      label: 'Toggle mute audio',
-      match: (e) =>
-        e.key.toLowerCase() === 'm' &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        !!sourceFile.value &&
-        !!metadata.value?.hasAudio &&
-        capabilities.value.audioEncodeSupported,
-      handler: () => {
-        muteAudio.value = !muteAudio.value;
-      },
-    },
-    {
-      id: 'video-export',
-      keys: '⌘/Ctrl + S',
-      label: 'Export MP4',
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's' && canExport.value,
-      allowInInput: true,
-      handler: () => {
-        void handleExport();
-      },
-    },
+    base.shortcutsToggleDef(() => sourceFile.value !== null),
+    escapeKeyShortcut(() => {
+      if (base.processing.value) handleCancel();
+      else if (base.showShortcuts.value) base.showShortcuts.value = false;
+      else if (base.mobileInspectorOpen.value) base.mobileInspectorOpen.value = false;
+    }, 'Cancel / close panel'),
+    ...(sourceFile.value
+      ? [
+          {
+            id: 'video-play-pause',
+            keys: 'Space',
+            label: 'Play / pause preview',
+            match: (e: KeyboardEvent) =>
+              e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey,
+            handler: () => stageRef.value?.togglePlayback(),
+          },
+          plainKeyShortcut('video-set-in', 'i', 'Set trim Start (In)', () => {
+            const t = stageRef.value?.getCurrentPlayhead();
+            if (t !== undefined) updateTrim(t, trimEnd.value);
+          }),
+          plainKeyShortcut('video-set-out', 'o', 'Set trim End (Out)', () => {
+            const t = stageRef.value?.getCurrentPlayhead();
+            if (t !== undefined) updateTrim(trimStart.value, t);
+          }),
+          ...(metadata.value?.hasAudio && capabilities.value.audioEncodeSupported
+            ? [
+                plainKeyShortcut('video-mute', 'm', 'Toggle mute audio', () =>
+                  patchSettings({ muteAudio: !settings.value.muteAudio }),
+                ),
+              ]
+            : []),
+        ]
+      : []),
+    ...(canExport.value
+      ? [cmdKeyShortcut('video-export', 's', 'Export MP4', () => void handleExport())]
+      : []),
   ]);
 
   return {
-    tool,
-    isWindowDragOver,
+    ...base,
     WEBCODECS_UNSUPPORTED_NOTICE,
     shortcutsList: VIDEO_SHORTCUTS,
     previewToggleOptions: VIDEO_PREVIEW_TOGGLE_OPTIONS,
@@ -555,41 +449,23 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     metadata,
     trimStart,
     trimEnd,
-    sizePreset,
-    customTargetMb,
-    resolutionPreset,
-    muteAudio,
-    loopTrimRange,
-    customBitrateKbpsText,
+    settings,
     previewSource,
-    exportedUrl,
-    exportedName,
-    exportedFile,
-    mobileInspectorOpen,
-    showShortcuts,
-    processing,
-    processingProgress,
-    statusLabel,
-    guardrailWarnings,
-    guardrailAccepted,
-    acceptGuardrailOverride: guardrails.acceptOverride,
-    errorMessage,
-    errorCode,
-    showDiagnostics,
-    toast,
     outputDimensions,
     effectiveMute,
     bitratePlan,
     headerSummary,
     savingsReadout,
     canExport,
+    patchSettings,
     handleFiles,
-    updateTrimStart,
-    updateTrimEnd,
+    updateTrimStart: (value: number) => updateTrim(value, trimEnd.value),
+    updateTrimEnd: (value: number) => updateTrim(trimStart.value, value),
     handleExport,
     handleCancel,
-    dismissError,
     wipeSession,
-    handlePreviewModeChange,
+    handlePreviewModeChange: (value: string) => {
+      if (value === 'source' || value === 'output') previewSource.value = value;
+    },
   };
 }

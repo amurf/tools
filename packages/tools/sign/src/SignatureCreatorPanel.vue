@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue';
-import type { InkStroke } from '@tools/core';
+import { formatTodayIso, type InkStroke } from '@tools/core';
 import type * as PdfEngineNs from '@tools/engine-pdf';
 import type {
   RenderedSignatureAsset,
@@ -15,34 +15,12 @@ import {
   type SegmentedOption,
   type SignaturePadStroke,
 } from '@tools/ui';
-import type { SessionStampAsset } from './sign-types.ts';
+import { NON_PKI_DISCLOSURE, type SignWorkbenchController } from './useSignWorkbench.ts';
 
 type CreatorMode = 'draw' | 'type' | 'upload' | 'date';
 type DateOrTextChoice = SignatureDatePreset | 'text';
 
-const { assets, disabled = false } = defineProps<{
-  assets: readonly SessionStampAsset[];
-  disabled?: boolean;
-}>();
-
-const emit = defineEmits<{
-  createImageAsset: [
-    payload: {
-      readonly source: 'draw' | 'type' | 'upload';
-      readonly label: string;
-      readonly asset: RenderedSignatureAsset;
-    },
-  ];
-  createTextAsset: [
-    payload: {
-      readonly label: string;
-      readonly text: string;
-      readonly inkColor: SignatureInkColor;
-    },
-  ];
-  placeAsset: [assetId: string];
-  error: [message: string];
-}>();
+const { wb } = defineProps<{ wb: SignWorkbenchController }>();
 
 const mode = ref<CreatorMode>('draw');
 const inkColor = ref<SignatureInkColor>('black');
@@ -53,60 +31,47 @@ const customStampText = ref('');
 const uploadInputId = useId();
 const capturePanelRef = ref<InstanceType<typeof SignatureCapturePanel> | null>(null);
 
-let engineMod: typeof PdfEngineNs | null = null;
-
-async function ensureEngine(): Promise<typeof PdfEngineNs> {
-  engineMod ??= await import('@tools/engine-pdf');
-  return engineMod;
-}
-
-const modeOptions: readonly SegmentedOption[] = [
+const MODE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'draw', label: 'Draw' },
   { value: 'type', label: 'Type' },
   { value: 'upload', label: 'Image' },
   { value: 'date', label: 'Date' },
 ];
-
-const inkOptions: readonly SegmentedOption[] = [
+const INK_OPTIONS: readonly SegmentedOption[] = [
   { value: 'black', label: 'Black' },
   { value: 'navy', label: 'Dark blue' },
 ];
-
-const datePresetOptions: readonly SegmentedOption[] = [
+const DATE_PRESET_OPTIONS: readonly SegmentedOption[] = [
   { value: 'iso', label: 'ISO' },
   { value: 'us', label: 'US' },
   { value: 'eu', label: 'EU' },
   { value: 'text', label: 'Text' },
 ];
 
-const todayDate = new Date();
+const todayIso = formatTodayIso();
+const [year = '', month = '', day = ''] = todayIso.split('-');
 const datePreviewText = computed(() => {
-  if (dateChoice.value === 'text') {
-    return customStampText.value.trim();
-  }
-  const year = String(todayDate.getFullYear());
-  const month = String(todayDate.getMonth() + 1).padStart(2, '0');
-  const day = String(todayDate.getDate()).padStart(2, '0');
+  if (dateChoice.value === 'text') return customStampText.value.trim();
   if (dateChoice.value === 'us') return `${month}/${day}/${year}`;
   if (dateChoice.value === 'eu') return `${day}/${month}/${year}`;
-  return `${year}-${month}-${day}`;
+  return todayIso;
 });
 
-function setMode(next: string): void {
-  if (next === 'draw' || next === 'type' || next === 'upload' || next === 'date') {
-    mode.value = next;
-  }
-}
-
-function setInkColor(next: string): void {
-  if (next === 'black' || next === 'navy') {
-    inkColor.value = next;
-  }
-}
-
-function setDateChoice(next: string): void {
-  if (next === 'iso' || next === 'us' || next === 'eu' || next === 'long' || next === 'text') {
-    dateChoice.value = next;
+let engineMod: typeof PdfEngineNs | null = null;
+async function captureImage(
+  source: 'draw' | 'type' | 'upload',
+  label: string,
+  render: (e: typeof PdfEngineNs) => Promise<RenderedSignatureAsset | null>,
+  errorMsg: string,
+  clearAfter = false,
+): Promise<void> {
+  try {
+    const asset = await render((engineMod ??= await import('@tools/engine-pdf')));
+    if (!asset) return;
+    await wb.onCreateImageAsset({ source, label, asset });
+    if (clearAfter) clearInkPad();
+  } catch {
+    wb.errorMessage.value = errorMsg;
   }
 }
 
@@ -114,87 +79,70 @@ function clearInkPad(): void {
   strokes.value = [];
   capturePanelRef.value?.clearInkPad();
 }
+function setMode(next: string): void {
+  if (next === 'draw' || next === 'type' || next === 'upload' || next === 'date') mode.value = next;
+}
+function setInkColor(next: string): void {
+  if (next === 'black' || next === 'navy') inkColor.value = next;
+}
+function setDateChoice(next: string): void {
+  if (next === 'iso' || next === 'us' || next === 'eu' || next === 'long' || next === 'text') {
+    dateChoice.value = next;
+  }
+}
 
-async function addDrawnSignature(payload: {
+const onStrokes = (p: {
   readonly strokes: readonly SignaturePadStroke[];
   readonly inkColor: SignatureInkColor;
-}): Promise<void> {
-  if (payload.strokes.length === 0) return;
-  try {
-    const engine = await ensureEngine();
-    const rendered = await engine.renderInkSignatureToPng(payload.strokes, {
-      color: payload.inkColor,
-      lineWidth: 3.2,
-      scale: 3,
-    });
-    if (!rendered) return;
-    emit('createImageAsset', {
-      source: 'draw',
-      label: 'Ink signature',
-      asset: rendered,
-    });
-    clearInkPad();
-  } catch {
-    emit('error', 'Could not render ink signature.');
+}) =>
+  p.strokes.length > 0
+    ? captureImage(
+        'draw',
+        'Ink signature',
+        (e) =>
+          e.renderInkSignatureToPng(p.strokes, { color: p.inkColor, lineWidth: 3.2, scale: 3 }),
+        'Could not render ink signature.',
+        true,
+      )
+    : undefined;
+
+const onTyped = (p: { readonly text: string; readonly inkColor: SignatureInkColor }) => {
+  const trimmed = p.text.trim();
+  if (trimmed) {
+    void captureImage(
+      'type',
+      trimmed.slice(0, 24),
+      (e) => e.renderTypedSignatureToPng(trimmed, { color: p.inkColor, scale: 3 }),
+      'Could not render typed signature.',
+    );
   }
-}
+};
 
-async function addTypedSignature(payload: {
-  readonly text: string;
-  readonly inkColor: SignatureInkColor;
-}): Promise<void> {
-  const trimmed = payload.text.trim();
-  if (!trimmed) return;
-  try {
-    const engine = await ensureEngine();
-    const rendered = await engine.renderTypedSignatureToPng(trimmed, {
-      color: payload.inkColor,
-      scale: 3,
-    });
-    if (!rendered) return;
-    emit('createImageAsset', {
-      source: 'type',
-      label: trimmed.slice(0, 24),
-      asset: rendered,
-    });
-  } catch {
-    emit('error', 'Could not render typed signature.');
-  }
-}
-
-async function onSignatureImageSelected(event: Event): Promise<void> {
-  const input = event.target;
-  if (!(input instanceof HTMLInputElement)) return;
-  const file = input.files?.[0];
-  input.value = '';
-  if (!file) return;
-
-  try {
-    const engine = await ensureEngine();
-    const cleaned = await engine.reencodeSignatureImageToCleanPng(file);
-    emit('createImageAsset', {
-      source: 'upload',
-      label: 'Image signature',
-      asset: cleaned,
-    });
-  } catch {
-    emit('error', 'Could not read signature image. Choose a PNG, JPEG, or WebP image.');
+function onUpload(event: Event): void {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (file) {
+    void captureImage(
+      'upload',
+      'Image signature',
+      (e) => e.reencodeSignatureImageToCleanPng(file),
+      'Could not read signature image. Choose a PNG, JPEG, or WebP image.',
+    );
   }
 }
 
 function addDateOrTextStamp(): void {
   const text = datePreviewText.value.trim();
   if (!text) return;
-  emit('createTextAsset', {
+  wb.onCreateTextAsset({
     label: dateChoice.value === 'text' ? text.slice(0, 24) : `Date (${text})`,
     text,
     inkColor: inkColor.value,
   });
 }
 
-defineExpose({
-  clearInkPad,
-});
+defineExpose({ clearInkPad });
 </script>
 
 <template>
@@ -203,13 +151,12 @@ defineExpose({
       <p class="text-[11px] font-medium text-ink-secondary">Add stamp</p>
       <SegmentedControl
         :model-value="mode"
-        :options="modeOptions"
+        :options="MODE_OPTIONS"
         label="Signature mode"
         @update:model-value="setMode"
       />
     </div>
 
-    <!-- Draw ink pad or type cursive signature via shared SignatureCapturePanel -->
     <SignatureCapturePanel
       v-if="mode === 'draw' || mode === 'type'"
       ref="capturePanelRef"
@@ -217,22 +164,21 @@ defineExpose({
       v-model:strokes="strokes"
       v-model:typed-name="typedName"
       :mode
-      :disabled
+      :disabled="wb.processing.value"
       :show-mode-switch="false"
       :show-disclosure="false"
-      @submit-strokes="addDrawnSignature"
-      @submit-typed="addTypedSignature"
+      @submit-strokes="onStrokes"
+      @submit-typed="onTyped"
     />
 
-    <!-- Upload transparent signature PNG -->
     <div v-else-if="mode === 'upload'" class="space-y-2">
       <input
         :id="uploadInputId"
         type="file"
         accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
         class="sr-only"
-        :disabled
-        @change="onSignatureImageSelected"
+        :disabled="wb.processing.value"
+        @change="onUpload"
       />
       <label
         :for="uploadInputId"
@@ -245,20 +191,19 @@ defineExpose({
       </p>
     </div>
 
-    <!-- Date & short text stamp -->
     <div v-else class="space-y-2.5">
       <div class="space-y-1.5">
         <p class="text-[11px] font-medium text-ink-secondary">Ink color</p>
         <SegmentedControl
           :model-value="inkColor"
-          :options="inkOptions"
+          :options="INK_OPTIONS"
           label="Ink color"
           @update:model-value="setInkColor"
         />
       </div>
       <SegmentedControl
         :model-value="dateChoice"
-        :options="datePresetOptions"
+        :options="DATE_PRESET_OPTIONS"
         label="Date or text stamp preset"
         @update:model-value="setDateChoice"
       />
@@ -267,7 +212,7 @@ defineExpose({
         v-model="customStampText"
         label="Initials, name, or title"
         placeholder="A.R."
-        :disabled
+        :disabled="wb.processing.value"
       />
       <p
         v-else
@@ -279,19 +224,18 @@ defineExpose({
         variant="primary"
         compact
         class="w-full"
-        :disabled="disabled || datePreviewText.length === 0"
+        :disabled="wb.processing.value || datePreviewText.length === 0"
         @click="addDateOrTextStamp"
       >
         {{ dateChoice === 'text' ? 'Place text stamp' : 'Place date stamp' }}
       </UiButton>
     </div>
 
-    <!-- Reusable in-session stamp library -->
-    <div v-if="assets.length > 0" class="space-y-1.5 border-t border-border pt-2.5">
+    <div v-if="wb.sessionAssets.value.length > 0" class="space-y-1.5 border-t border-border pt-2.5">
       <p class="text-[11px] font-medium text-ink-secondary">Session stamps (in-memory only)</p>
       <ul class="space-y-1.5">
         <li
-          v-for="asset in assets"
+          v-for="asset in wb.sessionAssets.value"
           :key="asset.id"
           class="flex items-center justify-between gap-2 rounded-md border border-border bg-surface-subtle px-2 py-1.5"
         >
@@ -302,23 +246,23 @@ defineExpose({
               :alt="asset.label"
               class="h-6 max-w-14 shrink-0 rounded bg-paper object-contain px-0.5"
             />
-            <span v-else class="truncate font-mono text-[11px] text-ink">
-              {{ asset.text }}
-            </span>
+            <span v-else class="truncate font-mono text-[11px] text-ink">{{ asset.text }}</span>
             <span v-if="asset.kind === 'image'" class="truncate text-[11px] text-ink-secondary">
               {{ asset.label }}
             </span>
           </div>
-          <UiButton variant="outline" compact :disabled @click="emit('placeAsset', asset.id)">
+          <UiButton
+            variant="outline"
+            compact
+            :disabled="wb.processing.value"
+            @click="wb.onPlaceExistingAsset(asset.id)"
+          >
             Place
           </UiButton>
         </li>
       </ul>
     </div>
 
-    <p class="text-[11px] leading-relaxed text-ink-muted">
-      Visual ink signature for everyday forms — not a cryptographic PKI/eIDAS digital certificate
-      signature.
-    </p>
+    <p class="text-[11px] leading-relaxed text-ink-muted">{{ NON_PKI_DISCLOSURE }}</p>
   </div>
 </template>

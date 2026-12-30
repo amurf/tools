@@ -2,22 +2,20 @@ import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 import {
   BYTES_PER_MB,
   copyTextToClipboard,
-  getToolById,
   TOOLS_ORIGIN,
   toExactArrayBuffer,
   triggerBrowserDownload,
   type GuardrailPolicy,
 } from '@tools/core';
 import {
+  cmdKeyShortcut,
+  escapeKeyShortcut,
   isEditableTarget,
-  isPrimaryModifier,
-  useGuardrails,
   useKeyboardShortcuts,
-  useToast,
-  useToolSession,
-  useWindowFileIntake,
+  useWorkbenchBase,
   type SegmentedOption,
   type ShortcutDisplayItem,
+  type WorkbenchBaseController,
 } from '@tools/ui';
 import {
   ARMOR_BEGIN,
@@ -67,19 +65,34 @@ export interface LockWorkbenchFocusOptions {
   readonly onFocusFileUnlockPassphrase?: () => void;
 }
 
+const textEncoder = new TextEncoder();
+
+function scrubLocationHash(): void {
+  if (typeof window !== 'undefined' && window.location.hash) {
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  }
+}
+
 export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
-  const tool = getToolById('lock');
-  const session = useToolSession();
-  const toast = useToast('default');
-  const kdfRunner = createArgon2KeyRunner();
-  session.manageWorker(kdfRunner);
+  const base: WorkbenchBaseController = useWorkbenchBase({
+    toolId: 'lock',
+    guardrailPolicy: LOCK_GUARDRAIL_POLICY,
+    defaultStatus: 'Encrypting…',
+    toastTone: 'default',
+    intake: {
+      multiple: false,
+      canDropFiles: () => !base.processing.value,
+      onDropFiles: (files) => handleFilePicked(files),
+    },
+  });
+
+  const kdfRunner = base.session.manageWorker(createArgon2KeyRunner());
 
   const mode = ref<'lock' | 'unlock'>('lock');
   const targetKind = ref<'text' | 'file'>('text');
   const isFragmentAutoUnlock = ref(false);
   const isFileAutoUnlock = ref(false);
 
-  // Text state
   const plaintext = ref('');
   const passphrase = ref('');
   const lockedOutput = ref('');
@@ -88,23 +101,32 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
   const unlockPassphrase = ref('');
   const decryptedText = ref('');
 
-  // File (.enc) state
   const selectedFile = shallowRef<File | null>(null);
-  const fileGuardrails = useGuardrails(LOCK_GUARDRAIL_POLICY);
-  const fileGuardrailWarnings = fileGuardrails.warnings;
-  const fileGuardrailAccepted = fileGuardrails.overrideAccepted;
-  const encryptedArtifact = shallowRef<ExportedFileArtifact | null>(null);
-  const decryptedArtifact = shallowRef<ExportedFileArtifact | null>(null);
-
-  // Shared status state
-  const busy = ref(false);
-  const statusLabel = ref('Encrypting…');
-  const errorMessage = ref('');
-  const errorCode = ref('');
+  const artifacts = shallowRef<Record<'lock' | 'unlock', ExportedFileArtifact | null>>({
+    lock: null,
+    unlock: null,
+  });
   const showRetryKdf = ref(false);
-  const showDiagnostics = ref(false);
-  const showShortcuts = ref(false);
   let workSeq = 0;
+
+  const clearStatus = (): void => {
+    base.clearError();
+    showRetryKdf.value = false;
+  };
+
+  function handleLockerError(error: unknown, fallbackCode: string): void {
+    if (error instanceof SecretLockerError) {
+      if (error.code === 'CANCELLED') return;
+      base.setError(error.message, error.code, false);
+      showRetryKdf.value = error.code === 'KDF_UNAVAILABLE';
+      return;
+    }
+    base.setError(
+      'Unexpected encryption error. You can copy scrubbed diagnostics below.',
+      fallbackCode,
+      true,
+    );
+  }
 
   async function runCancellableWork(
     label: string,
@@ -120,8 +142,8 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
       if (isStale()) throw new SecretLockerError('CANCELLED', 'Operation cancelled.');
       return key;
     };
-    busy.value = true;
-    statusLabel.value = label;
+    base.processing.value = true;
+    base.statusLabel.value = label;
     try {
       await work(guardedDeriveKey, isStale);
     } catch (error: unknown) {
@@ -129,28 +151,8 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
       onError?.();
       handleLockerError(error, fallbackCode);
     } finally {
-      if (!isStale()) busy.value = false;
+      if (!isStale()) base.processing.value = false;
     }
-  }
-
-  function clearStatus(): void {
-    errorMessage.value = '';
-    errorCode.value = '';
-    showRetryKdf.value = false;
-    showDiagnostics.value = false;
-  }
-
-  function handleCopyError(): void {
-    toast.show('Copy blocked by browser.', 'warning');
-  }
-
-  function handleEncryptedCopied(): void {
-    session.markClean();
-    toast.show('Encrypted secret copied.', 'success');
-  }
-
-  function handleDecryptedCopied(): void {
-    toast.show('Decrypted secret copied.', 'success');
   }
 
   const headerSubtitle = computed(() => {
@@ -158,27 +160,29 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     if (isFileAutoUnlock.value) return 'Enter the passphrase to decrypt this .enc file locally.';
     return 'Encrypt text into shareable links or lock local files with a passphrase.';
   });
-
-  const cardTitle = computed(() => {
-    if (mode.value === 'unlock') {
-      return targetKind.value === 'file' ? 'Unlock file (.enc)' : 'Unlock secret';
-    }
-    return targetKind.value === 'file' ? 'Lock file (.enc)' : 'Lock secret';
-  });
-
-  const plaintextByteCount = computed(() => new TextEncoder().encode(plaintext.value).byteLength);
-  const willUseArmoredBlock = computed(() => plaintextByteCount.value > LOCK_FRAGMENT_MAX_BYTES);
-
-  const fileBlockedByGuardrail = fileGuardrails.isBlocked;
-
-  const fileArtifact = computed<ExportedFileArtifact | null>(() =>
-    mode.value === 'lock' ? encryptedArtifact.value : decryptedArtifact.value,
+  const cardTitle = computed(
+    () =>
+      `${mode.value === 'unlock' ? 'Unlock' : 'Lock'} ${targetKind.value === 'file' ? 'file (.enc)' : 'secret'}`,
   );
-
-  const activeCopyableText = computed(() => {
-    if (targetKind.value !== 'text') return '';
-    return mode.value === 'lock' ? lockedOutput.value : decryptedText.value;
-  });
+  const plaintextByteCount = computed(() => textEncoder.encode(plaintext.value).byteLength);
+  const willUseArmoredBlock = computed(() => plaintextByteCount.value > LOCK_FRAGMENT_MAX_BYTES);
+  const fileArtifact = computed(() => artifacts.value[mode.value]);
+  const activeCopyableText = computed(() =>
+    targetKind.value === 'text'
+      ? mode.value === 'lock'
+        ? lockedOutput.value
+        : decryptedText.value
+      : '',
+  );
+  const hasFeedback = computed(
+    () =>
+      base.processing.value ||
+      Boolean(base.errorMessage.value) ||
+      base.showDiagnostics.value ||
+      (targetKind.value === 'file' &&
+        base.guardrails.warnings.value.length > 0 &&
+        !base.guardrails.overrideAccepted.value),
+  );
 
   function setMode(next: string): void {
     if (next !== 'lock' && next !== 'unlock') return;
@@ -187,54 +191,43 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
       isFragmentAutoUnlock.value = false;
       isFileAutoUnlock.value = false;
     }
-    errorMessage.value = '';
+    base.errorMessage.value = '';
     showRetryKdf.value = false;
   }
 
   function setTargetKind(next: string): void {
     if (next !== 'text' && next !== 'file') return;
     targetKind.value = next;
-    errorMessage.value = '';
+    base.errorMessage.value = '';
     showRetryKdf.value = false;
   }
 
   function handleGeneratePassphrase(): void {
     passphrase.value = generateMemorablePassphrase();
-    toast.show('Generated local passphrase.', 'success');
+    base.toast.show('Generated local passphrase.', 'success');
   }
 
   function resetFileExports(): void {
-    if (encryptedArtifact.value) {
-      session.urls.revoke(encryptedArtifact.value.url);
-      encryptedArtifact.value = null;
-    }
-    if (decryptedArtifact.value) {
-      session.urls.revoke(decryptedArtifact.value.url);
-      decryptedArtifact.value = null;
-    }
+    if (artifacts.value.lock) base.session.urls.revoke(artifacts.value.lock.url);
+    if (artifacts.value.unlock) base.session.urls.revoke(artifacts.value.unlock.url);
+    artifacts.value = { lock: null, unlock: null };
   }
 
   function handleFilePicked(files: File[]): void {
     const file = files[0];
     if (!file) return;
-
     resetFileExports();
     selectedFile.value = file;
-    errorMessage.value = '';
+    base.errorMessage.value = '';
     showRetryKdf.value = false;
     targetKind.value = 'file';
-
-    fileGuardrails.evaluate({
-      totalBytes: file.size,
-    });
+    base.guardrails.evaluate({ totalBytes: file.size });
 
     if (file.name.toLowerCase().endsWith('.enc')) {
       mode.value = 'unlock';
       isFileAutoUnlock.value = true;
       unlockPassphrase.value = '';
-      void nextTick().then(() => {
-        options.onFocusFileUnlockPassphrase?.();
-      });
+      void nextTick().then(() => options.onFocusFileUnlockPassphrase?.());
     } else {
       mode.value = 'lock';
       isFileAutoUnlock.value = false;
@@ -244,50 +237,43 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
   async function handleLockText(): Promise<void> {
     clearStatus();
     if (!plaintext.value.trim()) {
-      errorMessage.value = 'Enter the secret text you want to lock.';
+      base.errorMessage.value = 'Enter the secret text you want to lock.';
       return;
     }
     if (!passphrase.value) {
-      errorMessage.value = 'Enter or generate a passphrase first.';
+      base.errorMessage.value = 'Enter or generate a passphrase first.';
       return;
     }
-    await runCancellableWork(
-      'Encrypting text…',
-      'CRYPTO_LOCK_FAILED',
-      async (deriveKey, isStale) => {
-        const result = await encryptTextSecret(plaintext.value, passphrase.value, deriveKey);
-        if (isStale()) return;
-        lockedOutputKind.value = result.mode;
-        const origin = typeof window !== 'undefined' ? window.location.origin : TOOLS_ORIGIN;
-        lockedOutput.value =
-          result.mode === 'armored'
-            ? result.armoredBlock
-            : `${origin}${tool.route}#${result.base64url}`;
-        session.markDirty();
-      },
-    );
+    await runCancellableWork('Encrypting text…', 'CRYPTO_LOCK_FAILED', async (deriveKey, stale) => {
+      const res = await encryptTextSecret(plaintext.value, passphrase.value, deriveKey);
+      if (stale()) return;
+      lockedOutputKind.value = res.mode;
+      const origin = typeof window !== 'undefined' ? window.location.origin : TOOLS_ORIGIN;
+      lockedOutput.value =
+        res.mode === 'armored' ? res.armoredBlock : `${origin}${base.tool.route}#${res.base64url}`;
+      base.session.markDirty();
+    });
   }
 
   async function handleUnlockText(): Promise<void> {
     clearStatus();
     if (!unlockInput.value.trim()) {
-      errorMessage.value = 'Paste a #fragment link or armored secret block.';
+      base.errorMessage.value = 'Paste a #fragment link or armored secret block.';
       return;
     }
     if (!unlockPassphrase.value) {
-      errorMessage.value = 'Enter the passphrase to unlock.';
+      base.errorMessage.value = 'Enter the passphrase to unlock.';
       return;
     }
     await runCancellableWork(
       'Unlocking text…',
       'CRYPTO_UNLOCK_FAILED',
-      async (deriveKey, isStale) => {
-        const result = await decryptTextSecret(
-          unlockInput.value,
-          unlockPassphrase.value,
-          deriveKey,
-        );
-        if (!isStale()) decryptedText.value = result;
+      async (deriveKey, stale) => {
+        const res = await decryptTextSecret(unlockInput.value, unlockPassphrase.value, deriveKey);
+        if (!stale()) {
+          decryptedText.value = res;
+          scrubLocationHash();
+        }
       },
       () => {
         decryptedText.value = '';
@@ -298,131 +284,103 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
   function publishFileDownload(
     bytes: Uint8Array,
     filename: string,
-    kind: 'encrypted' | 'decrypted',
+    slot: 'lock' | 'unlock',
     shareMime = 'application/octet-stream',
   ): void {
     const exact = toExactArrayBuffer(bytes);
-    const url = session.urls.create(new Blob([exact], { type: 'application/octet-stream' }));
-    const file = new File([new Blob([exact], { type: shareMime })], filename, { type: shareMime });
-    const artifact: ExportedFileArtifact = { url, name: filename, shareFile: file };
-    if (kind === 'encrypted') {
-      encryptedArtifact.value = artifact;
-    } else {
-      decryptedArtifact.value = artifact;
-    }
+    const url = base.session.urls.create(new Blob([exact], { type: 'application/octet-stream' }));
+    const shareFile = new File([new Blob([exact], { type: shareMime })], filename, {
+      type: shareMime,
+    });
+    artifacts.value = { ...artifacts.value, [slot]: { url, name: filename, shareFile } };
     triggerBrowserDownload(url, filename);
-    toast.show(`Downloaded ${filename}.`, 'success');
+    base.toast.show(`Downloaded ${filename}.`, 'success');
   }
 
-  function validateFileWork(emptyFileMsg: string, pass: string, emptyPassMsg: string): File | null {
+  async function handleSubmitFile(): Promise<void> {
     clearStatus();
+    const isLock = mode.value === 'lock';
     const file = selectedFile.value;
-    if (!file) errorMessage.value = emptyFileMsg;
-    else if (fileBlockedByGuardrail.value)
-      errorMessage.value = 'Acknowledge the large file warning above to continue.';
-    else if (!pass) errorMessage.value = emptyPassMsg;
-    else return file;
-    return null;
-  }
-
-  async function handleLockFile(): Promise<void> {
-    const file = validateFileWork(
-      'Choose or drop a local file to encrypt.',
-      passphrase.value,
-      'Enter or generate a passphrase first.',
-    );
-    if (!file) return;
-
-    resetFileExports();
-    await runCancellableWork(
-      'Encrypting file…',
-      'CRYPTO_FILE_LOCK_FAILED',
-      async (deriveKey, isStale) => {
-        const rawBytes = new Uint8Array(await file.arrayBuffer());
-        if (isStale()) return;
-        const result = await encryptFileSecret(
-          { name: file.name, mime: file.type || 'application/octet-stream', bytes: rawBytes },
-          passphrase.value,
-          deriveKey,
-        );
-        if (isStale()) return;
-        session.markClean();
-        publishFileDownload(result.bytes, result.outputFilename, 'encrypted');
-      },
-    );
-  }
-
-  async function handleUnlockFile(): Promise<void> {
-    const file = validateFileWork(
-      'Choose or drop an encrypted .enc file.',
-      unlockPassphrase.value,
-      'Enter the passphrase to unlock.',
-    );
-    if (!file) return;
+    const pass = isLock ? passphrase.value : unlockPassphrase.value;
+    if (!file) {
+      base.errorMessage.value = isLock
+        ? 'Choose or drop a local file to encrypt.'
+        : 'Choose or drop an encrypted .enc file.';
+      return;
+    }
+    if (base.guardrails.isBlocked.value) {
+      base.errorMessage.value = 'Acknowledge the large file warning above to continue.';
+      return;
+    }
+    if (!pass) {
+      base.errorMessage.value = isLock
+        ? 'Enter or generate a passphrase first.'
+        : 'Enter the passphrase to unlock.';
+      return;
+    }
 
     resetFileExports();
     await runCancellableWork(
-      'Unlocking file…',
-      'CRYPTO_FILE_UNLOCK_FAILED',
-      async (deriveKey, isStale) => {
+      isLock ? 'Encrypting file…' : 'Unlocking file…',
+      isLock ? 'CRYPTO_FILE_LOCK_FAILED' : 'CRYPTO_FILE_UNLOCK_FAILED',
+      async (deriveKey, stale) => {
         const rawBytes = new Uint8Array(await file.arrayBuffer());
-        if (isStale()) return;
-        const restored = await decryptFileSecret(rawBytes, unlockPassphrase.value, deriveKey);
-        if (isStale()) return;
-        publishFileDownload(
-          restored.bytes,
-          restored.filename,
-          'decrypted',
-          restored.mime || 'application/octet-stream',
-        );
+        let outBytes: Uint8Array | null = null;
+        try {
+          if (stale()) return;
+          if (isLock) {
+            const res = await encryptFileSecret(
+              { name: file.name, mime: file.type || 'application/octet-stream', bytes: rawBytes },
+              pass,
+              deriveKey,
+            );
+            outBytes = res.bytes;
+            if (stale()) return;
+            base.session.markClean();
+            publishFileDownload(res.bytes, res.outputFilename, 'lock');
+          } else {
+            const res = await decryptFileSecret(rawBytes, pass, deriveKey);
+            outBytes = res.bytes;
+            if (stale()) return;
+            publishFileDownload(
+              res.bytes,
+              res.filename,
+              'unlock',
+              res.mime || 'application/octet-stream',
+            );
+          }
+        } finally {
+          rawBytes.fill(0);
+          outBytes?.fill(0);
+        }
       },
     );
-  }
-
-  function handleSubmitFile(): void {
-    void (mode.value === 'lock' ? handleLockFile() : handleUnlockFile());
   }
 
   function handleCancelWork(): void {
     workSeq += 1;
     kdfRunner.cancel();
-    busy.value = false;
-    toast.show('Operation cancelled.', 'default');
+    base.processing.value = false;
+    base.toast.show('Operation cancelled.', 'default');
   }
 
-  function handleLockerError(error: unknown, fallbackCode: string): void {
-    if (error instanceof SecretLockerError) {
-      if (error.code === 'CANCELLED') return;
-      errorMessage.value = error.message;
-      errorCode.value = error.code;
-      showRetryKdf.value = error.code === 'KDF_UNAVAILABLE';
-      return;
-    }
-    errorMessage.value = 'Unexpected encryption error. You can copy scrubbed diagnostics below.';
-    errorCode.value = fallbackCode;
-    showDiagnostics.value = true;
-  }
-
-  function handleRetry(): void {
-    if (targetKind.value === 'file') {
-      void (mode.value === 'lock' ? handleLockFile() : handleUnlockFile());
-    } else {
-      void (mode.value === 'lock' ? handleLockText() : handleUnlockText());
-    }
-  }
+  const handleRetry = (): void => {
+    void (targetKind.value === 'file'
+      ? handleSubmitFile()
+      : mode.value === 'lock'
+        ? handleLockText()
+        : handleUnlockText());
+  };
 
   function handleUnlockInputChange(next: string): void {
     unlockInput.value = next;
     if (extractEncodedPayload(next)) {
-      void nextTick().then(() => {
-        options.onFocusTextUnlockPassphrase?.();
-      });
+      void nextTick().then(() => options.onFocusTextUnlockPassphrase?.());
     }
   }
 
   function handleClearWipe(): void {
     workSeq += 1;
-    busy.value = false;
     plaintext.value = '';
     passphrase.value = '';
     lockedOutput.value = '';
@@ -433,63 +391,38 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     selectedFile.value = null;
     isFragmentAutoUnlock.value = false;
     isFileAutoUnlock.value = false;
-    fileGuardrails.reset();
-    resetFileExports();
-    clearStatus();
-    session.reset();
-
-    if (typeof window !== 'undefined' && window.location.hash) {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-    }
-    toast.show('Cleared all secret fields, files, and URL fragment.', 'default');
+    artifacts.value = { lock: null, unlock: null };
+    showRetryKdf.value = false;
+    base.resetBase();
+    scrubLocationHash();
+    base.toast.show('Cleared all secret fields, files, and URL fragment.', 'default');
   }
 
-  async function copyActiveResult(): Promise<void> {
-    if (!activeCopyableText.value) return;
-    const ok = await copyTextToClipboard(activeCopyableText.value);
-    if (ok) {
-      session.markClean();
-      toast.show('Copied to clipboard.', 'success');
-    } else {
-      toast.show('Copy blocked by browser.', 'warning');
-    }
-  }
+  const handleCopyError = (): void => base.toast.show('Copy blocked by browser.', 'warning');
+  const handleEncryptedCopied = (): void => {
+    base.session.markClean();
+    base.toast.show('Encrypted secret copied.', 'success');
+  };
+  const handleDecryptedCopied = (): void => base.toast.show('Decrypted secret copied.', 'success');
 
   useKeyboardShortcuts(() => [
+    base.shortcutsToggleDef(),
+    escapeKeyShortcut(() => {
+      if (base.processing.value) handleCancelWork();
+      else if (base.showShortcuts.value) base.showShortcuts.value = false;
+      else if (base.errorMessage.value) base.errorMessage.value = '';
+    }, 'Close popover / cancel'),
     {
-      id: 'toggle-shortcuts',
-      keys: '?',
-      label: 'Toggle shortcuts',
-      match: (e) => e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        showShortcuts.value = !showShortcuts.value;
-      },
-    },
-    {
-      id: 'escape',
-      keys: 'Esc',
-      label: 'Close popover / cancel',
-      allowInInput: true,
-      match: (e) => e.key === 'Escape',
-      handler: () => {
-        if (busy.value) {
-          handleCancelWork();
-        } else if (showShortcuts.value) {
-          showShortcuts.value = false;
-        } else if (errorMessage.value) {
-          errorMessage.value = '';
-        }
-      },
-    },
-    {
-      id: 'copy-result',
-      keys: '⌘C',
-      label: 'Copy result',
+      ...cmdKeyShortcut('copy-result', 'c', 'Copy result', () => {
+        if (!activeCopyableText.value) return;
+        void copyTextToClipboard(activeCopyableText.value).then((ok) => {
+          if (ok) {
+            base.session.markClean();
+            base.toast.show('Copied to clipboard.', 'success');
+          } else handleCopyError();
+        });
+      }),
       requireEmptySelection: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 'c',
-      handler: () => {
-        void copyActiveResult();
-      },
     },
   ]);
 
@@ -501,10 +434,8 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     unlockInput.value = payload;
     unlockPassphrase.value = '';
     decryptedText.value = '';
-    errorMessage.value = '';
-    void nextTick().then(() => {
-      options.onFocusTextUnlockPassphrase?.();
-    });
+    base.errorMessage.value = '';
+    void nextTick().then(() => options.onFocusTextUnlockPassphrase?.());
   }
 
   function applyHashPayload(): void {
@@ -514,45 +445,36 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
   }
 
   function handleGlobalPaste(event: ClipboardEvent): void {
-    const target = event.target;
     const isUnlockInput =
       targetKind.value === 'text' &&
       mode.value === 'unlock' &&
-      target instanceof HTMLTextAreaElement;
-    if (isEditableTarget(target) && !isUnlockInput) return;
+      event.target instanceof HTMLTextAreaElement;
+    if (isEditableTarget(event.target) && !isUnlockInput) return;
 
     const pastedText = event.clipboardData?.getData('text/plain') ?? '';
     const isArmoredOrLink =
-      pastedText.includes(ARMOR_BEGIN) || pastedText.includes(`${tool.route}#`);
+      pastedText.includes(ARMOR_BEGIN) || pastedText.includes(`${base.tool.route}#`);
     if (!pastedText || !isArmoredOrLink || !extractEncodedPayload(pastedText)) return;
 
     event.preventDefault();
     enterTextUnlock(pastedText.trim(), false);
   }
 
-  const { isWindowDragOver } = useWindowFileIntake({
-    multiple: false,
-    canDropFiles: () => !busy.value,
-    onDropFiles: (files) => {
-      handleFilePicked(files);
-    },
-  });
-
   onMounted(() => {
     applyHashPayload();
     if (typeof window !== 'undefined') {
       window.addEventListener('hashchange', applyHashPayload);
       window.addEventListener('paste', handleGlobalPaste);
-      session.onDispose(() => {
+      base.session.onDispose(() => {
         window.removeEventListener('hashchange', applyHashPayload);
         window.removeEventListener('paste', handleGlobalPaste);
+        scrubLocationHash();
       });
     }
   });
 
   return {
-    tool,
-    isWindowDragOver,
+    ...base,
     targetOptions: LOCK_TARGET_OPTIONS,
     shortcutsList: LOCK_SHORTCUTS,
     mode,
@@ -567,23 +489,13 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     unlockPassphrase,
     decryptedText,
     selectedFile,
-    fileGuardrailWarnings,
-    fileGuardrailAccepted,
-    acceptFileGuardrailOverride: fileGuardrails.acceptOverride,
     fileArtifact,
-    busy,
-    statusLabel,
-    errorMessage,
-    errorCode,
     showRetryKdf,
-    showDiagnostics,
-    showShortcuts,
-    toast,
     headerSubtitle,
     cardTitle,
     plaintextByteCount,
     willUseArmoredBlock,
-    fileBlockedByGuardrail,
+    hasFeedback,
     clearStatus,
     handleCopyError,
     handleEncryptedCopied,
@@ -601,3 +513,5 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     handleClearWipe,
   };
 }
+
+export type LockWorkbenchController = ReturnType<typeof useLockWorkbench>;

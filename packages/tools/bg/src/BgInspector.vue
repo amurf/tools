@@ -10,155 +10,104 @@ import {
   type SegmentedOption,
 } from '@tools/ui';
 import { parseHexColor, type BgBackdropPreset, type BgOutputFormat } from './matte-math.ts';
+import type { BgWorkbenchController } from './useBgWorkbench.ts';
 
-const {
-  backdrop,
-  customHex,
-  format,
-  threshold,
-  feather,
-  autoTrim,
-  trimPadding,
-  exportQuality,
-  disabled = false,
-} = defineProps<{
-  backdrop: BgBackdropPreset;
-  customHex: string;
-  format: BgOutputFormat;
-  threshold: number;
-  feather: number;
-  autoTrim: boolean;
-  trimPadding: number;
-  exportQuality: number;
-  disabled?: boolean;
-}>();
-
-const emit = defineEmits<{
-  'update:backdrop': [value: BgBackdropPreset];
-  'update:customHex': [value: string];
-  'update:format': [value: BgOutputFormat];
-  'update:threshold': [value: number];
-  'update:feather': [value: number];
-  'update:autoTrim': [value: boolean];
-  'update:trimPadding': [value: number];
-  'update:exportQuality': [value: number];
-  replaceFile: [files: File[]];
-}>();
-
+const { wb } = defineProps<{ wb: BgWorkbenchController }>();
 const showAdvanced = ref(false);
 
-const backdropOptions: readonly SegmentedOption[] = [
+const BACKDROP_OPTIONS: readonly SegmentedOption[] = [
   { value: 'transparent', label: 'Transparent' },
   { value: 'white', label: 'White' },
   { value: 'dark', label: 'Dark' },
   { value: 'custom', label: 'Custom' },
 ];
+const MATTE_SLIDERS = [
+  [wb.threshold, 'Mask threshold', 5, 95, '%'],
+  [wb.feather, 'Edge feather', 0, 16, ' px'],
+] as const;
 
 const formatOptions = computed<readonly SegmentedOption[]>(() => [
   { value: 'png', label: 'PNG' },
   { value: 'webp', label: 'WebP' },
-  { value: 'jpeg', label: 'JPEG', disabled: backdrop === 'transparent' },
+  { value: 'jpeg', label: 'JPEG', disabled: wb.backdrop.value === 'transparent' },
 ]);
+const customHexValid = computed(() => parseHexColor(wb.customHex.value) !== null);
 
-const customHexValid = computed(() => parseHexColor(customHex) !== null);
-
-function handleBackdropSelect(next: string): void {
-  if (next === 'transparent' || next === 'white' || next === 'dark' || next === 'custom') {
-    emit('update:backdrop', next);
-  }
-}
-
-function handleFormatSelect(next: string): void {
-  if (next === 'png' || next === 'webp' || next === 'jpeg') {
-    emit('update:format', next);
-  }
-}
+const isBackdrop = (v: string): v is BgBackdropPreset =>
+  v === 'transparent' || v === 'white' || v === 'dark' || v === 'custom';
+const isFormat = (v: string): v is BgOutputFormat => v === 'png' || v === 'webp' || v === 'jpeg';
 </script>
 
 <template>
   <div class="space-y-2">
     <span class="block text-[11px] font-medium text-ink-secondary">Backdrop</span>
     <SegmentedControl
-      :model-value="backdrop"
-      :options="backdropOptions"
+      :model-value="wb.backdrop.value"
+      :options="BACKDROP_OPTIONS"
       label="Backdrop"
-      @update:model-value="handleBackdropSelect"
+      @update:model-value="if (isBackdrop($event)) wb.handleBackdropUpdate($event);"
     />
-    <div v-if="backdrop === 'custom'" class="pt-1">
-      <UiInput
-        :model-value="customHex"
-        label="Custom hex color"
-        placeholder="#3B82F6"
-        monospace
-        :disabled
-        :hint="customHexValid ? 'Solid hex fill (e.g. #FFFFFF)' : 'Enter #RGB or #RRGGBB'"
-        @update:model-value="emit('update:customHex', $event)"
-      />
-    </div>
+    <UiInput
+      v-if="wb.backdrop.value === 'custom'"
+      v-model="wb.customHex.value"
+      label="Custom hex color"
+      placeholder="#3B82F6"
+      monospace
+      :disabled="wb.busy.value"
+      :hint="customHexValid ? 'Solid hex fill (e.g. #FFFFFF)' : 'Enter #RGB or #RRGGBB'"
+    />
   </div>
 
   <div class="space-y-3">
     <UiSlider
-      :model-value="threshold"
-      label="Mask threshold"
-      :min="5"
-      :max="95"
+      v-for="[model, label, min, max, unit] in MATTE_SLIDERS"
+      :key="label"
+      v-model="model.value"
+      :label
+      :min
+      :max
       :step="1"
-      :value-label="`${threshold}%`"
-      :disabled
-      @update:model-value="emit('update:threshold', $event)"
-    />
-    <UiSlider
-      :model-value="feather"
-      label="Edge feather"
-      :min="0"
-      :max="16"
-      :step="1"
-      :value-label="`${feather} px`"
-      :disabled
-      @update:model-value="emit('update:feather', $event)"
+      :value-label="`${model.value}${unit}`"
+      :disabled="wb.busy.value"
     />
   </div>
 
   <div class="space-y-1.5">
     <span class="block text-[11px] font-medium text-ink-secondary">Export format</span>
     <SegmentedControl
-      :model-value="format"
+      :model-value="wb.format.value"
       :options="formatOptions"
       label="Export format"
-      @update:model-value="handleFormatSelect"
+      @update:model-value="if (isFormat($event)) wb.format.value = $event;"
     />
   </div>
 
   <InspectorDisclosure v-model="showAdvanced" label="Advanced" summary="trim, quality">
     <UiSwitch
-      :model-value="autoTrim"
+      v-model="wb.autoTrim.value"
       label="Auto-trim margin"
       description="Tightly crop transparent edges around subject"
-      :disabled
-      @update:model-value="emit('update:autoTrim', $event)"
+      :disabled="wb.busy.value"
     />
     <UiSlider
-      v-if="autoTrim"
-      :model-value="trimPadding"
+      v-if="wb.autoTrim.value"
+      v-model="wb.trimPadding.value"
       label="Trim padding"
       :min="0"
       :max="64"
       :step="2"
-      :value-label="`${trimPadding} px`"
-      :disabled
-      @update:model-value="emit('update:trimPadding', $event)"
+      :value-label="`${wb.trimPadding.value} px`"
+      :disabled="wb.busy.value"
     />
     <UiSlider
-      v-if="format !== 'png'"
-      :model-value="exportQuality"
+      v-if="wb.format.value !== 'png'"
+      v-model="wb.exportQuality.value"
       label="JPEG / WebP quality"
       :min="50"
       :max="100"
       :step="1"
-      :value-label="`${exportQuality}%`"
-      :disabled
-      @update:model-value="emit('update:exportQuality', $event)"
+      :value-label="`${wb.exportQuality.value}%`"
+      :disabled="wb.busy.value"
     />
   </InspectorDisclosure>
 
@@ -168,8 +117,8 @@ function handleFormatSelect(next: string): void {
       accept="image/jpeg,image/png,image/webp"
       compact
       button-label="Replace image"
-      :disabled
-      @files="emit('replaceFile', $event)"
+      :disabled="wb.busy.value"
+      @files="wb.handleFilesPicked"
     />
     <p class="mt-2.5 text-[11px] leading-relaxed text-ink-muted">
       EXIF &amp; GPS metadata are stripped automatically on export.

@@ -1,7 +1,7 @@
 import {
   createEphemeralWorkerRunner,
+  isRecord,
   WorkerRunnerError,
-  type EphemeralWorkerRunner,
   type WorkerLike,
 } from '@tools/core';
 import { getOcrWasmUrl, OCR_TRAINEDDATA_URL } from './ocr-assets.ts';
@@ -55,107 +55,70 @@ export interface OcrRunner {
 }
 
 export interface CreateOcrRunnerOptions {
-  /** Optional custom worker factory (primarily for unit tests). */
   readonly createWorker?: () => WorkerLike;
 }
 
+const OFFLINE_ASSET_MSG =
+  'The English OCR engine and language data are not cached offline yet. Connect once (or download OCR in About) and retry.';
+const ASSET_WORKER_CODES = new Set(['HEAVY_ASSET_UNAVAILABLE', 'OFFLINE_UNCACHED', 'INVALID_URL']);
+
 function parseOcrResult(raw: unknown): OcrRecognitionResult {
-  if (
-    typeof raw === 'object' &&
-    raw !== null &&
-    'text' in raw &&
-    'confidence' in raw &&
-    typeof raw.text === 'string' &&
-    typeof raw.confidence === 'number'
-  ) {
-    return {
-      text: raw.text,
-      confidence: raw.confidence,
-    };
+  if (isRecord(raw) && typeof raw['text'] === 'string' && typeof raw['confidence'] === 'number') {
+    return { text: raw['text'], confidence: raw['confidence'] };
   }
   throw new Error('OCR worker returned an invalid recognition result.');
 }
 
 function classifyOcrWorkerError(error: unknown): OcrEngineError {
-  if (error instanceof OcrEngineError) {
-    return error;
+  if (error instanceof OcrEngineError) return error;
+  if (error instanceof WorkerRunnerError) {
+    if (error.code === 'WORKER_CANCELLED' || error.code === 'WORKER_DISPOSED') {
+      return new OcrEngineError('CANCELLED', 'OCR extraction cancelled.');
+    }
+    if (error.workerCode && ASSET_WORKER_CODES.has(error.workerCode)) {
+      return new OcrEngineError('HEAVY_ASSET_UNAVAILABLE', OFFLINE_ASSET_MSG);
+    }
   }
-  if (
-    error instanceof WorkerRunnerError &&
-    (error.code === 'WORKER_CANCELLED' || error.code === 'WORKER_DISPOSED')
-  ) {
-    return new OcrEngineError('CANCELLED', 'OCR extraction cancelled.');
+  const msg = error instanceof Error ? error.message : String(error);
+  if (/failed to fetch|failed to load|networkerror|instantiate|worker failed/i.test(msg)) {
+    return new OcrEngineError('HEAVY_ASSET_UNAVAILABLE', OFFLINE_ASSET_MSG);
   }
-
-  if (
-    error instanceof WorkerRunnerError &&
-    (error.workerCode === 'HEAVY_ASSET_UNAVAILABLE' ||
-      error.workerCode === 'OFFLINE_UNCACHED' ||
-      error.workerCode === 'INVALID_URL')
-  ) {
-    return new OcrEngineError(
-      'HEAVY_ASSET_UNAVAILABLE',
-      'The English OCR engine and language data are not cached offline yet. Connect once (or download OCR in About) and retry.',
-    );
-  }
-
-  const rawMessage = error instanceof Error ? error.message : String(error);
-  if (/failed to fetch|failed to load|networkerror|instantiate|worker failed/i.test(rawMessage)) {
-    return new OcrEngineError(
-      'HEAVY_ASSET_UNAVAILABLE',
-      'The English OCR engine and language data are not cached offline yet. Connect once (or download OCR in About) and retry.',
-    );
-  }
-
   return new OcrEngineError(
     'PROCESSING_FAILED',
-    rawMessage || 'Could not extract text from this image locally.',
+    msg || 'Could not extract text from this image locally.',
   );
 }
 
-/**
- * Ephemeral single-threaded Tesseract LSTM WebAssembly runner.
- * Spawns a fresh module Worker per OCR page and terminates it immediately on
- * completion, cancel, error, or dispose so WASM linear memory is reclaimed.
- */
 export function createOcrRunner(options: CreateOcrRunnerOptions = {}): OcrRunner {
-  const workerFactory =
+  const runner = createEphemeralWorkerRunner<OcrWorkerPayload, OcrRecognitionResult>(
     options.createWorker ??
-    (() => new Worker(new URL('./ocr.worker.ts', import.meta.url), { type: 'module' }));
-
-  const runner: EphemeralWorkerRunner<OcrWorkerPayload, OcrRecognitionResult> =
-    createEphemeralWorkerRunner(workerFactory, parseOcrResult);
-
-  async function recognizeRgba(
-    input: RecognizeRgbaInput,
-    callOptions?: RecognizeRgbaOptions,
-  ): Promise<OcrRecognitionResult> {
-    const rgbaCopy = new Uint8ClampedArray(input.rgba.byteLength);
-    rgbaCopy.set(input.rgba);
-
-    try {
-      return await runner.run(
-        {
-          rgba: rgbaCopy,
-          width: input.width,
-          height: input.height,
-          wasmUrl: getOcrWasmUrl(),
-          trainedDataUrl: OCR_TRAINEDDATA_URL,
-          dpi: input.dpi ?? 150,
-        },
-        {
-          transfer: [rgbaCopy.buffer],
-          onProgress: callOptions?.onProgress,
-          signal: callOptions?.signal,
-        },
-      );
-    } catch (error: unknown) {
-      throw classifyOcrWorkerError(error);
-    }
-  }
+      (() => new Worker(new URL('./ocr.worker.ts', import.meta.url), { type: 'module' })),
+    parseOcrResult,
+  );
 
   return {
-    recognizeRgba,
+    async recognizeRgba(input, callOptions) {
+      const rgba = new Uint8ClampedArray(input.rgba);
+      try {
+        return await runner.run(
+          {
+            rgba,
+            width: input.width,
+            height: input.height,
+            wasmUrl: getOcrWasmUrl(),
+            trainedDataUrl: OCR_TRAINEDDATA_URL,
+            dpi: input.dpi ?? 150,
+          },
+          {
+            transfer: [rgba.buffer],
+            onProgress: callOptions?.onProgress,
+            signal: callOptions?.signal,
+          },
+        );
+      } catch (error: unknown) {
+        throw classifyOcrWorkerError(error);
+      }
+    },
     cancel: () => runner.cancel(),
     dispose: () => runner.dispose(),
   };

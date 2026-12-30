@@ -2,57 +2,42 @@
 import { computed } from 'vue';
 import type { ResumeLayoutPlan } from './resume-layout.ts';
 
-const { plan, isEmpty } = defineProps<{
-  plan: ResumeLayoutPlan;
-  isEmpty: boolean;
-}>();
+const { plan, isEmpty } = defineProps<{ plan: ResumeLayoutPlan; isEmpty: boolean }>();
 
 const sheetAspectClass = computed(() =>
   plan.pageSize === 'a4' ? 'aspect-[210/297]' : 'aspect-[8.5/11]',
 );
 
-const sheetTypographyClass = computed(() => {
-  if (plan.template === 'classic') {
-    return 'font-serif';
-  }
-  return 'font-sans';
+const sheetClasses = computed(() => {
+  const { template: t, density: d } = plan;
+  const pad =
+    t === 'compact'
+      ? d === 'relaxed'
+        ? 'px-7 py-6'
+        : 'px-6 py-5'
+      : d === 'compact'
+        ? 'px-7 py-6'
+        : d === 'relaxed'
+          ? 'px-10 py-9'
+          : 'px-8 py-7';
+  const txt =
+    t === 'compact'
+      ? 'text-[10.5px] leading-[1.32]'
+      : d === 'compact'
+        ? 'text-[11px] leading-[1.35]'
+        : d === 'relaxed'
+          ? 'text-[11.5px] leading-[1.5]'
+          : 'text-[11.5px] leading-[1.42]';
+  return [sheetAspectClass.value, t === 'classic' ? 'font-serif' : 'font-sans', pad, txt];
 });
 
-const sheetPaddingClass = computed(() => {
-  if (plan.template === 'compact') {
-    return plan.density === 'relaxed' ? 'px-7 py-6' : 'px-6 py-5';
-  }
-  if (plan.density === 'compact') {
-    return 'px-7 py-6';
-  }
-  if (plan.density === 'relaxed') {
-    return 'px-10 py-9';
-  }
-  return 'px-8 py-7';
-});
-
-const bodyTextSizeClass = computed(() => {
-  if (plan.template === 'compact') {
-    return 'text-[10.5px] leading-[1.32]';
-  }
-  if (plan.density === 'compact') {
-    return 'text-[11px] leading-[1.35]';
-  }
-  if (plan.density === 'relaxed') {
-    return 'text-[11.5px] leading-[1.5]';
-  }
-  return 'text-[11.5px] leading-[1.42]';
-});
-
-const sectionSpacingClass = computed(() => {
-  if (plan.template === 'compact' || plan.density === 'compact') {
-    return 'mt-2.5';
-  }
-  if (plan.density === 'relaxed') {
-    return 'mt-4';
-  }
-  return 'mt-3.5';
-});
+const sectionSpacingClass = computed(() =>
+  plan.template === 'compact' || plan.density === 'compact'
+    ? 'mt-2.5'
+    : plan.density === 'relaxed'
+      ? 'mt-4'
+      : 'mt-3.5',
+);
 </script>
 
 <template>
@@ -87,11 +72,10 @@ const sectionSpacingClass = computed(() => {
         :key="page.pageNumber"
         :aria-label="`Resume page ${page.pageNumber} of ${plan.pages.length}`"
         class="mx-auto flex w-full max-w-[560px] flex-col rounded border border-border bg-paper text-zinc-900 shadow-xs"
-        :class="[sheetAspectClass, sheetTypographyClass, sheetPaddingClass, bodyTextSizeClass]"
+        :class="sheetClasses"
       >
         <div class="flex-1">
           <template v-for="(block, idx) in page.previewBlocks" :key="`${page.pageNumber}-${idx}`">
-            <!-- Header block -->
             <header
               v-if="block.kind === 'header'"
               class="pb-2"
@@ -135,7 +119,6 @@ const sectionSpacingClass = computed(() => {
               </p>
             </header>
 
-            <!-- Section heading -->
             <h3
               v-else-if="block.kind === 'section-heading'"
               class="border-b pb-0.5 font-bold tracking-wider text-zinc-900"
@@ -149,12 +132,10 @@ const sectionSpacingClass = computed(() => {
               {{ block.title }}
             </h3>
 
-            <!-- Summary paragraph -->
             <p v-else-if="block.kind === 'paragraph'" class="mt-1.5 text-zinc-800">
               {{ block.text }}
             </p>
 
-            <!-- Entry header (Experience / Education / Projects / Certifications) -->
             <div v-else-if="block.kind === 'entry-header'" class="mt-2">
               <div class="flex items-baseline justify-between gap-2">
                 <a
@@ -167,9 +148,9 @@ const sectionSpacingClass = computed(() => {
                   {{ block.primary }}
                 </a>
                 <span v-else class="font-semibold text-zinc-950">{{ block.primary }}</span>
-                <span v-if="block.metaRight" class="shrink-0 text-[10px] text-zinc-600">
-                  {{ block.metaRight }}
-                </span>
+                <span v-if="block.metaRight" class="shrink-0 text-[10px] text-zinc-600">{{
+                  block.metaRight
+                }}</span>
               </div>
               <div
                 v-if="block.subtitleLeft || block.subtitleRight"
@@ -183,17 +164,15 @@ const sectionSpacingClass = computed(() => {
               </div>
             </div>
 
-            <!-- Bullet item -->
             <div v-else-if="block.kind === 'bullet'" class="mt-0.5 flex gap-1.5 pl-1 text-zinc-800">
               <span class="shrink-0 text-zinc-500" aria-hidden="true">•</span>
               <span>{{ block.text }}</span>
             </div>
 
-            <!-- Skill row -->
             <p v-else-if="block.kind === 'skill-row'" class="mt-1 text-zinc-800">
-              <strong v-if="block.category" class="font-semibold text-zinc-950">
-                {{ block.category }}:
-              </strong>
+              <strong v-if="block.category" class="font-semibold text-zinc-950"
+                >{{ block.category }}:</strong
+              >
               {{ block.itemsText }}
             </p>
           </template>

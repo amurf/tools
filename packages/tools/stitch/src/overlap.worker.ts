@@ -1,29 +1,25 @@
-import { bindEphemeralWorkerHandler } from '@tools/core';
+import { bindEphemeralWorkerHandler, isRecord } from '@tools/core';
 import {
   detectVerticalOverlapRgba,
   type OverlapDetectResult,
   type OverlapWorkerRequest,
 } from './overlap-detector.ts';
 
+const NUMERIC_FIELDS = [
+  'upperWidth',
+  'upperHeight',
+  'lowerWidth',
+  'lowerHeight',
+  'minOverlapPx',
+  'maxOverlapPx',
+] as const;
+
 function isOverlapWorkerRequest(raw: unknown): raw is OverlapWorkerRequest {
-  if (typeof raw !== 'object' || raw === null) return false;
   return (
-    'upperRgba' in raw &&
+    isRecord(raw) &&
     raw.upperRgba instanceof ArrayBuffer &&
-    'upperWidth' in raw &&
-    typeof raw.upperWidth === 'number' &&
-    'upperHeight' in raw &&
-    typeof raw.upperHeight === 'number' &&
-    'lowerRgba' in raw &&
     raw.lowerRgba instanceof ArrayBuffer &&
-    'lowerWidth' in raw &&
-    typeof raw.lowerWidth === 'number' &&
-    'lowerHeight' in raw &&
-    typeof raw.lowerHeight === 'number' &&
-    'minOverlapPx' in raw &&
-    typeof raw.minOverlapPx === 'number' &&
-    'maxOverlapPx' in raw &&
-    typeof raw.maxOverlapPx === 'number'
+    NUMERIC_FIELDS.every((k) => typeof raw[k] === 'number')
   );
 }
 
@@ -31,8 +27,8 @@ bindEphemeralWorkerHandler<OverlapWorkerRequest, OverlapDetectResult>({
   validate: isOverlapWorkerRequest,
   invalidRequestMessage: 'Invalid overlap worker request.',
   defaultErrorMessage: 'Overlap detection failed.',
-  handle: (req) => {
-    const result = detectVerticalOverlapRgba(
+  handle: (req) => ({
+    data: detectVerticalOverlapRgba(
       {
         rgba: new Uint8ClampedArray(req.upperRgba),
         width: req.upperWidth,
@@ -43,11 +39,7 @@ bindEphemeralWorkerHandler<OverlapWorkerRequest, OverlapDetectResult>({
         width: req.lowerWidth,
         height: req.lowerHeight,
       },
-      {
-        minOverlapPx: req.minOverlapPx,
-        maxOverlapPx: req.maxOverlapPx,
-      },
-    );
-    return { data: result };
-  },
+      { minOverlapPx: req.minOverlapPx, maxOverlapPx: req.maxOverlapPx },
+    ),
+  }),
 });

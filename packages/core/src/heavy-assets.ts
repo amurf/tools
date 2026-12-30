@@ -10,7 +10,6 @@ export interface HeavyAssetDescriptor {
 }
 
 export type HeavyAssetLoadState = 'idle' | 'downloading' | 'ready' | 'offline-uncached' | 'error';
-
 export type HeavyAssetLoadErrorCode =
   | 'OFFLINE_UNCACHED'
   | 'NETWORK_ERROR'
@@ -27,7 +26,6 @@ export interface HeavyAssetProgress {
 
 export class HeavyAssetLoadError extends Error {
   readonly code: HeavyAssetLoadErrorCode;
-
   constructor(code: HeavyAssetLoadErrorCode, message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'HeavyAssetLoadError';
@@ -75,41 +73,25 @@ export interface CacheValidatedAssetResult {
   readonly byteLength: number;
 }
 
-function isHtmlContentType(headers: Headers): boolean {
-  const contentType = headers.get('content-type');
-  return (
-    typeof contentType === 'string' && contentType.trim().toLowerCase().startsWith('text/html')
-  );
-}
+const isHtmlContentType = (headers: Headers): boolean =>
+  (headers.get('content-type') ?? '').trim().toLowerCase().startsWith('text/html');
 
-function isWasmAssetUrl(url: string): boolean {
-  const pathname = url.split(/[?#]/, 1)[0] ?? '';
-  return pathname.toLowerCase().endsWith('.wasm');
-}
+const isWasmAssetUrl = (url: string): boolean =>
+  (url.split(/[?#]/, 1)[0] ?? '').toLowerCase().endsWith('.wasm');
 
-function hasValidWasmMagic(bytes: Uint8Array): boolean {
-  return (
-    bytes.byteLength >= 4 &&
-    bytes[0] === 0x00 &&
-    bytes[1] === 0x61 &&
-    bytes[2] === 0x73 &&
-    bytes[3] === 0x6d
-  );
-}
+const hasValidWasmMagic = (b: Uint8Array): boolean =>
+  b.byteLength >= 4 && b[0] === 0x00 && b[1] === 0x61 && b[2] === 0x73 && b[3] === 0x6d;
 
-function isValidHeavyAssetPayload(url: string, headers: Headers, bytes: Uint8Array): boolean {
-  if (isHtmlContentType(headers)) return false;
-  if (bytes.byteLength === 0) return false;
-  if (isWasmAssetUrl(url) && !hasValidWasmMagic(bytes)) return false;
-  return true;
-}
+const isValidPayload = (url: string, headers: Headers, bytes: Uint8Array): boolean =>
+  !isHtmlContentType(headers) &&
+  bytes.byteLength > 0 &&
+  (!isWasmAssetUrl(url) || hasValidWasmMagic(bytes));
 
-/**
- * Constructs a Cache Storage–safe Response from already-decoded bytes.
- * Strips `Content-Encoding` and `Content-Length` because `fetch()` already
- * decompressed the body (e.g., Brotli/gzip on Cloudflare Pages); preserving
- * them causes `ERR_CONTENT_DECODING_FAILED` when the cached entry is later read.
- */
+const defaultIsOffline = (): boolean => typeof navigator !== 'undefined' && !navigator.onLine;
+
+const resolveCacheStorage = (override?: CacheStorage): CacheStorage | null =>
+  override ?? (typeof caches !== 'undefined' ? caches : null);
+
 function createCacheableAssetResponse(bytes: Uint8Array, source: Response): Response {
   const headers = new Headers(source.headers);
   headers.delete('content-encoding');
@@ -123,106 +105,23 @@ function createCacheableAssetResponse(bytes: Uint8Array, source: Response): Resp
   });
 }
 
-function resolveCacheStorage(override?: CacheStorage): CacheStorage | null {
-  if (override) return override;
-  return typeof caches !== 'undefined' ? caches : null;
-}
-
-async function safeOpenCache(
+async function openCacheSafe(
   storage: CacheStorage | null,
   cacheName: string,
 ): Promise<Cache | null> {
-  if (!storage) return null;
   try {
-    return await storage.open(cacheName);
+    return storage ? await storage.open(cacheName) : null;
   } catch {
     return null;
   }
 }
 
-async function safeCacheMatch(cache: Cache | null, url: string): Promise<Response | undefined> {
-  if (!cache) return undefined;
+async function deleteCacheSafe(cache: Cache | null, url: string): Promise<void> {
   try {
-    return await cache.match(url);
+    if (cache && (await cache.delete(url))) notifyAssetCacheChanged(url);
   } catch {
-    return undefined;
+    // Ignore restricted storage contexts.
   }
-}
-
-async function safeCachePut(cache: Cache | null, url: string, response: Response): Promise<void> {
-  if (!cache) return;
-  try {
-    await cache.put(url, response);
-  } catch {
-    // Ignore SecurityError / QuotaExceededError so active sessions degrade cleanly.
-  }
-}
-
-async function safeCacheDelete(cache: Cache | null, url: string): Promise<void> {
-  if (!cache) return;
-  try {
-    const deleted = await cache.delete(url);
-    if (deleted) {
-      notifyAssetCacheChanged(url);
-    }
-  } catch {
-    // Ignore Cache Storage errors in restricted contexts (e.g., Firefox Private Browsing).
-  }
-}
-
-async function readResponseBytes(
-  response: Response,
-  options: {
-    readonly signal?: AbortSignal;
-    readonly onChunk?: (receivedBytes: number) => void;
-  },
-): Promise<Uint8Array> {
-  const body = response.body;
-  if (!body || typeof body.getReader !== 'function') {
-    const buffer = await response.arrayBuffer();
-    if (options.signal?.aborted) {
-      throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
-    }
-    const bytes = new Uint8Array(buffer);
-    options.onChunk?.(bytes.byteLength);
-    return bytes;
-  }
-
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-
-  try {
-    let reading = true;
-    while (reading) {
-      if (options.signal?.aborted) {
-        await reader.cancel().catch(() => {});
-        throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
-      }
-      const { done, value } = await reader.read();
-      if (done) {
-        reading = false;
-      } else if (value.byteLength > 0) {
-        chunks.push(value);
-        received += value.byteLength;
-        options.onChunk?.(received);
-      }
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const merged = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return merged;
-}
-
-function defaultIsOffline(): boolean {
-  return typeof navigator !== 'undefined' && !navigator.onLine;
 }
 
 function assertSameOriginAssetUrl(url: string, requireAssetsPrefix = true): void {
@@ -235,54 +134,93 @@ function assertSameOriginAssetUrl(url: string, requireAssetsPrefix = true): void
   }
 }
 
-interface FetchValidatedAssetPayloadOptions {
-  readonly label: string;
-  readonly fetchImpl: typeof fetch;
-  readonly isOffline: () => boolean;
-  readonly signal?: AbortSignal;
-  readonly credentials?: RequestCredentials;
-  readonly onChunk?: (receivedBytes: number) => void;
+function mapNetworkError(
+  error: unknown,
+  label: string,
+  isOffline: () => boolean,
+  signal?: AbortSignal,
+  verb = 'download',
+): HeavyAssetLoadError {
+  if (error instanceof HeavyAssetLoadError) return error;
+  if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+    return new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
+  }
+  if (isOffline()) {
+    return new HeavyAssetLoadError('OFFLINE_UNCACHED', `Cannot download ${label} while offline.`);
+  }
+  return new HeavyAssetLoadError('NETWORK_ERROR', `Could not ${verb} ${label}.`, { cause: error });
+}
+
+async function readResponseBytes(
+  response: Response,
+  signal?: AbortSignal,
+  onChunk?: (receivedBytes: number) => void,
+): Promise<Uint8Array> {
+  const body = response.body;
+  if (!body || typeof body.getReader !== 'function') {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (signal?.aborted) throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
+    onChunk?.(bytes.byteLength);
+    return bytes;
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      if (signal?.aborted) {
+        await reader.cancel().catch(() => {});
+        throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.byteLength > 0) {
+        chunks.push(value);
+        received += value.byteLength;
+        onChunk?.(received);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
 }
 
 async function fetchValidatedAssetPayload(
   url: string,
-  options: FetchValidatedAssetPayloadOptions,
+  opts: {
+    readonly label: string;
+    readonly fetchImpl: typeof fetch;
+    readonly isOffline: () => boolean;
+    readonly signal?: AbortSignal;
+    readonly credentials?: RequestCredentials;
+    readonly onChunk?: (receivedBytes: number) => void;
+  },
 ): Promise<{ readonly bytes: Uint8Array; readonly response: Response }> {
-  const { label, fetchImpl, isOffline, signal, credentials, onChunk } = options;
-
-  if (signal?.aborted) {
-    throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
-  }
-
+  const { label, fetchImpl, isOffline, signal, credentials, onChunk } = opts;
+  if (signal?.aborted) throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
   if (isOffline()) {
     throw new HeavyAssetLoadError('OFFLINE_UNCACHED', `Cannot download ${label} while offline.`);
   }
 
   let response: Response;
   try {
-    response = await fetchImpl(url, {
-      ...(credentials ? { credentials } : {}),
-      signal,
-    });
+    response = await fetchImpl(url, { ...(credentials ? { credentials } : {}), signal });
   } catch (error: unknown) {
-    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
-      throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
-    }
-    if (isOffline()) {
-      throw new HeavyAssetLoadError('OFFLINE_UNCACHED', `Cannot download ${label} while offline.`);
-    }
-    throw new HeavyAssetLoadError('NETWORK_ERROR', `Could not download ${label}.`, {
-      cause: error,
-    });
+    throw mapNetworkError(error, label, isOffline, signal, 'download');
   }
-
   if (!response.ok) {
     throw new HeavyAssetLoadError(
       'NETWORK_ERROR',
       `Failed to download ${label} (HTTP ${response.status}).`,
     );
   }
-
   if (isHtmlContentType(response.headers)) {
     throw new HeavyAssetLoadError(
       'NETWORK_ERROR',
@@ -293,62 +231,45 @@ async function fetchValidatedAssetPayload(
   let bytes: Uint8Array;
   try {
     bytes = onChunk
-      ? await readResponseBytes(response, { signal, onChunk })
+      ? await readResponseBytes(response, signal, onChunk)
       : new Uint8Array(await response.arrayBuffer());
   } catch (error: unknown) {
-    if (error instanceof HeavyAssetLoadError) {
-      throw error;
-    }
-    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
-      throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
-    }
-    if (isOffline()) {
-      throw new HeavyAssetLoadError('OFFLINE_UNCACHED', `Cannot download ${label} while offline.`);
-    }
-    throw new HeavyAssetLoadError('NETWORK_ERROR', `Could not read ${label}.`, { cause: error });
+    throw mapNetworkError(error, label, isOffline, signal, 'read');
   }
-
-  if (signal?.aborted) {
-    throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
-  }
-
-  if (!isValidHeavyAssetPayload(url, response.headers, bytes)) {
+  if (signal?.aborted) throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
+  if (!isValidPayload(url, response.headers, bytes)) {
     throw new HeavyAssetLoadError(
       'NETWORK_ERROR',
       `Downloaded ${label} payload was empty or corrupted.`,
     );
   }
-
   return { bytes, response };
 }
 
 async function readValidCachedEntry(cache: Cache | null, url: string): Promise<Uint8Array | null> {
-  const cached = await safeCacheMatch(cache, url);
-  if (!cached) return null;
-  if (!cached.ok || isHtmlContentType(cached.headers)) {
-    await safeCacheDelete(cache, url);
-    return null;
-  }
+  if (!cache) return null;
+  let cached: Response | undefined;
   try {
-    const bytes = new Uint8Array(await cached.arrayBuffer());
-    if (isValidHeavyAssetPayload(url, cached.headers, bytes)) {
-      return bytes;
-    }
-    await safeCacheDelete(cache, url);
-    return null;
+    cached = await cache.match(url);
   } catch {
-    await safeCacheDelete(cache, url);
     return null;
   }
+  if (!cached) return null;
+  if (cached.ok && !isHtmlContentType(cached.headers)) {
+    try {
+      const bytes = new Uint8Array(await cached.arrayBuffer());
+      if (isValidPayload(url, cached.headers, bytes)) return bytes;
+    } catch {
+      // Evict corrupted entry below.
+    }
+  }
+  await deleteCacheSafe(cache, url);
+  return null;
 }
 
 type AssetCacheListener = (url?: string) => void;
 const assetCacheListeners = new Set<AssetCacheListener>();
 
-/**
- * Subscribes to same-tab `tools-lazy-assets` cache writes and evictions so `OfflineStore`
- * and `useHeavyAssets` stay synchronized without global browser events or cross-tab side effects.
- */
 export function subscribeAssetCacheChanges(listener: AssetCacheListener): () => void {
   assetCacheListeners.add(listener);
   return () => {
@@ -356,10 +277,6 @@ export function subscribeAssetCacheChanges(listener: AssetCacheListener): () => 
   };
 }
 
-/**
- * Notifies same-tab subscribers that a cached asset (or the cache as a whole when `url` is
- * omitted) was written or evicted.
- */
 export function notifyAssetCacheChanged(url?: string): void {
   for (const listener of assetCacheListeners) {
     try {
@@ -370,139 +287,109 @@ export function notifyAssetCacheChanged(url?: string): void {
   }
 }
 
-/**
- * Single canonical validity check for a cached non-HTML asset `Response` in `tools-lazy-assets`.
- */
 export function isValidCachedAssetResponse(response: Response | undefined): boolean {
   return Boolean(response && response.ok && !isHtmlContentType(response.headers));
 }
 
 export function getHeavyAssetsTotalBytes(assets: readonly HeavyAssetDescriptor[]): number {
-  let total = 0;
-  for (const asset of assets) {
-    total += Math.max(0, asset.bytes);
-  }
-  return total;
+  return assets.reduce((total, asset) => total + Math.max(0, asset.bytes), 0);
 }
 
-/**
- * Checks whether every Heavy Asset descriptor in the set is already present and valid in
- * Service Worker Cache Storage. Never writes to IndexedDB or calls navigator.storage.persist().
- */
 export async function isHeavyAssetSetCached(
   assets: readonly HeavyAssetDescriptor[],
   options: HeavyAssetCacheCheckOptions = {},
 ): Promise<boolean> {
   if (assets.length === 0) return true;
-  for (const asset of assets) {
-    assertSameOriginAssetUrl(asset.url);
-  }
-  const storage = resolveCacheStorage(options.cacheStorage);
-  const cache = await safeOpenCache(storage, options.cacheName ?? HEAVY_ASSET_CACHE_NAME);
+  for (const asset of assets) assertSameOriginAssetUrl(asset.url);
+  const cache = await openCacheSafe(
+    resolveCacheStorage(options.cacheStorage),
+    options.cacheName ?? HEAVY_ASSET_CACHE_NAME,
+  );
   if (!cache) return false;
-
   for (const asset of assets) {
-    const hit = await safeCacheMatch(cache, asset.url);
+    let hit: Response | undefined;
+    try {
+      hit = await cache.match(asset.url);
+    } catch {
+      hit = undefined;
+    }
     if (!isValidCachedAssetResponse(hit)) return false;
   }
   return true;
 }
 
-/**
- * Validates and populates a single same-origin asset into Cache Storage (`tools-lazy-assets`).
- * Evicts poisoned HTML or corrupt `.wasm` entries, rejects SPA HTML fallbacks, verifies `.wasm`
- * magic bytes, and strips `Content-Encoding` / `Content-Length` before `cache.put()`.
- */
+async function putCacheAndNotify(
+  cache: Cache | null,
+  url: string,
+  bytes: Uint8Array,
+  response: Response,
+): Promise<void> {
+  if (!cache) return;
+  try {
+    await cache.put(url, createCacheableAssetResponse(bytes, response));
+  } catch {
+    // Ignore SecurityError / QuotaExceededError so active sessions degrade cleanly.
+  }
+  notifyAssetCacheChanged(url);
+}
+
 export async function cacheValidatedAsset(
   cache: Cache | null,
   url: string,
   options: CacheValidatedAssetOptions = {},
 ): Promise<CacheValidatedAssetResult> {
-  const label = options.label ?? url;
   assertSameOriginAssetUrl(url);
-
-  if (options.signal?.aborted) {
-    throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
-  }
-
+  if (options.signal?.aborted) throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
   if (options.forceRefresh) {
-    await safeCacheDelete(cache, url);
+    await deleteCacheSafe(cache, url);
   } else {
     const existing = await readValidCachedEntry(cache, url);
-    if (existing) {
-      return { fetched: false, byteLength: existing.byteLength };
-    }
+    if (existing) return { fetched: false, byteLength: existing.byteLength };
   }
-
   const { bytes, response } = await fetchValidatedAssetPayload(url, {
-    label,
+    label: options.label ?? url,
     fetchImpl: options.fetchImpl ?? globalThis.fetch,
     isOffline: options.isOffline ?? defaultIsOffline,
     signal: options.signal,
     onChunk: options.onChunk,
   });
-
-  if (cache) {
-    await safeCachePut(cache, url, createCacheableAssetResponse(bytes, response));
-    notifyAssetCacheChanged(url);
-  }
-
+  await putCacheAndNotify(cache, url, bytes, response);
   return { fetched: true, byteLength: bytes.byteLength };
 }
 
-/**
- * Worker-safe read-through + write-through Cache Storage loader for same-origin binary/WASM assets.
- * Enforces same-origin paths, evicts poisoned cache entries, validates HTML and `.wasm` magic bytes,
- * and backfills Cache Storage with stripped `Content-Encoding` headers for `/assets/*` paths.
- */
 export async function loadCachedAssetBytes(
   url: string,
   options: LoadCachedAssetBytesOptions = {},
 ): Promise<Uint8Array> {
-  const label = options.label ?? url;
   assertSameOriginAssetUrl(url, false);
-
-  const storage = resolveCacheStorage(options.cacheStorage);
-  const cache = await safeOpenCache(storage, options.cacheName ?? HEAVY_ASSET_CACHE_NAME);
-
+  const cache = await openCacheSafe(
+    resolveCacheStorage(options.cacheStorage),
+    options.cacheName ?? HEAVY_ASSET_CACHE_NAME,
+  );
   const cached = await readValidCachedEntry(cache, url);
-  if (cached) {
-    return cached;
-  }
-
+  if (cached) return cached;
   const { bytes, response } = await fetchValidatedAssetPayload(url, {
-    label,
+    label: options.label ?? url,
     fetchImpl: options.fetchImpl ?? globalThis.fetch,
     isOffline: options.isOffline ?? defaultIsOffline,
     signal: options.signal,
     credentials: 'same-origin',
   });
-
-  if (cache && url.startsWith('/assets/')) {
-    await safeCachePut(cache, url, createCacheableAssetResponse(bytes, response));
-    notifyAssetCacheChanged(url);
-  }
-
+  if (url.startsWith('/assets/')) await putCacheAndNotify(cache, url, bytes, response);
   return bytes;
 }
 
-/**
- * Ensures all Heavy Assets for a Tool are cached in Cache Storage (`tools-lazy-assets`).
- * Validates same-origin `/assets/` URLs, reports byte-level download progress, and throws
- * `HeavyAssetLoadError('OFFLINE_UNCACHED')` when offline and an asset is missing from cache.
- */
 export async function ensureHeavyAssetsCached(
   assets: readonly HeavyAssetDescriptor[],
   options: EnsureHeavyAssetsOptions = {},
 ): Promise<EnsureHeavyAssetsResult> {
-  for (const asset of assets) {
-    assertSameOriginAssetUrl(asset.url);
-  }
-
+  for (const asset of assets) assertSameOriginAssetUrl(asset.url);
   const totalAssets = assets.length;
   const totalBytes = getHeavyAssetsTotalBytes(assets);
-  const storage = resolveCacheStorage(options.cacheStorage);
-  const cache = await safeOpenCache(storage, options.cacheName ?? HEAVY_ASSET_CACHE_NAME);
+  const cache = await openCacheSafe(
+    resolveCacheStorage(options.cacheStorage),
+    options.cacheName ?? HEAVY_ASSET_CACHE_NAME,
+  );
 
   let completedAssets = 0;
   let loadedBytes = 0;
@@ -528,7 +415,6 @@ export async function ensureHeavyAssetsCached(
   };
 
   emitProgress(0);
-
   for (const asset of assets) {
     const result = await cacheValidatedAsset(cache, asset.url, {
       label: asset.label,
@@ -538,7 +424,6 @@ export async function ensureHeavyAssetsCached(
       isOffline: options.isOffline,
       onChunk: (received) => emitProgress(Math.min(asset.bytes, received)),
     });
-
     if (result.fetched) {
       downloadedBytes += result.byteLength > 0 ? result.byteLength : asset.bytes;
       fetchedCount += 1;
@@ -549,6 +434,5 @@ export async function ensureHeavyAssetsCached(
     loadedBytes += asset.bytes;
     emitProgress(0);
   }
-
   return { downloadedBytes, fromCacheCount, fetchedCount };
 }

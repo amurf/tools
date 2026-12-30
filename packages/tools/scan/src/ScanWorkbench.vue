@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import '@tools/ui/styles/workbench.css';
-import { ref } from 'vue';
+import { ref, useId } from 'vue';
 import {
   ActionExportBar,
   DiagnosticsBanner,
-  FileDropzone,
-  ProcessingGuardrailStrip,
   SegmentedControl,
   StagePreviewFrame,
+  ToolFeedbackRegion,
+  ToolIntakeStage,
   UiButton,
   UiToast,
   WindowDropVeil,
@@ -16,208 +16,141 @@ import {
 import ScanInspector from './ScanInspector.vue';
 import ScanPageStrip from './ScanPageStrip.vue';
 import ScanQuadCanvas from './ScanQuadCanvas.vue';
-import { useScanWorkbench } from './useScanWorkbench.ts';
+import { SCAN_SHORTCUTS, SCAN_VIEW_MODE_OPTIONS, useScanWorkbench } from './useScanWorkbench.ts';
 
 const quadCanvasRef = ref<InstanceType<typeof ScanQuadCanvas> | null>(null);
+const stageCameraInputId = useId();
+const stageCameraInputRef = ref<HTMLInputElement | null>(null);
+const wb = useScanWorkbench({ quadCanvasRef });
 
-const {
-  tool,
-  isWindowDragOver,
-  stageCameraInputId,
-  stageCameraInputRef,
-  shortcutsList,
-  viewModeOptions,
-  pages,
-  activePageId,
-  viewMode,
-  filterMode,
-  pagePreset,
-  exportFormat,
-  pdfPageSize,
-  contrast,
-  jpegQuality,
-  previewUrl,
-  mobileInspectorOpen,
-  showShortcuts,
-  processing,
-  processingProgress,
-  statusLabel,
-  exportedFile,
-  guardrailWarnings,
-  guardrailAccepted,
-  acceptGuardrailOverride,
-  errorMessage,
-  errorCode,
-  showDiagnostics,
-  toast,
-  activeIndex,
-  activePage,
-  totalInputBytes,
-  stripItems,
-  headerSummary,
-  exportButtonLabel,
-  needsGuardrailOverride,
-  primaryFileMime,
-  cancelPendingWork,
-  clearError,
-  handleIncomingFiles,
-  onStageCameraInput,
-  selectPage,
-  movePage,
-  rotatePageById,
-  removePage,
-  updateActiveQuad,
-  autoDetectActiveCorners,
-  resetActiveCorners,
-  onViewModeChange,
-  runExport,
-  resetWorkbench,
-} = useScanWorkbench({ quadCanvasRef });
+function onCameraChange(e: Event): void {
+  const t = e.target;
+  if (!(t instanceof HTMLInputElement) || !t.files?.length) return;
+  void wb.handleIncomingFiles(Array.from(t.files));
+  t.value = '';
+}
 </script>
 
 <template>
   <section class="flex w-full flex-1 flex-col">
-    <!-- Stage 1: Idle Intake -->
-    <div
-      v-if="pages.length === 0"
-      class="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-8"
+    <ToolIntakeStage
+      v-if="wb.pages.value.length === 0"
+      :title="wb.tool.name"
+      description="Dewarp paper documents and receipts, remove shadows, and export clean multi-page PDFs."
+      drop-title="Drop document or receipt photos"
+      drop-description="Paste, pick from gallery, or add multiple pages for one PDF."
+      formats="JPEG · PNG · WEBP"
+      accept=".jpg,.jpeg,.png,.webp,image/*"
+      multiple
+      button-label="Choose photos"
+      :processing="wb.processing.value"
+      :status-label="wb.statusLabel.value"
+      :progress="wb.processingProgress.value"
+      @files="wb.handleIncomingFiles"
+      @cancel="wb.cancelPendingWork"
     >
-      <header class="mb-6 text-center">
-        <h1 class="text-xl font-medium tracking-tight text-ink">
-          {{ tool.name }}
-        </h1>
-        <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-          Dewarp paper documents and receipts, remove shadows, and export clean multi-page PDFs.
-        </p>
-      </header>
+      <template #after-dropzone>
+        <div class="mt-4 flex items-center justify-center md:hidden">
+          <label :for="stageCameraInputId" class="sr-only">Scan with camera</label>
+          <input
+            :id="stageCameraInputId"
+            ref="stageCameraInputRef"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            :disabled="wb.processing.value"
+            class="sr-only"
+            @change="onCameraChange"
+          />
+          <UiButton
+            variant="outline"
+            :disabled="wb.processing.value"
+            @click="stageCameraInputRef?.click()"
+          >
+            Scan with camera
+          </UiButton>
+        </div>
+      </template>
 
-      <FileDropzone
-        title="Drop document or receipt photos"
-        description="Paste, pick from gallery, or add multiple pages for one PDF."
-        formats="JPEG · PNG · WEBP"
-        accept=".jpg,.jpeg,.png,.webp,image/*"
-        multiple
-        :disabled="processing"
-        button-label="Choose photos"
-        @files="handleIncomingFiles"
-      />
-
-      <!-- Direct mobile camera trigger (zero getUserMedia friction; hidden on desktop) -->
-      <div class="mt-4 flex items-center justify-center md:hidden">
-        <label :for="stageCameraInputId" class="sr-only">Scan with camera</label>
-        <input
-          :id="stageCameraInputId"
-          ref="stageCameraInputRef"
-          type="file"
-          accept="image/*"
-          capture="environment"
-          :disabled="processing"
-          class="sr-only"
-          @change="onStageCameraInput"
-        />
-        <UiButton variant="outline" :disabled="processing" @click="stageCameraInputRef?.click()">
-          Scan with camera
-        </UiButton>
-      </div>
-
-      <div v-if="processing || errorMessage" class="mt-4 w-full space-y-3">
-        <ProcessingGuardrailStrip
-          :active="processing"
-          :status-label
-          :progress="processingProgress"
-          @cancel="cancelPendingWork"
-        />
-
+      <template #error>
         <DiagnosticsBanner
-          v-if="showDiagnostics && errorMessage"
+          v-if="wb.showDiagnostics.value && wb.errorMessage.value"
+          class="mt-4 w-full"
           variant="error"
           heading="Could not load photo"
-          :description="errorMessage"
+          :description="wb.errorMessage.value"
           :input="{
             toolId: 'scan',
-            errorCode: errorCode || 'DECODE_FAILED',
-            message: errorMessage,
-            fileMime: primaryFileMime,
+            errorCode: wb.errorCode.value || 'DECODE_FAILED',
+            fileMime: wb.primaryFileMime.value,
           }"
-          @dismiss="clearError"
+          @dismiss="wb.clearError"
         />
-      </div>
-    </div>
+      </template>
+    </ToolIntakeStage>
 
-    <!-- Stage 2: Active Perspective & Scan Cleanup Workbench -->
     <div v-else class="flex flex-1 flex-col gap-3">
       <WorkbenchHeader
-        :title="tool.name"
-        :meta="headerSummary"
-        :shortcuts="shortcutsList"
-        :shortcuts-open="showShortcuts"
-        @open-settings="mobileInspectorOpen = true"
-        @update:shortcuts-open="showShortcuts = $event"
+        :title="wb.tool.name"
+        :meta="wb.headerSummary.value"
+        :shortcuts="SCAN_SHORTCUTS"
+        :shortcuts-open="wb.showShortcuts.value"
+        @open-settings="wb.mobileInspectorOpen.value = true"
+        @update:shortcuts-open="wb.showShortcuts.value = $event"
       >
         <template #actions>
           <SegmentedControl
-            :model-value="viewMode"
-            :options="viewModeOptions"
+            :model-value="wb.viewMode.value"
+            :options="SCAN_VIEW_MODE_OPTIONS"
             label="Workbench view"
             compact
-            @update:model-value="onViewModeChange"
+            @update:model-value="wb.onViewModeChange"
           />
         </template>
       </WorkbenchHeader>
 
-      <ProcessingGuardrailStrip
-        :active="processing"
-        :status-label
-        :progress="processingProgress"
-        :warnings="guardrailWarnings"
-        :override-accepted="guardrailAccepted"
-        @cancel="cancelPendingWork"
-        @override="acceptGuardrailOverride"
+      <ToolFeedbackRegion
+        tool-id="scan"
+        :processing="wb.processing.value"
+        :status-label="wb.statusLabel.value"
+        :progress="wb.processingProgress.value"
+        :warnings="wb.guardrails.warnings.value"
+        :override-accepted="wb.guardrails.overrideAccepted.value"
+        :error-message="wb.errorMessage.value"
+        :error-code="wb.errorCode.value || 'PROCESS_FAILED'"
+        :show-diagnostics="wb.showDiagnostics.value && Boolean(wb.errorMessage.value)"
+        :file-mime="wb.primaryFileMime.value"
+        :file-size-bytes="wb.totalInputBytes.value"
+        @cancel="wb.cancelPendingWork"
+        @override="wb.guardrails.acceptOverride"
+        @dismiss-error="wb.clearError"
       />
 
-      <DiagnosticsBanner
-        v-if="showDiagnostics && errorMessage"
-        variant="error"
-        heading="Scan processing issue"
-        :description="errorMessage"
-        :input="{
-          toolId: 'scan',
-          errorCode: errorCode || 'PROCESS_FAILED',
-          message: errorMessage,
-          fileMime: primaryFileMime,
-          fileSizeBytes: totalInputBytes,
-        }"
-        @dismiss="clearError"
-      />
-
-      <!-- Main desktop flex stage + collapsible right inspector -->
       <div class="flex flex-1 flex-col gap-3 md:flex-row md:items-start">
         <div class="flex min-w-0 flex-1 flex-col gap-3">
-          <!-- Stage canvas: Corners quad editor OR live Before/After Preview -->
-          <template v-if="activePage && viewMode === 'corners'">
+          <template v-if="wb.activePage.value && wb.viewMode.value === 'corners'">
             <ScanQuadCanvas
               ref="quadCanvasRef"
-              :image-url="activePage.sourceUrl"
-              :quad="activePage.quad"
-              :page-number="activeIndex + 1"
-              :disabled="processing"
-              @update:quad="updateActiveQuad"
+              :image-url="wb.activePage.value.sourceUrl"
+              :quad="wb.activePage.value.quad"
+              :page-number="wb.activeIndex.value + 1"
+              :disabled="wb.processing.value"
+              @update:quad="wb.updateActiveQuad"
             />
-
             <div class="flex flex-wrap items-center gap-1.5">
               <UiButton
                 variant="outline"
                 compact
-                :disabled="processing"
-                @click="autoDetectActiveCorners"
+                :disabled="wb.processing.value"
+                @click="wb.autoDetectActiveCorners"
               >
                 Auto-detect corners
               </UiButton>
               <UiButton
                 variant="outline"
                 compact
-                :disabled="processing"
-                @click="resetActiveCorners"
+                :disabled="wb.processing.value"
+                @click="wb.resetActiveCorners"
               >
                 Reset corners
               </UiButton>
@@ -225,8 +158,8 @@ const {
                 variant="outline"
                 compact
                 shortcut="R"
-                :disabled="processing"
-                @click="activePage && rotatePageById(activePage.id)"
+                :disabled="wb.processing.value"
+                @click="wb.activePage.value && wb.rotatePageById(wb.activePage.value.id)"
               >
                 Rotate 90°
               </UiButton>
@@ -234,71 +167,48 @@ const {
           </template>
 
           <StagePreviewFrame
-            v-else-if="activePage"
-            :original-url="activePage.sourceUrl"
-            :processed-url="previewUrl"
+            v-else-if="wb.activePage.value"
+            :original-url="wb.activePage.value.sourceUrl"
+            :processed-url="wb.previewUrl.value"
             original-label="Original"
             processed-label="Scanned"
-            :alt="`Before and after scan preview for page ${activeIndex + 1}`"
+            :alt="`Before and after scan preview for page ${wb.activeIndex.value + 1}`"
           />
 
-          <!-- Multi-page session strip -->
           <ScanPageStrip
-            :pages="stripItems"
-            :active-page-id
-            :disabled="processing"
-            @select="selectPage"
-            @add-files="handleIncomingFiles"
-            @move="movePage"
-            @rotate="rotatePageById"
-            @remove="removePage"
+            :pages="wb.pages.value"
+            :active-page-id="wb.activePageId.value"
+            :disabled="wb.processing.value"
+            @select="wb.selectPage"
+            @add-files="wb.handleIncomingFiles"
+            @move="wb.movePage"
+            @rotate="wb.rotatePageById"
+            @remove="wb.removePage"
           />
 
-          <!-- Self-framed 1-click export + single ghost Reset -->
           <ActionExportBar
-            :share-file="exportedFile"
+            :share-file="wb.exportedFile.value"
             clear-label="Reset"
-            :disabled="processing"
-            @clear="resetWorkbench"
+            :disabled="wb.processing.value"
+            @clear="wb.resetWorkbench"
           >
             <UiButton
               variant="primary"
               shortcut="⌘S"
-              :disabled="processing || needsGuardrailOverride"
-              @click="runExport"
+              :disabled="wb.processing.value || wb.guardrails.isBlocked.value"
+              @click="wb.runExport"
             >
-              {{ exportButtonLabel }}
+              {{ wb.exportButtonLabel.value }}
             </UiButton>
           </ActionExportBar>
         </div>
 
-        <ScanInspector
-          :mobile-open="mobileInspectorOpen"
-          :filter-mode
-          :page-preset
-          :export-format
-          :pdf-page-size
-          :contrast
-          :jpeg-quality
-          :disabled="processing"
-          @update:mobile-open="mobileInspectorOpen = $event"
-          @update:filter-mode="filterMode = $event"
-          @update:page-preset="pagePreset = $event"
-          @update:export-format="exportFormat = $event"
-          @update:pdf-page-size="pdfPageSize = $event"
-          @update:contrast="contrast = $event"
-          @update:jpeg-quality="jpegQuality = $event"
-        />
+        <ScanInspector :wb />
       </div>
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 
-  <WindowDropVeil :visible="isWindowDragOver" />
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

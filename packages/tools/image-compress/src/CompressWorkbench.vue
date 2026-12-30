@@ -4,13 +4,13 @@ import { shallowRef } from 'vue';
 import { formatByteSize } from '@tools/core';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
   FileDropzone,
   InspectorDisclosure,
   InspectorPanel,
-  ProcessingGuardrailStrip,
   SegmentedControl,
   StagePreviewFrame,
+  ToolFeedbackRegion,
+  ToolIntakeStage,
   UiButton,
   UiInput,
   UiSlider,
@@ -21,118 +21,73 @@ import {
 import { useCompressWorkbench } from './useCompressWorkbench.ts';
 
 const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
-
-const {
-  tool,
-  isWindowDragOver,
-  session,
-  formatOptions,
-  presetOptions,
-  shortcutsList,
-  items,
-  activeIndex,
-  formatChoice,
-  quality,
-  maxWidthStr,
-  maxHeightStr,
-  mobileInspectorOpen,
-  showAdvanced,
-  showShortcuts,
-  processing,
-  processingProgress,
-  statusLabel,
-  errorMessage,
-  errorCode,
-  showDiagnostics,
-  toast,
-  guardrailWarnings,
-  guardrailAccepted,
-  fatalGuardrailMessage,
-  unavailableOfflineFormats,
-  nativeFallbackNotice,
-  zipBuilding,
-  activeItem,
-  completedItems,
-  totalSavings,
-  activePreset,
-  activeSavings,
-  blockedByGuardrail,
-  setFormatChoice,
-  setPreset,
-  handleFilesPicked,
-  compressAllItems,
-  handleCancel,
-  handleAcceptGuardrail,
-  handleClearAll,
-  handleDownloadAllZip,
-} = useCompressWorkbench({ downloadAnchorRef });
+const wb = useCompressWorkbench({ downloadAnchorRef });
 </script>
 
 <template>
-  <!-- STAGE 1: Clean centered focal dropzone -->
-  <section
-    v-if="items.length === 0"
-    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
-  >
-    <header class="mb-6 text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">
-        {{ tool.name }}
-      </h1>
-      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Batch optimize, resize, convert between JPEG, PNG, and WebP, and strip EXIF metadata.
-      </p>
-    </header>
+  <ToolIntakeStage
+    v-if="wb.items.value.length === 0"
+    :title="wb.tool.name"
+    description="Batch optimize, resize, convert between JPEG, PNG, and WebP, and strip EXIF metadata."
+    drop-title="Drop images to optimize or convert"
+    formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
+    accept=".jpg,.jpeg,.png,.webp,image/*"
+    multiple
+    button-label="Choose images"
+    @files="wb.handleFilesPicked"
+  />
 
-    <FileDropzone
-      title="Drop images to optimize or convert"
-      formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
-      accept=".jpg,.jpeg,.png,.webp,image/*"
-      multiple
-      button-label="Choose images"
-      @files="handleFilesPicked"
-    />
-  </section>
-
-  <!-- STAGE 2: Active workbench -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
     <WorkbenchHeader
-      v-model:shortcuts-open="showShortcuts"
-      :title="tool.name"
-      :shortcuts="shortcutsList"
-      @open-settings="mobileInspectorOpen = true"
+      v-model:shortcuts-open="wb.showShortcuts.value"
+      :title="wb.tool.name"
+      :shortcuts="wb.shortcutsList"
+      @open-settings="wb.mobileInspectorOpen.value = true"
     >
       <template #meta>
-        <template v-if="activeItem">
-          {{ activeItem.file.name }} · {{ formatByteSize(activeItem.file.size) }}
-          <template v-if="activeItem.outputBytes > 0">
-            → {{ formatByteSize(activeItem.outputBytes) }}
+        <template v-if="wb.activeItem.value">
+          {{ wb.activeItem.value.file.name }} · {{ formatByteSize(wb.activeItem.value.file.size) }}
+          <template v-if="wb.activeItem.value.outputBytes > 0">
+            → {{ formatByteSize(wb.activeItem.value.outputBytes) }}
             <span
-              v-if="activeSavings"
-              :class="activeSavings.saved ? 'font-medium text-success' : 'text-ink-muted'"
+              v-if="wb.activeSavings.value"
+              :class="wb.activeSavings.value.saved ? 'font-medium text-success' : 'text-ink-muted'"
             >
-              ({{ activeSavings.label }})
+              ({{ wb.activeSavings.value.label }})
             </span>
           </template>
-          <template v-if="totalSavings">
-            · {{ items.length }} files ({{ totalSavings.label }})
+          <template v-if="wb.totalSavings.value">
+            · {{ wb.items.value.length }} files ({{ wb.totalSavings.value.label }})
           </template>
         </template>
       </template>
     </WorkbenchHeader>
 
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress="processingProgress"
-      :warnings="guardrailWarnings"
-      :override-accepted="guardrailAccepted"
-      :fatal-message="fatalGuardrailMessage"
-      @cancel="handleCancel"
-      @override="handleAcceptGuardrail"
-    />
+    <ToolFeedbackRegion
+      tool-id="compress"
+      :processing="wb.processing.value"
+      :status-label="wb.statusLabel.value"
+      :progress="wb.processingProgress.value"
+      :warnings="wb.guardrails.warnings.value"
+      :override-accepted="wb.guardrails.overrideAccepted.value"
+      :fatal-message="wb.fatalGuardrailMessage.value"
+      :error-message="wb.errorMessage.value"
+      :error-code="wb.errorCode.value || 'COMPRESS_FAILED'"
+      :show-diagnostics="wb.showDiagnostics.value"
+      fallback-error="Image compression failed."
+      :file-mime="wb.activeItem.value?.file.type"
+      :file-size-bytes="wb.activeItem.value?.file.size"
+      @cancel="wb.handleCancel"
+      @override="wb.handleAcceptGuardrail"
+      @dismiss-error="wb.clearError"
+    >
+      <template #error-actions>
+        <UiButton variant="outline" compact @click="wb.compressAllItems">Retry</UiButton>
+      </template>
+    </ToolFeedbackRegion>
 
     <div
-      v-if="nativeFallbackNotice"
+      v-if="wb.nativeFallbackNotice.value"
       role="status"
       class="rounded-md border border-warning bg-surface-subtle px-3.5 py-2.5 text-xs text-ink-secondary"
     >
@@ -141,67 +96,41 @@ const {
       <strong class="font-medium text-ink">Download all tools</strong> in About while online.
     </div>
 
-    <DiagnosticsBanner
-      v-if="showDiagnostics"
-      variant="error"
-      :description="errorMessage || 'Image compression failed.'"
-      :input="{
-        toolId: 'compress',
-        errorCode: errorCode || 'COMPRESS_FAILED',
-        message: errorMessage || 'Image compression failed.',
-        fileMime: activeItem?.file.type,
-        fileSizeBytes: activeItem?.file.size,
-      }"
-      @dismiss="
-        showDiagnostics = false;
-        errorMessage = '';
-      "
-    />
-
-    <div
-      v-else-if="errorMessage"
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
-    >
-      <p class="font-medium text-danger">{{ errorMessage }}</p>
-      <UiButton variant="outline" compact @click="compressAllItems"> Retry </UiButton>
-    </div>
-
     <div class="flex flex-1 flex-col gap-4 md:flex-row">
-      <!-- Main Stage & Compare Frame -->
       <div class="flex min-w-0 flex-1 flex-col gap-3">
         <StagePreviewFrame
-          :original-url="activeItem?.originalUrl ?? ''"
-          :processed-url="activeItem?.outputUrl ?? ''"
+          :original-url="wb.activeItem.value?.originalUrl ?? ''"
+          :processed-url="wb.activeItem.value?.outputUrl ?? ''"
           original-label="Original"
           :processed-label="
-            activeItem?.outputMime
-              ? activeItem.outputMime.replace('image/', '').toUpperCase()
+            wb.activeItem.value?.outputMime
+              ? wb.activeItem.value.outputMime.replace('image/', '').toUpperCase()
               : 'Optimized'
           "
-          :alt="activeItem ? `Preview of ${activeItem.file.name}` : 'Image preview'"
+          :alt="
+            wb.activeItem.value ? `Preview of ${wb.activeItem.value.file.name}` : 'Image preview'
+          "
         />
 
-        <!-- Multi-image selector strip -->
         <div
-          v-if="items.length > 1"
+          v-if="wb.items.value.length > 1"
           class="flex gap-2 overflow-x-auto pb-1"
           role="listbox"
           aria-label="Loaded images"
         >
           <button
-            v-for="(item, idx) in items"
+            v-for="(item, idx) in wb.items.value"
             :key="item.id"
             type="button"
             role="option"
-            :aria-selected="idx === activeIndex"
+            :aria-selected="idx === wb.activeIndex.value"
             class="min-h-11 shrink-0 rounded-md border px-3 py-2 text-left text-xs cursor-pointer md:min-h-0"
             :class="
-              idx === activeIndex
+              idx === wb.activeIndex.value
                 ? 'border-accent bg-surface font-medium text-ink'
                 : 'border-border bg-surface-subtle text-ink-secondary hover:text-ink'
             "
-            @click="activeIndex = idx"
+            @click="wb.activeIndex.value = idx"
           >
             <div class="max-w-36 truncate">{{ item.file.name }}</div>
             <div class="mt-0.5 font-mono text-[11px] tabular-nums text-ink-muted">
@@ -215,32 +144,38 @@ const {
         </div>
 
         <ActionExportBar
-          :download-url="activeItem?.outputUrl ?? ''"
-          :download-name="activeItem?.outputName ?? ''"
+          :download-url="wb.activeItem.value?.outputUrl ?? ''"
+          :download-name="wb.activeItem.value?.outputName ?? ''"
           :download-label="
-            activeItem?.outputName ? `Download ${activeItem.outputName}` : 'Download'
+            wb.activeItem.value?.outputName
+              ? `Download ${wb.activeItem.value.outputName}`
+              : 'Download'
           "
-          :share-file="activeItem?.outputFile ?? null"
+          :share-file="wb.activeItem.value?.outputFile ?? null"
           clear-label="Reset"
-          :disabled="processing"
-          @downloaded="session.markClean()"
-          @shared="session.markClean()"
-          @clear="handleClearAll"
+          :disabled="wb.processing.value"
+          @downloaded="wb.session.markClean()"
+          @shared="wb.session.markClean()"
+          @clear="wb.handleClearAll"
         >
           <UiButton
-            v-if="completedItems.length > 1"
+            v-if="wb.completedItems.value.length > 1"
             variant="outline"
-            :disabled="processing || zipBuilding"
-            @click="handleDownloadAllZip"
+            :disabled="wb.processing.value || wb.zipBuilding.value"
+            @click="wb.handleDownloadAllZip"
           >
-            {{ zipBuilding ? 'Building ZIP…' : `Download All (${completedItems.length}) (.zip)` }}
+            {{
+              wb.zipBuilding.value
+                ? 'Building ZIP…'
+                : `Download All (${wb.completedItems.value.length}) (.zip)`
+            }}
           </UiButton>
         </ActionExportBar>
         <a
-          v-if="activeItem?.outputUrl"
+          v-if="wb.activeItem.value?.outputUrl"
           ref="downloadAnchorRef"
-          :href="activeItem.outputUrl"
-          :download="activeItem.outputName"
+          :href="wb.activeItem.value.outputUrl"
+          :download="wb.activeItem.value.outputName"
           class="sr-only"
           tabindex="-1"
           aria-hidden="true"
@@ -249,40 +184,43 @@ const {
         </a>
       </div>
 
-      <!-- Desktop 268px Inspector / Mobile Swipe-Dismissible Bottom Sheet -->
-      <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="Output" collapsible>
+      <InspectorPanel v-model:mobile-open="wb.mobileInspectorOpen.value" title="Output" collapsible>
         <div class="space-y-1.5">
           <span class="block text-[11px] font-medium text-ink-secondary">Format</span>
           <SegmentedControl
-            :model-value="formatChoice"
-            :options="formatOptions"
+            :model-value="wb.formatChoice.value"
+            :options="wb.formatOptions"
             label="Output format"
-            @update:model-value="setFormatChoice"
+            @update:model-value="wb.setFormatChoice"
           />
-          <p v-if="unavailableOfflineFormats.length > 0" class="text-xs text-warning">
-            Offline unavailable codecs: {{ unavailableOfflineFormats.join(', ') }}
+          <p v-if="wb.unavailableOfflineFormats.value.length > 0" class="text-xs text-warning">
+            Offline unavailable codecs: {{ wb.unavailableOfflineFormats.value.join(', ') }}
           </p>
         </div>
 
         <div class="space-y-1.5">
           <span class="block text-[11px] font-medium text-ink-secondary">Quality</span>
           <SegmentedControl
-            :model-value="activePreset"
-            :options="presetOptions"
+            :model-value="wb.activePreset.value"
+            :options="wb.presetOptions"
             label="Quality preset"
-            @update:model-value="setPreset"
+            @update:model-value="wb.setPreset"
           />
         </div>
 
-        <InspectorDisclosure v-model="showAdvanced" label="Advanced" summary="quality, resize">
+        <InspectorDisclosure
+          v-model="wb.showAdvanced.value"
+          label="Advanced"
+          summary="quality, resize"
+        >
           <UiSlider
-            v-model="quality"
+            v-model="wb.quality.value"
             label="Fine quality"
             :min="20"
             :max="98"
             :step="1"
-            :value-label="`${quality}%`"
-            :disabled="processing"
+            :value-label="`${wb.quality.value}%`"
+            :disabled="wb.processing.value"
           />
 
           <div class="space-y-2">
@@ -291,14 +229,14 @@ const {
             </span>
             <div class="grid grid-cols-2 gap-2">
               <UiInput
-                v-model="maxWidthStr"
+                v-model="wb.maxWidthStr.value"
                 label="Max width"
                 type="number"
                 placeholder="Original"
                 monospace
               />
               <UiInput
-                v-model="maxHeightStr"
+                v-model="wb.maxHeightStr.value"
                 label="Max height"
                 type="number"
                 placeholder="Original"
@@ -308,9 +246,9 @@ const {
             <UiButton
               variant="outline"
               compact
-              :disabled="processing || blockedByGuardrail"
+              :disabled="wb.processing.value || wb.blockedByGuardrail.value"
               class="w-full"
-              @click="compressAllItems"
+              @click="wb.compressAllItems"
             >
               Apply resize
             </UiButton>
@@ -324,8 +262,8 @@ const {
             multiple
             compact
             button-label="Add images"
-            :disabled="processing"
-            @files="handleFilesPicked"
+            :disabled="wb.processing.value"
+            @files="wb.handleFilesPicked"
           />
           <p class="mt-2.5 text-[11px] leading-relaxed text-ink-muted">
             EXIF &amp; GPS metadata are stripped automatically on export.
@@ -334,13 +272,8 @@ const {
       </InspectorPanel>
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 
-  <WindowDropVeil :visible="isWindowDragOver" />
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

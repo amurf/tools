@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-import { isComposingEvent, isEditableTarget, loadHtmlImage } from '@tools/core';
+import {
+  clampNumber,
+  isComposingEvent,
+  isEditableTarget,
+  loadHtmlImage,
+  releaseCanvas,
+} from '@tools/core';
 
 const {
   originalUrl = '',
@@ -18,52 +24,46 @@ const {
   compareEnabled?: boolean;
 }>();
 
-const SPACE_INTERACTIVE_SELECTOR =
+const INTERACTIVE_SEL =
   'button, a, summary, [role="button"], [role="switch"], [role="radio"], [role="checkbox"], input, textarea, select';
 
 const compareMode = ref<'split' | 'hold'>('split');
 const splitPercent = ref(50);
 const holdingOriginal = ref(false);
 const zoomLevel = ref<'fit' | 'actual'>('fit');
-
-const stageLabel = computed(() => {
-  if (compareEnabled && originalUrl && processedUrl) {
-    if (compareMode.value === 'hold') {
-      return holdingOriginal.value ? originalLabel : processedLabel;
-    }
-    return `${originalLabel} / ${processedLabel}`;
-  }
-  return processedUrl ? processedLabel : originalLabel;
-});
-
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const sliderId = useId();
+
 let draggingSplit = false;
 let loadSeq = 0;
 let modeBeforeSpaceHold: 'split' | 'hold' | null = null;
 let originalImg: HTMLImageElement | null = null;
 let processedImg: HTMLImageElement | null = null;
 
-function isInteractiveSpaceTarget(target: EventTarget | null): boolean {
-  if (isEditableTarget(target)) return true;
-  return target instanceof Element && target.closest(SPACE_INTERACTIVE_SELECTOR) !== null;
-}
+const canCompare = computed(() => Boolean(compareEnabled && originalUrl && processedUrl));
+const stageLabel = computed(() =>
+  canCompare.value
+    ? compareMode.value === 'hold'
+      ? holdingOriginal.value
+        ? originalLabel
+        : processedLabel
+      : `${originalLabel} / ${processedLabel}`
+    : processedUrl
+      ? processedLabel
+      : originalLabel,
+);
 
-function loadImage(src: string): Promise<HTMLImageElement | null> {
-  if (!src || typeof Image === 'undefined') return Promise.resolve(null);
-  return loadHtmlImage(src);
-}
+const loadImage = (src: string): Promise<HTMLImageElement | null> =>
+  !src || typeof Image === 'undefined' ? Promise.resolve(null) : loadHtmlImage(src);
 
 function drawCompareCanvas(): void {
   const canvas = canvasRef.value;
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  const ctx = canvas?.getContext('2d');
+  if (!canvas || !ctx) return;
 
   const base = processedImg ?? originalImg;
   if (!base || base.naturalWidth === 0 || base.naturalHeight === 0) {
-    canvas.width = 0;
-    canvas.height = 0;
+    releaseCanvas(canvas);
     return;
   }
 
@@ -71,22 +71,23 @@ function drawCompareCanvas(): void {
   const scale = Math.min(1, maxW / base.naturalWidth);
   const w = Math.max(1, Math.round(base.naturalWidth * scale));
   const h = Math.max(1, Math.round(base.naturalHeight * scale));
-
   canvas.width = w;
   canvas.height = h;
   ctx.clearRect(0, 0, w, h);
 
   if (compareMode.value === 'hold') {
-    const target = holdingOriginal.value ? (originalImg ?? base) : (processedImg ?? base);
-    ctx.drawImage(target, 0, 0, w, h);
+    ctx.drawImage(
+      holdingOriginal.value ? (originalImg ?? base) : (processedImg ?? base),
+      0,
+      0,
+      w,
+      h,
+    );
     return;
   }
 
-  // Split compare: left = Original, right = Processed
   const splitX = Math.round((w * splitPercent.value) / 100);
-  if (processedImg) {
-    ctx.drawImage(processedImg, 0, 0, w, h);
-  }
+  if (processedImg) ctx.drawImage(processedImg, 0, 0, w, h);
   if (originalImg && splitX > 0) {
     ctx.save();
     ctx.beginPath();
@@ -95,8 +96,6 @@ function drawCompareCanvas(): void {
     ctx.drawImage(originalImg, 0, 0, w, h);
     ctx.restore();
   }
-
-  // Crisp 1px high-contrast divider line
   if (originalImg && processedImg) {
     ctx.fillStyle = '#fafafa';
     ctx.fillRect(Math.max(0, splitX - 1), 0, 2, h);
@@ -115,12 +114,13 @@ async function refreshImages(): Promise<void> {
 }
 
 function updateSplitFromPointer(event: PointerEvent): void {
-  const canvas = canvasRef.value;
-  if (!canvas) return;
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0) return;
-  const pct = ((event.clientX - rect.left) / rect.width) * 100;
-  splitPercent.value = Math.max(0, Math.min(100, Math.round(pct)));
+  const rect = canvasRef.value?.getBoundingClientRect();
+  if (!rect || rect.width <= 0) return;
+  splitPercent.value = clampNumber(
+    Math.round(((event.clientX - rect.left) / rect.width) * 100),
+    0,
+    100,
+  );
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -142,12 +142,6 @@ function onPointerDown(event: PointerEvent): void {
   updateSplitFromPointer(event);
 }
 
-function onPointerMove(event: PointerEvent): void {
-  if (draggingSplit && compareMode.value === 'split') {
-    updateSplitFromPointer(event);
-  }
-}
-
 function onPointerUp(): void {
   draggingSplit = false;
   holdingOriginal.value = false;
@@ -158,47 +152,37 @@ function releaseSpaceHold(): void {
     compareMode.value = modeBeforeSpaceHold;
     modeBeforeSpaceHold = null;
   }
-  holdingOriginal.value = false;
-  draggingSplit = false;
+  onPointerUp();
 }
 
 function onSpaceDown(event: KeyboardEvent): void {
   if (
-    !compareEnabled ||
+    !canCompare.value ||
     isComposingEvent(event) ||
     event.code !== 'Space' ||
-    isInteractiveSpaceTarget(event.target)
+    isEditableTarget(event.target) ||
+    (event.target instanceof Element && event.target.closest(INTERACTIVE_SEL) !== null)
   ) {
     return;
   }
-  if (!originalUrl || !processedUrl) return;
   event.preventDefault();
-  if (!event.repeat && modeBeforeSpaceHold === null) {
-    modeBeforeSpaceHold = compareMode.value;
-  }
+  if (!event.repeat && modeBeforeSpaceHold === null) modeBeforeSpaceHold = compareMode.value;
   compareMode.value = 'hold';
   holdingOriginal.value = true;
 }
 
-function onSpaceUp(event: KeyboardEvent): void {
-  if (event.code !== 'Space') return;
-  releaseSpaceHold();
-}
+const onSpaceUp = (e: KeyboardEvent): void => {
+  if (e.code === 'Space') releaseSpaceHold();
+};
 
-function onSliderInput(event: Event): void {
-  const target = event.target;
-  if (target instanceof HTMLInputElement) {
-    splitPercent.value = Number(target.value);
-  }
-}
+const onSliderInput = (e: Event): void => {
+  if (e.target instanceof HTMLInputElement) splitPercent.value = Number(e.target.value);
+};
 
 watch([() => originalUrl, () => processedUrl], () => {
   void refreshImages();
 });
-
-watch([compareMode, splitPercent, holdingOriginal, zoomLevel], () => {
-  drawCompareCanvas();
-});
+watch([compareMode, splitPercent, holdingOriginal, zoomLevel], drawCompareCanvas);
 
 onMounted(() => {
   void refreshImages();
@@ -218,11 +202,7 @@ onBeforeUnmount(() => {
     window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('blur', releaseSpaceHold);
   }
-  const canvas = canvasRef.value;
-  if (canvas) {
-    canvas.width = 0;
-    canvas.height = 0;
-  }
+  if (canvasRef.value) releaseCanvas(canvasRef.value);
   originalImg = null;
   processedImg = null;
 });
@@ -230,42 +210,25 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-1 flex-col rounded-lg border border-border bg-surface">
-    <!-- Top minimal stage bar -->
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-      <div class="flex items-center gap-1.5 text-xs">
-        <span class="font-medium text-ink">
-          {{ stageLabel }}
-        </span>
-      </div>
-
+      <span class="text-xs font-medium text-ink">{{ stageLabel }}</span>
       <div class="flex flex-wrap items-center gap-1.5">
-        <template v-if="compareEnabled && originalUrl && processedUrl">
+        <template v-if="canCompare">
           <button
+            v-for="mode in ['split', 'hold'] as const"
+            :key="mode"
             type="button"
             class="inline-flex min-h-11 items-center justify-center rounded border px-2.5 py-1 text-xs cursor-pointer md:min-h-7 md:px-2"
             :class="
-              compareMode === 'split'
+              compareMode === mode
                 ? 'border-border-strong bg-surface-subtle font-medium text-ink'
                 : 'border-transparent text-ink-secondary hover:text-ink'
             "
-            @click="compareMode = 'split'"
+            @click="compareMode = mode"
           >
-            Split
-          </button>
-          <button
-            type="button"
-            class="inline-flex min-h-11 items-center justify-center rounded border px-2.5 py-1 text-xs cursor-pointer md:min-h-7 md:px-2"
-            :class="
-              compareMode === 'hold'
-                ? 'border-border-strong bg-surface-subtle font-medium text-ink'
-                : 'border-transparent text-ink-secondary hover:text-ink'
-            "
-            @click="compareMode = 'hold'"
-          >
-            Hold (Space)
+            {{ mode === 'split' ? 'Split' : 'Hold (Space)' }}
           </button>
         </template>
-
         <button
           type="button"
           class="inline-flex min-h-11 items-center justify-center rounded border border-border px-2.5 py-1 font-mono text-xs tabular-nums text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:px-2"
@@ -276,7 +239,6 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Preview stage -->
     <div
       class="ui-checker-backdrop relative flex min-h-64 flex-1 items-center justify-center overflow-auto p-4"
     >
@@ -291,17 +253,13 @@ onBeforeUnmount(() => {
           compareMode === 'split' ? 'cursor-ew-resize' : 'cursor-pointer',
         ]"
         @pointerdown="onPointerDown"
-        @pointermove="onPointerMove"
+        @pointermove="draggingSplit && compareMode === 'split' && updateSplitFromPointer($event)"
         @pointercancel="onPointerUp"
       />
       <slot v-else />
     </div>
 
-    <!-- Accessible split slider / hold button bar -->
-    <div
-      v-if="compareEnabled && originalUrl && processedUrl"
-      class="flex items-center gap-3 border-t border-border px-3 py-2 text-xs"
-    >
+    <div v-if="canCompare" class="flex items-center gap-3 border-t border-border px-3 py-2 text-xs">
       <template v-if="compareMode === 'split'">
         <label :for="sliderId" class="shrink-0 text-ink-secondary">Split</label>
         <input
@@ -318,17 +276,16 @@ onBeforeUnmount(() => {
           >{{ splitPercent }}%</span
         >
       </template>
-      <template v-else>
-        <button
-          type="button"
-          class="ui-touch-target w-full rounded-md border border-border-strong bg-surface-subtle px-3 text-xs font-medium text-ink cursor-pointer"
-          @pointerdown="holdingOriginal = true"
-          @pointerup="holdingOriginal = false"
-          @pointerleave="holdingOriginal = false"
-        >
-          {{ holdingOriginal ? `Showing ${originalLabel}` : `Hold to view ${originalLabel}` }}
-        </button>
-      </template>
+      <button
+        v-else
+        type="button"
+        class="ui-touch-target w-full rounded-md border border-border-strong bg-surface-subtle px-3 text-xs font-medium text-ink cursor-pointer"
+        @pointerdown="holdingOriginal = true"
+        @pointerup="holdingOriginal = false"
+        @pointerleave="holdingOriginal = false"
+      >
+        {{ holdingOriginal ? `Showing ${originalLabel}` : `Hold to view ${originalLabel}` }}
+      </button>
     </div>
   </div>
 </template>

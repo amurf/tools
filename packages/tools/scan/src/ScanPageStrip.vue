@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue';
 import { UiButton } from '@tools/ui';
+import type { ScanStripPageItem } from './useScanWorkbench.ts';
 
-export interface ScanStripPageItem {
-  readonly id: string;
-  readonly thumbnailUrl: string;
-  readonly rotation: number;
-}
+export type { ScanStripPageItem };
 
 const {
   pages,
@@ -26,18 +23,16 @@ const emit = defineEmits<{
   remove: [id: string];
 }>();
 
-const addGalleryInputId = useId();
-const addCameraInputId = useId();
-const galleryInputRef = ref<HTMLInputElement | null>(null);
-const cameraInputRef = ref<HTMLInputElement | null>(null);
+const galleryId = useId();
+const cameraId = useId();
+const galleryRef = ref<HTMLInputElement | null>(null);
+const cameraRef = ref<HTMLInputElement | null>(null);
 
-function handleInputFiles(event: Event): void {
-  const target = event.target;
-  if (!(target instanceof HTMLInputElement) || !target.files || target.files.length === 0) {
-    return;
-  }
-  emit('addFiles', Array.from(target.files));
-  target.value = '';
+function handleInputFiles(e: Event): void {
+  const t = e.target;
+  if (!(t instanceof HTMLInputElement) || !t.files?.length) return;
+  emit('addFiles', Array.from(t.files));
+  t.value = '';
 }
 </script>
 
@@ -50,10 +45,10 @@ function handleInputFiles(event: Event): void {
       </div>
 
       <div class="flex items-center gap-1.5">
-        <label :for="addGalleryInputId" class="sr-only">Add page photos</label>
+        <label :for="galleryId" class="sr-only">Add page photos</label>
         <input
-          :id="addGalleryInputId"
-          ref="galleryInputRef"
+          :id="galleryId"
+          ref="galleryRef"
           type="file"
           accept=".jpg,.jpeg,.png,.webp,image/*"
           multiple
@@ -61,11 +56,10 @@ function handleInputFiles(event: Event): void {
           class="sr-only"
           @change="handleInputFiles"
         />
-
-        <label :for="addCameraInputId" class="sr-only">Scan another page with camera</label>
+        <label :for="cameraId" class="sr-only">Scan another page with camera</label>
         <input
-          :id="addCameraInputId"
-          ref="cameraInputRef"
+          :id="cameraId"
+          ref="cameraRef"
           type="file"
           accept="image/*"
           capture="environment"
@@ -73,17 +67,10 @@ function handleInputFiles(event: Event): void {
           class="sr-only"
           @change="handleInputFiles"
         />
-
-        <UiButton
-          variant="outline"
-          compact
-          class="md:hidden"
-          :disabled
-          @click="cameraInputRef?.click()"
-        >
+        <UiButton variant="outline" compact class="md:hidden" :disabled @click="cameraRef?.click()">
           Camera
         </UiButton>
-        <UiButton variant="outline" compact :disabled @click="galleryInputRef?.click()">
+        <UiButton variant="outline" compact :disabled @click="galleryRef?.click()">
           + Add pages
         </UiButton>
       </div>
@@ -91,7 +78,7 @@ function handleInputFiles(event: Event): void {
 
     <ol class="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-5">
       <li
-        v-for="(page, index) in pages"
+        v-for="(page, i) in pages"
         :key="page.id"
         class="group flex flex-col rounded-md border bg-canvas p-1.5 transition-colors"
         :class="
@@ -102,20 +89,20 @@ function handleInputFiles(event: Event): void {
       >
         <button
           type="button"
-          :aria-label="`Select page ${index + 1}`"
+          :aria-label="`Select page ${i + 1}`"
           :aria-current="page.id === activePageId ? 'true' : undefined"
           class="relative flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded bg-surface-subtle cursor-pointer"
           @click="emit('select', page.id)"
         >
           <img
             :src="page.thumbnailUrl"
-            :alt="`Thumbnail of scanned page ${index + 1}`"
+            :alt="`Thumbnail of scanned page ${i + 1}`"
             class="h-full w-full object-contain"
           />
           <span
-            class="absolute bottom-1 left-1 rounded bg-canvas/90 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-ink border border-border"
+            class="absolute bottom-1 left-1 rounded border border-border bg-canvas/90 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-ink"
           >
-            {{ index + 1 }}
+            {{ i + 1 }}
           </span>
         </button>
 
@@ -128,40 +115,43 @@ function handleInputFiles(event: Event): void {
           "
         >
           <button
+            v-for="[glyph, label, off, danger, run] in [
+              [
+                '←',
+                `Move page ${i + 1} earlier`,
+                disabled || i === 0,
+                false,
+                () => emit('move', page.id, -1),
+              ],
+              [
+                '→',
+                `Move page ${i + 1} later`,
+                disabled || i === pages.length - 1,
+                false,
+                () => emit('move', page.id, 1),
+              ],
+              [
+                '↻',
+                `Rotate page ${i + 1} clockwise`,
+                disabled,
+                false,
+                () => emit('rotate', page.id),
+              ],
+              ['×', `Remove page ${i + 1}`, disabled, true, () => emit('remove', page.id)],
+            ] as const"
+            :key="glyph"
             type="button"
-            :aria-label="`Move page ${index + 1} earlier`"
-            :disabled="disabled || index === 0"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:border-border-strong hover:text-ink disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-7 md:min-w-7 md:text-[11px]"
-            @click="emit('move', page.id, -1)"
+            :aria-label="label"
+            :disabled="off"
+            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-7 md:min-w-7 md:text-[11px]"
+            :class="
+              danger
+                ? 'text-danger hover:border-danger'
+                : 'text-ink-secondary hover:border-border-strong hover:text-ink'
+            "
+            @click="run"
           >
-            ←
-          </button>
-          <button
-            type="button"
-            :aria-label="`Move page ${index + 1} later`"
-            :disabled="disabled || index === pages.length - 1"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:border-border-strong hover:text-ink disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-7 md:min-w-7 md:text-[11px]"
-            @click="emit('move', page.id, 1)"
-          >
-            →
-          </button>
-          <button
-            type="button"
-            :aria-label="`Rotate page ${index + 1} clockwise`"
-            :disabled
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:border-border-strong hover:text-ink disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-7 md:min-w-7 md:text-[11px]"
-            @click="emit('rotate', page.id)"
-          >
-            ↻
-          </button>
-          <button
-            type="button"
-            :aria-label="`Remove page ${index + 1}`"
-            :disabled
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-danger hover:border-danger disabled:opacity-35 cursor-pointer disabled:cursor-not-allowed md:min-h-7 md:min-w-7 md:text-[11px]"
-            @click="emit('remove', page.id)"
-          >
-            ×
+            {{ glyph }}
           </button>
         </div>
       </li>
