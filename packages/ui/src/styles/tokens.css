@@ -93,9 +93,6 @@
   ul,
   ol {
     padding: 0;
-  }
-
-  ul {
     list-style: none;
   }
 
@@ -110,6 +107,10 @@
     color: inherit;
     background-color: transparent;
     margin: 0;
+  }
+
+  button {
+    padding: 0;
   }
 
   input::placeholder {
@@ -169,7 +170,6 @@
   min-width: 44px;
   display: inline-flex;
   align-items: center;
-  font-size: 0.875rem;
   font-weight: 500;
   color: var(--ui-ink);
   text-decoration: underline;
@@ -202,8 +202,10 @@
 }
 
 @media (min-width: 48rem) {
-  .ui-btn-primary {
+  .ui-btn-primary,
+  .ui-link {
     min-height: 2rem;
+    min-width: auto;
   }
 }
 
