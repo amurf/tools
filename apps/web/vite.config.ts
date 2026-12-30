@@ -15,6 +15,7 @@ import {
   TOOL_PAGES_CACHE_NAME,
   getRouteTitle,
 } from '@tools/core';
+import { liftResponsiveUtilityLayers } from '../../scripts/css-cascade-layers.mjs';
 import {
   extractDistGraphFromBundle,
   readDistGraph,
@@ -186,6 +187,28 @@ function writeSitemapXml(): void {
   writeFileSync(path.join(distDir, 'sitemap.xml'), xml);
 }
 
+function toolsSplitCssLayersPlugin(): Plugin {
+  return {
+    name: 'tools-split-css-layers',
+    enforce: 'post',
+    transform(code, id) {
+      const cleanId = normalizeId(id).split('?', 1)[0] ?? '';
+      if (!cleanId.endsWith('/app.css') && !cleanId.endsWith('/workbench.css')) {
+        return null;
+      }
+      const next = liftResponsiveUtilityLayers(code);
+      return next === code ? null : { code: next, map: null };
+    },
+    generateBundle(_options, bundle) {
+      for (const [fileName, item] of Object.entries(bundle)) {
+        if (item.type !== 'asset' || !fileName.endsWith('.css')) continue;
+        if (typeof item.source !== 'string') continue;
+        item.source = liftResponsiveUtilityLayers(item.source);
+      }
+    },
+  };
+}
+
 function toolsHtmlMetadataPlugin(): Plugin {
   return {
     name: 'tools-html-metadata',
@@ -271,6 +294,7 @@ export default defineConfig({
   plugins: [
     vue(),
     tailwindcss(),
+    toolsSplitCssLayersPlugin(),
     toolsHtmlMetadataPlugin(),
     toolsOfflineManifestPlugin(),
     ...(process.env.TOOLS_SKIP_PWA === '1'

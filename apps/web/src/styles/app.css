@@ -4,8 +4,9 @@
  * packages/ui/src/styles/workbench.css, and font.css is imported directly in apps/web/src/main.ts
  * because @tools/ui declares "sideEffects": false.
  */
+@layer properties, base, components, utilities, bp-sm, bp-md, bp-lg, bp-xl, bp-2xl;
 @import 'tailwindcss/theme';
-@import 'tailwindcss/utilities' source(none);
+@import 'tailwindcss/utilities' layer(utilities) source(none);
 @source "../App.vue";
 @source "../pages/IndexPage.vue";
 @source "../pages/AboutPage.vue";
