@@ -43,7 +43,7 @@ const buttonVariantClasses: Record<'primary' | 'outline' | 'ghost' | 'destructiv
     <slot />
     <kbd
       v-if="shortcut"
-      class="hidden rounded border border-current/25 px-1 py-0.5 font-mono text-[10px] leading-none opacity-70 md:inline-block"
+      class="hidden rounded border border-current/25 px-1 py-0.5 font-mono text-[10px] leading-none opacity-85 md:inline-block"
       aria-hidden="true"
     >
       {{ shortcut }}
