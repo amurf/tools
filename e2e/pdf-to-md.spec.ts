@@ -114,7 +114,7 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
       });
     });
 
-    await page.goto('/pdf-to-md', { waitUntil: 'networkidle' });
+    await page.goto('/pdf-to-md');
     await expect(page.getByRole('heading', { level: 1, name: 'PDF to Markdown' })).toBeVisible();
 
     const multiPdf = makeMultiSectionPdf();
@@ -222,12 +222,12 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
       });
     });
 
-    await page.goto('/pdf-to-md', { waitUntil: 'networkidle' });
+    await page.goto('/pdf-to-md');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW not active');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     // Warm up lazy pdfjs-dist worker & engine chunks online via a first conversion
     const pdfBuf = makeMultiSectionPdf();
@@ -244,7 +244,7 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
 
     // Switch to Airplane Mode (offline) and reload the route from Cache Storage
     await setOfflineMode(context, page, true);
-    await page.reload({ waitUntil: 'load' });
+    await page.reload();
     await expect(page.getByRole('heading', { level: 1, name: 'PDF to Markdown' })).toBeVisible({
       timeout: 15_000,
     });

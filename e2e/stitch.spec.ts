@@ -54,7 +54,7 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/stitch', { waitUntil: 'networkidle' });
+    await page.goto('/stitch');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Screenshot Stitcher & ID Sheet' }),
     ).toBeVisible();
@@ -141,12 +141,12 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
     // Warm up Standard Tools via /about so /stitch and lazy engines are cached for Airplane Mode
-    await page.goto('/about', { waitUntil: 'networkidle' });
+    await page.goto('/about');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW not active');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     await page.getByRole('button', { name: /Download all tools for offline use/i }).click();
     await expect(
@@ -160,7 +160,7 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
     // Enter Airplane Mode
     await setOfflineMode(context, page, true);
 
-    await page.goto('/stitch', { waitUntil: 'load' });
+    await page.goto('/stitch');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Screenshot Stitcher & ID Sheet' }),
     ).toBeVisible();

@@ -91,7 +91,7 @@ test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/pdf-compress', { waitUntil: 'networkidle' });
+    await page.goto('/pdf-compress');
     await expect(
       page.getByRole('heading', { level: 1, name: 'PDF Size Compressor' }),
     ).toBeVisible();
@@ -167,12 +167,12 @@ test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/pdf-compress', { waitUntil: 'networkidle' });
+    await page.goto('/pdf-compress');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW not active');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     const pdfA = makeBloatedFixturePdf('Visa Document Alpha');
     const pdfB = makeBloatedFixturePdf('Visa Document Beta');

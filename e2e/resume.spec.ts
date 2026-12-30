@@ -16,7 +16,7 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/resume', { waitUntil: 'networkidle' });
+    await page.goto('/resume');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Resume / CV Builder' }),
     ).toBeVisible();
@@ -77,7 +77,7 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     });
 
     // Reload page -> confirms 100% Stateless Tool (zero browser storage persistence)
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
     await expect(page.getByLabel('Full name', { exact: true })).toHaveValue('');
 
     // Re-import exported .resume.json -> restores all fields and layout settings
@@ -110,12 +110,12 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/resume', { waitUntil: 'networkidle' });
+    await page.goto('/resume');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW not active');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     // Warm up lazy @tools/engine-pdf chunk online via an initial export
     await page.getByRole('button', { name: 'Load sample' }).click();
@@ -128,7 +128,7 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
 
     // Switch to Airplane Mode and hard-reload /resume from Cache Storage
     await setOfflineMode(context, page, true);
-    await page.reload({ waitUntil: 'load' });
+    await page.reload();
     await expect(page.getByRole('heading', { level: 1, name: 'Resume / CV Builder' })).toBeVisible({
       timeout: 15_000,
     });
@@ -175,7 +175,7 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
       const page = await ctx.newPage();
 
       for (const { route, title, importLabel } of mobileRoutes) {
-        await page.goto(route, { waitUntil: 'networkidle' });
+        await page.goto(route);
 
         const heading = page.getByRole('heading', { level: 1, name: title });
         const settingsBtn = page.getByRole('button', { name: 'Settings' });
@@ -256,7 +256,7 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
       viewport: { width: 1280, height: 800 },
     });
     const desktopPage = await desktopCtx.newPage();
-    await desktopPage.goto('/resume', { waitUntil: 'networkidle' });
+    await desktopPage.goto('/resume');
 
     const desktopHeading = desktopPage.getByRole('heading', {
       level: 1,

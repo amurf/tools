@@ -56,10 +56,23 @@ function setupServiceWorkerEnv(
   };
 }
 
+const origServiceWorkerDesc = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+const origOnLineDesc = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  if (origServiceWorkerDesc) {
+    Object.defineProperty(navigator, 'serviceWorker', origServiceWorkerDesc);
+  } else {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+  }
+  if (origOnLineDesc) {
+    Object.defineProperty(navigator, 'onLine', origOnLineDesc);
+  } else {
+    Reflect.deleteProperty(navigator, 'onLine');
+  }
 });
 
 describe('createPwaState (native Service Worker registration)', () => {

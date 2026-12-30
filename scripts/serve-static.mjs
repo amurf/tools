@@ -88,7 +88,7 @@ export function compressPayload(body, encoding) {
   if (encoding === 'br') {
     return brotliCompressSync(body, {
       params: {
-        [zlibConstants.BROTLI_PARAM_QUALITY]: 4,
+        [zlibConstants.BROTLI_PARAM_QUALITY]: 1,
       },
     });
   }

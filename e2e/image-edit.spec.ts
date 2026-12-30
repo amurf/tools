@@ -43,7 +43,7 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/edit', { waitUntil: 'networkidle' });
+    await page.goto('/edit');
     await expect(
       page.getByRole('heading', { level: 1, name: 'Image Editor & Redactor' }),
     ).toBeVisible();
@@ -101,7 +101,7 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/edit', { waitUntil: 'networkidle' });
+    await page.goto('/edit');
     const jpegWithExif = await makeSyntheticJpegWithExif(page);
 
     await page.getByLabel('Choose image', { exact: true }).setInputFiles({

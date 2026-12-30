@@ -34,7 +34,7 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/pdf', { waitUntil: 'networkidle' });
+    await page.goto('/pdf');
     await expect(
       page.getByRole('heading', { level: 1, name: 'PDF Organizer & Redactor' }),
     ).toBeVisible();
@@ -96,7 +96,7 @@ test.describe('PDF Organizer & Redactor (/pdf)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/pdf', { waitUntil: 'networkidle' });
+    await page.goto('/pdf');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW not active');

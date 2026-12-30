@@ -270,6 +270,7 @@ export default defineConfig({
     target: 'es2022',
     cssTarget: ['chrome120', 'firefox120', 'safari17'],
     modulePreload: { polyfill: false },
+    reportCompressedSize: false,
     minify: 'oxc',
     rolldownOptions: {
       output: {
