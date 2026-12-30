@@ -11,7 +11,7 @@ import {
   type NormalizedBox,
   type SignatureInkColor,
   type SignatureInkStyle,
-} from '@suite/core';
+} from '@tools/core';
 import { getPageGeometryFromPdfLibPage, type PdfPageGeometry } from './geometry.ts';
 import {
   computePdfRasterScale,

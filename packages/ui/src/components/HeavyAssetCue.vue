@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
-import { formatByteSize, type HeavyAssetLoadState } from '@suite/core';
-import SuiteButton from './SuiteButton.vue';
+import { formatByteSize, type HeavyAssetLoadState } from '@tools/core';
+import UiButton from './UiButton.vue';
 
 const {
   assetLabel,
@@ -43,9 +43,9 @@ const formattedSize = computed(() => formatByteSize(totalBytes));
           — cached on your device for offline use.
         </p>
       </div>
-      <SuiteButton :variant @click="emit('download')">
+      <UiButton :variant @click="emit('download')">
         {{ actionLabel }} <span class="sr-only">({{ formattedSize }})</span>
-      </SuiteButton>
+      </UiButton>
     </div>
 
     <div v-else-if="state === 'downloading'" role="status" aria-live="polite" class="space-y-2">
@@ -59,9 +59,7 @@ const formattedSize = computed(() => formatByteSize(totalBytes));
           <span v-if="progress !== null" class="font-mono tabular-nums text-ink-secondary">
             {{ Math.round(progress) }}%
           </span>
-          <SuiteButton v-if="cancellable" variant="outline" @click="emit('cancel')">
-            Cancel
-          </SuiteButton>
+          <UiButton v-if="cancellable" variant="outline" @click="emit('cancel')"> Cancel </UiButton>
         </div>
       </div>
       <progress
@@ -80,18 +78,18 @@ const formattedSize = computed(() => formatByteSize(totalBytes));
         <strong class="font-medium text-ink">{{ assetLabel }}</strong>
         (<span class="font-mono tabular-nums">{{ formattedSize }}</span>) needs a one-time download
         while online, or download heavy tools in
-        <RouterLink to="/about" class="suite-link text-ink underline underline-offset-4">
+        <RouterLink to="/about" class="ui-link text-ink underline underline-offset-4">
           About </RouterLink
         >.
       </p>
-      <SuiteButton :variant @click="emit('retry')">Retry</SuiteButton>
+      <UiButton :variant @click="emit('retry')">Retry</UiButton>
     </div>
 
     <div v-else role="alert" class="flex flex-wrap items-center justify-between gap-3 text-xs">
       <p class="min-w-0 flex-1 leading-relaxed text-danger">
         {{ errorMessage || `Could not download ${assetLabel}. Connect and retry.` }}
       </p>
-      <SuiteButton :variant @click="emit('retry')">Retry</SuiteButton>
+      <UiButton :variant @click="emit('retry')">Retry</UiButton>
     </div>
   </div>
 </template>

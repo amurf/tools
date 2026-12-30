@@ -7,8 +7,8 @@ import {
   copyTextToClipboard,
   formatDiagnosticsMarkdown,
   type DiagnosticsInput,
-} from '@suite/core';
-import SuiteToast from './SuiteToast.vue';
+} from '@tools/core';
+import UiToast from './UiToast.vue';
 
 const {
   input,
@@ -66,7 +66,7 @@ async function copyDebugInfo(): Promise<void> {
       <button
         v-if="dismissible"
         type="button"
-        class="suite-touch-target inline-flex items-center justify-center rounded-md px-2 text-xs text-ink-muted hover:text-ink cursor-pointer"
+        class="ui-touch-target inline-flex items-center justify-center rounded-md px-2 text-xs text-ink-muted hover:text-ink cursor-pointer"
         aria-label="Close diagnostics"
         @click="emit('dismiss')"
       >
@@ -81,7 +81,7 @@ async function copyDebugInfo(): Promise<void> {
     <div class="mt-3 flex flex-wrap items-center gap-2">
       <button
         type="button"
-        class="suite-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-accent px-3.5 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer"
+        class="ui-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-accent px-3.5 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer"
         @click="copyDebugInfo"
       >
         {{ copied ? 'Copied ✓' : 'Copy debug info' }}
@@ -90,12 +90,12 @@ async function copyDebugInfo(): Promise<void> {
         :href="githubUrl"
         target="_blank"
         rel="noopener noreferrer"
-        class="suite-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-surface px-3.5 text-xs font-medium text-ink hover:bg-surface-subtle"
+        class="ui-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-surface px-3.5 text-xs font-medium text-ink hover:bg-surface-subtle"
       >
         Report on GitHub ↗
       </a>
     </div>
 
-    <SuiteToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
+    <UiToast :message="toastMessage" tone="success" @dismiss="toastMessage = ''" />
   </div>
 </template>

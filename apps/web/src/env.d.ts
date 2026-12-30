@@ -6,7 +6,7 @@ declare module '*.vue' {
   export default component;
 }
 
-declare module '@suite/ui/diagnostics' {
+declare module '@tools/ui/diagnostics' {
   import type { Component } from 'vue';
   const DiagnosticsBanner: Component;
   export default DiagnosticsBanner;

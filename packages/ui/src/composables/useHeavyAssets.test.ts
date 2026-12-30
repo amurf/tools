@@ -1,7 +1,7 @@
 import { defineComponent, h } from 'vue';
 import { cleanup, render, waitFor } from '@testing-library/vue';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { HEAVY_ASSET_CACHE_NAME, type HeavyAssetDescriptor } from '@suite/core';
+import { HEAVY_ASSET_CACHE_NAME, type HeavyAssetDescriptor } from '@tools/core';
 import { useHeavyAssets, type UseHeavyAssetsController } from './useHeavyAssets.ts';
 
 const DESCRIPTORS: readonly HeavyAssetDescriptor[] = [
@@ -220,7 +220,7 @@ describe('useHeavyAssets', () => {
 
     store.delete('/assets/model.onnx');
     offline = true;
-    const { notifyAssetCacheChanged } = await import('@suite/core');
+    const { notifyAssetCacheChanged } = await import('@tools/core');
     notifyAssetCacheChanged('/assets/model.onnx');
 
     await waitFor(() => {

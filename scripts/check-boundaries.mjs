@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TOOL_PACKAGE_NAME_RE } from './workspace-packages.mjs';
 
 const defaultRepoRoot = path.resolve(import.meta.dirname, '..');
 
@@ -33,7 +34,7 @@ function checkManifest(rootDir, relPath, forbiddenPatterns, errors) {
 
 /**
  * Ensures packages/ui/src/styles/tokens.css stays restricted to design tokens,
- * base element resets, and shared `.suite-*` Shell primitives (no page-specific CSS).
+ * base element resets, and shared `.ui-*` Shell primitives (no page-specific CSS).
  *
  * @param {string} [rootDir]
  * @returns {string[]}
@@ -65,9 +66,9 @@ export function verifyTokensCssScope(rootDir = defaultRepoRoot) {
       } else {
         for (const match of trimmed.matchAll(/\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g)) {
           const className = match[1];
-          if (className && !className.startsWith('suite-')) {
+          if (className && !className.startsWith('ui-')) {
             errors.push(
-              `Scope violation in ${relPath}: class selector ".${className}" must use the ".suite-" prefix. Keep page-specific CSS out of @suite/ui tokens.`,
+              `Scope violation in ${relPath}: class selector ".${className}" must use the ".ui-" prefix. Keep page-specific CSS out of @tools/ui tokens.`,
             );
           }
         }
@@ -97,30 +98,30 @@ export function verifyWorkspaceBoundaries(rootDir = defaultRepoRoot) {
   checkManifest(
     rootDir,
     'packages/core/package.json',
-    [/^@suite\/ui$/, /^@suite\/web$/, /^@suite\/engine-/, /^@suite\/tool-/],
+    [/^@tools\/ui$/, /^@tools\/web$/, /^@tools\/engine-/, TOOL_PACKAGE_NAME_RE],
     errors,
   );
   checkManifest(
     rootDir,
     'packages/ui/package.json',
-    [/^@suite\/web$/, /^@suite\/engine-/, /^@suite\/tool-/],
+    [/^@tools\/web$/, /^@tools\/engine-/, TOOL_PACKAGE_NAME_RE],
     errors,
   );
-  checkManifest(rootDir, 'apps/web/package.json', [/^@suite\/engine-/], errors);
+  checkManifest(rootDir, 'apps/web/package.json', [/^@tools\/engine-/], errors);
 
   for (const engineDir of listPackageDirsUnder(rootDir, 'packages', 'engines')) {
     const relPath = path.relative(rootDir, path.join(engineDir, 'package.json'));
     checkManifest(
       rootDir,
       relPath,
-      [/^@suite\/ui$/, /^@suite\/web$/, /^@suite\/tool-/, /^@suite\/engine-/],
+      [/^@tools\/ui$/, /^@tools\/web$/, TOOL_PACKAGE_NAME_RE, /^@tools\/engine-/],
       errors,
     );
   }
 
   for (const toolDir of listPackageDirsUnder(rootDir, 'packages', 'tools')) {
     const relPath = path.relative(rootDir, path.join(toolDir, 'package.json'));
-    checkManifest(rootDir, relPath, [/^@suite\/web$/, /^@suite\/tool-/], errors);
+    checkManifest(rootDir, relPath, [/^@tools\/web$/, TOOL_PACKAGE_NAME_RE], errors);
   }
 
   errors.push(...verifyTokensCssScope(rootDir));

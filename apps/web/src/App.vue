@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, watchEffect } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
-import { SUITE_TOOLS, getRouteTitle, normalizeRoutePath } from '@suite/core';
-import { ShellLayout } from '@suite/ui';
+import { TOOLS, getRouteTitle, normalizeRoutePath } from '@tools/core';
+import { ShellLayout } from '@tools/ui';
 import { usePwaState } from './pwa.ts';
 
-const TOOL_IDS = new Set<string>(SUITE_TOOLS.map((tool) => tool.id));
+const TOOL_IDS = new Set<string>(TOOLS.map((tool) => tool.id));
 
 const route = useRoute();
 const { status, reloadForUpdate, offlineUi, loadOfflineUi } = usePwaState();

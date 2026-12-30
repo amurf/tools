@@ -156,7 +156,7 @@ onBeforeUnmount(() => {
         </h2>
         <button
           type="button"
-          class="suite-touch-target inline-flex items-center justify-center rounded-md px-2.5 text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer"
+          class="ui-touch-target inline-flex items-center justify-center rounded-md px-2.5 text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer"
           @click="closeMobileSheet"
         >
           Done

@@ -3,7 +3,7 @@ import {
   HEAVY_ASSET_CACHE_NAME,
   serializeOfflineAssetsManifest,
   type OfflineAssetsManifest,
-} from '@suite/core';
+} from '@tools/core';
 import { OFFLINE_MANIFEST_URL, TOOL_PAGES_CACHE_NAME } from '../offline-store.ts';
 
 export const VALID_WASM_HEADER = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);

@@ -1,4 +1,4 @@
-import { isPngBytes, stripPngMetadata, stripPngMetadataDetailed } from '@suite/core';
+import { isPngBytes, stripPngMetadata, stripPngMetadataDetailed } from '@tools/core';
 
 export { stripPngMetadata };
 

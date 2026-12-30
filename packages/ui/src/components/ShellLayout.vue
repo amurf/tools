@@ -13,7 +13,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="suite-safe-shell flex flex-col bg-canvas text-ink">
+  <div class="ui-safe-shell flex flex-col bg-canvas text-ink">
     <header
       v-if="status !== 'idle'"
       class="mx-auto flex w-full max-w-6xl items-center justify-end px-5 pt-4 pb-2"

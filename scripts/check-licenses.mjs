@@ -216,7 +216,7 @@ function collectRuntimePackageNames(depsByName) {
       ...Object.keys(manifest.dependencies ?? {}),
       ...Object.keys(manifest.optionalDependencies ?? {}),
     ]) {
-      if (!dep.startsWith('@suite/') && !runtimeNames.has(dep)) {
+      if (!dep.startsWith('@tools/') && !runtimeNames.has(dep)) {
         runtimeNames.add(dep);
         queue.push(dep);
       }
@@ -243,7 +243,7 @@ function collectDirectRuntimeDependencyNames() {
   for (const manifestPath of listWorkspaceManifestPaths()) {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     for (const dep of Object.keys(manifest.dependencies ?? {})) {
-      if (!dep.startsWith('@suite/')) {
+      if (!dep.startsWith('@tools/')) {
         directNames.add(dep);
       }
     }

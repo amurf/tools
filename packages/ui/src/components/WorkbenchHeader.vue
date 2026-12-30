@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ShortcutsPopover, { type ShortcutDisplayItem } from './ShortcutsPopover.vue';
-import SuiteButton from './SuiteButton.vue';
+import UiButton from './UiButton.vue';
 
 const {
   title,
@@ -45,7 +45,7 @@ const emit = defineEmits<{
       class="flex shrink-0 items-center gap-1.5"
     >
       <slot name="actions" />
-      <SuiteButton
+      <UiButton
         v-if="showSettings"
         variant="outline"
         compact
@@ -53,7 +53,7 @@ const emit = defineEmits<{
         @click="emit('openSettings')"
       >
         Settings
-      </SuiteButton>
+      </UiButton>
       <ShortcutsPopover
         v-if="shortcuts.length > 0"
         :open="shortcutsOpen"

@@ -1,6 +1,7 @@
 export const HEAVY_ASSET_THRESHOLD_BYTES = 2 * 1024 * 1024;
 export const HEAVY_ASSET_MAX_SINGLE_BYTES = 15 * 1024 * 1024;
-export const HEAVY_ASSET_CACHE_NAME = 'suite-lazy-assets';
+export const HEAVY_ASSET_CACHE_NAME = 'tools-lazy-assets';
+export const TOOL_PAGES_CACHE_NAME = 'tools-pages';
 
 export interface HeavyAssetDescriptor {
   readonly url: string;
@@ -345,7 +346,7 @@ type AssetCacheListener = (url?: string) => void;
 const assetCacheListeners = new Set<AssetCacheListener>();
 
 /**
- * Subscribes to same-tab `suite-lazy-assets` cache writes and evictions so `OfflineStore`
+ * Subscribes to same-tab `tools-lazy-assets` cache writes and evictions so `OfflineStore`
  * and `useHeavyAssets` stay synchronized without global browser events or cross-tab side effects.
  */
 export function subscribeAssetCacheChanges(listener: AssetCacheListener): () => void {
@@ -370,7 +371,7 @@ export function notifyAssetCacheChanged(url?: string): void {
 }
 
 /**
- * Single canonical validity check for a cached non-HTML asset `Response` in `suite-lazy-assets`.
+ * Single canonical validity check for a cached non-HTML asset `Response` in `tools-lazy-assets`.
  */
 export function isValidCachedAssetResponse(response: Response | undefined): boolean {
   return Boolean(response && response.ok && !isHtmlContentType(response.headers));
@@ -408,7 +409,7 @@ export async function isHeavyAssetSetCached(
 }
 
 /**
- * Validates and populates a single same-origin asset into Cache Storage (`suite-lazy-assets`).
+ * Validates and populates a single same-origin asset into Cache Storage (`tools-lazy-assets`).
  * Evicts poisoned HTML or corrupt `.wasm` entries, rejects SPA HTML fallbacks, verifies `.wasm`
  * magic bytes, and strips `Content-Encoding` / `Content-Length` before `cache.put()`.
  */
@@ -486,7 +487,7 @@ export async function loadCachedAssetBytes(
 }
 
 /**
- * Ensures all Heavy Assets for a Tool are cached in Cache Storage (`suite-lazy-assets`).
+ * Ensures all Heavy Assets for a Tool are cached in Cache Storage (`tools-lazy-assets`).
  * Validates same-origin `/assets/` URLs, reports byte-level download progress, and throws
  * `HeavyAssetLoadError('OFFLINE_UNCACHED')` when offline and an asset is missing from cache.
  */

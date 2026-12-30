@@ -130,7 +130,7 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     });
     await page.reload({ waitUntil: 'networkidle' });
 
-    // Warm up lazy @suite/engine-pdf chunk online once via quick export
+    // Warm up lazy @tools/engine-pdf chunk online once via quick export
     await page.getByLabel('Business / sender name').fill('Warmup Studio');
     const [warmupDownload] = await Promise.all([
       page.waitForEvent('download'),

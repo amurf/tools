@@ -51,14 +51,14 @@ export {
 export { isComposingEvent, isEditableTarget, isPrimaryModifier } from './keyboard.ts';
 
 export {
-  SUITE_NAME,
-  SUITE_ORIGIN,
-  SUITE_REPO_URL,
-  SUITE_ROUTES,
-  SUITE_SPONSORS_URL,
-  SUITE_TAGLINE,
-  SUITE_TOOLS,
-  SUITE_VERSION,
+  TOOLS_NAME,
+  TOOLS_ORIGIN,
+  TOOLS_REPO_URL,
+  TOOLS_ROUTES,
+  TOOLS_SPONSORS_URL,
+  TOOLS_TAGLINE,
+  TOOLS,
+  TOOLS_VERSION,
   getRouteTitle,
   getToolById,
   normalizeRoutePath,
@@ -68,7 +68,7 @@ export {
 } from './tools.ts';
 
 export {
-  SUITE_TOOL_CATEGORIES,
+  TOOL_CATEGORIES,
   groupToolsByCategory,
   type ToolCategoryGroup,
   type ToolCategoryMeta,
@@ -145,6 +145,7 @@ export {
   HEAVY_ASSET_MAX_SINGLE_BYTES,
   HEAVY_ASSET_THRESHOLD_BYTES,
   HeavyAssetLoadError,
+  TOOL_PAGES_CACHE_NAME,
   cacheValidatedAsset,
   ensureHeavyAssetsCached,
   getHeavyAssetsTotalBytes,

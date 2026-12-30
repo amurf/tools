@@ -9,8 +9,8 @@ import {
 import { cleanup, render, screen, waitFor } from '@testing-library/vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { SUITE_NAME } from '@suite/core';
-import type { ShellStatus } from '@suite/ui';
+import { TOOLS_NAME } from '@tools/core';
+import type { ShellStatus } from '@tools/ui';
 import App from './App.vue';
 
 const StubToolOfflineCue = defineComponent({
@@ -51,8 +51,8 @@ async function renderAppAt(initialPath: string) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', component: { template: `<h1>${SUITE_NAME}</h1>` } },
-      { path: '/about', component: { template: `<h1>About ${SUITE_NAME}</h1>` } },
+      { path: '/', component: { template: `<h1>${TOOLS_NAME}</h1>` } },
+      { path: '/about', component: { template: `<h1>About ${TOOLS_NAME}</h1>` } },
       { path: '/pdf', component: { template: '<h1>PDF Organizer</h1>' } },
     ],
   });
@@ -80,7 +80,7 @@ describe('App offline UI lazy loading', () => {
 
     await router.push('/about');
     await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 1, name: `About ${SUITE_NAME}` })).toBeTruthy();
+      expect(screen.getByRole('heading', { level: 1, name: `About ${TOOLS_NAME}` })).toBeTruthy();
     });
     expect(loadOfflineUi).not.toHaveBeenCalled();
   });

@@ -35,8 +35,8 @@ export function isPngBytes(bytes: Uint8Array): boolean {
 
 /**
  * Losslessly removes ancillary PNG metadata chunks (`eXIf`, `tEXt`, `iTXt`, `zTXt`, `tIME`)
- * and reports what was removed. Hosted in `@suite/core` per ADR-0006 so both
- * `@suite/engine-image` and `@suite/engine-pdf` guard against Safari/WebKit ImageIO `eXIf`
+ * and reports what was removed. Hosted in `@tools/core` per ADR-0006 so both
+ * `@tools/engine-image` and `@tools/engine-pdf` guard against Safari/WebKit ImageIO `eXIf`
  * injection without violating ADR-0003's zero cross-Engine rule.
  */
 export function stripPngMetadataDetailed(bytes: Uint8Array): PngMetadataStripResult {

@@ -18,7 +18,7 @@ const { isAboutPage = false } = defineProps<{
       <RouterLink
         v-else
         to="/about"
-        class="suite-touch-target inline-flex items-center justify-center px-1 text-ink-secondary underline-offset-4 hover:text-ink hover:underline"
+        class="ui-touch-target inline-flex items-center justify-center px-1 text-ink-secondary underline-offset-4 hover:text-ink hover:underline"
       >
         About
       </RouterLink>

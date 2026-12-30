@@ -13,7 +13,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     const sfc = `
       <template>
         <div v-if="ready" class="bg-canvas text-ink">Ready</div>
-        <SuiteInput v-model="query" label="Query" />
+        <UiInput v-model="query" label="Query" />
       </template>
     `;
     expect(checkVueTemplateSource(sfc, 'Clean.vue')).toEqual([]);
@@ -54,7 +54,7 @@ describe('Vue template CSP/XSS guardrail', () => {
   it('rejects native v-model on input, textarea, and select while allowing custom component v-model', () => {
     const sfc = `
       <template>
-        <SuiteInput v-model="ok" label="Allowed" />
+        <UiInput v-model="ok" label="Allowed" />
         <input v-model="badInput" type="text" />
         <textarea
           class="field"
@@ -77,7 +77,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     const oversized = `<template>\n${filler}\n</template>`;
     const violations = checkVueTemplateSource(
       oversized,
-      'packages/tools/tool-demo/src/DemoWorkbench.vue',
+      'packages/tools/demo/src/DemoWorkbench.vue',
     );
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain(`max ${MAX_TOOL_SFC_LINES}`);
@@ -108,7 +108,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     `;
     const toolViolations = checkVueTemplateSource(
       violating,
-      'packages/tools/tool-demo/src/DemoWorkbench.vue',
+      'packages/tools/demo/src/DemoWorkbench.vue',
     );
     expect(toolViolations).toHaveLength(2);
     expect(toolViolations[0]).toContain('sticky bottom');
@@ -121,7 +121,7 @@ describe('Vue template CSP/XSS guardrail', () => {
       </template>
     `;
     expect(
-      checkVueTemplateSource(compliantTool, 'packages/tools/tool-demo/src/DemoWorkbench.vue'),
+      checkVueTemplateSource(compliantTool, 'packages/tools/demo/src/DemoWorkbench.vue'),
     ).toEqual([]);
 
     const uiPrimitive = `
@@ -136,7 +136,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     ).toEqual([]);
   });
 
-  it('rejects clear-label="Wipe" outside Secret Locker while allowing it inside tool-secret-locker', () => {
+  it('rejects clear-label="Wipe" outside Secret Locker while allowing it inside secret-locker', () => {
     const violating = `
       <template>
         <ActionExportBar clear-label="Wipe" />
@@ -146,7 +146,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     `;
     const otherToolViolations = checkVueTemplateSource(
       violating,
-      'packages/tools/tool-pdf/src/PdfWorkbench.vue',
+      'packages/tools/pdf/src/PdfWorkbench.vue',
     );
     expect(otherToolViolations).toHaveLength(3);
     expect(otherToolViolations[0]).toContain('clear-label="Wipe"');
@@ -154,7 +154,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     expect(otherToolViolations[2]).toContain('clear-label="Wipe"');
 
     expect(
-      checkVueTemplateSource(violating, 'packages/tools/tool-secret-locker/src/LockWorkbench.vue'),
+      checkVueTemplateSource(violating, 'packages/tools/secret-locker/src/LockWorkbench.vue'),
     ).toEqual([]);
 
     const compliant = `
@@ -162,9 +162,9 @@ describe('Vue template CSP/XSS guardrail', () => {
         <ActionExportBar clear-label="Reset" />
       </template>
     `;
-    expect(
-      checkVueTemplateSource(compliant, 'packages/tools/tool-pdf/src/PdfWorkbench.vue'),
-    ).toEqual([]);
+    expect(checkVueTemplateSource(compliant, 'packages/tools/pdf/src/PdfWorkbench.vue')).toEqual(
+      [],
+    );
   });
 
   it('rejects InspectorPanel usages omitting collapsible or setting collapsible=false', () => {
@@ -184,7 +184,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     `;
     const violations = checkVueTemplateSource(
       violating,
-      'packages/tools/tool-video/src/VideoInspector.vue',
+      'packages/tools/video/src/VideoInspector.vue',
     );
     expect(violations).toHaveLength(2);
     expect(violations[0]).toContain('collapsible');
@@ -205,7 +205,7 @@ describe('Vue template CSP/XSS guardrail', () => {
       </template>
     `;
     expect(
-      checkVueTemplateSource(compliant, 'packages/tools/tool-video/src/VideoInspector.vue'),
+      checkVueTemplateSource(compliant, 'packages/tools/video/src/VideoInspector.vue'),
     ).toEqual([]);
   });
 
@@ -227,7 +227,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     `;
     const inlineViolations = checkVueTemplateSource(
       workbenchWithMixed,
-      'packages/tools/tool-demo/src/DemoWorkbench.vue',
+      'packages/tools/demo/src/DemoWorkbench.vue',
     );
     expect(inlineViolations).toHaveLength(2);
     expect(inlineViolations[0]).toContain('compact');
@@ -242,30 +242,30 @@ describe('Vue template CSP/XSS guardrail', () => {
       </template>
     `;
     expect(
-      checkVueTemplateSource(inspectorChildViolating, 'packages/tools/tool-bg/src/BgInspector.vue'),
+      checkVueTemplateSource(inspectorChildViolating, 'packages/tools/bg/src/BgInspector.vue'),
     ).toHaveLength(1);
     expect(
       checkVueTemplateSource(
         inspectorChildViolating,
-        'packages/tools/tool-sign/src/SignatureCreatorPanel.vue',
+        'packages/tools/sign/src/SignatureCreatorPanel.vue',
       ),
     ).toHaveLength(1);
     expect(
       checkVueTemplateSource(
         inspectorChildViolating,
-        'packages/tools/tool-fill/src/FillSignaturePanel.vue',
+        'packages/tools/fill/src/FillSignaturePanel.vue',
       ),
     ).toHaveLength(1);
     expect(
       checkVueTemplateSource(
         inspectorChildViolating,
-        'packages/tools/tool-fill/src/FillInspectorControls.vue',
+        'packages/tools/fill/src/FillInspectorControls.vue',
       ),
     ).toHaveLength(1);
     expect(
       checkVueTemplateSource(
         inspectorChildViolating,
-        'packages/tools/tool-passport/src/PassportInspectorControls.vue',
+        'packages/tools/passport/src/PassportInspectorControls.vue',
       ),
     ).toHaveLength(1);
 
@@ -275,7 +275,7 @@ describe('Vue template CSP/XSS guardrail', () => {
       </template>
     `;
     expect(
-      checkVueTemplateSource(stageChildCompliant, 'packages/tools/tool-gif/src/GifStage.vue'),
+      checkVueTemplateSource(stageChildCompliant, 'packages/tools/gif/src/GifStage.vue'),
     ).toEqual([]);
   });
 
@@ -284,7 +284,7 @@ describe('Vue template CSP/XSS guardrail', () => {
       <template>
         <WorkbenchHeader title="Demo">
           <template v-if="ready" #actions>
-            <SuiteButton>Run</SuiteButton>
+            <UiButton>Run</UiButton>
           </template>
           <template v-else-if="pending" v-slot:meta>
             <span>Pending</span>
@@ -294,7 +294,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     `;
     const violations = checkVueTemplateSource(
       violating,
-      'packages/tools/tool-demo/src/DemoWorkbench.vue',
+      'packages/tools/demo/src/DemoWorkbench.vue',
     );
     expect(violations).toHaveLength(2);
     expect(violations[0]).toContain('createSlots');
@@ -305,15 +305,15 @@ describe('Vue template CSP/XSS guardrail', () => {
         <template v-if="ready">
           <WorkbenchHeader title="Demo">
             <template #actions>
-              <SuiteButton v-if="canRun">Run</SuiteButton>
+              <UiButton v-if="canRun">Run</UiButton>
             </template>
           </WorkbenchHeader>
         </template>
       </template>
     `;
-    expect(
-      checkVueTemplateSource(compliant, 'packages/tools/tool-demo/src/DemoWorkbench.vue'),
-    ).toEqual([]);
+    expect(checkVueTemplateSource(compliant, 'packages/tools/demo/src/DemoWorkbench.vue')).toEqual(
+      [],
+    );
   });
 
   it('rejects internal implementation jargon in Tool and Shell component UI copy while ignoring JS identifiers and AboutPage', () => {
@@ -321,11 +321,11 @@ describe('Vue template CSP/XSS guardrail', () => {
       <template>
         <p>Encrypt locally with Argon2id and WebCodecs.</p>
         <HeavyAssetCue asset-label="Model (U2-Net-P + WASM)" />
-        <SuiteSwitch
+        <UiSwitch
           label="Strip metadata"
           description="Remove Info dictionary and XMP tags."
         />
-        <SuiteInput
+        <UiInput
           label="Target"
           :hint="capped ? 'Binary-searches JPEG quality' : ''"
         />
@@ -334,7 +334,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     `;
     const violations = checkVueTemplateSource(
       violating,
-      'packages/tools/tool-demo/src/DemoWorkbench.vue',
+      'packages/tools/demo/src/DemoWorkbench.vue',
     );
     expect(violations.map((v) => v.match(/"([^"]+)"/)?.[1])).toEqual([
       'Argon2id',
@@ -366,7 +366,7 @@ describe('Vue template CSP/XSS guardrail', () => {
       </template>
     `;
     expect(
-      checkVueTemplateSource(identifierOnly, 'packages/tools/tool-video/src/VideoWorkbench.vue'),
+      checkVueTemplateSource(identifierOnly, 'packages/tools/video/src/VideoWorkbench.vue'),
     ).toEqual([]);
 
     expect(checkVueTemplateSource(violating, 'apps/web/src/pages/AboutPage.vue')).toEqual([]);
@@ -375,7 +375,7 @@ describe('Vue template CSP/XSS guardrail', () => {
   it('verifies every apps/web/src/pages/*.vue is covered by @source in apps/web/src/styles/app.css', () => {
     expect(checkShellCssSources()).toEqual([]);
 
-    const tempRoot = mkdtempSync(path.join(tmpdir(), 'suite-shell-css-'));
+    const tempRoot = mkdtempSync(path.join(tmpdir(), 'tools-shell-css-'));
     try {
       mkdirSync(path.join(tempRoot, 'apps', 'web', 'src', 'styles'), { recursive: true });
       mkdirSync(path.join(tempRoot, 'apps', 'web', 'src', 'pages'), { recursive: true });

@@ -1,19 +1,19 @@
 # amrf/Tools
 
-A zero-cloud **Suite** of client-side web utilities that execute entirely in the user's browser under a shared minimalist interface.
+Zero-cloud, client-side web utilities that execute entirely in the user's browser under a shared minimalist interface.
 
 ## Language
 
-**Suite**:
-The overall product—publicly branded **amrf/Tools**—housing the browser-based **Tools** under a unified experience.
-_Avoid_: Platform, ecosystem, collection
+**amrf/Tools**:
+The overall product housing all browser-based **Tools** under a unified minimalist experience.
+_Avoid_: Suite, platform, ecosystem, collection
 
 **Shell**:
-The minimal shared user interface foundation across the **Suite** that provides design tokens, shared interaction primitives, quiet trust disclosure, offline/update cues, and manual error diagnostics—without cross-**Tool** chrome or global settings.
+The minimal shared user interface foundation across **amrf/Tools** that provides design tokens, shared interaction primitives, quiet trust disclosure, offline/update cues, and manual error diagnostics—without cross-**Tool** chrome or global settings.
 _Avoid_: Chrome, frame, wrapper, host app
 
 **Tool**:
-An individual single-purpose utility inside the **Suite** that stands on its own like a focused, independent web app while sharing the **Suite**'s minimalist **Shell** and signature style.
+An individual single-purpose utility in **amrf/Tools** that stands on its own like a focused, independent web app while sharing **amrf/Tools**' minimalist **Shell** and signature style.
 _Avoid_: App, utility, applet, widget
 
 **Workbench**:
@@ -29,7 +29,7 @@ A **Tool** that persists user-authored records across sessions in local browser 
 _Avoid_: Local app, database tool, workspace app
 
 **Tool Category**:
-A static grouping on the **Suite** index that organizes **Tools** by domain without introducing cross-**Tool** navigation chrome.
+A static grouping on the **amrf/Tools** index that organizes **Tools** by domain without introducing cross-**Tool** navigation chrome.
 _Avoid_: Workspace, folder, module group
 
 **Engine**:
@@ -37,5 +37,5 @@ A shared, on-demand processing capability reused by multiple **Tools** without e
 _Avoid_: Shared library, utility, plugin
 
 **Heavy Asset**:
-A large on-demand data or runtime payload that a **Tool** fetches only when needed and excludes from the **Suite**'s default offline warm-up unless explicitly opted into.
+A large on-demand data or runtime payload that a **Tool** fetches only when needed and excludes from **amrf/Tools**' default offline warm-up unless explicitly opted into.
 _Avoid_: Model blob, precache asset, bundle

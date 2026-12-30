@@ -24,7 +24,7 @@ body:
       label: Scrubbed Diagnostics
       description: Paste the output of "Copy debug info" (or fill in manually).
       placeholder: |
-        - suiteVersion: 1.0.0
+        - toolsVersion: 1.0.0
         - toolId: compress
         - errorCode: MANUAL_REPORT
         - message: ...

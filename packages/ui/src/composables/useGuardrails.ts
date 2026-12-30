@@ -8,7 +8,7 @@ import {
   type GuardrailPolicy,
   type GuardrailResult,
   type GuardrailWarning,
-} from '@suite/core';
+} from '@tools/core';
 
 export type GuardrailMetricsInput = Omit<GuardrailInput, 'device'>;
 

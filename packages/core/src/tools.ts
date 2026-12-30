@@ -27,18 +27,18 @@ export interface ToolMeta {
   readonly category: ToolCategoryId;
 }
 
-export const SUITE_NAME = 'amrf/Tools';
-export const SUITE_VERSION = '0.1.0';
-export const SUITE_ORIGIN = 'https://tools.amrf.dev';
-export const SUITE_TAGLINE = 'Private, local-only browser tools.';
-export const SUITE_REPO_URL = 'https://github.com/amurf/tools';
-export const SUITE_SPONSORS_URL = 'https://github.com/sponsors/amurf';
+export const TOOLS_NAME = 'amrf/Tools';
+export const TOOLS_VERSION = '0.1.0';
+export const TOOLS_ORIGIN = 'https://tools.amrf.dev';
+export const TOOLS_TAGLINE = 'Private, local-only browser tools.';
+export const TOOLS_REPO_URL = 'https://github.com/amurf/tools';
+export const TOOLS_SPONSORS_URL = 'https://github.com/sponsors/amurf';
 
 function defineTool(id: ToolId, name: string, category: ToolCategoryId): ToolMeta {
   return { id, route: `/${id}`, name, category };
 }
 
-export const SUITE_TOOLS: readonly ToolMeta[] = [
+export const TOOLS: readonly ToolMeta[] = [
   defineTool('pdf', 'PDF Organizer & Redactor', 'pdf'),
   defineTool('pdf-compress', 'PDF Size Compressor', 'pdf'),
   defineTool('pdf-to-image', 'PDF to Image', 'pdf'),
@@ -59,14 +59,14 @@ export const SUITE_TOOLS: readonly ToolMeta[] = [
   defineTool('lock', 'Secret Locker', 'privacy'),
 ];
 
-export const SUITE_ROUTES: readonly string[] = /* @__PURE__ */ (() => [
+export const TOOLS_ROUTES: readonly string[] = /* @__PURE__ */ (() => [
   '/',
   '/about',
-  ...SUITE_TOOLS.map((tool) => tool.route),
+  ...TOOLS.map((tool) => tool.route),
 ])();
 
 export function getToolById(id: ToolId): ToolMeta {
-  const found = SUITE_TOOLS.find((tool) => tool.id === id);
+  const found = TOOLS.find((tool) => tool.id === id);
   if (!found) {
     throw new Error(`Unknown tool id: ${id}`);
   }
@@ -84,11 +84,11 @@ export function normalizeRoutePath(route: string): string {
 export function getRouteTitle(route: string): string {
   const normalized = normalizeRoutePath(route);
   if (normalized === '/') {
-    return SUITE_NAME;
+    return TOOLS_NAME;
   }
   if (normalized === '/about') {
-    return `About · ${SUITE_NAME}`;
+    return `About · ${TOOLS_NAME}`;
   }
-  const tool = SUITE_TOOLS.find((entry) => entry.route === normalized);
-  return tool ? `${tool.name} · ${SUITE_NAME}` : `Page not found · ${SUITE_NAME}`;
+  const tool = TOOLS.find((entry) => entry.route === normalized);
+  return tool ? `${tool.name} · ${TOOLS_NAME}` : `Page not found · ${TOOLS_NAME}`;
 }

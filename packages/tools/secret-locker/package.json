@@ -1,0 +1,17 @@
+{
+  "name": "@tools/secret-locker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tools/core": "workspace:*",
+    "@tools/ui": "workspace:*",
+    "hash-wasm": "^4.13.0"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.48"
+  }
+}

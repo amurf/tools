@@ -15,8 +15,14 @@ import {
   getSharedToolHelperChunksFromGraph,
   getToolEntryChunksFromGraph,
 } from './dist-graph.mjs';
+import { isToolPackageSlug, toToolChunkName } from './workspace-packages.mjs';
 
-export { BINARY_MODEL_ASSET_RE, HEAVY_ASSET_THRESHOLD_BYTES, OFFLINE_CACHEABLE_ASSET_RE };
+export {
+  BINARY_MODEL_ASSET_RE,
+  HEAVY_ASSET_THRESHOLD_BYTES,
+  OFFLINE_CACHEABLE_ASSET_RE,
+  toToolChunkName,
+};
 export const MAX_SINGLE_ASSET_RAW_BYTES = HEAVY_ASSET_MAX_SINGLE_BYTES;
 
 export function routeToHtmlFile(route) {
@@ -51,32 +57,32 @@ function listDistCacheableAssets(distDir) {
 }
 
 /**
- * Extracts a `route -> @suite/tool-*` package name mapping from `apps/web/src/routes.ts`.
- * Supports both `{ path: '/pdf', ... import('@suite/tool-pdf') }` and exhaustive
- * `Record<ToolId, ToolLoader>` maps (`pdf: () => import('@suite/tool-pdf')`).
+ * Extracts a `route -> @tools/<pkg>` package slug mapping from `apps/web/src/routes.ts` / `toolLoaders.ts`.
+ * Supports both `{ path: '/pdf', ... import('@tools/pdf') }` and exhaustive
+ * `Record<ToolId, ToolLoader>` maps (`pdf: () => import('@tools/pdf')`).
  */
 export function deriveToolPackageByRoute(routesSource, tools = []) {
   const routeToPackage = new Map();
   if (typeof routesSource !== 'string' || !routesSource) return routeToPackage;
 
   const routeEntryRegex =
-    /path\s*:\s*['"]([^'"]+)['"][\s\S]*?import\(\s*['"]@suite\/(tool-[^'"]+)['"]\s*\)/g;
+    /path\s*:\s*['"]([^'"]+)['"][\s\S]*?import\(\s*['"]@tools\/([^'"]+)['"]\s*\)/g;
   let match;
   while ((match = routeEntryRegex.exec(routesSource)) !== null) {
     const routePath = match[1];
     const pkgName = match[2];
-    if (routePath && pkgName) {
+    if (routePath && isToolPackageSlug(pkgName)) {
       routeToPackage.set(routePath, pkgName);
     }
   }
 
   const routeById = new Map(tools.map((tool) => [tool.id, tool.route]));
   const loaderMapEntryRegex =
-    /(?:['"]([a-z0-9-]+)['"]|\b([a-z][a-z0-9_]*))\s*:\s*\(\)\s*=>\s*import\(\s*['"]@suite\/(tool-[^'"]+)['"]\s*\)/g;
+    /(?:['"]([a-z0-9-]+)['"]|\b([a-z][a-z0-9_]*))\s*:\s*\(\)\s*=>\s*import\(\s*['"]@tools\/([^'"]+)['"]\s*\)/g;
   while ((match = loaderMapEntryRegex.exec(routesSource)) !== null) {
     const id = match[1] ?? match[2];
     const pkgName = match[3];
-    if (!id || !pkgName) continue;
+    if (!id || !isToolPackageSlug(pkgName)) continue;
     const routePath = routeById.get(id) ?? `/${id}`;
     if (!routeToPackage.has(routePath)) {
       routeToPackage.set(routePath, pkgName);
@@ -91,11 +97,13 @@ export function deriveToolPackageByRoute(routesSource, tools = []) {
  * like `tool-pdf-compress-`, `tool-pdf-to-image-`, or `tool-pdf-to-md-`.
  */
 export function matchesToolChunkForPackage(fileName, pkgName, allPkgNames) {
-  const prefix = `${pkgName}-`;
+  const chunkName = toToolChunkName(pkgName);
+  const prefix = `${chunkName}-`;
   if (!fileName.startsWith(prefix)) return false;
   for (const otherPkg of allPkgNames) {
-    if (otherPkg.length > pkgName.length && otherPkg.startsWith(prefix)) {
-      if (fileName.startsWith(`${otherPkg}-`)) {
+    const otherChunkName = toToolChunkName(otherPkg);
+    if (otherChunkName.length > chunkName.length && otherChunkName.startsWith(prefix)) {
+      if (fileName.startsWith(`${otherChunkName}-`)) {
         return false;
       }
     }
@@ -141,7 +149,7 @@ function findEntryChunksForTool(
     return fromHtml;
   }
 
-  const fallbackPkg = `tool-${tool.id}`;
+  const fallbackPkg = tool.id;
   if (distGraph) {
     const fromGraphFallback = getToolEntryChunksFromGraph(distGraph, fallbackPkg).filter(
       (fileName) => assetSizes.has(fileName) && JS_LIKE_ASSET_RE.test(fileName),
@@ -200,7 +208,7 @@ function analyzeTools(distDir, tools, heavyAssetsManifest, routesSource = '', di
   }
   const allPkgNames = new Set([
     ...routeToPackage.values(),
-    ...tools.map((tool) => routeToPackage.get(tool.route) ?? `tool-${tool.id}`),
+    ...tools.map((tool) => routeToPackage.get(tool.route) ?? tool.id),
   ]);
   const manifestAssetsByTool = new Map();
 

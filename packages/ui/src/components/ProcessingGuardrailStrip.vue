@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { GuardrailWarning } from '@suite/core';
-import SuiteButton from './SuiteButton.vue';
+import type { GuardrailWarning } from '@tools/core';
+import UiButton from './UiButton.vue';
 
 const {
   active = false,
@@ -50,9 +50,9 @@ const emit = defineEmits<{
           class="h-1.5 w-full overflow-hidden rounded-full accent-accent"
         />
       </div>
-      <SuiteButton v-if="cancellable" variant="outline" compact @click="emit('cancel')">
+      <UiButton v-if="cancellable" variant="outline" compact @click="emit('cancel')">
         Cancel
-      </SuiteButton>
+      </UiButton>
     </div>
 
     <!-- Browser-fatal guardrail alert -->
@@ -80,14 +80,9 @@ const emit = defineEmits<{
           {{ warning.message }}
         </p>
       </div>
-      <SuiteButton
-        v-if="canProceedWithOverride"
-        variant="outline"
-        compact
-        @click="emit('override')"
-      >
+      <UiButton v-if="canProceedWithOverride" variant="outline" compact @click="emit('override')">
         Continue anyway
-      </SuiteButton>
+      </UiButton>
     </div>
   </div>
 </template>

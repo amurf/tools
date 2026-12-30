@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatByteSize } from '@suite/core';
+import { formatByteSize } from '@tools/core';
 import type { ToolOfflineEntry, ToolOfflineProgress } from '../offline-store.ts';
 
 const { tool, progress, isOnline } = defineProps<{

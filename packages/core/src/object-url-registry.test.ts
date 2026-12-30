@@ -10,7 +10,7 @@ describe('ObjectURL registry & tool cleanup controller', () => {
     let counter = 0;
     const revoked: string[] = [];
     const registry = createObjectUrlRegistry({
-      createObjectURL: () => `blob:suite/${++counter}`,
+      createObjectURL: () => `blob:tools/${++counter}`,
       revokeObjectURL: (url) => {
         revoked.push(url);
       },
@@ -25,7 +25,7 @@ describe('ObjectURL registry & tool cleanup controller', () => {
     expect(registry.size()).toBe(1);
 
     // Revoking an untracked URL is a no-op
-    registry.revoke('blob:suite/untracked');
+    registry.revoke('blob:tools/untracked');
     expect(revoked).toEqual([first]);
 
     const revokedCount = registry.revokeAll();
@@ -42,7 +42,7 @@ describe('ObjectURL registry & tool cleanup controller', () => {
 
     const controller = createToolCleanupController({
       urlApi: {
-        createObjectURL: () => `blob:suite/${++counter}`,
+        createObjectURL: () => `blob:tools/${++counter}`,
         revokeObjectURL: (url) => {
           revoked.push(url);
         },
@@ -77,7 +77,7 @@ describe('ObjectURL registry & tool cleanup controller', () => {
     let counter = 0;
     const revoked: string[] = [];
     const urlApi = {
-      createObjectURL: () => `blob:suite/${++counter}`,
+      createObjectURL: () => `blob:tools/${++counter}`,
       revokeObjectURL: (url: string) => {
         revoked.push(url);
       },

@@ -1,8 +1,8 @@
 import { defineComponent, h } from 'vue';
 import { cleanup, render, waitFor } from '@testing-library/vue';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { HEAVY_ASSET_CACHE_NAME, notifyAssetCacheChanged } from '@suite/core';
-import { useHeavyAssets } from '@suite/ui';
+import { HEAVY_ASSET_CACHE_NAME, notifyAssetCacheChanged } from '@tools/core';
+import { useHeavyAssets } from '@tools/ui';
 import {
   OFFLINE_MANIFEST_URL,
   createOfflineStore,
@@ -119,7 +119,7 @@ describe('unified offline-store & v3 manifest codec', () => {
     ).toThrow(/version/i);
   });
 
-  it('caches canonical v3 manifest in suite-tool-pages and reads it offline', async () => {
+  it('caches canonical v3 manifest in tools-pages and reads it offline', async () => {
     const { cacheStorage, pages } = createMemoryCacheStorage();
     const fetchImpl = makeFetchForManifest(SAMPLE_MANIFEST);
 
@@ -140,7 +140,7 @@ describe('unified offline-store & v3 manifest codec', () => {
     expect(offline).toEqual(SAMPLE_MANIFEST);
   });
 
-  it('rejects poisoned HTML fallbacks in suite-lazy-assets inside getCachedToolIds', async () => {
+  it('rejects poisoned HTML fallbacks in tools-lazy-assets inside getCachedToolIds', async () => {
     const { cacheStorage } = createMemoryCacheStorage(
       {
         '/pdf': new Response('<html>pdf</html>', { status: 200 }),

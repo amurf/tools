@@ -8,7 +8,7 @@ import { verifyTokensCssScope, verifyWorkspaceBoundaries } from './check-boundar
 const tempDirs: string[] = [];
 
 function createFixtureRepo(manifests: Record<string, Record<string, unknown>>): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'suite-boundaries-'));
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'tools-boundaries-'));
   tempDirs.push(dir);
   for (const [relPath, json] of Object.entries(manifests)) {
     const full = path.join(dir, relPath);
@@ -32,25 +32,25 @@ describe('verifyWorkspaceBoundaries', () => {
     expect(verifyWorkspaceBoundaries()).toEqual([]);
   });
 
-  it('forbids @suite/engine-* in core, ui, apps/web, and sibling engines, while allowing tools to depend on engines', () => {
+  it('forbids @tools/engine-* in core, ui, apps/web, and sibling engines, while allowing tools to depend on engines', () => {
     const root = createFixtureRepo({
-      'packages/core/package.json': { dependencies: { '@suite/engine-pdf': 'workspace:*' } },
-      'packages/ui/package.json': { dependencies: { '@suite/engine-image': 'workspace:*' } },
-      'apps/web/package.json': { dependencies: { '@suite/engine-pdf': 'workspace:*' } },
+      'packages/core/package.json': { dependencies: { '@tools/engine-pdf': 'workspace:*' } },
+      'packages/ui/package.json': { dependencies: { '@tools/engine-image': 'workspace:*' } },
+      'apps/web/package.json': { dependencies: { '@tools/engine-pdf': 'workspace:*' } },
       'packages/engines/engine-pdf/package.json': {
         dependencies: {
-          '@suite/core': 'workspace:*',
-          '@suite/ui': 'workspace:*',
-          '@suite/tool-pdf': 'workspace:*',
-          '@suite/engine-image': 'workspace:*',
-          '@suite/web': 'workspace:*',
+          '@tools/core': 'workspace:*',
+          '@tools/ui': 'workspace:*',
+          '@tools/pdf': 'workspace:*',
+          '@tools/engine-image': 'workspace:*',
+          '@tools/web': 'workspace:*',
         },
       },
-      'packages/tools/tool-pdf/package.json': {
+      'packages/tools/pdf/package.json': {
         dependencies: {
-          '@suite/core': 'workspace:*',
-          '@suite/ui': 'workspace:*',
-          '@suite/engine-pdf': 'workspace:*',
+          '@tools/core': 'workspace:*',
+          '@tools/ui': 'workspace:*',
+          '@tools/engine-pdf': 'workspace:*',
         },
       },
     });
@@ -63,10 +63,30 @@ describe('verifyWorkspaceBoundaries', () => {
     expect(
       errors.filter((e) => e.includes('packages/engines/engine-pdf/package.json')),
     ).toHaveLength(4);
-    expect(errors.some((e) => e.includes('packages/tools/tool-pdf/package.json'))).toBe(false);
+    expect(errors.some((e) => e.includes('packages/tools/pdf/package.json'))).toBe(false);
   });
 
-  it('rejects non-.suite-* class selectors added to packages/ui/src/styles/tokens.css', () => {
+  it('catches future Tool slugs prefixed with core/ui/web (e.g. @tools/webp, @tools/core-diff, @tools/ui-inspect)', () => {
+    const root = createFixtureRepo({
+      'packages/core/package.json': { dependencies: { '@tools/webp': 'workspace:*' } },
+      'packages/ui/package.json': { dependencies: { '@tools/core-diff': 'workspace:*' } },
+      'packages/tools/pdf/package.json': {
+        dependencies: {
+          '@tools/core': 'workspace:*',
+          '@tools/ui': 'workspace:*',
+          '@tools/ui-inspect': 'workspace:*',
+        },
+      },
+    });
+
+    const errors = verifyWorkspaceBoundaries(root);
+    expect(errors).toHaveLength(3);
+    expect(errors.some((e) => e.includes('@tools/webp'))).toBe(true);
+    expect(errors.some((e) => e.includes('@tools/core-diff'))).toBe(true);
+    expect(errors.some((e) => e.includes('@tools/ui-inspect'))).toBe(true);
+  });
+
+  it('rejects non-.ui-* class selectors added to packages/ui/src/styles/tokens.css', () => {
     expect(verifyTokensCssScope()).toEqual([]);
 
     const root = createFixtureRepo({});
@@ -74,13 +94,13 @@ describe('verifyWorkspaceBoundaries', () => {
     mkdirSync(path.dirname(tokensPath), { recursive: true });
     writeFileSync(
       tokensPath,
-      `:root { --suite-ink: #09090b; }
-@theme { --color-ink: var(--suite-ink); }
+      `:root { --ui-ink: #09090b; }
+@theme { --color-ink: var(--ui-ink); }
 @layer base { .ignored-base-check { color: inherit; } }
-.suite-btn-primary { min-height: 44px; }
-.si-s:focus-within { border-color: var(--suite-ink); }
+.ui-btn-primary { min-height: 44px; }
+.si-s:focus-within { border-color: var(--ui-ink); }
 @media (min-width: 48rem) {
-  .suite-btn-primary { min-height: 2rem; }
+  .ui-btn-primary { min-height: 2rem; }
   .page-only-row { min-height: 2rem; }
 }`,
     );
