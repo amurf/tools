@@ -94,7 +94,6 @@ const {
         formats="JPEG · PNG · WEBP"
         accept=".jpg,.jpeg,.png,.webp,image/*"
         multiple
-        enable-paste
         :disabled="processing"
         button-label="Choose photos"
         @files="handleIncomingFiles"

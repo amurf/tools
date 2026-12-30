@@ -520,7 +520,11 @@ export function usePdfToMdWorkbench() {
   );
 
   useWindowFileIntake({
-    preventDropNavigation: () => hasActiveFile.value,
+    multiple: false,
+    canDropFiles: () => !hasActiveFile.value && !processing.value,
+    onDropFiles: (files) => {
+      void handleFilesPicked(files);
+    },
   });
 
   onBeforeUnmount(() => {

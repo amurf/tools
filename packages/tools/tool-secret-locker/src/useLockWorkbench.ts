@@ -17,6 +17,7 @@ import {
   useKeyboardShortcuts,
   useToast,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -536,29 +537,22 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     enterTextUnlock(pastedText.trim(), false);
   }
 
-  function handleGlobalDragOver(event: DragEvent): void {
-    if (targetKind.value === 'text') event.preventDefault();
-  }
-
-  function handleGlobalDrop(event: DragEvent): void {
-    const first = targetKind.value === 'text' ? event.dataTransfer?.files[0] : undefined;
-    if (!first) return;
-    event.preventDefault();
-    handleFilePicked([first]);
-  }
+  useWindowFileIntake({
+    multiple: false,
+    canDropFiles: () => !busy.value,
+    onDropFiles: (files) => {
+      handleFilePicked(files);
+    },
+  });
 
   onMounted(() => {
     applyHashPayload();
     if (typeof window !== 'undefined') {
       window.addEventListener('hashchange', applyHashPayload);
       window.addEventListener('paste', handleGlobalPaste);
-      window.addEventListener('dragover', handleGlobalDragOver);
-      window.addEventListener('drop', handleGlobalDrop);
       session.onDispose(() => {
         window.removeEventListener('hashchange', applyHashPayload);
         window.removeEventListener('paste', handleGlobalPaste);
-        window.removeEventListener('dragover', handleGlobalDragOver);
-        window.removeEventListener('drop', handleGlobalDrop);
       });
     }
   });

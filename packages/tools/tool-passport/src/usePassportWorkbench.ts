@@ -20,6 +20,7 @@ import {
   useKeyboardShortcuts,
   useToast,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -565,6 +566,19 @@ export function usePassportWorkbench(refs?: {
     window.removeEventListener('blur', onWindowBlur);
     revokeLastExport();
     releaseWorkingSource();
+  });
+
+  useWindowFileIntake({
+    multiple: false,
+    canDropFiles: () => !sourceFile.value && !exporting.value,
+    onDropFiles: (files) => {
+      void handleFiles(files);
+    },
+    canPaste: () => !sourceFile.value && !exporting.value,
+    pasteMimePrefix: 'image/',
+    onPasteFiles: (files) => {
+      void handleFiles(files);
+    },
   });
 
   return {

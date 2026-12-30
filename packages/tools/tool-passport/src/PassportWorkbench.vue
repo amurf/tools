@@ -85,7 +85,6 @@ const {
         description="Frame official biometric dimensions, hit portal KB targets, and tile 300 DPI print sheets."
         formats="JPEG · PNG · WEBP · CAMERA"
         accept="image/*"
-        enable-paste
         button-label="Choose photo"
         footnote="Stays on your device · Zero uploads · Zero EXIF"
         @files="handleFiles"
