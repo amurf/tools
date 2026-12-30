@@ -1,5 +1,38 @@
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite-plus';
+
+function discoverToolPackages(): { patterns: string[]; dirNames: string[] } {
+  const toolsDir = path.resolve(import.meta.dirname, 'packages/tools');
+  if (!existsSync(toolsDir)) return { patterns: [], dirNames: [] };
+  const patterns: string[] = [];
+  const dirNames: string[] = [];
+  for (const entry of readdirSync(toolsDir).toSorted()) {
+    const manifestPath = path.join(toolsDir, entry, 'package.json');
+    if (!statSync(path.join(toolsDir, entry)).isDirectory() || !existsSync(manifestPath)) continue;
+    const parsed: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'name' in parsed &&
+      typeof parsed.name === 'string' &&
+      parsed.name.length > 0
+    ) {
+      patterns.push(parsed.name, `${parsed.name}/*`);
+      dirNames.push(entry);
+    }
+  }
+  return { patterns, dirNames };
+}
+
+const { patterns: TOOL_PACKAGE_PATTERNS, dirNames: TOOL_DIR_NAMES } = discoverToolPackages();
+const TOOL_DIR_ALTERNATION = TOOL_DIR_NAMES.map((name) =>
+  name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+).join('|');
+const SIBLING_TOOL_RELATIVE_REGEX = TOOL_DIR_ALTERNATION
+  ? `^(\\.\\./)+(?:packages/)?(?:tools|apps)(?:/|$)|^(\\.\\./){2,}(?:${TOOL_DIR_ALTERNATION})(?:/|$)`
+  : '^(\\.\\./)+(?:packages/)?(?:tools|apps)(?:/|$)';
 
 const DOM_PACKAGE_TEST_GLOBS = [
   'packages/core/src/keyboard.test.ts',
@@ -41,7 +74,7 @@ export default defineConfig({
       typeAware: true,
     },
     plugins: ['typescript', 'vue', 'oxc', 'unicorn'],
-    jsPlugins: ['./scripts/oxlint-suite-boundaries.mjs'],
+    jsPlugins: ['./scripts/oxlint-tools-boundaries.mjs'],
     categories: {
       correctness: 'error',
       suspicious: 'error',
@@ -50,9 +83,9 @@ export default defineConfig({
       // Core JS / OXC strictness
       'no-unused-vars': 'error',
       'unicorn/no-empty-file': 'error',
-      'suite/no-banned-test-imports': 'error',
-      'suite/no-non-legacy-pdfjs': 'error',
-      'suite/no-shell-hoisted-vue-imports': 'error',
+      'tools/no-banned-test-imports': 'error',
+      'tools/no-non-legacy-pdfjs': 'error',
+      'tools/no-shell-hoisted-vue-imports': 'error',
 
       // Strict Vue 3.5+ <script setup> conventions
       'vue/define-props-declaration': ['error', 'type-based'],
@@ -127,7 +160,7 @@ export default defineConfig({
         files: ['apps/**/*.{ts,vue}', 'packages/**/*.{ts,vue}'],
         env: { browser: true },
         rules: {
-          'suite/safe-window-keydown': 'error',
+          'tools/safe-window-keydown': 'error',
           'no-restricted-globals': [
             'error',
             {
@@ -155,7 +188,7 @@ export default defineConfig({
       {
         files: ['e2e/**/*.ts'],
         rules: {
-          'suite/no-raw-playwright-locator': 'error',
+          'tools/no-raw-playwright-locator': 'error',
           'no-restricted-globals': [
             'error',
             {
@@ -170,7 +203,7 @@ export default defineConfig({
       {
         files: ['apps/**/*.test.ts', 'packages/**/*.test.ts'],
         rules: {
-          'suite/no-raw-dom-query': 'error',
+          'tools/no-raw-dom-query': 'error',
         },
       },
       // Worker.postMessage & ServiceWorker.postMessage take Transferable[], not targetOrigin
@@ -190,20 +223,18 @@ export default defineConfig({
               patterns: [
                 {
                   group: [
-                    '@suite/ui',
-                    '@suite/ui/*',
-                    '@suite/web',
-                    '@suite/engine-*',
-                    '@suite/engine-*/*',
-                    '@suite/tool-*',
-                    '@suite/tool-*/*',
+                    '@tools/ui',
+                    '@tools/ui/*',
+                    '@tools/web',
+                    '@tools/engine-*',
+                    '@tools/engine-*/*',
+                    ...TOOL_PACKAGE_PATTERNS,
                   ],
                   message:
-                    'packages/core must remain zero-UI and cannot import @suite/ui, @suite/web, or any Engine/Tool package.',
+                    'packages/core must remain zero-UI and cannot import @tools/ui, @tools/web, or any Engine/Tool package.',
                 },
                 {
-                  regex:
-                    '^(\\.\\./)+(?:packages/)?(?:ui|engines|engine-[^/]+|tools|tool-[^/]+|apps)(?:/|$)',
+                  regex: '^(\\.\\./)+(?:packages/)?(?:ui|engines|engine-[^/]+|tools|apps)(?:/|$)',
                   message:
                     'packages/core cannot import across workspace boundaries via relative paths.',
                 },
@@ -222,17 +253,15 @@ export default defineConfig({
               patterns: [
                 {
                   group: [
-                    '@suite/web',
-                    '@suite/engine-*',
-                    '@suite/engine-*/*',
-                    '@suite/tool-*',
-                    '@suite/tool-*/*',
+                    '@tools/web',
+                    '@tools/engine-*',
+                    '@tools/engine-*/*',
+                    ...TOOL_PACKAGE_PATTERNS,
                   ],
-                  message: 'packages/ui must never import @suite/web or any Engine/Tool package.',
+                  message: 'packages/ui must never import @tools/web or any Engine/Tool package.',
                 },
                 {
-                  regex:
-                    '^(\\.\\./)+(?:packages/)?(?:engines|engine-[^/]+|tools|tool-[^/]+|apps)(?:/|$)',
+                  regex: '^(\\.\\./)+(?:packages/)?(?:engines|engine-[^/]+|tools|apps)(?:/|$)',
                   message:
                     'packages/ui cannot import Engines, Tools, or apps/web via relative paths.',
                 },
@@ -241,7 +270,7 @@ export default defineConfig({
           ],
         },
       },
-      // Boundary Tier 3: packages/engines/* may depend only on @suite/core (ADR-0003)
+      // Boundary Tier 3: packages/engines/* may depend only on @tools/core (ADR-0003)
       {
         files: ['packages/engines/*/**/*.{ts,vue}'],
         rules: {
@@ -251,20 +280,18 @@ export default defineConfig({
               patterns: [
                 {
                   group: [
-                    '@suite/ui',
-                    '@suite/ui/*',
-                    '@suite/web',
-                    '@suite/engine-*',
-                    '@suite/engine-*/*',
-                    '@suite/tool-*',
-                    '@suite/tool-*/*',
+                    '@tools/ui',
+                    '@tools/ui/*',
+                    '@tools/web',
+                    '@tools/engine-*',
+                    '@tools/engine-*/*',
+                    ...TOOL_PACKAGE_PATTERNS,
                   ],
                   message:
-                    'Engine packages may depend only on @suite/core (never @suite/ui, @suite/web, Tools, or sibling Engines).',
+                    'Engine packages may depend only on @tools/core (never @tools/ui, @tools/web, Tools, or sibling Engines).',
                 },
                 {
-                  regex:
-                    '^(\\.\\./)+(?:packages/)?(?:ui|engines|engine-[^/]+|tools|tool-[^/]+|apps)(?:/|$)',
+                  regex: '^(\\.\\./)+(?:packages/)?(?:ui|engines|engine-[^/]+|tools|apps)(?:/|$)',
                   message:
                     'Engine packages cannot import UI, Tools, sibling Engines, or apps/web via relative paths.',
                 },
@@ -277,18 +304,18 @@ export default defineConfig({
       {
         files: ['packages/tools/*/**/*.{ts,vue}'],
         rules: {
-          'suite/no-static-engine-import': 'error',
+          'tools/no-static-engine-import': 'error',
           'no-restricted-imports': [
             'error',
             {
               patterns: [
                 {
-                  group: ['@suite/web', '@suite/tool-*', '@suite/tool-*/*'],
+                  group: ['@tools/web', ...TOOL_PACKAGE_PATTERNS],
                   message:
-                    'Tool packages may depend only on @suite/ui, @suite/core, and lazily imported @suite/engine-* (never sibling Tools or @suite/web).',
+                    'Tool packages may depend only on @tools/ui, @tools/core, and lazily imported @tools/engine-* (never sibling Tools or @tools/web).',
                 },
                 {
-                  regex: '^(\\.\\./)+(?:packages/)?(?:tools/)?(?:tool-[^/]+|apps)(?:/|$)',
+                  regex: SIBLING_TOOL_RELATIVE_REGEX,
                   message:
                     'Tool packages cannot import sibling Tools or apps/web via relative paths.',
                 },
@@ -301,23 +328,23 @@ export default defineConfig({
       {
         files: ['apps/web/**/*.{ts,vue}'],
         rules: {
-          'suite/no-static-tool-import': 'error',
+          'tools/no-static-tool-import': 'error',
           'no-restricted-imports': [
             'error',
             {
               patterns: [
                 {
-                  group: ['@suite/tool-*', '@suite/tool-*/*'],
+                  group: TOOL_PACKAGE_PATTERNS,
                   message:
                     'Only apps/web/src/toolLoaders.ts (or routes.ts) may lazily import Tool packages via () => import(...).',
                 },
                 {
-                  group: ['@suite/engine-*', '@suite/engine-*/*'],
+                  group: ['@tools/engine-*', '@tools/engine-*/*'],
                   message: 'apps/web must never import Engine packages directly (ADR-0003).',
                 },
                 {
                   regex:
-                    '^(\\.\\./)+(?:packages/)?(?:engines|tools)(?:/|$)|^(\\.\\./)+(?:engine|tool)-[^/]+/',
+                    '^(\\.\\./)+(?:packages/)?(?:engines|tools)(?:/|$)|^(\\.\\./)+engine-[^/]+/',
                   message: 'apps/web cannot import Engine or Tool packages via relative paths.',
                 },
               ],
@@ -333,7 +360,7 @@ export default defineConfig({
             {
               patterns: [
                 {
-                  group: ['@suite/engine-*', '@suite/engine-*/*'],
+                  group: ['@tools/engine-*', '@tools/engine-*/*'],
                   message: 'apps/web must never import Engine packages directly (ADR-0003).',
                 },
                 {
@@ -343,7 +370,7 @@ export default defineConfig({
               ],
             },
           ],
-          'suite/no-static-tool-import': 'error',
+          'tools/no-static-tool-import': 'error',
         },
       },
     ],

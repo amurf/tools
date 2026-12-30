@@ -2,6 +2,7 @@ import { computed, getCurrentInstance, ref, type App, type ComputedRef, type Ref
 import {
   HEAVY_ASSET_CACHE_NAME,
   HeavyAssetLoadError,
+  TOOL_PAGES_CACHE_NAME,
   cacheValidatedAsset,
   isValidCachedAssetResponse,
   parseOfflineAssetsManifest,
@@ -11,9 +12,10 @@ import {
   type OfflineAssetEntry,
   type OfflineAssetsManifest,
   type ToolOfflineEntry,
-} from '@suite/core';
+} from '@tools/core';
 
 export {
+  TOOL_PAGES_CACHE_NAME,
   parseOfflineAssetsManifest,
   serializeOfflineAssetsManifest,
   type HeavyToolOfflineEntry,
@@ -22,7 +24,6 @@ export {
   type ToolOfflineEntry,
 };
 
-export const TOOL_PAGES_CACHE_NAME = 'suite-tool-pages';
 export const OFFLINE_MANIFEST_URL = '/offline-assets.json';
 
 export type OfflineTierState = 'idle' | 'running' | 'ready' | 'error' | 'cancelled';
@@ -211,7 +212,7 @@ export function findManifestToolById(
 }
 
 /**
- * Validates each unique route and asset `Response` once per refresh using `@suite/core`'s single
+ * Validates each unique route and asset `Response` once per refresh using `@tools/core`'s single
  * `isValidCachedAssetResponse` rule so poisoned HTML fallbacks never falsely mark a Tool ready.
  */
 export async function getCachedToolIds(

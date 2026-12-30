@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { SUITE_ORIGIN, SUITE_ROUTES } from '../packages/core/src/index.ts';
+import { TOOLS_ORIGIN, TOOLS_ROUTES } from '../packages/core/src/index.ts';
 import {
   IMMUTABLE_ASSET_CACHE_CONTROL,
   REQUIRED_CSP_DIRECTIVES,
@@ -10,7 +10,7 @@ import {
 function parseOriginArg(argv) {
   const idx = argv.indexOf('--origin');
   const raw =
-    idx >= 0 && argv[idx + 1] ? argv[idx + 1] : (process.env.SMOKE_ORIGIN ?? SUITE_ORIGIN);
+    idx >= 0 && argv[idx + 1] ? argv[idx + 1] : (process.env.SMOKE_ORIGIN ?? TOOLS_ORIGIN);
   return raw.replace(/\/+$/, '');
 }
 
@@ -47,7 +47,7 @@ async function runSmoke(origin) {
 
   console.log(`Running live production smoke check against ${origin} ...`);
 
-  for (const route of SUITE_ROUTES) {
+  for (const route of TOOLS_ROUTES) {
     const url = `${origin}${route}`;
     const res = await fetch(url, { redirect: 'manual' });
     if (res.status !== 200) {
@@ -121,7 +121,7 @@ async function runSmoke(origin) {
     errors.push(`/robots.txt: expected HTTP 200, got ${robotsRes.status}`);
   } else {
     const robots = await robotsRes.text();
-    if (!robots.includes(`Sitemap: ${SUITE_ORIGIN}/sitemap.xml`)) {
+    if (!robots.includes(`Sitemap: ${TOOLS_ORIGIN}/sitemap.xml`)) {
       errors.push(`/robots.txt: missing expected Sitemap directive`);
     }
   }
@@ -132,8 +132,8 @@ async function runSmoke(origin) {
     errors.push(`/sitemap.xml: expected HTTP 200, got ${sitemapRes.status}`);
   } else {
     const sitemap = await sitemapRes.text();
-    for (const route of SUITE_ROUTES) {
-      const loc = route === '/' ? `${SUITE_ORIGIN}/` : `${SUITE_ORIGIN}${route}`;
+    for (const route of TOOLS_ROUTES) {
+      const loc = route === '/' ? `${TOOLS_ORIGIN}/` : `${TOOLS_ORIGIN}${route}`;
       if (!sitemap.includes(`<loc>${loc}</loc>`)) {
         errors.push(`/sitemap.xml: missing <loc>${loc}</loc>`);
       }
@@ -185,7 +185,7 @@ async function runSmokeWithRetries(origin, maxRetries) {
     }
     if (result.ok) {
       console.log(
-        `Production smoke check PASSED (${SUITE_ROUTES.length} routes, 404, robots.txt, sitemap.xml, og-image.png, offline-assets.json, security headers).`,
+        `Production smoke check PASSED (${TOOLS_ROUTES.length} routes, 404, robots.txt, sitemap.xml, og-image.png, offline-assets.json, security headers).`,
       );
       return;
     }

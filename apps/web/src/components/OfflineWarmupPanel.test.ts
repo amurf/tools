@@ -108,7 +108,7 @@ describe('OfflineWarmupPanel', () => {
     expect(bgBtn.textContent.trim()).toBe('Save offline');
     expect(bgBtn.className).toContain('min-h-11');
     expect(bgBtn.className).toContain('md:min-h-7');
-    expect(bgBtn.className).not.toContain('suite-touch-target');
+    expect(bgBtn.className).not.toContain('ui-touch-target');
     await user.click(bgBtn);
 
     await waitFor(() => {
@@ -246,7 +246,7 @@ describe('OfflineWarmupPanel', () => {
     const cancelBtn = await screen.findByRole('button', { name: /cancel/i });
     expect(cancelBtn.className).toContain('min-h-11');
     expect(cancelBtn.className).toContain('md:min-h-7');
-    expect(cancelBtn.className).not.toContain('suite-touch-target');
+    expect(cancelBtn.className).not.toContain('ui-touch-target');
     // Batch progress count renders with tabular-nums
     const countEl = screen.getByText(/\d+\/(?:\d+|…)/);
     expect(countEl.className).toContain('tabular-nums');
@@ -308,7 +308,7 @@ describe('OfflineWarmupPanel', () => {
     const downloadAllBtn = screen.getByRole('button', { name: /download all standard/i });
     expect(downloadAllBtn.className).toContain('min-h-11');
     expect(downloadAllBtn.className).toContain('md:min-h-8');
-    expect(downloadAllBtn.className).not.toContain('suite-touch-target');
+    expect(downloadAllBtn.className).not.toContain('ui-touch-target');
 
     await user.click(lockBtn);
 

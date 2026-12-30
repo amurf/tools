@@ -6,7 +6,7 @@ import type {
   PDFPage as PdfLibPage,
   PDFRef as PdfLibRef,
 } from '@cantoo/pdf-lib';
-import type { NormalizedBox } from '@suite/core';
+import type { NormalizedBox } from '@tools/core';
 import {
   getPageGeometryFromPdfLibPage,
   normalizedVisualRectToPdfPlacement,

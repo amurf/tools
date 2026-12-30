@@ -7,7 +7,7 @@ import {
   type InjectionKey,
   type ShallowRef,
 } from 'vue';
-import type { ShellStatus } from '@suite/ui';
+import type { ShellStatus } from '@tools/ui';
 import type * as OfflineUiModule from './offline-ui.ts';
 
 export interface BeforeInstallPromptEvent extends Event {
@@ -25,7 +25,7 @@ export interface PwaState {
   readonly start: () => void;
 }
 
-export const PWA_STATE_KEY: InjectionKey<PwaState> = Symbol('suite-pwa-state');
+export const PWA_STATE_KEY: InjectionKey<PwaState> = Symbol('tools-pwa-state');
 
 function isBeforeInstallPromptEvent(event: Event): event is BeforeInstallPromptEvent {
   return 'prompt' in event && typeof event.prompt === 'function' && 'userChoice' in event;

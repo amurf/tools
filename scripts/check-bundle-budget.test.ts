@@ -13,7 +13,7 @@ import {
 const tempDirs: string[] = [];
 
 function createTempAssetsDir(files: Record<string, Buffer>): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'suite-ledger-'));
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'tools-ledger-'));
   tempDirs.push(dir);
   for (const [name, content] of Object.entries(files)) {
     writeFileSync(path.join(dir, name), content);
@@ -64,13 +64,13 @@ describe('check-bundle-budget Heavy Runtime Ledger & route prefix derivation', (
     expect(table).toContain('Model/Data');
   });
 
-  it('derives expectedToolPrefixByPage dynamically from routes.ts and SUITE_TOOLS', () => {
+  it('derives expectedToolPrefixByPage dynamically from routes.ts and TOOLS', () => {
     const routesSource = `
       export const routes = [
         { path: '/', component: () => import('./pages/IndexPage.vue') },
-        { path: '/pdf', component: () => import('@suite/tool-pdf') },
-        { path: '/compress', component: () => import('@suite/tool-image-compress') },
-        { path: '/sign', component: () => import('@suite/tool-sign') },
+        { path: '/pdf', component: () => import('@tools/pdf') },
+        { path: '/compress', component: () => import('@tools/image-compress') },
+        { path: '/sign', component: () => import('@tools/sign') },
       ];
     `;
 
@@ -88,9 +88,9 @@ describe('check-bundle-budget Heavy Runtime Ledger & route prefix derivation', (
 
     const loaderMapSource = `
       const TOOL_LOADERS = {
-        pdf: () => import('@suite/tool-pdf'),
-        'pdf-compress': () => import('@suite/tool-pdf-compress'),
-        compress: () => import('@suite/tool-image-compress'),
+        pdf: () => import('@tools/pdf'),
+        'pdf-compress': () => import('@tools/pdf-compress'),
+        compress: () => import('@tools/image-compress'),
       };
     `;
     expect(

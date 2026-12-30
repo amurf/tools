@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { BYTES_PER_MB, STANDARD_PDF_GUARDRAIL_POLICY, type GuardrailPolicy } from '@suite/core';
+import { BYTES_PER_MB, STANDARD_PDF_GUARDRAIL_POLICY, type GuardrailPolicy } from '@tools/core';
 import { useGuardrails } from './useGuardrails.ts';
 
 describe('useGuardrails', () => {

@@ -4,7 +4,7 @@ import {
   createToolCleanupController,
   type ToolCleanupController,
   type ToolCleanupControllerOptions,
-} from '@suite/core';
+} from '@tools/core';
 
 /**
  * Vue composable binding a Tool session's ObjectURL registry, managed Workers,

@@ -8,9 +8,9 @@ import {
   type InkPoint,
   type InkStroke,
   type SignatureInkColor,
-} from '@suite/core';
-import SuiteButton from './SuiteButton.vue';
-import SuiteInput from './SuiteInput.vue';
+} from '@tools/core';
+import UiButton from './UiButton.vue';
+import UiInput from './UiInput.vue';
 
 export type SignaturePadPoint = InkPoint;
 export type SignaturePadStroke = InkStroke;
@@ -239,7 +239,7 @@ defineExpose({
       @pointercancel="finishPadStroke"
     />
     <div class="flex items-center gap-2">
-      <SuiteButton
+      <UiButton
         variant="primary"
         compact
         class="flex-1"
@@ -247,20 +247,20 @@ defineExpose({
         @click="submitDrawn"
       >
         Place signature
-      </SuiteButton>
-      <SuiteButton
+      </UiButton>
+      <UiButton
         variant="outline"
         compact
         :disabled="disabled || currentStrokes.length === 0"
         @click="clearInkPad"
       >
         Clear
-      </SuiteButton>
+      </UiButton>
     </div>
   </div>
 
   <div v-else class="space-y-2">
-    <SuiteInput
+    <UiInput
       :model-value="currentTypedName"
       label="Full name or initials"
       placeholder="Alex Rivera"
@@ -273,7 +273,7 @@ defineExpose({
       aria-label="Typed signature preview"
       class="block h-16 w-full rounded-md border border-border bg-paper"
     />
-    <SuiteButton
+    <UiButton
       variant="primary"
       compact
       class="w-full"
@@ -281,6 +281,6 @@ defineExpose({
       @click="submitTyped"
     >
       Place typed signature
-    </SuiteButton>
+    </UiButton>
   </div>
 </template>

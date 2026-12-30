@@ -13,7 +13,7 @@ import {
 const tempDirs: string[] = [];
 
 function createTempDir(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'suite-heavy-assets-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'tools-heavy-assets-'));
   tempDirs.push(dir);
   return dir;
 }

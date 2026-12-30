@@ -1,4 +1,4 @@
-import { SUITE_TOOLS, type ToolCategoryId, type ToolMeta } from './tools.ts';
+import { TOOLS, type ToolCategoryId, type ToolMeta } from './tools.ts';
 
 export interface ToolCategoryMeta {
   readonly id: ToolCategoryId;
@@ -10,7 +10,7 @@ export interface ToolCategoryGroup {
   readonly tools: readonly ToolMeta[];
 }
 
-export const SUITE_TOOL_CATEGORIES: readonly ToolCategoryMeta[] = [
+export const TOOL_CATEGORIES: readonly ToolCategoryMeta[] = [
   { id: 'pdf', label: 'PDF' },
   { id: 'documents', label: 'Documents & Text' },
   { id: 'images', label: 'Images & Photos' },
@@ -19,9 +19,9 @@ export const SUITE_TOOL_CATEGORIES: readonly ToolCategoryMeta[] = [
 ] as const;
 
 export function groupToolsByCategory(
-  tools: readonly ToolMeta[] = SUITE_TOOLS,
+  tools: readonly ToolMeta[] = TOOLS,
 ): readonly ToolCategoryGroup[] {
-  return SUITE_TOOL_CATEGORIES.flatMap((category) => {
+  return TOOL_CATEGORIES.flatMap((category) => {
     const entries = tools.filter((tool) => tool.category === category.id);
     return entries.length > 0 ? [{ category, tools: entries }] : [];
   });

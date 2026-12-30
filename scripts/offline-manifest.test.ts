@@ -14,7 +14,7 @@ import {
 const tempDirs: string[] = [];
 
 function createSyntheticDist(): string {
-  const distDir = mkdtempSync(path.join(tmpdir(), 'suite-offline-manifest-'));
+  const distDir = mkdtempSync(path.join(tmpdir(), 'tools-offline-manifest-'));
   tempDirs.push(distDir);
   mkdirSync(path.join(distDir, 'assets'), { recursive: true });
   return distDir;
@@ -187,9 +187,9 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
 
     const routesSource = `
       const TOOL_LOADERS = {
-        pdf: () => import('@suite/tool-pdf'),
-        'pdf-compress': () => import('@suite/tool-pdf-compress'),
-        lock: () => import('@suite/tool-secret-locker'),
+        pdf: () => import('@tools/pdf'),
+        'pdf-compress': () => import('@tools/pdf-compress'),
+        lock: () => import('@tools/secret-locker'),
       };
     `;
     const tools = [
@@ -250,7 +250,7 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
 
     const routesSource = `
       const TOOL_LOADERS = {
-        lock: () => import('@suite/tool-secret-locker'),
+        lock: () => import('@tools/secret-locker'),
       };
     `;
     const tools = [{ id: 'lock', route: '/lock', name: 'Secret Locker' }] as const;
@@ -389,8 +389,8 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
           type: 'chunk',
           fileName: 'assets/tool-secret-locker-L1.js',
           isEntry: false,
-          facadeModuleId: '/repo/packages/tools/tool-secret-locker/src/index.ts',
-          moduleIds: ['/repo/packages/tools/tool-secret-locker/src/index.ts'],
+          facadeModuleId: '/repo/packages/tools/secret-locker/src/index.ts',
+          moduleIds: ['/repo/packages/tools/secret-locker/src/index.ts'],
           imports: ['assets/ui-workbench-U1.js'],
           dynamicImports: [],
           viteMetadata: { importedCss: new Set(), importedAssets: new Set() },
@@ -408,7 +408,7 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
           code: '',
         },
       },
-      { toolPackagesByRoute: { '/lock': 'tool-secret-locker' } },
+      { toolPackagesByRoute: { '/lock': 'secret-locker' } },
     );
 
     const tools = [{ id: 'lock', route: '/lock', name: 'Secret Locker' }] as const;

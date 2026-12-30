@@ -1,0 +1,21 @@
+{
+  "name": "@tools/invoice",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tools/core": "workspace:*",
+    "@tools/engine-image": "workspace:*",
+    "@tools/engine-pdf": "workspace:*",
+    "@tools/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "pdfjs-dist": "^6.5.438"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.48"
+  }
+}

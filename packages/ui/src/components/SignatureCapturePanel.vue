@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import type { InkStroke, SignatureInkColor } from '@suite/core';
+import type { InkStroke, SignatureInkColor } from '@tools/core';
 import SegmentedControl, { type SegmentedOption } from './SegmentedControl.vue';
 import SignaturePad, { type SignaturePadStroke } from './SignaturePad.vue';
 

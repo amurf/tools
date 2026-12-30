@@ -1,0 +1,17 @@
+{
+  "name": "@tools/sign",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tools/core": "workspace:*",
+    "@tools/engine-pdf": "workspace:*",
+    "@tools/ui": "workspace:*"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.48"
+  }
+}

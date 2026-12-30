@@ -102,7 +102,7 @@ export function extractDistGraphFromBundle(bundle, options = {}) {
       ? item.moduleIds.map((id) => normalizeId(id))
       : [];
 
-    const toolMatch = facade.match(/\/packages\/tools\/(tool-[^/]+)\//);
+    const toolMatch = facade.match(/\/packages\/tools\/([^/]+)\//);
     const toolPackage = toolMatch?.[1] ?? null;
 
     const isHelperChunk =
@@ -379,7 +379,7 @@ export function collectReachableToolAssets(
 }
 
 /**
- * Returns the chunk basenames emitted for a given `tool-*` package from the build graph.
+ * Returns the chunk basenames emitted for a given Tool package slug from the build graph.
  * @param {ReturnType<typeof extractDistGraphFromBundle> | null | undefined} graph
  * @param {string} pkgName
  * @returns {string[]}

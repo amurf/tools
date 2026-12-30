@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { copyTextToClipboard } from '@suite/core';
-import SuiteButton from './SuiteButton.vue';
+import { copyTextToClipboard } from '@tools/core';
+import UiButton from './UiButton.vue';
 
 const {
   copyText = '',
@@ -93,11 +93,11 @@ onBeforeUnmount(() => {
         : ''
     "
   >
-    <SuiteButton v-if="copyText" variant="primary" :disabled shortcut="⌘C" @click="handleCopy">
+    <UiButton v-if="copyText" variant="primary" :disabled shortcut="⌘C" @click="handleCopy">
       <span :class="copied ? 'text-success' : ''">
         {{ copied ? 'Copied ✓' : copyLabel }}
       </span>
-    </SuiteButton>
+    </UiButton>
 
     <a
       v-if="downloadUrl && downloadName && downloadVariant === 'primary'"
@@ -131,12 +131,12 @@ onBeforeUnmount(() => {
       {{ downloadLabel }}
     </a>
 
-    <SuiteButton v-if="canShareFile" variant="outline" :disabled @click="handleShare">
+    <UiButton v-if="canShareFile" variant="outline" :disabled @click="handleShare">
       Share
-    </SuiteButton>
+    </UiButton>
 
-    <SuiteButton v-if="showClear" variant="ghost" :disabled class="ml-auto" @click="emit('clear')">
+    <UiButton v-if="showClear" variant="ghost" :disabled class="ml-auto" @click="emit('clear')">
       {{ clearLabel }}
-    </SuiteButton>
+    </UiButton>
   </div>
 </template>

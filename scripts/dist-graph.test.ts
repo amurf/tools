@@ -15,7 +15,7 @@ import {
 const tempDirs: string[] = [];
 
 function makeTempDir(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'suite-dist-graph-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'tools-dist-graph-'));
   tempDirs.push(dir);
   return dir;
 }
@@ -51,8 +51,8 @@ describe('scripts/dist-graph', () => {
         type: 'chunk',
         fileName: 'assets/tool-pdf-AAA.js',
         isEntry: false,
-        facadeModuleId: '/repo/packages/tools/tool-pdf/src/index.ts',
-        moduleIds: ['/repo/packages/tools/tool-pdf/src/index.ts'],
+        facadeModuleId: '/repo/packages/tools/pdf/src/index.ts',
+        moduleIds: ['/repo/packages/tools/pdf/src/index.ts'],
         imports: ['assets/ui-workbench-BBB.js'],
         dynamicImports: ['assets/engine-pdf-CCC.js'],
         viteMetadata: {
@@ -104,7 +104,7 @@ describe('scripts/dist-graph', () => {
     const loaded = readDistGraph(graphPath);
     expect(loaded).toEqual(graph);
 
-    expect(getToolEntryChunksFromGraph(loaded, 'tool-pdf')).toEqual(['tool-pdf-AAA.js']);
+    expect(getToolEntryChunksFromGraph(loaded, 'pdf')).toEqual(['tool-pdf-AAA.js']);
     expect(getSharedToolHelperChunksFromGraph(loaded)).toEqual(['offline-ui-FFF.js']);
 
     // Create minimal files on disk for static JS traversal check

@@ -5,7 +5,7 @@ import {
   WorkerRunnerError,
   type EphemeralWorkerRunner,
   type WorkerLike,
-} from '@suite/core';
+} from '@tools/core';
 import {
   ImageEngineError,
   hasWebpSignature,
