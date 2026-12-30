@@ -2,8 +2,6 @@ import {
   OVERLAY_HANDLE_TOUCH_SIZE_CSS_PX,
   clampOverlayRect,
   hitTestOverlayRects,
-  moveOverlayRect,
-  resizeOverlayRect,
   type NormalizedBox,
   type OverlayBoxBounds,
 } from '@suite/core';
@@ -15,7 +13,7 @@ export const HANDLE_TOUCH_SIZE_CSS_PX = OVERLAY_HANDLE_TOUCH_SIZE_CSS_PX;
 export const MIN_STAMP_WIDTH_NORM = 0.06;
 export const MIN_STAMP_HEIGHT_NORM = 0.025;
 
-const STAMP_BOUNDS: OverlayBoxBounds = {
+export const STAMP_OVERLAY_BOUNDS: OverlayBoxBounds = {
   minWidth: MIN_STAMP_WIDTH_NORM,
   minHeight: MIN_STAMP_HEIGHT_NORM,
 };
@@ -65,29 +63,7 @@ export interface ViewportSize {
 }
 
 export function clampStampRect(rect: NormalizedBox): NormalizedBox {
-  return clampOverlayRect(rect, STAMP_BOUNDS);
-}
-
-export function moveStampRect(start: NormalizedBox, deltaX: number, deltaY: number): NormalizedBox {
-  return moveOverlayRect(start, deltaX, deltaY, STAMP_BOUNDS);
-}
-
-export function applyStampResize(
-  start: NormalizedBox,
-  pointerX: number,
-  pointerY: number,
-  options: {
-    readonly aspectRatio: number;
-    readonly pageAspectRatio: number;
-    readonly lockAspect?: boolean;
-  },
-): NormalizedBox {
-  return resizeOverlayRect(start, pointerX, pointerY, {
-    ...STAMP_BOUNDS,
-    aspectRatio: options.aspectRatio,
-    pageAspectRatio: options.pageAspectRatio,
-    lockAspect: options.lockAspect !== false,
-  });
+  return clampOverlayRect(rect, STAMP_OVERLAY_BOUNDS);
 }
 
 export function hitTestPageStamps(

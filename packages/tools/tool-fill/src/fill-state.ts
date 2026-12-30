@@ -1,10 +1,4 @@
-import {
-  hitTestOverlayRects,
-  moveOverlayRect,
-  resizeOverlayRect,
-  type NormalizedBox,
-  type OverlayBoxBounds,
-} from '@suite/core';
+import { hitTestOverlayRects, type NormalizedBox, type OverlayBoxBounds } from '@suite/core';
 import type { AcroFormFieldDescriptor, FillAnnotation } from './fill-engine.ts';
 
 export type FillToolMode = 'select' | 'text' | 'check' | 'cross' | 'bullet' | 'date' | 'sign';
@@ -15,7 +9,7 @@ export type FillPageHitTarget =
   | { readonly kind: 'annotation-move'; readonly annotationId: string }
   | { readonly kind: 'field'; readonly fieldName: string; readonly optionValue?: string };
 
-const FILL_BOUNDS: OverlayBoxBounds = {
+export const FILL_OVERLAY_BOUNDS: OverlayBoxBounds = {
   minWidth: 0.03,
   minHeight: 0.02,
 };
@@ -57,32 +51,6 @@ export function createClickAnnotationRect(
   const x = clamp(point.x - width / 2, 0, Math.max(0, 1 - width));
   const y = clamp(point.y - height / 2, 0, Math.max(0, 1 - height));
   return { x, y, width, height };
-}
-
-export function moveFillRect(rect: NormalizedBox, dx: number, dy: number): NormalizedBox {
-  return moveOverlayRect(rect, dx, dy, FILL_BOUNDS);
-}
-
-export function nudgeFillRect(rect: NormalizedBox, dx: number, dy: number): NormalizedBox {
-  return moveFillRect(rect, dx, dy);
-}
-
-export function resizeFillRect(
-  startRect: NormalizedBox,
-  pointerX: number,
-  pointerY: number,
-  options: {
-    readonly aspectRatio: number;
-    readonly pageAspectRatio: number;
-    readonly lockAspect: boolean;
-  },
-): NormalizedBox {
-  return resizeOverlayRect(startRect, pointerX, pointerY, {
-    ...FILL_BOUNDS,
-    aspectRatio: options.aspectRatio,
-    pageAspectRatio: options.pageAspectRatio,
-    lockAspect: options.lockAspect,
-  });
 }
 
 export function hitTestFillPage(params: {

@@ -1,35 +1,34 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import type * as PdfEngineNs from '@suite/engine-pdf';
-import type { RenderedSignatureAsset, SignatureInkColor } from '@suite/engine-pdf';
-import {
-  SegmentedControl,
-  SignaturePad,
-  type SegmentedOption,
-  type SignaturePadStroke,
-} from '@suite/ui';
+import type { SignatureInkColor } from '@suite/core';
+import SegmentedControl, { type SegmentedOption } from './SegmentedControl.vue';
+import SignaturePad, { type SignaturePadStroke } from './SignaturePad.vue';
 
-type SigMode = 'draw' | 'type';
+type CaptureMode = 'draw' | 'type';
 
-const { disabled = false } = defineProps<{
+const {
+  disabled = false,
+  strokeWidth = 2.8,
+  showDisclosure = true,
+} = defineProps<{
   disabled?: boolean;
+  strokeWidth?: number;
+  showDisclosure?: boolean;
 }>();
 
 const emit = defineEmits<{
-  placeSignature: [asset: RenderedSignatureAsset];
-  error: [message: string];
+  submitStrokes: [
+    payload: {
+      readonly strokes: readonly SignaturePadStroke[];
+      readonly inkColor: SignatureInkColor;
+    },
+  ];
+  submitTyped: [payload: { readonly text: string; readonly inkColor: SignatureInkColor }];
 }>();
 
-const sigMode = ref<SigMode>('draw');
+const sigMode = ref<CaptureMode>('draw');
 const inkColor = ref<SignatureInkColor>('black');
 const signaturePadRef = ref<InstanceType<typeof SignaturePad> | null>(null);
-
-let engineMod: typeof PdfEngineNs | null = null;
-
-async function ensureEngine(): Promise<typeof PdfEngineNs> {
-  engineMod ??= await import('@suite/engine-pdf');
-  return engineMod;
-}
 
 const modeOptions: readonly SegmentedOption[] = [
   { value: 'draw', label: 'Draw' },
@@ -57,36 +56,15 @@ function clearInkPad(): void {
   signaturePadRef.value?.clearInkPad();
 }
 
-async function placeDrawnSignature(strokes: readonly SignaturePadStroke[]): Promise<void> {
+function handleStrokes(strokes: readonly SignaturePadStroke[]): void {
   if (strokes.length === 0) return;
-  try {
-    const engine = await ensureEngine();
-    const asset = await engine.renderInkSignatureToPng(strokes, {
-      color: inkColor.value,
-      lineWidth: 2.8,
-      scale: 3,
-    });
-    if (!asset) return;
-    emit('placeSignature', asset);
-  } catch {
-    emit('error', 'Could not render drawn signature locally.');
-  }
+  emit('submitStrokes', { strokes, inkColor: inkColor.value });
 }
 
-async function placeTypedSignature(text: string): Promise<void> {
+function handleTyped(text: string): void {
   const trimmed = text.trim();
   if (!trimmed) return;
-  try {
-    const engine = await ensureEngine();
-    const asset = await engine.renderTypedSignatureToPng(trimmed, {
-      color: inkColor.value,
-      scale: 3,
-    });
-    if (!asset) return;
-    emit('placeSignature', asset);
-  } catch {
-    emit('error', 'Could not render typed signature locally.');
-  }
+  emit('submitTyped', { text: trimmed, inkColor: inkColor.value });
 }
 
 defineExpose({
@@ -124,12 +102,12 @@ defineExpose({
       :canvas-width="420"
       :canvas-height="160"
       :typed-canvas-height="110"
-      :stroke-width="2.8"
-      @submit-strokes="placeDrawnSignature"
-      @submit-typed="placeTypedSignature"
+      :stroke-width
+      @submit-strokes="handleStrokes"
+      @submit-typed="handleTyped"
     />
 
-    <p class="text-[11px] leading-relaxed text-ink-muted">
+    <p v-if="showDisclosure" class="text-[11px] leading-relaxed text-ink-muted">
       Visual ink signature for everyday forms — not a cryptographic PKI/eIDAS digital certificate
       signature.
     </p>
