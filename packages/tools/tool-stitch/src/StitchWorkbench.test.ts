@@ -305,8 +305,6 @@ describe('STITCH_GUARDRAIL_POLICY', () => {
       exceedsIosCanvasLimit: false,
       shouldClampCanvasEdge: false,
       clampMaxEdgePx: null,
-      useArmoredTextBlock: false,
-      exceedsLosslessBypassLimit: false,
     });
     expect(mobileAtLimit.canProceedWithOverride).toBe(true);
 
@@ -330,8 +328,6 @@ describe('STITCH_GUARDRAIL_POLICY', () => {
       exceedsIosCanvasLimit: false,
       shouldClampCanvasEdge: false,
       clampMaxEdgePx: null,
-      useArmoredTextBlock: false,
-      exceedsLosslessBypassLimit: false,
     });
     expect(mobileOver.canProceedWithOverride).toBe(true);
 
@@ -362,8 +358,6 @@ describe('STITCH_GUARDRAIL_POLICY', () => {
       exceedsIosCanvasLimit: false,
       shouldClampCanvasEdge: false,
       clampMaxEdgePx: null,
-      useArmoredTextBlock: false,
-      exceedsLosslessBypassLimit: false,
     });
     expect(desktopOver.canProceedWithOverride).toBe(true);
   });

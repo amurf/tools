@@ -492,8 +492,6 @@ describe('BG_GUARDRAIL_POLICY', () => {
       exceedsIosCanvasLimit: false,
       shouldClampCanvasEdge: false,
       clampMaxEdgePx: null,
-      useArmoredTextBlock: false,
-      exceedsLosslessBypassLimit: false,
     });
     expect(mobileAtLimit.canProceedWithOverride).toBe(true);
 
@@ -538,8 +536,6 @@ describe('BG_GUARDRAIL_POLICY', () => {
       exceedsIosCanvasLimit: false,
       shouldClampCanvasEdge: true,
       clampMaxEdgePx: MOBILE_EDIT_MAX_EDGE_PX,
-      useArmoredTextBlock: false,
-      exceedsLosslessBypassLimit: false,
     });
     expect(mobileEdgeClamp.canProceedWithOverride).toBe(true);
 
@@ -585,8 +581,6 @@ describe('BG_GUARDRAIL_POLICY', () => {
       exceedsIosCanvasLimit: false,
       shouldClampCanvasEdge: false,
       clampMaxEdgePx: null,
-      useArmoredTextBlock: false,
-      exceedsLosslessBypassLimit: false,
     });
     expect(desktopOver.canProceedWithOverride).toBe(true);
   });

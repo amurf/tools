@@ -48,7 +48,7 @@ export const COMPRESS_GUARDRAIL_POLICY: GuardrailPolicy = {
         `Large total batch size (> ${isMobile ? '50 MB' : '250 MB'}) may pressure browser memory.`,
     },
   ],
-  canvasFatal: 'mobile-or-ios-pixel-limit',
+  canvasFatal: 'mobile-ios-pixel-limit',
 };
 
 export const COMPRESS_FORMAT_OPTIONS: readonly SegmentedOption[] = [

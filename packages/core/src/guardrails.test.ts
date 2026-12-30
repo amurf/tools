@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
   BYTES_PER_MB,
-  LOCK_FRAGMENT_MAX_BYTES,
   MOBILE_EDIT_MAX_EDGE_PX,
   PDF_SIZE_GUARDRAIL_RULE,
   STANDARD_PDF_GUARDRAIL_POLICY,
@@ -77,75 +76,5 @@ describe('generic guardrail policy evaluator', () => {
     });
     expect(desktopOk.hasSoftWarning).toBe(false);
     expect(desktopOk.fatalFlags.shouldClampCanvasEdge).toBe(false);
-  });
-
-  it('evaluates mobile-or-ios-pixel-limit and edit-lossless-aware fatal modes', () => {
-    const batchPolicy: GuardrailPolicy = {
-      rules: [
-        {
-          code: 'BATCH_COUNT',
-          metric: 'fileCount',
-          mobileLimit: 20,
-          desktopLimit: 50,
-          formatMessage: (limit) => `Over ${limit} files`,
-        },
-      ],
-      canvasFatal: 'mobile-or-ios-pixel-limit',
-    };
-
-    const mobileBatch = evaluateGuardrails(batchPolicy, {
-      device: mobileIos,
-      fileCount: 21,
-      imageWidth: 5000,
-      imageHeight: 4000,
-    });
-    expect(mobileBatch.softWarnings.map((w) => w.code)).toEqual(['BATCH_COUNT']);
-    expect(mobileBatch.fatalFlags.exceedsIosCanvasLimit).toBe(true);
-    expect(mobileBatch.canProceedWithOverride).toBe(false);
-
-    const editPolicy: GuardrailPolicy = {
-      rules: [createImageSizeGuardrailRule('EDIT_SIZE')],
-      canvasFatal: 'edit-lossless-aware',
-    };
-    const losslessOk = evaluateGuardrails(editPolicy, {
-      device: mobileIos,
-      totalBytes: 45 * BYTES_PER_MB,
-      imageWidth: 8000,
-      imageHeight: 6000,
-      isLosslessMetadataOnly: true,
-    });
-    expect(losslessOk.fatalFlags.shouldClampCanvasEdge).toBe(false);
-    expect(losslessOk.fatalFlags.exceedsIosCanvasLimit).toBe(false);
-    expect(losslessOk.fatalFlags.exceedsLosslessBypassLimit).toBe(false);
-
-    const losslessOver = evaluateGuardrails(editPolicy, {
-      device: desktop,
-      totalBytes: 51 * BYTES_PER_MB,
-      imageWidth: 8000,
-      imageHeight: 6000,
-      isLosslessMetadataOnly: true,
-    });
-    expect(losslessOver.fatalFlags.exceedsLosslessBypassLimit).toBe(true);
-  });
-
-  it('evaluates armoredFragmentLimitBytes for Secret Locker text payloads', () => {
-    const lockPolicy: GuardrailPolicy = {
-      rules: [],
-      armoredFragmentLimitBytes: LOCK_FRAGMENT_MAX_BYTES,
-    };
-
-    expect(
-      evaluateGuardrails(lockPolicy, {
-        device: desktop,
-        plaintextBytes: LOCK_FRAGMENT_MAX_BYTES,
-      }).fatalFlags.useArmoredTextBlock,
-    ).toBe(false);
-
-    expect(
-      evaluateGuardrails(lockPolicy, {
-        device: desktop,
-        plaintextBytes: LOCK_FRAGMENT_MAX_BYTES + 1,
-      }).fatalFlags.useArmoredTextBlock,
-    ).toBe(true);
   });
 });

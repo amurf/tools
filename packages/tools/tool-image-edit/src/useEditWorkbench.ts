@@ -59,6 +59,8 @@ import {
 
 export type EditGroup = 'redact' | 'markup' | 'trim';
 
+export const EDIT_LOSSLESS_MAX_BYTES = 50 * 1024 * 1024;
+
 export const EDIT_GUARDRAIL_POLICY: GuardrailPolicy = {
   rules: [
     createImageMegapixelGuardrailRule(
@@ -68,7 +70,7 @@ export const EDIT_GUARDRAIL_POLICY: GuardrailPolicy = {
     ),
     createImageSizeGuardrailRule('EDIT_SIZE'),
   ],
-  canvasFatal: 'edit-lossless-aware',
+  canvasFatal: 'mobile-clamp-edge-or-pixels',
 };
 
 export const EDIT_GROUP_OPTIONS: readonly SegmentedOption[] = [
@@ -533,11 +535,10 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
       totalBytes: file.size,
       imageWidth: img.naturalWidth,
       imageHeight: img.naturalHeight,
-      isLosslessMetadataOnly: true,
     });
     guardrailWarnings.value = check.softWarnings;
     guardrailAccepted.value = !check.hasSoftWarning;
-    losslessBypassAllowed.value = !check.fatalFlags.exceedsLosslessBypassLimit;
+    losslessBypassAllowed.value = file.size <= EDIT_LOSSLESS_MAX_BYTES;
 
     inspecting.value = true;
     try {
