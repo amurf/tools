@@ -158,6 +158,50 @@ describe('IndexPage', () => {
     });
   });
 
+  it('switches the Press / hint to K while Cmd or Ctrl is held and resets cleanly', async () => {
+    await renderIndexPage();
+
+    const hintLabel = screen.getByText(/^press$/i);
+    expect(within(hintLabel).getByText('/')).toBeTruthy();
+
+    // Holding Meta swaps / -> K, and releasing Meta restores /
+    await fireEvent.keyDown(window, { key: 'Meta', metaKey: true });
+    expect(within(hintLabel).getByText('K')).toBeTruthy();
+    await fireEvent.keyUp(window, { key: 'Meta', metaKey: false });
+    expect(within(hintLabel).getByText('/')).toBeTruthy();
+
+    // Pressing another key mid-chord (e.g. Cmd+T) immediately reverts K -> /
+    await fireEvent.keyDown(window, { key: 'Meta', metaKey: true });
+    expect(within(hintLabel).getByText('K')).toBeTruthy();
+    await fireEvent.keyDown(window, { key: 't', metaKey: true });
+    expect(within(hintLabel).getByText('/')).toBeTruthy();
+    await fireEvent.keyUp(window, { key: 'Meta', metaKey: false });
+
+    // Holding Control also swaps / -> K, and adding Shift immediately reverts (Ctrl+Shift+K is ignored)
+    await fireEvent.keyDown(window, { key: 'Control', ctrlKey: true });
+    expect(within(hintLabel).getByText('K')).toBeTruthy();
+    await fireEvent.keyDown(window, { key: 'Shift', ctrlKey: true, shiftKey: true });
+    expect(within(hintLabel).getByText('/')).toBeTruthy();
+    await fireEvent.keyUp(window, { key: 'Control', ctrlKey: false });
+
+    // Window blur (e.g. Cmd+Tab or tab switch) clears a held modifier hint so it never sticks
+    await fireEvent.keyDown(window, { key: 'Meta', metaKey: true });
+    expect(within(hintLabel).getByText('K')).toBeTruthy();
+    await fireEvent.blur(window);
+    expect(within(hintLabel).getByText('/')).toBeTruthy();
+
+    // Holding Meta while focused in another editable element does not change the hint
+    const otherInput = document.createElement('textarea');
+    document.body.appendChild(otherInput);
+    try {
+      otherInput.focus();
+      await fireEvent.keyDown(otherInput, { key: 'Meta', metaKey: true });
+      expect(within(hintLabel).getByText('/')).toBeTruthy();
+    } finally {
+      otherInput.remove();
+    }
+  });
+
   it('keeps DOM focus synced with arrow highlight when navigating outside the search input', async () => {
     const user = userEvent.setup();
     const { router } = await renderIndexPage();
