@@ -1,26 +1,31 @@
 import { computed, ref, shallowRef } from 'vue';
 import {
   STANDARD_PDF_GUARDRAIL_POLICY,
-  detectDeviceProfile,
-  evaluateGuardrails,
   getToolById,
   loadHtmlImage,
+  moveOverlayRect,
   toExactArrayBuffer,
   triggerBrowserDownload,
-  type GuardrailWarning,
   type NormalizedBox,
+  type OverlayPoint,
+  type OverlayViewportSize,
 } from '@suite/core';
 import type * as PdfEngineNs from '@suite/engine-pdf';
 import type { PdfPageGeometry, RenderedSignatureAsset, SignatureInkColor } from '@suite/engine-pdf';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
+  useOverlayHistory,
+  usePdfPagePreview,
   useToast,
   useToolSession,
   useWindowFileIntake,
+  type PdfOverlayPointerAction,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
+import { drawFillStageCanvas } from './fill-canvas.ts';
 import {
   exportFilledPdf,
   inspectPdfForm,
@@ -35,7 +40,8 @@ export type FillMarkToolMode = 'check' | 'cross' | 'bullet' | 'date';
 import {
   buildFilledFilename,
   createClickAnnotationRect,
-  nudgeFillRect,
+  FILL_OVERLAY_BOUNDS,
+  hitTestFillPage,
   type FillToolMode,
 } from './fill-state.ts';
 
@@ -71,10 +77,6 @@ function formatTodayIso(): string {
   return `${y}-${m}-${d}`;
 }
 
-function isAborted(signal: AbortSignal): boolean {
-  return signal.aborted;
-}
-
 export function useFillWorkbench() {
   const tool = getToolById('fill');
   const session = useToolSession();
@@ -93,16 +95,29 @@ export function useFillWorkbench() {
   const fieldValues = ref<Record<string, string | boolean>>({});
   const selectedFieldName = ref<string | null>(null);
 
-  const annotations = ref<FillAnnotation[]>([]);
+  const guardrails = useGuardrails(STANDARD_PDF_GUARDRAIL_POLICY);
+  const preview = usePdfPagePreview({
+    urls: session.urls,
+    renderPage: async (bytes, pageIndex, signal) => {
+      const engine = await loadPdfEngine();
+      return engine.renderSinglePdfPagePreview(bytes, pageIndex, { signal });
+    },
+    onError: (message) => {
+      errorCode.value = 'PDF_RENDER_FAILED';
+      errorMessage.value = message;
+    },
+  });
+  const history = useOverlayHistory<FillAnnotation>({ clone: cloneAnnotations });
+
+  const annotations = history.items;
   const selectedAnnotationId = ref<string | null>(null);
-  const undoStack = ref<FillAnnotation[][]>([]);
-  const redoStack = ref<FillAnnotation[][]>([]);
+  const undoStack = history.undoStack;
+  const redoStack = history.redoStack;
   const signatureImageMap = shallowRef<Map<string, HTMLImageElement>>(new Map());
   const signatureUrls = new Map<string, string>();
 
-  const pagePreviewUrl = ref('');
-  const pagePreviewImage = shallowRef<HTMLImageElement | null>(null);
-  const pageLoading = ref(false);
+  const pagePreviewImage = preview.pageImage;
+  const pageLoading = preview.pageLoading;
 
   const toolMode = ref<FillToolMode>('select');
   const lastMarkMode = ref<FillMarkToolMode>('check');
@@ -116,8 +131,8 @@ export function useFillWorkbench() {
   const mobileInspectorOpen = ref(false);
   const showShortcuts = ref(false);
 
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const processing = ref(false);
   const processingProgress = ref<number | null>(null);
   const statusLabel = ref('Working locally…');
@@ -134,7 +149,6 @@ export function useFillWorkbench() {
   let cancelRequested = false;
   let idSeq = 0;
   let cachedEngine: typeof PdfEngineNs | null = null;
-  let dragBaselineSnapshot: FillAnnotation[] | null = null;
 
   async function loadPdfEngine(): Promise<typeof PdfEngineNs> {
     cachedEngine ??= await import('@suite/engine-pdf');
@@ -152,9 +166,7 @@ export function useFillWorkbench() {
   }
 
   const hasDocument = computed(() => pdfBytes.value !== null && pageCount.value > 0);
-  const blockedByGuardrail = computed(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const blockedByGuardrail = guardrails.isBlocked;
 
   const selectedAnnotation = computed(
     () => annotations.value.find((ann) => ann.id === selectedAnnotationId.value) ?? null,
@@ -203,17 +215,11 @@ export function useFillWorkbench() {
   }
 
   function pushUndoSnapshot(snapshot: readonly FillAnnotation[]): void {
-    undoStack.value = [...undoStack.value.slice(-39), cloneAnnotations(snapshot)];
-    redoStack.value = [];
+    history.pushSnapshot(snapshot);
   }
 
   function undo(): void {
-    const prev = undoStack.value[undoStack.value.length - 1];
-    if (!prev) return;
-    dragBaselineSnapshot = null;
-    redoStack.value = [...redoStack.value, cloneAnnotations(annotations.value)];
-    undoStack.value = undoStack.value.slice(0, -1);
-    annotations.value = cloneAnnotations(prev);
+    if (!history.undo()) return;
     if (
       selectedAnnotationId.value &&
       !annotations.value.some((ann) => ann.id === selectedAnnotationId.value)
@@ -226,12 +232,7 @@ export function useFillWorkbench() {
   }
 
   function redo(): void {
-    const next = redoStack.value[redoStack.value.length - 1];
-    if (!next) return;
-    dragBaselineSnapshot = null;
-    undoStack.value = [...undoStack.value, cloneAnnotations(annotations.value)];
-    redoStack.value = redoStack.value.slice(0, -1);
-    annotations.value = cloneAnnotations(next);
+    if (!history.redo()) return;
     clearExportArtifact();
     session.markDirty();
     refreshWinAnsiWarning();
@@ -245,14 +246,6 @@ export function useFillWorkbench() {
     exportedFile.value = null;
   }
 
-  function releasePagePreview(): void {
-    if (pagePreviewUrl.value) {
-      session.urls.revoke(pagePreviewUrl.value);
-      pagePreviewUrl.value = '';
-    }
-    pagePreviewImage.value = null;
-  }
-
   function releaseSignatureImages(): void {
     for (const url of signatureUrls.values()) {
       session.urls.revoke(url);
@@ -264,40 +257,15 @@ export function useFillWorkbench() {
   async function renderCurrentPage(): Promise<void> {
     const bytes = pdfBytes.value;
     if (!bytes || pageCount.value <= 0) return;
-
-    releasePagePreview();
-    pageLoading.value = true;
-    const signal = beginAbortableOp();
-    try {
-      const engine = await loadPdfEngine();
-      const preview = await engine.renderSinglePdfPagePreview(bytes, currentPageIndex.value, {
-        signal,
-      });
-      if (!preview || signal.aborted) return;
-      const url = session.urls.create(preview.blob);
-      pagePreviewUrl.value = url;
-      const img = await loadHtmlImage(url);
-      if (!img || isAborted(signal)) return;
-      pagePreviewImage.value = img;
-    } catch (error: unknown) {
-      if (!signal.aborted) {
-        errorCode.value = 'PDF_RENDER_FAILED';
-        errorMessage.value =
-          error instanceof Error && /offline|fetch|import/i.test(error.message)
-            ? 'This tool needs a one-time download while online, or use "Download all tools for offline use" in About.'
-            : 'Could not render this PDF page locally.';
-      }
-    } finally {
-      pageLoading.value = false;
-    }
+    await preview.loadPage(bytes, currentPageIndex.value);
   }
 
   function wipeAllState(): void {
     cancelRequested = true;
     activeAbort?.abort();
     activeAbort = null;
-    dragBaselineSnapshot = null;
-    releasePagePreview();
+    preview.cancel();
+    preview.release();
     releaseSignatureImages();
     clearExportArtifact();
 
@@ -315,16 +283,13 @@ export function useFillWorkbench() {
     fieldValues.value = {};
     selectedFieldName.value = null;
 
-    annotations.value = [];
+    history.reset();
     selectedAnnotationId.value = null;
-    undoStack.value = [];
-    redoStack.value = [];
 
     toolMode.value = 'select';
     lastMarkMode.value = 'check';
     inspectorTab.value = 'annotate';
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     processing.value = false;
     processingProgress.value = null;
     errorMessage.value = '';
@@ -388,13 +353,10 @@ export function useFillWorkbench() {
       fieldValues.value = initialValues;
       inspectorTab.value = inspection.fields.length > 0 ? 'fields' : 'annotate';
 
-      const evaluation = evaluateGuardrails(STANDARD_PDF_GUARDRAIL_POLICY, {
-        device: detectDeviceProfile(),
+      guardrails.evaluate({
         totalBytes: file.size,
         pageCount: inspection.pageCount,
       });
-      guardrailWarnings.value = evaluation.softWarnings;
-      guardrailAccepted.value = false;
 
       session.markDirty();
       await renderCurrentPage();
@@ -600,28 +562,17 @@ export function useFillWorkbench() {
     toast.show('Signature placed on page.', 'success');
   }
 
-  function handlePreviewRect(payload: {
-    readonly annotationId: string;
-    readonly rect: NormalizedBox;
-  }): void {
-    dragBaselineSnapshot ??= cloneAnnotations(annotations.value);
+  function handlePreviewRect(payload: { readonly id: string; readonly rect: NormalizedBox }): void {
+    history.beginDrag();
     annotations.value = annotations.value.map((ann) =>
-      ann.id === payload.annotationId ? { ...ann, rect: payload.rect } : ann,
+      ann.id === payload.id ? { ...ann, rect: payload.rect } : ann,
     );
   }
 
-  function handleCommitRect(payload: {
-    readonly annotationId: string;
-    readonly rect: NormalizedBox;
-  }): void {
-    if (dragBaselineSnapshot) {
-      pushUndoSnapshot(dragBaselineSnapshot);
-      dragBaselineSnapshot = null;
-    } else {
-      pushUndoSnapshot(annotations.value);
-    }
+  function handleCommitRect(payload: { readonly id: string; readonly rect: NormalizedBox }): void {
+    history.commitDrag();
     annotations.value = annotations.value.map((ann) =>
-      ann.id === payload.annotationId ? { ...ann, rect: payload.rect } : ann,
+      ann.id === payload.id ? { ...ann, rect: payload.rect } : ann,
     );
     clearExportArtifact();
     session.markDirty();
@@ -689,10 +640,105 @@ export function useFillWorkbench() {
     if (!sel) return;
     pushUndoSnapshot(annotations.value);
     annotations.value = annotations.value.map((ann) =>
-      ann.id === sel.id ? { ...ann, rect: nudgeFillRect(ann.rect, dx, dy) } : ann,
+      ann.id === sel.id
+        ? { ...ann, rect: moveOverlayRect(ann.rect, dx, dy, FILL_OVERLAY_BOUNDS) }
+        : ann,
     );
     clearExportArtifact();
     session.markDirty();
+  }
+
+  const canvasAriaLabel = computed(() => {
+    const pageFieldsCount = formFields.value.filter((f) =>
+      f.widgets.some((w) => w.pageIndex === currentPageIndex.value),
+    ).length;
+    const pageAnnotationsCount = annotations.value.filter(
+      (ann) => ann.pageIndex === currentPageIndex.value,
+    ).length;
+    return `PDF page ${currentPageIndex.value + 1} form canvas with ${pageFieldsCount} form field${pageFieldsCount === 1 ? '' : 's'} and ${pageAnnotationsCount} annotation${pageAnnotationsCount === 1 ? '' : 's'}`;
+  });
+
+  const canvasRenderKey = computed(
+    () =>
+      [
+        currentPageIndex.value,
+        formFields.value,
+        fieldValues.value,
+        selectedFieldName.value,
+        annotations.value,
+        selectedAnnotationId.value,
+        signatureImageMap.value.size,
+      ] as const,
+  );
+
+  function drawFillCanvas(canvas: HTMLCanvasElement, pageImage: HTMLImageElement): void {
+    drawFillStageCanvas({
+      canvas,
+      pageImage,
+      pageIndex: currentPageIndex.value,
+      pageVisualHeightPt: currentPageVisualHeightPt.value,
+      fields: formFields.value,
+      fieldValues: fieldValues.value,
+      selectedFieldName: selectedFieldName.value,
+      annotations: annotations.value,
+      selectedAnnotationId: selectedAnnotationId.value,
+      signatureImages: signatureImageMap.value,
+    });
+  }
+
+  function handleFillPointerDown(
+    point: OverlayPoint,
+    viewport: OverlayViewportSize,
+  ): PdfOverlayPointerAction {
+    const hit = hitTestFillPage({
+      pageIndex: currentPageIndex.value,
+      point,
+      viewport,
+      annotations: annotations.value,
+      selectedAnnotationId: selectedAnnotationId.value,
+      fields: formFields.value,
+    });
+
+    if (hit?.kind === 'annotation-delete') {
+      deleteAnnotation(hit.annotationId);
+      return { kind: 'handled' };
+    }
+
+    if (hit?.kind === 'annotation-move' || hit?.kind === 'annotation-resize') {
+      const ann = annotations.value.find((entry) => entry.id === hit.annotationId);
+      if (!ann) return { kind: 'handled' };
+      selectedAnnotationId.value = ann.id;
+      return {
+        kind: 'drag',
+        mode: hit.kind === 'annotation-resize' ? 'resize' : 'move',
+        id: ann.id,
+        startRect: ann.rect,
+        aspectRatio: ann.kind === 'signature' ? ann.aspectRatio : 1,
+        lockAspect: ann.kind === 'signature' || ann.kind === 'mark',
+      };
+    }
+
+    if (
+      toolMode.value === 'text' ||
+      toolMode.value === 'check' ||
+      toolMode.value === 'cross' ||
+      toolMode.value === 'bullet' ||
+      toolMode.value === 'date'
+    ) {
+      handleCanvasPlaceAtPoint(point);
+      return { kind: 'handled' };
+    }
+
+    if (hit?.kind === 'field') {
+      handleCanvasSelectField({
+        fieldName: hit.fieldName,
+        ...(hit.optionValue !== undefined ? { optionValue: hit.optionValue } : {}),
+      });
+      return { kind: 'handled' };
+    }
+
+    selectedAnnotationId.value = null;
+    return { kind: 'handled' };
   }
 
   async function exportPdf(): Promise<void> {
@@ -985,6 +1031,11 @@ export function useFillWorkbench() {
     blockedByGuardrail,
     selectedAnnotation,
     currentPageVisualHeightPt,
+    canvasAriaLabel,
+    canvasRenderKey,
+    overlayBounds: FILL_OVERLAY_BOUNDS,
+    drawFillCanvas,
+    handleFillPointerDown,
     exportButtonLabel,
     undo,
     redo,

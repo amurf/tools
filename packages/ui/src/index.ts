@@ -4,6 +4,10 @@ export { default as FileDropzone } from './components/FileDropzone.vue';
 export { default as HeavyAssetCue } from './components/HeavyAssetCue.vue';
 export { default as InspectorDisclosure } from './components/InspectorDisclosure.vue';
 export { default as InspectorPanel } from './components/InspectorPanel.vue';
+export {
+  default as PdfOverlayCanvas,
+  type PdfOverlayPointerAction,
+} from './components/PdfOverlayCanvas.vue';
 export { default as ProcessingGuardrailStrip } from './components/ProcessingGuardrailStrip.vue';
 export { default as QuietFooter } from './components/QuietFooter.vue';
 export {
@@ -15,6 +19,7 @@ export {
   default as ShortcutsPopover,
   type ShortcutDisplayItem,
 } from './components/ShortcutsPopover.vue';
+export { default as SignatureCapturePanel } from './components/SignatureCapturePanel.vue';
 export {
   default as SignaturePad,
   type SignaturePadInkColor,
@@ -51,6 +56,16 @@ export {
   type UseHeavyAssetsController,
   type UseHeavyAssetsOptions,
 } from './composables/useHeavyAssets.ts';
+export {
+  useOverlayHistory,
+  type OverlayHistoryController,
+  type UseOverlayHistoryOptions,
+} from './composables/useOverlayHistory.ts';
+export {
+  usePdfPagePreview,
+  type PdfPagePreviewController,
+  type UsePdfPagePreviewOptions,
+} from './composables/usePdfPagePreview.ts';
 export { useToast, type ToastController, type ToastTone } from './composables/useToast.ts';
 export { useToolSession } from './composables/useToolSession.ts';
 export {

@@ -1,21 +1,25 @@
 <script setup lang="ts">
 import '@suite/ui/styles/workbench.css';
-import { formatByteSize } from '@suite/core';
+import { computed } from 'vue';
+import { formatByteSize, type OverlayPoint, type OverlayViewportSize } from '@suite/core';
 import {
   ActionExportBar,
   DiagnosticsBanner,
   FileDropzone,
   InspectorDisclosure,
   InspectorPanel,
+  PdfOverlayCanvas,
   ProcessingGuardrailStrip,
   SegmentedControl,
   SuiteButton,
   SuiteSwitch,
   SuiteToast,
   WorkbenchHeader,
+  type PdfOverlayPointerAction,
 } from '@suite/ui';
 import SignatureCreatorPanel from './SignatureCreatorPanel.vue';
-import SignPageCanvas from './SignPageCanvas.vue';
+import { drawSignStageCanvas } from './sign-canvas.ts';
+import { hitTestPageStamps, STAMP_OVERLAY_BOUNDS } from './sign-types.ts';
 import { useSignWorkbench } from './useSignWorkbench.ts';
 
 const {
@@ -72,6 +76,51 @@ const {
   cancelProcessing,
   wipeAllState,
 } = useSignWorkbench();
+
+const canvasAriaLabel = computed(
+  () =>
+    `PDF page ${currentPageIndex.value + 1} signing canvas with ${currentPageStamps.value.length} placed stamp${currentPageStamps.value.length === 1 ? '' : 's'}`,
+);
+
+const canvasRenderKey = computed(
+  () => [currentPageStamps.value, selectedStampId.value, stampImageMap.value.size] as const,
+);
+
+function drawSignCanvas(canvas: HTMLCanvasElement, pageImage: HTMLImageElement): void {
+  drawSignStageCanvas({
+    canvas,
+    pageImage,
+    pageStamps: currentPageStamps.value,
+    selectedStampId: selectedStampId.value,
+    stampImages: stampImageMap.value,
+  });
+}
+
+function handleSignPointerDown(
+  point: OverlayPoint,
+  viewport: OverlayViewportSize,
+): PdfOverlayPointerAction {
+  const hit = hitTestPageStamps(currentPageStamps.value, selectedStampId.value, point, viewport);
+  if (!hit) {
+    selectedStampId.value = null;
+    return { kind: 'handled' };
+  }
+  if (hit.target === 'delete') {
+    deleteStampById(hit.stampId);
+    return { kind: 'handled' };
+  }
+  const stamp = currentPageStamps.value.find((entry) => entry.id === hit.stampId);
+  if (!stamp) return { kind: 'handled' };
+  selectedStampId.value = stamp.id;
+  return {
+    kind: 'drag',
+    mode: hit.target,
+    id: stamp.id,
+    startRect: stamp.rect,
+    aspectRatio: stamp.aspectRatio,
+    lockAspect: stamp.kind === 'image',
+  };
+}
 </script>
 
 <template>
@@ -265,17 +314,16 @@ const {
           </SuiteButton>
         </div>
 
-        <SignPageCanvas
+        <PdfOverlayCanvas
           :page-image="pagePreviewImage"
-          :page-number="currentPageIndex + 1"
-          :page-stamps="currentPageStamps"
-          :selected-stamp-id
-          :stamp-images="stampImageMap"
+          :aria-label="canvasAriaLabel"
           :loading="pageLoading"
-          @select="selectedStampId = $event"
+          :render-key="canvasRenderKey"
+          :bounds="STAMP_OVERLAY_BOUNDS"
+          :draw="drawSignCanvas"
+          :on-pointer-down-hit="handleSignPointerDown"
           @preview-rect="onPreviewStampRect"
           @commit-rect="onCommitStampRect"
-          @delete-stamp="deleteStampById"
         />
 
         <ActionExportBar
