@@ -179,7 +179,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 py-6 sm:py-12">
+  <section class="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 py-2 sm:py-6">
     <header>
       <h1 class="text-2xl font-medium tracking-tight text-ink">{{ TOOLS_NAME }}</h1>
       <p class="mt-2 text-sm leading-relaxed text-ink-secondary">{{ TOOLS_TAGLINE }}</p>
