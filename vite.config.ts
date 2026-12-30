@@ -155,12 +155,13 @@ export default defineConfig({
           'typescript/no-unnecessary-condition': 'off',
         },
       },
-      // Enforce v1 zero-storage constraint and safe global keydown guards across all browser code
+      // Enforce v1 zero-storage constraint, safe global keydown guards, and sanitized download sinks across all browser code
       {
         files: ['apps/**/*.{ts,vue}', 'packages/**/*.{ts,vue}'],
         env: { browser: true },
         rules: {
           'tools/safe-window-keydown': 'error',
+          'tools/no-unsanitized-download-sink': 'error',
           'no-restricted-globals': [
             'error',
             {
@@ -177,6 +178,13 @@ export default defineConfig({
                 'v1 forbids IndexedDB writes; use Service Worker Cache Storage for static assets only.',
             },
           ],
+        },
+      },
+      // Sole authorized download sink that applies sanitizeDownloadFilename()
+      {
+        files: ['packages/core/src/filename.ts'],
+        rules: {
+          'tools/no-unsanitized-download-sink': 'off',
         },
       },
       // Node configs and Playwright tests
@@ -265,6 +273,11 @@ export default defineConfig({
                   message:
                     'packages/ui cannot import Engines, Tools, or apps/web via relative paths.',
                 },
+                {
+                  group: ['client-zip', 'client-zip/*'],
+                  message:
+                    'Import buildSafeZipBlob from "@tools/core" instead of importing "client-zip" directly.',
+                },
               ],
             },
           ],
@@ -295,6 +308,11 @@ export default defineConfig({
                   message:
                     'Engine packages cannot import UI, Tools, sibling Engines, or apps/web via relative paths.',
                 },
+                {
+                  group: ['client-zip', 'client-zip/*'],
+                  message:
+                    'Import buildSafeZipBlob from "@tools/core" instead of importing "client-zip" directly.',
+                },
               ],
             },
           ],
@@ -318,6 +336,11 @@ export default defineConfig({
                   regex: SIBLING_TOOL_RELATIVE_REGEX,
                   message:
                     'Tool packages cannot import sibling Tools or apps/web via relative paths.',
+                },
+                {
+                  group: ['client-zip', 'client-zip/*'],
+                  message:
+                    'Import buildSafeZipBlob from "@tools/core" instead of importing "client-zip" directly.',
                 },
               ],
             },
@@ -347,6 +370,11 @@ export default defineConfig({
                     '^(\\.\\./)+(?:packages/)?(?:engines|tools)(?:/|$)|^(\\.\\./)+engine-[^/]+/',
                   message: 'apps/web cannot import Engine or Tool packages via relative paths.',
                 },
+                {
+                  group: ['client-zip', 'client-zip/*'],
+                  message:
+                    'Import buildSafeZipBlob from "@tools/core" instead of importing "client-zip" directly.',
+                },
               ],
             },
           ],
@@ -366,6 +394,11 @@ export default defineConfig({
                 {
                   regex: '^(\\.\\./)+(?:packages/)?(?:engines|engine-[^/]+)(?:/|$)',
                   message: 'apps/web cannot import Engine packages via relative paths.',
+                },
+                {
+                  group: ['client-zip', 'client-zip/*'],
+                  message:
+                    'Import buildSafeZipBlob from "@tools/core" instead of importing "client-zip" directly.',
                 },
               ],
             },

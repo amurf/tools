@@ -51,7 +51,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     expect(violations[2]).toContain(':open="open"');
   });
 
-  it('allows native v-model on input, textarea, and select as well as custom component v-model (ADR-0008)', () => {
+  it('allows native v-model on input, textarea, and select as well as custom component v-model (ADR-0009)', () => {
     const sfc = `
       <template>
         <UiInput v-model="ok" label="Allowed" />
@@ -272,7 +272,7 @@ describe('Vue template CSP/XSS guardrail', () => {
     ).toEqual([]);
   });
 
-  it('allows conditional named slots (<template v-if #...>) per ADR-0008', () => {
+  it('allows conditional named slots (<template v-if #...>) per ADR-0009', () => {
     const sfc = `
       <template>
         <WorkbenchHeader title="Demo">

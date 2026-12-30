@@ -1,5 +1,5 @@
-import { downloadZip } from 'client-zip';
 import {
+  buildSafeZipBlob,
   canvasToBlob,
   clampNumber,
   IOS_MAX_CANVAS_PIXELS,
@@ -372,8 +372,9 @@ export const extractMultiStillFrames = (
 export async function buildStillFramesZip(
   frames: readonly { readonly filename: string; readonly bytes: Uint8Array }[],
 ): Promise<Blob> {
-  const zip = await downloadZip(
+  const zipBlob = await buildSafeZipBlob(
     frames.map((f) => ({ name: f.filename, input: toExactArrayBuffer(f.bytes) })),
-  ).arrayBuffer();
-  return new Blob([zip], { type: 'application/zip' });
+  );
+  const buffer = await zipBlob.arrayBuffer();
+  return new Blob([buffer], { type: 'application/zip' });
 }

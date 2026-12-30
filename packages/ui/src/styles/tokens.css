@@ -70,6 +70,7 @@
     font-family: var(--font-sans);
     background-color: var(--ui-canvas);
     color: var(--ui-ink);
+    scrollbar-gutter: stable;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;

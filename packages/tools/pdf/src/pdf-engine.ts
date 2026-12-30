@@ -1,5 +1,5 @@
-import { downloadZip } from 'client-zip';
 import {
+  buildSafeZipBlob,
   canvasToBlob,
   clampNumber,
   loadHtmlImage,
@@ -308,5 +308,5 @@ export async function buildSplitPdfZip(
     entries.push({ name, input });
     opts.onProgress?.(Math.round(((i + 1) / Math.max(1, pages.length)) * 100));
   }
-  return { blob: await downloadZip(entries).blob(), filenames };
+  return { blob: await buildSafeZipBlob(entries), filenames };
 }

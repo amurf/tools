@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watchEffect } from 'vue';
+import { computed, onBeforeUnmount, onMounted, watchEffect } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
 import { TOOLS, getRouteTitle, normalizeRoutePath } from '@tools/core';
 import { ShellLayout } from '@tools/ui';
@@ -7,7 +7,7 @@ import { usePwaState } from './pwa.ts';
 
 const TOOL_IDS = new Set<string>(TOOLS.map((t) => t.id));
 const route = useRoute();
-const { status, reloadForUpdate, offlineUi, loadOfflineUi } = usePwaState();
+const { status, reloadForUpdate, offlineUi, loadOfflineUi, start } = usePwaState();
 
 const normalizedPath = computed(() => normalizeRoutePath(route.path));
 const activeToolId = computed(() => {
@@ -39,6 +39,7 @@ watchEffect(() => {
   }
 });
 
+onMounted(start);
 onBeforeUnmount(clearDeferred);
 </script>
 

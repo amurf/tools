@@ -1,4 +1,9 @@
-import { detectDeviceProfile, toExactArrayBuffer, type DeviceProfile } from '@tools/core';
+import {
+  buildSafeZipBlob,
+  detectDeviceProfile,
+  toExactArrayBuffer,
+  type DeviceProfile,
+} from '@tools/core';
 import type { PdfLibModule } from '@tools/engine-pdf';
 import {
   buildTargetCompressionLadder,
@@ -568,9 +573,8 @@ export async function renderPdfFirstPagePreview(
 }
 
 export async function buildCompressedBatchZip(entries: readonly BatchZipEntry[]): Promise<Blob> {
-  const { downloadZip } = await import('client-zip');
   const uniqueNames = makeUniquePdfZipNames(entries.map((e) => e.name));
-  return downloadZip(
+  return buildSafeZipBlob(
     entries.map((e, i) => ({ name: uniqueNames[i] ?? e.name, input: toExactArrayBuffer(e.bytes) })),
-  ).blob();
+  );
 }

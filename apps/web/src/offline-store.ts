@@ -73,11 +73,18 @@ const isAbortError = (error: unknown): boolean =>
   (error instanceof DOMException && error.name === 'AbortError') ||
   (error instanceof HeavyAssetLoadError && error.code === 'ABORTED');
 
+const isHtmlContentType = (headers: Headers): boolean =>
+  (headers.get('content-type') ?? '').trim().toLowerCase().startsWith('text/html');
+
+export const isValidCachedPageResponse = (response: Response | undefined): boolean =>
+  Boolean(response && response.ok && !response.redirected && isHtmlContentType(response.headers));
+
 async function readCachedManifest(cs: CacheStorage | null): Promise<OfflineAssetsManifest | null> {
   if (!cs) return null;
   try {
     const cached = await (await cs.open(TOOL_PAGES_CACHE_NAME)).match(OFFLINE_MANIFEST_URL);
-    return cached?.ok ? parseOfflineAssetsManifest(await cached.json()) : null;
+    if (!cached?.ok || cached.redirected || isHtmlContentType(cached.headers)) return null;
+    return parseOfflineAssetsManifest(await cached.json());
   } catch {
     return null;
   }
@@ -105,7 +112,7 @@ export async function fetchOfflineAssetsManifest(
       cache: 'no-cache',
       signal: options.signal,
     });
-    if (!res.ok) {
+    if (!res.ok || res.redirected || isHtmlContentType(res.headers)) {
       throw new Error('Could not load offline asset list.');
     }
     const manifest = parseOfflineAssetsManifest(await res.json());
@@ -152,7 +159,17 @@ export async function getCachedToolIds(
     const routes = [...new Set(tools.map((t) => t.route))];
     const assets = [...new Set(tools.flatMap((t) => t.assets.map((a) => a.url)))];
     const [routeHits, assetHits] = await Promise.all([
-      Promise.all(routes.map(async (r) => ((await pagesCache.match(r))?.ok ? r : null))),
+      Promise.all(
+        routes.map(async (r) => {
+          const hit = await pagesCache.match(r);
+          if (!hit) return null;
+          if (!isValidCachedPageResponse(hit) || (await hit.arrayBuffer()).byteLength === 0) {
+            await pagesCache.delete(r).catch(() => false);
+            return null;
+          }
+          return r;
+        }),
+      ),
       Promise.all(
         assets.map(async (u) =>
           isValidCachedAssetResponse(await assetsCache.match(u)) ? u : null,
@@ -189,8 +206,16 @@ async function warmEntries(
   for (const url of uniqueRoutes) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const res = await fetchImpl(url, { cache: 'no-cache', signal });
-    if (!res.ok) throw new Error(`Failed to download ${url}`);
-    await pagesCache.put(url, res.clone());
+    if (!isValidCachedPageResponse(res)) throw new Error(`Failed to download ${url}`);
+    const bytes = await res.arrayBuffer();
+    if (bytes.byteLength === 0) throw new Error(`Failed to download ${url}: empty response`);
+    const headers = new Headers(res.headers);
+    headers.delete('content-encoding');
+    headers.delete('content-length');
+    await pagesCache.put(
+      url,
+      new Response(bytes, { status: res.status, statusText: res.statusText, headers }),
+    );
     completed += 1;
     report();
   }

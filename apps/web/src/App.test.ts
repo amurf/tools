@@ -26,6 +26,7 @@ interface MockPwaState {
   readonly offlineUi: ShallowRef<{ readonly ToolOfflineCue: Component } | null>;
   readonly loadOfflineUi: () => Promise<unknown>;
   readonly reloadForUpdate: () => Promise<void>;
+  readonly start: () => void;
 }
 
 let currentPwaState!: MockPwaState;
@@ -46,6 +47,7 @@ async function renderAppAt(initialPath: string) {
     offlineUi,
     loadOfflineUi,
     reloadForUpdate: vi.fn(async () => {}),
+    start: vi.fn(),
   };
 
   const router = createRouter({

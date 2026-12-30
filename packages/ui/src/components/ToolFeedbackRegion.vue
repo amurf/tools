@@ -65,7 +65,6 @@ const emit = defineEmits<{
     :input="{
       toolId,
       errorCode: errorCode || 'TOOL_ERROR',
-      message: errorMessage,
       fileMime,
       fileSizeBytes,
     }"

@@ -8,6 +8,7 @@ import {
   createOfflineStore,
   fetchOfflineAssetsManifest,
   getCachedToolIds,
+  isValidCachedPageResponse,
   parseOfflineAssetsManifest,
   serializeOfflineAssetsManifest,
   warmUpAllHeavyTools,
@@ -96,6 +97,12 @@ function makeFetchForManifest(
         headers: { 'Content-Type': 'application/json' },
       });
     }
+    if (!url.startsWith('/assets/')) {
+      return new Response(`<!doctype html><html><body>${url}</body></html>`, {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    }
     const body = url.endsWith('.wasm')
       ? new Uint8Array(VALID_WASM_HEADER)
       : new Uint8Array([1, 2, 3]);
@@ -143,8 +150,14 @@ describe('unified offline-store & v3 manifest codec', () => {
   it('rejects poisoned HTML fallbacks in tools-lazy-assets inside getCachedToolIds', async () => {
     const { cacheStorage } = createMemoryCacheStorage(
       {
-        '/pdf': new Response('<html>pdf</html>', { status: 200 }),
-        '/compress': new Response('<html>compress</html>', { status: 200 }),
+        '/pdf': new Response('<html>pdf</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+        '/compress': new Response('<html>compress</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
       },
       {
         '/assets/tool-pdf-1.js': new Response('console.log(1)', {
@@ -319,5 +332,238 @@ describe('unified offline-store & v3 manifest codec', () => {
     expect(openCalls).toBeLessThanOrEqual(6);
     expect(assets.size).toBe(4);
     cleanupStore();
+  });
+
+  it('validates cached page responses strictly by status, redirect flag, and text/html Content-Type', () => {
+    const validHtml = new Response('<!doctype html><html></html>', {
+      status: 200,
+      headers: { 'Content-Type': 'TEXT/HTML; charset=utf-8' },
+    });
+    expect(isValidCachedPageResponse(validHtml)).toBe(true);
+    expect(isValidCachedPageResponse(undefined)).toBe(false);
+    expect(
+      isValidCachedPageResponse(
+        new Response('not found', { status: 404, headers: { 'Content-Type': 'text/html' } }),
+      ),
+    ).toBe(false);
+    expect(
+      isValidCachedPageResponse(
+        new Response('{"ok":true}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isValidCachedPageResponse(
+        new Response('plain text', { status: 200, headers: { 'Content-Type': 'text/plain' } }),
+      ),
+    ).toBe(false);
+    expect(isValidCachedPageResponse(new Response(new Uint8Array([1, 2]), { status: 200 }))).toBe(
+      false,
+    );
+
+    const redirected = new Response('<!doctype html><html>portal</html>', {
+      status: 200,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+    Object.defineProperty(redirected, 'redirected', { value: true });
+    expect(isValidCachedPageResponse(redirected)).toBe(false);
+  });
+
+  it('rejects captive-portal redirects on page warm-up and offline manifest fetch', async () => {
+    const { cacheStorage, pages } = createMemoryCacheStorage();
+    const pdfTool = SAMPLE_MANIFEST.standard.tools[0];
+    if (!pdfTool) throw new Error('Expected pdf tool');
+
+    const redirectedManifestFetch = vi.fn<typeof fetch>(async () => {
+      const res = new Response(JSON.stringify(serializeOfflineAssetsManifest(SAMPLE_MANIFEST)), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+      Object.defineProperty(res, 'redirected', { value: true });
+      return res;
+    });
+    await expect(
+      fetchOfflineAssetsManifest({
+        cacheStorage,
+        fetchImpl: redirectedManifestFetch,
+        isOffline: () => false,
+      }),
+    ).rejects.toThrow(/offline asset list/i);
+    expect(pages.has(OFFLINE_MANIFEST_URL)).toBe(false);
+
+    const htmlManifestFetch = vi.fn<typeof fetch>(
+      async () =>
+        new Response('<!doctype html><html>login</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    );
+    await expect(
+      fetchOfflineAssetsManifest({
+        cacheStorage,
+        fetchImpl: htmlManifestFetch,
+        isOffline: () => false,
+      }),
+    ).rejects.toThrow(/offline asset list/i);
+    expect(pages.has(OFFLINE_MANIFEST_URL)).toBe(false);
+
+    const redirectedPageFetch = vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      if (url === '/pdf') {
+        const res = new Response('<!doctype html><html>captive portal</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+        Object.defineProperty(res, 'redirected', { value: true });
+        return res;
+      }
+      return new Response('export const x = 1;', {
+        status: 200,
+        headers: { 'Content-Type': 'application/javascript' },
+      });
+    });
+
+    await expect(
+      warmUpTool(pdfTool, { cacheStorage, fetchImpl: redirectedPageFetch }),
+    ).rejects.toThrow(/\/pdf/);
+    expect(pages.has('/pdf')).toBe(false);
+  });
+
+  it('rejects non-HTML and empty page bodies during warm-up and evicts poisoned entries in getCachedToolIds', async () => {
+    const pdfTool = SAMPLE_MANIFEST.standard.tools[0];
+    if (!pdfTool) throw new Error('Expected pdf tool');
+
+    for (const badResponse of [
+      () =>
+        new Response('{"error":"portal"}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      () =>
+        new Response('plain text', {
+          status: 200,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        }),
+      () =>
+        new Response('', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    ]) {
+      const { cacheStorage, pages } = createMemoryCacheStorage();
+      const fetchImpl = vi.fn<typeof fetch>(async () => badResponse());
+      await expect(warmUpTool(pdfTool, { cacheStorage, fetchImpl })).rejects.toThrow();
+      expect(pages.has('/pdf')).toBe(false);
+    }
+
+    const { cacheStorage, pages } = createMemoryCacheStorage(
+      {
+        '/pdf': new Response('{"poisoned":true}', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+        '/compress': new Response('', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+      },
+      {
+        '/assets/tool-pdf-1.js': new Response('console.log(1)', {
+          status: 200,
+          headers: { 'Content-Type': 'application/javascript' },
+        }),
+        '/assets/mozjpeg-1.wasm': new Response(new Uint8Array(VALID_WASM_HEADER), {
+          status: 200,
+          headers: { 'Content-Type': 'application/wasm' },
+        }),
+      },
+    );
+
+    const cached = await getCachedToolIds(SAMPLE_MANIFEST.standard.tools, { cacheStorage });
+    expect(cached.has('pdf')).toBe(false);
+    expect(cached.has('compress')).toBe(false);
+    expect(pages.has('/pdf')).toBe(false);
+    expect(pages.has('/compress')).toBe(false);
+
+    // Also evicts redirected cached HTML entries returned by CacheStorage.
+    const { cacheStorage: redirectStorage, pages: redirectPages } = createMemoryCacheStorage(
+      {
+        '/pdf': new Response('<!doctype html><html>portal</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+      },
+      {
+        '/assets/tool-pdf-1.js': new Response('console.log(1)', {
+          status: 200,
+          headers: { 'Content-Type': 'application/javascript' },
+        }),
+      },
+    );
+    const wrappedRedirectStorage: CacheStorage = {
+      has: (name) => redirectStorage.has(name),
+      delete: (name) => redirectStorage.delete(name),
+      keys: () => redirectStorage.keys(),
+      match: (req) => redirectStorage.match(req),
+      open: async (name) => {
+        const cache = await redirectStorage.open(name);
+        return {
+          add: (req) => cache.add(req),
+          addAll: (reqs) => cache.addAll(reqs),
+          delete: (req, opts) => cache.delete(req, opts),
+          keys: (req, opts) => cache.keys(req, opts),
+          matchAll: (req, opts) => cache.matchAll(req, opts),
+          put: (req, res) => cache.put(req, res),
+          match: async (req) => {
+            const hit = await cache.match(req);
+            if (hit && requestKey(req) === '/pdf') {
+              Object.defineProperty(hit, 'redirected', { value: true });
+            }
+            return hit;
+          },
+        };
+      },
+    };
+    const redirectedCached = await getCachedToolIds([pdfTool], {
+      cacheStorage: wrappedRedirectStorage,
+    });
+    expect(redirectedCached.has('pdf')).toBe(false);
+    expect(redirectPages.has('/pdf')).toBe(false);
+  });
+
+  it('strips Content-Encoding and Content-Length headers before storing HTML pages in pagesCache', async () => {
+    const { cacheStorage, pages } = createMemoryCacheStorage();
+    const pdfTool = SAMPLE_MANIFEST.standard.tools[0];
+    if (!pdfTool) throw new Error('Expected pdf tool');
+
+    const htmlBody = '<!doctype html><html><body>PDF Tool</body></html>';
+    const fetchImpl = vi.fn<typeof fetch>(async (input) => {
+      const url = requestKey(input);
+      if (url === '/pdf') {
+        return new Response(htmlBody, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Content-Encoding': 'br',
+            'Content-Length': '9999',
+          },
+        });
+      }
+      return new Response('export const x = 1;', {
+        status: 200,
+        headers: { 'Content-Type': 'application/javascript' },
+      });
+    });
+
+    await warmUpTool(pdfTool, { cacheStorage, fetchImpl });
+
+    const stored = pages.get('/pdf');
+    expect(stored).toBeDefined();
+    expect(stored?.headers.has('content-encoding')).toBe(false);
+    expect(stored?.headers.has('content-length')).toBe(false);
+    expect(stored?.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await stored?.text()).toBe(htmlBody);
   });
 });

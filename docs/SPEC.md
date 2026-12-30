@@ -139,7 +139,7 @@ v1.0.0 ships **18 Stateless Tools** across five **Tool Categories** on a zero-`S
 - **Exit Cleanup**: Navigating away from a **Tool** or closing/reloading immediately unmounts the **Tool**, terminates active Web Workers, and revokes all `ObjectURL`s (prompting *"Discard unsaved changes?"* only when unexported edits exist).
 
 ### 3.4 Shared UI Kit (9 Strict Monochrome Primitives in `packages/ui`)
-*(Implemented with native `<dialog>` and pure-CSS positioning instead of `reka-ui` or `@floating-ui/dom` to stay within the `<= 50 KB gz` Shell JS+CSS budget and keep lazy Tool payloads lean; see [ADR-0001](adr/0001-shell-budget-and-ui-primitives.md) and [ADR-0008](adr/0008-shell-budget-and-vue-ergonomics.md).)*
+*(Implemented with native `<dialog>` and pure-CSS positioning instead of `reka-ui` or `@floating-ui/dom` to stay within the `<= 50 KB gz` Shell JS+CSS budget and keep lazy Tool payloads lean; see [ADR-0001](adr/0001-shell-budget-and-ui-primitives.md) and [ADR-0009](adr/0009-shell-budget-and-vue-ergonomics.md).)*
 1. **Dropzone / File Intake**: Centered idle dropzone, full-window drag-over veil, `<input type="file">`, and clipboard paste.
 2. **Action / Export Bar**: `<a download>`, feature-detected mobile `navigator.share({ files })`, 1-click Copy (with checkmark morph), and Clear/Reset.
 3. **Inspector / Bottom Sheet**: `1px`-bordered desktop side panel / swipe-dismissible mobile `<dialog>` bottom sheet.
@@ -215,6 +215,7 @@ Both **"Copy debug info"** and pre-filled **"Report on GitHub"** issue URLs emit
 - fileSizeBucket: 10-25 MB
 ```
 
+- **Closed static message catalogue**: `message` resolves strictly from a closed `errorCode → static message` catalogue in `@tools/core` ([ADR-0008](adr/0008-closed-catalogue-diagnostics.md)); free-form caller strings and runtime `Error.message` values are never accepted into exported diagnostics.
 - **Strictly excluded by construction**: Raw `error.stack`, filenames, file contents, URL `#fragments`, EXIF metadata, passphrases, and arbitrary user strings.
 
 ### 4.5 Cloudflare Pages Hosting & Security Headers (`apps/web/public/_headers`)
@@ -225,6 +226,7 @@ Both **"Copy debug info"** and pre-filled **"Report on GitHub"** issue URLs emit
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin
   Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()
   X-Content-Type-Options: nosniff
   Cache-Control: no-cache
 
@@ -257,7 +259,7 @@ iOS Safari enforces a hard `16,777,216 px` (`4096×4096`) single-canvas limit, a
 - **Safari 7-day ITP cache eviction**: Because v1 writes zero `localStorage` or user datasets, eviction cannot cause data loss—it only clears cached Service Worker assets in regular Safari tabs after 7 inactive days. Do **not** call `navigator.storage.persist()` or show eviction warnings; place one quiet tip beneath `/about`'s offline warm-up button: *"On Safari, add to Home Screen so cached tools stay available offline beyond 7 days."*
 
 ### 5.3 CI-Enforced Bundle Budgets (Gzipped)
-- **Initial Shell payload** (`/`, `/about`, or empty **Tool** route before heavy libs load): **`<= 85 KB gz`** total (`<= 35 KB` self-hosted variable font + `<= 50 KB` JS/CSS; see [ADR-0008](adr/0008-shell-budget-and-vue-ergonomics.md)).
+- **Initial Shell payload** (`/`, `/about`, or empty **Tool** route before heavy libs load): **`<= 85 KB gz`** total (`<= 35 KB` self-hosted variable font + `<= 50 KB` JS/CSS; see [ADR-0009](adr/0009-shell-budget-and-vue-ergonomics.md)).
 - **Per-Tool lazy JS chunk** (excluding on-demand `pdfjs-dist` worker, lazy **Engines**, and lazy `.wasm`/model binaries): **`<= 200 KB gz`**.
 - **Heavy Assets & Runtime Ledger** (post-v1, [ADR-0004](adr/0004-heavy-assets-warmup-and-sourcing.md)): Single on-demand asset hard cap **`<= 15 MB` raw**; any **Tool** whose on-demand binary/model set exceeds **`2 MB` raw** must be classified in the Heavy tier of `offline-assets.json`; every lazy chunk, WASM binary, or model `> 200 KB` raw is printed in the automated Heavy Runtime Ledger and tracked in [docs/HEAVY_RUNTIMES.md](HEAVY_RUNTIMES.md).
 

@@ -8,7 +8,7 @@ status: accepted
 
 ## Consequences
 
-- Do not install `reka-ui` (or any Vue component library importing `Teleport`, `TransitionGroup`, or `defineAsyncComponent` in lazy chunks) without verifying `pnpm check:bundle` keeps every route within the **Shell** JS+CSS budget (`<= 50.00 KB gz` per [ADR-0008](0008-shell-budget-and-vue-ergonomics.md)).
+- Do not install `reka-ui` (or any Vue component library importing `Teleport`, `TransitionGroup`, or `defineAsyncComponent` in lazy chunks) without verifying `pnpm check:bundle` keeps every route within the **Shell** JS+CSS budget (`<= 50.00 KB gz` per [ADR-0009](0009-shell-budget-and-vue-ergonomics.md)).
 - `InspectorPanel` mobile bottom sheet relies on evergreen `<dialog>.showModal()` (supported across all target Chrome, Firefox, and Safari versions in `SPEC.md` §1.4).
 - Avoid adding floating positioning libraries (`@floating-ui/dom`, Popper) for simple header dropdowns; prefer static CSS positioning relative to the trigger container.
 - Keep `ToolLazyLoader` and `TOOL_LOADERS` split behind the lazy `apps/web/src/toolRoute.ts` / `toolLoaders.ts` chunk (outside `app.js`) so `/` and `/about` never pay per-**Tool** loader or `__vite__mapDeps` overhead as **amrf/Tools** scales toward 100 **Tools**.

@@ -29,16 +29,6 @@ export function loadHtmlImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-export function triggerBrowserDownload(url: string, filename: string): void {
-  if (typeof document === 'undefined' || !url) return;
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-}
-
 export function canvasToBlob(
   canvas: Pick<HTMLCanvasElement, 'toBlob'>,
   type?: string,

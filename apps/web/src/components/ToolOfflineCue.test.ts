@@ -68,7 +68,12 @@ describe('ToolOfflineCue', () => {
     stubOfflineBrowserEnv(
       MANIFEST,
       { '/assets/tool-lock-1.js': new Response('console.log(1)', { status: 200 }) },
-      { '/lock': new Response('<html>lock</html>', { status: 200 }) },
+      {
+        '/lock': new Response('<html>lock</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+      },
     );
 
     render(ToolOfflineCue, { props: { toolId: 'lock' } });

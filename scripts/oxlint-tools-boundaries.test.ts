@@ -224,3 +224,21 @@ ruleTester.run('safe-window-keydown', plugin.rules['safe-window-keydown'], {
     },
   ],
 });
+
+ruleTester.run('no-unsanitized-download-sink', plugin.rules['no-unsanitized-download-sink'], {
+  valid: [
+    "import { triggerBrowserDownload } from '@tools/core'; triggerBrowserDownload(url, filename);",
+    "const download = 'report.pdf';",
+    "anchor.downloadName = 'report.pdf';",
+  ],
+  invalid: [
+    {
+      code: 'anchor.download = filename;',
+      errors: [{ messageId: 'unsanitizedDownloadSink' }],
+    },
+    {
+      code: "el['download'] = 'evil.pdf';",
+      errors: [{ messageId: 'unsanitizedDownloadSink' }],
+    },
+  ],
+});

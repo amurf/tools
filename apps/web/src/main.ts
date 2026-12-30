@@ -9,9 +9,12 @@ export const createApp = ViteSSG(
   App,
   { routes },
   ({ app }) => {
-    const pwa = createPwaState();
-    app.provide(PWA_STATE_KEY, pwa);
-    if (!import.meta.env.SSR) pwa.start();
+    app.provide(PWA_STATE_KEY, createPwaState());
   },
-  { transformState: () => '', useHead: false, registerComponents: false },
+  {
+    hydration: import.meta.env.PROD,
+    transformState: () => '',
+    useHead: false,
+    registerComponents: false,
+  },
 );

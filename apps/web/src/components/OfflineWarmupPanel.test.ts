@@ -166,7 +166,10 @@ describe('OfflineWarmupPanel', () => {
         '/assets/u2netp-int8.onnx': new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
       },
       {
-        '/bg': new Response('<html>bg</html>', { status: 200 }),
+        '/bg': new Response('<html>bg</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
       },
     );
 
@@ -231,6 +234,7 @@ describe('OfflineWarmupPanel', () => {
         if (url === '/offline-assets.json') {
           return new Response(JSON.stringify(serializeOfflineAssetsManifest(manifest)), {
             status: 200,
+            headers: { 'Content-Type': 'application/json' },
           });
         }
         return new Promise<Response>((_resolve, reject) => {

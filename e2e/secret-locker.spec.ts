@@ -29,7 +29,7 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     await page.getByLabel('Secret text').fill('Launch code alpha-9912');
     await page.getByRole('button', { name: /generate passphrase/i }).click();
     const passphrase = await page.getByLabel('Passphrase', { exact: true }).inputValue();
-    expect(passphrase.split('-')).toHaveLength(5);
+    expect(passphrase.split('-')).toHaveLength(6);
 
     await page.getByRole('button', { name: 'Lock secret' }).click();
 
@@ -44,17 +44,19 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     const unlockPassphraseInput = page.getByLabel('Passphrase', { exact: true });
     await expect(unlockPassphraseInput).toBeFocused({ timeout: 10_000 });
 
-    // Wrong passphrase rejected cleanly
+    // Wrong passphrase rejected cleanly while preserving #fragment for retry/refresh
     await unlockPassphraseInput.fill('wrong-passphrase');
     await page.getByRole('button', { name: 'Unlock secret' }).click();
     await expect(page.getByRole('alert')).toContainText(/wrong passphrase/i, { timeout: 15_000 });
+    expect(await page.evaluate(() => window.location.hash)).not.toBe('');
 
-    // Right passphrase decrypts cleanly
+    // Right passphrase decrypts cleanly and immediately scrubs #fragment from address bar
     await unlockPassphraseInput.fill(passphrase);
     await page.getByRole('button', { name: 'Unlock secret' }).click();
     await expect(page.getByText('Launch code alpha-9912')).toBeVisible({ timeout: 15_000 });
+    expect(await page.evaluate(() => window.location.hash)).toBe('');
 
-    // Clear / Wipe clears decrypted state AND scrubs #fragment via history.replaceState
+    // Clear / Wipe clears decrypted state
     await page.getByRole('button', { name: 'Clear / Wipe' }).first().click();
     expect(await page.evaluate(() => window.location.hash)).toBe('');
     await expect(page.getByText('Launch code alpha-9912')).toHaveCount(0);
