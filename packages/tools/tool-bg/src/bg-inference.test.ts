@@ -1,13 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
-import {
-  IOS_MAX_CANVAS_PIXELS,
-  MOBILE_EDIT_MAX_EDGE_PX,
-  type WorkerErrorEventLike,
-  type WorkerLike,
-  type WorkerMessageEventLike,
-} from '@suite/core';
+import type { WorkerErrorEventLike, WorkerLike, WorkerMessageEventLike } from '@suite/core';
 import { BgInferenceError, createBgInferenceRunner } from './bg-inference.ts';
-import { renderCutoutToBlob, resolveBgWorkingDimensions } from './bg-export.ts';
 
 class MockSegmentationWorker implements WorkerLike {
   readonly messageListeners = new Set<(event: WorkerMessageEventLike) => void>();
@@ -76,31 +69,38 @@ class MockSegmentationWorker implements WorkerLike {
   }
 }
 
-describe('bg-inference & bg-export', () => {
-  it('clamps oversized images to <= 4096 px max edge and <= 16 MP on mobile while preserving desktop dimensions', () => {
-    const mobileTall = resolveBgWorkingDimensions(6000, 4000, {
-      isMobile: true,
-      isIosSafari: true,
+describe('bg-inference & engine-image cutout export', () => {
+  it('maps structured HEAVY_ASSET_UNAVAILABLE worker errors to BgInferenceError(OFFLINE_UNCACHED)', async () => {
+    const worker: WorkerLike = {
+      addEventListener(type, listener) {
+        if (type === 'message') {
+          queueMicrotask(() => {
+            listener({
+              data: {
+                type: 'error',
+                code: 'HEAVY_ASSET_UNAVAILABLE',
+                message: 'Could not download segmentation model.',
+              },
+            });
+          });
+        }
+      },
+      removeEventListener() {},
+      postMessage() {},
+      terminate: vi.fn(),
+    };
+    const runner = createBgInferenceRunner({
+      createWorker: () => worker,
+      modelUrl: '/assets/u2netp.onnx',
+      ortWasmUrl: '/assets/ort-wasm-simd-threaded.wasm',
     });
-    expect(mobileTall.wasClamped).toBe(true);
-    expect(Math.max(mobileTall.width, mobileTall.height)).toBeLessThanOrEqual(
-      MOBILE_EDIT_MAX_EDGE_PX,
-    );
-    expect(mobileTall.width * mobileTall.height).toBeLessThanOrEqual(IOS_MAX_CANVAS_PIXELS);
 
-    // 4096 x 4096 fits exactly in 16 MP; 4096 x 4097 must be clamped
-    const mobileEdge = resolveBgWorkingDimensions(4096, 4097, {
-      isMobile: true,
-      isIosSafari: true,
+    await expect(
+      runner.segment({ rgba: new Uint8ClampedArray(16), width: 2, height: 2 }),
+    ).rejects.toMatchObject({
+      name: 'BgInferenceError',
+      code: 'OFFLINE_UNCACHED',
     });
-    expect(mobileEdge.wasClamped).toBe(true);
-    expect(mobileEdge.width * mobileEdge.height).toBeLessThanOrEqual(IOS_MAX_CANVAS_PIXELS);
-
-    const desktopLarge = resolveBgWorkingDimensions(6000, 4000, {
-      isMobile: false,
-      isIosSafari: false,
-    });
-    expect(desktopLarge).toEqual({ width: 6000, height: 4000, wasClamped: false });
   });
 
   it('terminates the ephemeral inference Worker immediately after mask extraction', async () => {
@@ -223,14 +223,15 @@ describe('bg-inference & bg-export', () => {
       }),
     };
 
-    const result = await renderCutoutToBlob(
-      { rgba: new Uint8ClampedArray([10, 20, 30, 255]), width: 1, height: 1 },
-      {
-        format: 'png',
-        quality: 92,
-        createCanvas: () => fakeCanvas,
-      },
-    );
+    const { encodeCleanImage } = await import('@suite/engine-image');
+    const result = await encodeCleanImage({
+      rgba: new Uint8ClampedArray([10, 20, 30, 255]),
+      width: 1,
+      height: 1,
+      format: 'png',
+      quality: 92,
+      createCanvas: () => fakeCanvas,
+    });
 
     expect(result.mime).toBe('image/png');
     expect(result.bytes.byteLength).toBe(minimalPngWithExif.byteLength - 16);
@@ -258,10 +259,14 @@ describe('bg-inference & bg-export', () => {
         cb(new Blob([jpegWithExif], { type: mime ?? 'image/jpeg' }));
       }),
     };
-    const jpegResult = await renderCutoutToBlob(
-      { rgba: new Uint8ClampedArray([10, 20, 30, 255]), width: 1, height: 1 },
-      { format: 'jpeg', quality: 90, createCanvas: () => fakeJpegCanvas },
-    );
+    const jpegResult = await encodeCleanImage({
+      rgba: new Uint8ClampedArray([10, 20, 30, 255]),
+      width: 1,
+      height: 1,
+      format: 'jpeg',
+      quality: 90,
+      createCanvas: () => fakeJpegCanvas,
+    });
     expect(Array.from(jpegResult.bytes.subarray(0, 2))).toEqual([0xff, 0xd8]);
     expect(new TextDecoder('latin1').decode(jpegResult.bytes)).not.toContain('Exif');
     expect(fakeJpegCanvas.width).toBe(0);

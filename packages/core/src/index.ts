@@ -1,4 +1,11 @@
 export {
+  isPngBytes,
+  stripPngMetadata,
+  stripPngMetadataDetailed,
+  type PngMetadataStripResult,
+} from './png-metadata.ts';
+
+export {
   canvasToBlob,
   copyTextToClipboard,
   formatByteSize,

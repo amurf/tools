@@ -174,20 +174,6 @@ export function classifyPdfError(error: unknown, signal?: AbortSignal): PdfToIma
   );
 }
 
-function checkWebpMagic(bytes: Uint8Array): boolean {
-  return (
-    bytes.byteLength >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  );
-}
-
 async function stripExportedImageMetadata(
   bytes: Uint8Array,
   format: PdfImageFormat,
@@ -475,7 +461,8 @@ export async function exportPdfPagesToImages(
 
       let outputBytes: Uint8Array;
       if (options.format === 'webp') {
-        if (raster.bytes && checkWebpMagic(raster.bytes)) {
+        const { hasWebpSignature, createImageCodecRunner } = await import('@suite/engine-image');
+        if (raster.bytes && hasWebpSignature(raster.bytes)) {
           outputBytes = raster.bytes;
         } else if (raster.rgba) {
           try {
@@ -487,10 +474,7 @@ export async function exportPdfPagesToImages(
                 options.quality,
               );
             } else {
-              if (!webpRunner) {
-                const { createImageCodecRunner } = await import('@suite/engine-image');
-                webpRunner = createImageCodecRunner();
-              }
+              webpRunner ??= createImageCodecRunner();
               const encoded = await webpRunner.encode({
                 rgba: raster.rgba,
                 width: raster.width,
@@ -514,7 +498,7 @@ export async function exportPdfPagesToImages(
             throw new PdfToImageError('RENDER_FAILED', 'Could not encode WebP image.');
           }
 
-          if (!checkWebpMagic(outputBytes)) {
+          if (!hasWebpSignature(outputBytes)) {
             throw new PdfToImageError(
               'RENDER_FAILED',
               'WebP encoder did not produce a valid WebP image.',
