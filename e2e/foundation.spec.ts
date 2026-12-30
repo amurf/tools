@@ -161,7 +161,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       ).toBeVisible();
     }
 
-    // Hovering a tool link prefetches lazy workbench CSS without overriding Shell responsive utilities (e.g. sm:py-12)
+    // Hovering a tool link prefetches lazy workbench CSS without overriding Shell responsive utilities (e.g. sm:py-6)
     const h1TopBeforePrefetch = await page
       .getByRole('heading', { level: 1, name: TOOLS_NAME })
       .evaluate((el) => el.getBoundingClientRect().top);
