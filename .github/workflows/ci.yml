@@ -48,23 +48,39 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
-      - name: Format & lint checks (Oxfmt + type-aware Oxlint)
-        run: pnpm check
+      - name: Cache vue-tsc incremental build info
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: apps/web/.cache/tsconfig.tsbuildinfo
+          key: ${{ runner.os }}-tsbuildinfo-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', 'apps/web/tsconfig.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-tsbuildinfo-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', 'apps/web/tsconfig.json') }}-
+            ${{ runner.os }}-tsbuildinfo-
 
-      - name: Typecheck (vue-tsc)
-        run: pnpm typecheck
+      - name: Format, lint, typecheck & static policy gates (parallel)
+        run: node scripts/verify-fast.mjs --skip-unit
 
-      - name: Unit tests (Vitest + Testing Library)
-        run: pnpm test:unit
+  unit-tests:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action != 'labeled' ||
+      (
+        github.event.label.name == 'preview' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Workspace manifest boundary gate
-        run: pnpm check:boundaries
+      - uses: ./.github/actions/setup-workspace
 
-      - name: Vue template CSP/XSS gate
-        run: pnpm check:templates
-
-      - name: License gate
-        run: pnpm check:licenses
+      - name: Unit tests (Vitest + Testing Library, shard ${{ matrix.shard }}/3)
+        run: pnpm exec vp test run --reporter=dot --shard=${{ matrix.shard }}/3
 
   build:
     if: >-
@@ -98,6 +114,7 @@ jobs:
         with:
           name: web-dist
           path: apps/web/dist
+          compression-level: 0
           retention-days: 1
           if-no-files-found: error
 
@@ -111,6 +128,7 @@ jobs:
         # WebKit stays in playwright.config.ts for local macOS runs; Linux WebKit
         # adds significant CI runtime without covering real macOS/iOS Safari quirks.
         browser: [chromium]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -128,29 +146,29 @@ jobs:
           echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
           echo "os_release=$(. /etc/os-release && echo "${ID}-${VERSION_ID}")" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Playwright ${{ matrix.browser }} browser
+      - name: Cache Playwright ${{ matrix.browser }} headless shell
         id: playwright-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ steps.playwright-meta.outputs.os_release }}-playwright-${{ matrix.browser }}-${{ steps.playwright-meta.outputs.version }}
+          key: ${{ runner.os }}-${{ steps.playwright-meta.outputs.os_release }}-playwright-shell-${{ matrix.browser }}-${{ steps.playwright-meta.outputs.version }}
 
       - name: Install Playwright ${{ matrix.browser }} OS dependencies (cache hit)
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps ${{ matrix.browser }}
 
-      - name: Install Playwright ${{ matrix.browser }} browser & OS dependencies (cache miss)
+      - name: Install Playwright ${{ matrix.browser }} headless shell & OS dependencies (cache miss)
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+        run: pnpm exec playwright install --only-shell --with-deps --no-progress ${{ matrix.browser }}
 
-      - name: Playwright privacy, header & offline E2E gate (${{ matrix.browser }})
-        run: pnpm exec playwright test --project=${{ matrix.browser }}
+      - name: Playwright privacy, header & offline E2E gate (${{ matrix.browser }}, shard ${{ matrix.shard }}/3)
+        run: pnpm exec playwright test --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/3
 
       - name: Upload Playwright report on failure
         if: ${{ !cancelled() && failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: playwright-report-${{ matrix.browser }}
+          name: playwright-report-${{ matrix.browser }}-shard-${{ matrix.shard }}
           path: |
             playwright-report
             test-results
@@ -158,7 +176,7 @@ jobs:
           if-no-files-found: ignore
 
   deploy:
-    needs: [checks, build, e2e]
+    needs: [checks, unit-tests, build, e2e]
     if: >-
       vars.CLOUDFLARE_PAGES_PROJECT != '' && (
         (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
@@ -181,10 +199,21 @@ jobs:
         with:
           node-version-file: .node-version
 
-      # Pre-install pinned Wrangler globally so wrangler-action detects it without
-      # invoking `npm install` against the pnpm workspace root package.json.
+      - name: Cache Wrangler CLI
+        id: wrangler-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/wrangler-cli
+          key: ${{ runner.os }}-wrangler-${{ env.WRANGLER_VERSION }}
+
+      # Pre-install pinned Wrangler into a cached prefix so wrangler-action detects it
+      # without invoking `npm install` against the pnpm workspace root package.json.
       - name: Install Wrangler
-        run: npm install -g --ignore-scripts "wrangler@${WRANGLER_VERSION}"
+        if: steps.wrangler-cache.outputs.cache-hit != 'true'
+        run: npm install -g --ignore-scripts --prefix ~/.cache/wrangler-cli "wrangler@${WRANGLER_VERSION}"
+
+      - name: Add cached Wrangler to PATH
+        run: echo "$HOME/.cache/wrangler-cli/bin" >> "$GITHUB_PATH"
 
       - name: Download verified static build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

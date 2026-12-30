@@ -1,7 +1,11 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gzip, gzipSync } from 'node:zlib';
+
+const gzipAsync = promisify(gzip);
 import { TOOLS_ROUTES, TOOLS } from '../packages/core/src/index.ts';
 import {
   collectTransitiveStaticJsFiles,
@@ -43,8 +47,33 @@ function formatKB(bytes) {
   return `${(bytes / 1024).toFixed(2)} KB`;
 }
 
+const gzipSizeCache = new Map();
+
+function gzipCacheKey(filePath) {
+  const st = statSync(filePath);
+  return `${filePath}:${st.size}:${st.mtimeMs}`;
+}
+
 function gzipSize(filePath) {
-  return gzipSync(readFileSync(filePath), { level: 9 }).length;
+  const key = gzipCacheKey(filePath);
+  const cached = gzipSizeCache.get(key);
+  if (cached !== undefined) return cached;
+  const bytes = gzipSync(readFileSync(filePath), { level: 9 }).length;
+  gzipSizeCache.set(key, bytes);
+  return bytes;
+}
+
+async function prewarmGzipSizes(files) {
+  const unique = [...new Set(files)].filter((file) => existsSync(file));
+  await Promise.all(
+    unique.map(async (file) => {
+      const key = gzipCacheKey(file);
+      if (gzipSizeCache.has(key)) return;
+      const buf = await readFile(file);
+      const compressed = await gzipAsync(buf, { level: 9 });
+      gzipSizeCache.set(key, compressed.length);
+    }),
+  );
 }
 
 function extractCssFontPaths(css) {
@@ -550,7 +579,7 @@ function checkHeavyAssetGates(swPrecacheUrls, distGraph, errors) {
   }
 }
 
-function main() {
+async function main() {
   if (!existsSync(distDir)) {
     console.error(`Build output missing at ${distDir}. Run "pnpm build" first.`);
     process.exit(1);
@@ -578,6 +607,10 @@ function main() {
     return;
   }
 
+  if (existsSync(assetsDir)) {
+    await prewarmGzipSizes(listFilesRecursive(assetsDir));
+  }
+
   const requiredPages = checkRequiredRoutes(errors);
   checkNoInlineScriptsOrStyles(errors);
   const entryChunkNames = checkShellBudgets(requiredPages, assetsDir, distGraph, errors);
@@ -602,5 +635,5 @@ function main() {
 const isDirectExecution =
   process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirectExecution) {
-  main();
+  await main();
 }

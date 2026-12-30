@@ -36,7 +36,7 @@ test.describe('Manual Scrubbed Diagnostics (/about)', () => {
       });
     });
 
-    await page.goto('/about', { waitUntil: 'networkidle' });
+    await page.goto('/about');
 
     await page.getByRole('button', { name: /diagnostics & bug report/i }).click();
 

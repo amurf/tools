@@ -17,7 +17,7 @@ test.describe('Offline PDF to Image Converter (/pdf-to-image)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/pdf-to-image', { waitUntil: 'networkidle' });
+    await page.goto('/pdf-to-image');
     await expect(page.getByRole('heading', { level: 1, name: 'PDF to Image' })).toBeVisible();
 
     // Verify encrypted PDF shows calm inline explanation
@@ -117,12 +117,12 @@ test.describe('Offline PDF to Image Converter (/pdf-to-image)', () => {
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
     // Warm up route & pdfjs-dist / client-zip chunks online first
-    await page.goto('/pdf-to-image', { waitUntil: 'networkidle' });
+    await page.goto('/pdf-to-image');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW not active');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     const warmupPdf = makeFixturePdf('Warmup Page', 2);
     await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({

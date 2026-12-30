@@ -50,7 +50,7 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
       }
     });
 
-    await page.goto('/ocr', { waitUntil: 'networkidle' });
+    await page.goto('/ocr');
     await expect(page.getByRole('heading', { level: 1, name: 'Image & PDF OCR' })).toBeVisible();
     await expect(page.getByText(/English text only/i)).toBeVisible();
 
@@ -108,12 +108,12 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
     // 1. Activate SW on /about and warm up Standard tools ONLY (verify /ocr stays opt-in Heavy)
-    await page.goto('/about', { waitUntil: 'networkidle' });
+    await page.goto('/about');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW did not activate');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     await page.getByRole('button', { name: /download all tools for offline use/i }).click();
     await expect(
@@ -127,7 +127,8 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
     await expect(heavyWarmupBtn).toBeVisible();
 
     // 2. Visit /ocr online WITHOUT warming Heavy Assets, then go offline -> verify calm recovery banner
-    await page.goto('/ocr', { waitUntil: 'networkidle' });
+    await page.goto('/ocr');
+    await expect(page.getByText(/English text only/i)).toBeVisible();
     const offlinePng = await makeSyntheticTextPng(page, ['OFFLINE OCR 2026']);
 
     await setOfflineMode(context, page, true);
@@ -143,7 +144,7 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
 
     // 3. Reconnect, warm up /ocr Heavy Assets from /about
     await setOfflineMode(context, page, false);
-    await page.goto('/about', { waitUntil: 'networkidle' });
+    await page.goto('/about');
     await page.getByRole('button', { name: /download all tools for offline use/i }).click();
     await expect(page.getByText('Optional heavy offline tools')).toBeVisible({ timeout: 30_000 });
 
@@ -156,7 +157,7 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
 
     // 4. Switch to full Airplane Mode and OCR both a synthetic PNG and a scanned PDF completely offline
     await setOfflineMode(context, page, true);
-    await page.goto('/ocr', { waitUntil: 'load' });
+    await page.goto('/ocr');
     await expect(page.getByRole('heading', { level: 1, name: 'Image & PDF OCR' })).toBeVisible({
       timeout: 10_000,
     });

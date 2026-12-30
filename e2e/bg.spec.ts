@@ -117,7 +117,7 @@ test.describe('Offline Background Remover (/bg)', () => {
       }
     });
 
-    await page.goto('/bg', { waitUntil: 'networkidle' });
+    await page.goto('/bg');
     await expect(page.getByRole('heading', { level: 1, name: 'Background Remover' })).toBeVisible();
     await expect(
       page.getByRole('button', { name: /download model \(\d+\.\d{2} MB\)/i }),
@@ -207,15 +207,16 @@ test.describe('Offline Background Remover (/bg)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/bg', { waitUntil: 'networkidle' });
+    await page.goto('/bg');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW did not activate');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
+    await expect(page.getByRole('button', { name: /download model/i })).toBeVisible();
 
     await setOfflineMode(context, page, true);
-    await page.reload({ waitUntil: 'load' });
+    await page.reload();
 
     const alert = page.getByRole('alert');
     await expect(alert).toBeVisible({ timeout: 10_000 });
@@ -237,12 +238,12 @@ test.describe('Offline Background Remover (/bg)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/about', { waitUntil: 'networkidle' });
+    await page.goto('/about');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW did not activate');
     });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload();
 
     // Run default standard warm-up first: must NOT auto-download Heavy Assets
     await page.getByRole('button', { name: /download all tools for offline use/i }).click();
@@ -269,7 +270,7 @@ test.describe('Offline Background Remover (/bg)', () => {
     // Switch to full Airplane Mode without ever visiting /bg online!
     await setOfflineMode(context, page, true);
 
-    await page.goto('/bg', { waitUntil: 'load' });
+    await page.goto('/bg');
     await expect(page.getByRole('heading', { level: 1, name: 'Background Remover' })).toBeVisible({
       timeout: 15_000,
     });

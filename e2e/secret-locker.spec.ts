@@ -17,7 +17,7 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/lock', { waitUntil: 'networkidle' });
+    await page.goto('/lock');
     await expect(page.getByRole('heading', { level: 1, name: 'Secret Locker' })).toBeVisible();
 
     await page.evaluate(async () => {
@@ -40,7 +40,7 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     expect(shareUrl).toContain('/lock#');
 
     // Open the #fragment URL directly -> lands in Unlock mode with passphrase auto-focused
-    await page.goto(shareUrl, { waitUntil: 'networkidle' });
+    await page.goto(shareUrl);
     const unlockPassphraseInput = page.getByLabel('Passphrase', { exact: true });
     await expect(unlockPassphraseInput).toBeFocused({ timeout: 10_000 });
 
@@ -105,7 +105,7 @@ test.describe('Secret Locker (/lock) — Text #fragment & Armored Block', () => 
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    await page.goto('/lock', { waitUntil: 'networkidle' });
+    await page.goto('/lock');
     await expect(page.getByRole('heading', { level: 1, name: 'Secret Locker' })).toBeVisible();
 
     await page.evaluate(async () => {
