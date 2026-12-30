@@ -1,3 +1,4 @@
+@layer properties, base, components, utilities, bp-sm, bp-md, bp-lg, bp-xl, bp-2xl;
 @import 'tailwindcss/theme';
 @import 'tailwindcss/utilities' layer(utilities) source(none);
 @source "../App.vue";
