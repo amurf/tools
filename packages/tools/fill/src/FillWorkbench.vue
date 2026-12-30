@@ -132,7 +132,6 @@ const {
       :input="{
         toolId: 'fill',
         errorCode,
-        message: errorMessage,
         fileMime: 'application/pdf',
         fileSizeBytes: pdfByteSize || undefined,
       }"
@@ -231,7 +230,6 @@ const {
       :input="{
         toolId: 'fill',
         errorCode,
-        message: errorMessage,
         fileMime: 'application/pdf',
         fileSizeBytes: pdfByteSize || undefined,
       }"

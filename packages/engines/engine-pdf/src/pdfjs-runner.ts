@@ -225,7 +225,15 @@ export async function createEphemeralPdfSession(
   function openDocument(bytes: Uint8Array): PdfJsDocumentLoadingTask {
     const dataCopy = new Uint8Array(bytes.byteLength);
     dataCopy.set(bytes);
-    const task = pdfjs.getDocument({ data: dataCopy, worker, useSystemFonts: true });
+    const initParams: Parameters<PdfJsModule['getDocument']>[0] & {
+      readonly isEvalSupported: boolean;
+    } = {
+      data: dataCopy,
+      worker,
+      useSystemFonts: true,
+      isEvalSupported: false,
+    };
+    const task = pdfjs.getDocument(initParams);
     tasks.push(task);
     return task;
   }

@@ -14,10 +14,12 @@ export {
   rotateClockwise90,
   rotateNormalizedBox90,
   toExactArrayBuffer,
-  triggerBrowserDownload,
   type NormalizedBox,
   type QuarterTurnDegrees,
 } from './bytes.ts';
+
+export * from './filename.ts';
+export * from './zip.ts';
 
 export {
   OVERLAY_HANDLE_TOUCH_SIZE_CSS_PX,

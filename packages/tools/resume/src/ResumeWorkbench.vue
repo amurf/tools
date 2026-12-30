@@ -132,7 +132,6 @@ const {
       :input="{
         toolId: 'resume',
         errorCode: 'PDF_EXPORT_FAILED',
-        message: 'Could not generate resume PDF locally.',
         fileMime: 'application/pdf',
       }"
       @dismiss="

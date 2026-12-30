@@ -136,7 +136,6 @@ const {
           :input="{
             toolId: 'scan',
             errorCode: errorCode || 'DECODE_FAILED',
-            message: errorMessage,
             fileMime: primaryFileMime,
           }"
           @dismiss="clearError"
@@ -183,7 +182,6 @@ const {
         :input="{
           toolId: 'scan',
           errorCode: errorCode || 'PROCESS_FAILED',
-          message: errorMessage,
           fileMime: primaryFileMime,
           fileSizeBytes: totalInputBytes,
         }"

@@ -206,7 +206,6 @@ const {
       :input="{
         toolId: 'bg',
         errorCode: errorCode || 'BG_SEGMENT_FAILED',
-        message: 'Local background removal failed to complete.',
         fileMime: sourceFile?.type,
         fileSizeBytes: sourceFile?.size,
       }"

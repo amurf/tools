@@ -899,7 +899,13 @@ export function reconstructMarkdown(
       const flushCodeBlock = (): void => {
         if (codeLines.length === 0) return;
         const content = formatCodeBlockLines(codeLines);
-        const fence = content.includes('```') ? '~~~~' : '```';
+        let maxRun = 0;
+        for (const match of content.matchAll(/`+/g)) {
+          if (match[0].length > maxRun) {
+            maxRun = match[0].length;
+          }
+        }
+        const fence = '`'.repeat(Math.max(3, maxRun + 1));
         codeBlockCount += 1;
         blocks.push({ kind: 'code', content });
         markdownParts.push(`${fence}\n${content}\n${fence}`);

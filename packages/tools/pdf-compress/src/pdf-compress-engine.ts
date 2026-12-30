@@ -1,4 +1,9 @@
-import { detectDeviceProfile, toExactArrayBuffer, type DeviceProfile } from '@tools/core';
+import {
+  buildSafeZipBlob,
+  detectDeviceProfile,
+  toExactArrayBuffer,
+  type DeviceProfile,
+} from '@tools/core';
 import type { ImageCodecRunner } from '@tools/engine-image';
 import type { PdfLibModule } from '@tools/engine-pdf';
 import {
@@ -118,23 +123,34 @@ function toGrayscaleRgbaInPlace(rgba: Uint8ClampedArray): void {
   }
 }
 
-async function inflateFlateStream(compressed: Uint8Array): Promise<Uint8Array | null> {
+export async function inflateFlateStream(
+  compressed: Uint8Array,
+  maxOutputBytes?: number,
+): Promise<Uint8Array | null> {
   if (typeof DecompressionStream === 'undefined') {
     return null;
   }
   for (const format of ['deflate', 'deflate-raw'] as const) {
+    let exceededLimit = false;
     try {
       const stream = new DecompressionStream(format);
       const writer = stream.writable.getWriter();
       const writePromise = writer.write(toExactArrayBuffer(compressed)).then(() => writer.close());
+      void writePromise.catch(() => undefined);
       const reader = stream.readable.getReader();
       const chunks: Uint8Array[] = [];
       let total = 0;
 
       let readResult = await reader.read();
       while (!readResult.done) {
-        chunks.push(readResult.value);
         total += readResult.value.byteLength;
+        if (maxOutputBytes !== undefined && total > maxOutputBytes) {
+          exceededLimit = true;
+          await reader.cancel().catch(() => undefined);
+          await writePromise.catch(() => undefined);
+          return null;
+        }
+        chunks.push(readResult.value);
         readResult = await reader.read();
       }
       await writePromise;
@@ -147,6 +163,9 @@ async function inflateFlateStream(compressed: Uint8Array): Promise<Uint8Array | 
       }
       return merged;
     } catch {
+      if (exceededLimit) {
+        return null;
+      }
       // Try fallback format
     }
   }
@@ -592,8 +611,17 @@ async function optimizeEmbeddedImagesInPdf(
         if (bpc !== 8) continue;
         if (hasUnsupportedPredictor(pdfLib, pdfDoc.context, dict.get(decodeParmsKey))) continue;
 
+        const maxFlateOutputBytes = Math.min(
+          Math.max(
+            naturalWidth * naturalHeight * 4 + naturalHeight * 2 + 4096,
+            stream.contents.byteLength * 4,
+          ),
+          256 * 1024 * 1024,
+        );
         const rawPixels =
-          filter === 'flate' ? await inflateFlateStream(stream.contents) : stream.contents;
+          filter === 'flate'
+            ? await inflateFlateStream(stream.contents, maxFlateOutputBytes)
+            : stream.contents;
         if (!rawPixels) continue;
 
         const rgba = unpackRawPixelsToRgba(rawPixels, naturalWidth, naturalHeight, channels);
@@ -837,14 +865,13 @@ export async function renderPdfFirstPagePreview(
 }
 
 /**
- * Packages multiple compressed PDFs into a single local `.zip` archive via `client-zip`.
+ * Packages multiple compressed PDFs into a single local `.zip` archive with sanitized entry names.
  */
 export async function buildCompressedBatchZip(entries: readonly BatchZipEntry[]): Promise<Blob> {
-  const { downloadZip } = await import('client-zip');
   const uniqueNames = makeUniquePdfZipNames(entries.map((entry) => entry.name));
   const files = entries.map((entry, idx) => ({
     name: uniqueNames[idx] ?? entry.name,
     input: toExactArrayBuffer(entry.bytes),
   }));
-  return downloadZip(files).blob();
+  return buildSafeZipBlob(files);
 }

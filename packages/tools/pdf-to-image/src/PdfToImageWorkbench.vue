@@ -150,7 +150,6 @@ const {
       :input="{
         toolId: 'pdf-to-image',
         errorCode: errorCode || 'PDF_TO_IMAGE_FAILED',
-        message: errorMessage,
         fileMime: 'application/pdf',
         fileSizeBytes: inputBytes,
       }"

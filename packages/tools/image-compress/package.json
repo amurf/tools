@@ -9,8 +9,7 @@
   "dependencies": {
     "@tools/core": "workspace:*",
     "@tools/engine-image": "workspace:*",
-    "@tools/ui": "workspace:*",
-    "client-zip": "^2.6.0"
+    "@tools/ui": "workspace:*"
   },
   "peerDependencies": {
     "vue": "^3.5.48"

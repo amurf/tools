@@ -2,7 +2,6 @@
 const DIAG_INPUT = {
   toolId: 'about',
   errorCode: 'MANUAL_REPORT',
-  message: 'Manual diagnostics report from About.',
 } as const;
 </script>
 
