@@ -26,7 +26,7 @@ const distDir = path.join(repoRoot, 'apps', 'web', 'dist');
 const distGraphPath = path.join(repoRoot, 'apps', 'web', '.cache', 'dist-graph.json');
 
 const MAX_FONT_BYTES = 35 * 1024; // 35 KB
-const MAX_SHELL_CODE_GZ_BYTES = 50 * 1024; // 50 KB gz (all startup JS + CSS, ADR-0008)
+const MAX_SHELL_CODE_GZ_BYTES = 50 * 1024; // 50 KB gz (all startup JS + CSS, ADR-0009)
 const LOW_SHELL_HEADROOM_GZ_BYTES = 512; // warn when < 0.50 KB gz headroom remains
 const MAX_SHELL_TOTAL_GZ_BYTES = 85 * 1024; // 85 KB gz (font + all startup JS + CSS)
 const MAX_TOOL_CHUNK_GZ_BYTES = 200 * 1024; // 200 KB gz per Tool lazy JS graph

@@ -1,5 +1,11 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type ShallowRef } from 'vue';
-import { BYTES_PER_MB, detectDeviceProfile, nextLocalId, type GuardrailPolicy } from '@tools/core';
+import {
+  BYTES_PER_MB,
+  buildSafeZipBlob,
+  detectDeviceProfile,
+  nextLocalId,
+  type GuardrailPolicy,
+} from '@tools/core';
 import {
   cmdKeyShortcut,
   escapeKeyShortcut,
@@ -302,14 +308,13 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
     if (ready.length < 2 || zipBuilding.value) return;
     zipBuilding.value = true;
     try {
-      const { downloadZip } = await import('client-zip');
       const uniqueNames = makeUniqueZipNames(ready.map((it) => it.outputName));
-      const zipBlob = await downloadZip(
+      const zipBlob = await buildSafeZipBlob(
         ready.map((it, i) => ({
           name: uniqueNames[i] ?? it.outputName,
           input: it.outputBlob ?? new Blob(),
         })),
-      ).blob();
+      );
       wb.setExport(zipBlob, 'compressed-images.zip');
       wb.session.markClean();
       wb.toast.show(`Downloaded ${ready.length} images as ZIP.`, 'success');

@@ -153,4 +153,139 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     await setOfflineMode(context, page, false);
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
+
+  test('renders WorkbenchHeader cleanly on mobile and desktop without clipping or overlap', async ({
+    browser,
+    baseURL,
+  }) => {
+    const mobileRoutes = [
+      { route: '/resume', title: 'Resume / CV Builder', importLabel: 'Import .resume.json' },
+      {
+        route: '/invoice',
+        title: 'Invoice & Receipt Generator',
+        importLabel: 'Import .invoice.json',
+      },
+    ] as const;
+
+    for (const viewport of [
+      { width: 412, height: 915 },
+      { width: 375, height: 667 },
+    ]) {
+      const ctx = await browser.newContext({ baseURL, viewport });
+      const page = await ctx.newPage();
+
+      for (const { route, title, importLabel } of mobileRoutes) {
+        await page.goto(route, { waitUntil: 'networkidle' });
+
+        const heading = page.getByRole('heading', { level: 1, name: title });
+        const settingsBtn = page.getByRole('button', { name: 'Settings' });
+        const importTrigger = page.getByText('Import');
+        const viewSwitch = page.getByRole('radiogroup', { name: 'Workspace view' });
+
+        await expect(heading).toBeVisible();
+        await expect(settingsBtn).toBeVisible();
+        await expect(page.getByLabel(importLabel, { exact: true })).toBeAttached();
+        await expect(viewSwitch).toBeVisible();
+
+        // No horizontal page overflow or clipped heading text
+        const overflow = await page.evaluate(() => ({
+          docScrollWidth: document.documentElement.scrollWidth,
+          viewportWidth: window.innerWidth,
+        }));
+        expect(overflow.docScrollWidth).toBeLessThanOrEqual(overflow.viewportWidth);
+
+        const headingMetrics = await heading.evaluate((el) => {
+          const headerRect = el.closest('header')?.getBoundingClientRect();
+          return {
+            scrollWidth: el.scrollWidth,
+            clientWidth: el.clientWidth,
+            headerBox: headerRect
+              ? {
+                  x: headerRect.x,
+                  y: headerRect.y,
+                  width: headerRect.width,
+                  height: headerRect.height,
+                }
+              : null,
+          };
+        });
+        expect(headingMetrics.scrollWidth).toBeLessThanOrEqual(headingMetrics.clientWidth + 1);
+
+        const { headerBox } = headingMetrics;
+        const headingBox = await heading.boundingBox();
+        const settingsBox = await settingsBtn.boundingBox();
+        const importBox = await importTrigger.boundingBox();
+        const switchBox = await viewSwitch.boundingBox();
+        expect(headerBox).not.toBeNull();
+        expect(headingBox).not.toBeNull();
+        expect(settingsBox).not.toBeNull();
+        expect(importBox).not.toBeNull();
+        expect(switchBox).not.toBeNull();
+        if (!headerBox || !headingBox || !settingsBox || !importBox || !switchBox) continue;
+
+        // Row 1: heading sits cleanly to the left of Settings with zero collision
+        expect(headingBox.x + headingBox.width).toBeLessThanOrEqual(settingsBox.x + 0.5);
+        expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(
+          headerBox.x + headerBox.width + 1,
+        );
+
+        // Row 2: contextual actions sit below row 1, side-by-side without overlapping
+        const row1Bottom = Math.max(
+          headingBox.y + headingBox.height,
+          settingsBox.y + settingsBox.height,
+        );
+        expect(importBox.y).toBeGreaterThanOrEqual(row1Bottom - 1);
+        expect(switchBox.y).toBeGreaterThanOrEqual(row1Bottom - 1);
+        expect(importBox.x + importBox.width).toBeLessThanOrEqual(switchBox.x + 0.5);
+        expect(switchBox.x + switchBox.width).toBeLessThanOrEqual(
+          headerBox.x + headerBox.width + 1,
+        );
+
+        // Mobile touch targets >= 44px
+        expect(settingsBox.height).toBeGreaterThanOrEqual(44);
+        expect(importBox.height).toBeGreaterThanOrEqual(44);
+        expect(switchBox.height).toBeGreaterThanOrEqual(44);
+      }
+
+      await ctx.close();
+    }
+
+    // Desktop (>= md): single-row header with title, meta, actions, and shortcuts aligned
+    const desktopCtx = await browser.newContext({
+      baseURL,
+      viewport: { width: 1280, height: 800 },
+    });
+    const desktopPage = await desktopCtx.newPage();
+    await desktopPage.goto('/resume', { waitUntil: 'networkidle' });
+
+    const desktopHeading = desktopPage.getByRole('heading', {
+      level: 1,
+      name: 'Resume / CV Builder',
+    });
+    const desktopImport = desktopPage.getByText('Import');
+    const shortcutsBtn = desktopPage.getByRole('button', {
+      name: /toggle keyboard shortcuts/i,
+    });
+
+    await expect(desktopHeading).toBeVisible();
+    await expect(desktopImport).toBeVisible();
+    await expect(shortcutsBtn).toBeVisible();
+    await expect(desktopPage.getByRole('button', { name: 'Settings' })).toBeHidden();
+
+    const dHeadingBox = await desktopHeading.boundingBox();
+    const dImportBox = await desktopImport.boundingBox();
+    const dShortcutsBox = await shortcutsBtn.boundingBox();
+    expect(dHeadingBox).not.toBeNull();
+    expect(dImportBox).not.toBeNull();
+    expect(dShortcutsBox).not.toBeNull();
+    if (dHeadingBox && dImportBox && dShortcutsBox) {
+      expect(dHeadingBox.x + dHeadingBox.width).toBeLessThan(dImportBox.x);
+      expect(dImportBox.x + dImportBox.width).toBeLessThan(dShortcutsBox.x);
+      expect(
+        Math.abs(dHeadingBox.y + dHeadingBox.height / 2 - (dImportBox.y + dImportBox.height / 2)),
+      ).toBeLessThanOrEqual(4);
+    }
+
+    await desktopCtx.close();
+  });
 });

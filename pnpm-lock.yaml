@@ -127,7 +127,11 @@ importers:
         specifier: ^29.1.0
         version: 29.1.0(@napi-rs/canvas@1.2.1)(@oxc-project/types@0.163.0)(lightningcss@1.33.0)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5(@types/node@26.6.12)(jiti@2.7.0)(terser@5.51.4))(vue-router@4.6.5(vue@3.5.48(typescript@6.0.3)))(vue@3.5.48(typescript@6.0.3))
 
-  packages/core: {}
+  packages/core:
+    dependencies:
+      client-zip:
+        specifier: ^2.6.0
+        version: 2.6.0
 
   packages/engines/engine-image:
     dependencies:
@@ -207,9 +211,6 @@ importers:
       '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
-      client-zip:
-        specifier: ^2.6.0
-        version: 2.6.0
       gifenc:
         specifier: 1.0.3
         version: 1.0.3
@@ -228,9 +229,6 @@ importers:
       '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
-      client-zip:
-        specifier: ^2.6.0
-        version: 2.6.0
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
@@ -322,9 +320,6 @@ importers:
       '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
-      client-zip:
-        specifier: ^2.6.0
-        version: 2.6.0
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
@@ -346,9 +341,6 @@ importers:
       '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
-      client-zip:
-        specifier: ^2.6.0
-        version: 2.6.0
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
@@ -371,9 +363,6 @@ importers:
       '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
-      client-zip:
-        specifier: ^2.6.0
-        version: 2.6.0
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)
@@ -430,9 +419,6 @@ importers:
       '@tools/ui':
         specifier: workspace:*
         version: link:../../ui
-      client-zip:
-        specifier: ^2.6.0
-        version: 2.6.0
       vue:
         specifier: ^3.5.48
         version: 3.5.48(typescript@6.0.3)

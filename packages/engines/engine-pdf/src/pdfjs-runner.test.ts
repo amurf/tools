@@ -218,4 +218,45 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
       }
     }
   });
+
+  it('passes isEvalSupported: false when opening documents via createEphemeralPdfSession', async () => {
+    const getDocumentMock = vi.fn(() => ({
+      promise: Promise.resolve({ numPages: 0 }),
+      destroy: vi.fn(async () => {}),
+    }));
+    const workerDestroyMock = vi.fn();
+
+    vi.resetModules();
+    vi.doMock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
+      GlobalWorkerOptions: { workerSrc: '' },
+      PDFWorker: class MockPDFWorker {
+        destroy = workerDestroyMock;
+      },
+      getDocument: getDocumentMock,
+    }));
+    vi.doMock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url', () => ({
+      default: '/mock-pdf.worker.mjs',
+    }));
+
+    try {
+      const { createEphemeralPdfSession } = await import('./pdfjs-runner.ts');
+      const session = await createEphemeralPdfSession();
+      session.openDocument(new Uint8Array([0x25, 0x50, 0x44, 0x46]));
+
+      expect(getDocumentMock).toHaveBeenCalledTimes(1);
+      expect(getDocumentMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          useSystemFonts: true,
+          isEvalSupported: false,
+        }),
+      );
+
+      await session.destroy();
+      expect(workerDestroyMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.doUnmock('pdfjs-dist/legacy/build/pdf.mjs');
+      vi.doUnmock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url');
+      vi.resetModules();
+    }
+  });
 });

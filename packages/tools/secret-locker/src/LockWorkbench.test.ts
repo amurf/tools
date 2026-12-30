@@ -76,6 +76,9 @@ describe('LockWorkbench', () => {
 
   afterEach(() => {
     cleanup();
+    if (window.location.hash) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
     restoreProp(globalThis, 'Worker', origWorkerDescriptor);
     restoreProp(navigator, 'clipboard', origClipboardDescriptor);
     vi.restoreAllMocks();
@@ -330,5 +333,49 @@ describe('LockWorkbench', () => {
         message: 'Large encrypted file (> 200 MB) may require substantial memory on this device.',
       },
     ]);
+  });
+
+  it('preserves window.location.hash on wrong passphrase, scrubs it on successful text unlock, and scrubs it on dispose', async () => {
+    const user = userEvent.setup();
+
+    // First generate a valid #fragment payload using the fake worker
+    const first = render(LockWorkbench);
+    await user.type(screen.getByLabelText('Secret text'), 'fragment-secret-value');
+    await user.type(screen.getByLabelText('Passphrase'), 'right-passphrase-1');
+    await user.click(screen.getByRole('button', { name: 'Lock secret' }));
+    const shareUrl = (await screen.findByLabelText('Encrypted secret output')).textContent.trim();
+    const fragment = shareUrl.slice(shareUrl.indexOf('#'));
+    expect(fragment.length).toBeGreaterThan(20);
+    first.unmount();
+
+    // Load /lock#<payload> into window.location.hash and mount
+    window.history.replaceState(null, '', `/lock${fragment}`);
+    const second = render(LockWorkbench);
+    expect(await screen.findByRole('button', { name: 'Unlock secret' })).toBeTruthy();
+    expect(window.location.hash).toBe(fragment);
+
+    // Wrong passphrase must preserve window.location.hash so refresh still works
+    await user.type(screen.getByLabelText('Passphrase'), 'wrong-passphrase');
+    await user.click(screen.getByRole('button', { name: 'Unlock secret' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(window.location.hash).toBe(fragment);
+
+    // Correct passphrase must unlock AND immediately scrub window.location.hash
+    const passInput = screen.getByLabelText('Passphrase');
+    await user.clear(passInput);
+    await user.type(passInput, 'right-passphrase-1');
+    await user.click(screen.getByRole('button', { name: 'Unlock secret' }));
+    const decrypted = await screen.findByLabelText('Decrypted secret output');
+    expect(decrypted.textContent.trim()).toBe('fragment-secret-value');
+    expect(window.location.hash).toBe('');
+    second.unmount();
+
+    // Mounting with a #fragment and unmounting (dispose) without unlocking must scrub window.location.hash
+    window.history.replaceState(null, '', `/lock${fragment}`);
+    const third = render(LockWorkbench);
+    expect(await screen.findByRole('button', { name: 'Unlock secret' })).toBeTruthy();
+    expect(window.location.hash).toBe(fragment);
+    third.unmount();
+    expect(window.location.hash).toBe('');
   });
 });

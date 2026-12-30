@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { copyTextToClipboard } from '@tools/core';
+import { copyTextToClipboard, sanitizeDownloadFilename } from '@tools/core';
 import UiButton from './UiButton.vue';
 
 const {
@@ -39,6 +39,9 @@ const emit = defineEmits<{
 
 const copied = ref(false);
 let resetTimer: ReturnType<typeof setTimeout> | null = null;
+const safeDownloadName = computed(() =>
+  downloadName ? sanitizeDownloadFilename(downloadName) : '',
+);
 
 const canShareFile = computed(() => {
   if (
@@ -99,9 +102,9 @@ onBeforeUnmount(() => {
     </UiButton>
 
     <a
-      v-if="downloadUrl && downloadName && downloadVariant === 'primary'"
+      v-if="downloadUrl && safeDownloadName && downloadVariant === 'primary'"
       :href="downloadUrl"
-      :download="downloadName"
+      :download="safeDownloadName"
       :aria-disabled="disabled ? 'true' : undefined"
       :tabindex="disabled ? -1 : undefined"
       class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-transparent bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-ink md:min-h-8"
@@ -114,9 +117,9 @@ onBeforeUnmount(() => {
     <slot />
 
     <a
-      v-if="downloadUrl && downloadName && downloadVariant === 'outline'"
+      v-if="downloadUrl && safeDownloadName && downloadVariant === 'outline'"
       :href="downloadUrl"
-      :download="downloadName"
+      :download="safeDownloadName"
       :aria-disabled="disabled ? 'true' : undefined"
       :tabindex="disabled ? -1 : undefined"
       class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-ink md:min-h-8"

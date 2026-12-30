@@ -322,4 +322,25 @@ describe('reconstructMarkdown — positional layout reconstructor', () => {
     );
     expect(result.blocks.some((b) => b.kind === 'hr')).toBe(true);
   });
+
+  it('chooses a backtick fence longer than any backtick run when code contains both ``` and ~~~~', () => {
+    const pages: ExtractedPdfPage[] = [
+      page(1, [
+        span('Example fenced snippet:', 72, 720),
+        span('```', 72, 680, { fontName: 'Courier', fontFamily: 'monospace' }),
+        span('~~~~', 72, 666, { fontName: 'Courier', fontFamily: 'monospace' }),
+        span('echo "safe"', 72, 652, { fontName: 'Courier', fontFamily: 'monospace' }),
+        span('````', 72, 638, { fontName: 'Courier', fontFamily: 'monospace' }),
+      ]),
+    ];
+
+    const result = reconstructMarkdown(pages);
+
+    expect(result.markdown).toBe(
+      ['Example fenced snippet:', '', '`````', '```', '~~~~', 'echo "safe"', '````', '`````'].join(
+        '\n',
+      ),
+    );
+    expect(result.stats.codeBlockCount).toBe(1);
+  });
 });

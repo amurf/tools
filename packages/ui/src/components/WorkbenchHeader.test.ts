@@ -28,10 +28,19 @@ describe('WorkbenchHeader', () => {
     });
 
     expect(screen.getByRole('heading', { level: 1, name: 'Compress Images' })).toBeTruthy();
+    const header = screen.getByRole('banner');
+    expect(header.className).toContain('grid-cols-[minmax(0,1fr)_auto]');
+    expect(header.className).toContain('md:flex');
+    const heading = screen.getByRole('heading', { level: 1, name: 'Compress Images' });
+    expect(heading.className).not.toMatch(/(?:^|\s)shrink-0(?:\s|$)/);
+    expect(heading.className).toContain('sm:shrink-0');
     const metaEl = screen.getByText('photo.jpg · 2.4 MB → 420 KB');
     expect(metaEl.className).toContain('tabular-nums');
     expect(metaEl.className).toContain('text-ink-secondary');
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+    const undoBtn = screen.getByRole('button', { name: 'Undo' });
+    expect(undoBtn).toBeTruthy();
+    expect(undoBtn.parentElement?.className).toContain('col-span-full');
+    expect(undoBtn.parentElement?.className).toContain('empty:hidden');
 
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     expect(view.emitted().openSettings).toHaveLength(1);
@@ -64,6 +73,7 @@ describe('WorkbenchHeader', () => {
     });
 
     expect(screen.getByRole('heading', { level: 1, name: 'Secret Locker' })).toBeTruthy();
+    expect(screen.getByRole('banner').className).toContain('grid-cols-1');
     expect(screen.getByText('3 pages')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
     expect(screen.queryByRole('button', { name: /toggle keyboard shortcuts/i })).toBeNull();

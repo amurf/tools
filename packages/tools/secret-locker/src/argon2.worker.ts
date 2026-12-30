@@ -1,4 +1,4 @@
-import { bindEphemeralWorkerHandler, isRecord } from '@tools/core';
+import { bindEphemeralWorkerHandler } from '@tools/core';
 import { argon2id } from 'hash-wasm';
 
 interface Argon2WorkerRequest {
@@ -9,13 +9,21 @@ interface Argon2WorkerRequest {
   readonly parallelism: number;
 }
 
-const isRequest = (data: unknown): data is Argon2WorkerRequest =>
-  isRecord(data) &&
-  typeof data.passphrase === 'string' &&
-  data.salt instanceof Uint8Array &&
-  typeof data.memoryKiB === 'number' &&
-  typeof data.iterations === 'number' &&
-  typeof data.parallelism === 'number';
+function isRequest(data: unknown): data is Argon2WorkerRequest {
+  if (typeof data !== 'object' || data === null) return false;
+  return (
+    'passphrase' in data &&
+    typeof data.passphrase === 'string' &&
+    'salt' in data &&
+    data.salt instanceof Uint8Array &&
+    'memoryKiB' in data &&
+    typeof data.memoryKiB === 'number' &&
+    'iterations' in data &&
+    typeof data.iterations === 'number' &&
+    'parallelism' in data &&
+    typeof data.parallelism === 'number'
+  );
+}
 
 bindEphemeralWorkerHandler<Argon2WorkerRequest, Uint8Array>({
   validate: isRequest,
@@ -33,7 +41,9 @@ bindEphemeralWorkerHandler<Argon2WorkerRequest, Uint8Array>({
         hashLength: 32,
         outputType: 'binary',
       });
-      const keyCopy = derived.slice();
+
+      const keyCopy = new Uint8Array(derived.byteLength);
+      keyCopy.set(derived);
       return { data: keyCopy, transfer: [keyCopy.buffer] };
     } finally {
       derived?.fill(0);

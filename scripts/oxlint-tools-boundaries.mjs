@@ -233,7 +233,7 @@ const noShellHoistedVueImports = defineRule({
     type: 'problem',
     messages: {
       shellHoistedVueImport:
-        'Avoid importing "{{name}}" from "vue" — prefer native <dialog>, CSS layout, or dynamic () => import() to keep heavy Vue subsystems out of Shell app.js (ADR-0001, ADR-0008).',
+        'Avoid importing "{{name}}" from "vue" — prefer native <dialog>, CSS layout, or dynamic () => import() to keep heavy Vue subsystems out of Shell app.js (ADR-0001, ADR-0009).',
     },
   },
   create(context) {
@@ -304,6 +304,38 @@ const safeWindowKeydown = defineRule({
   },
 });
 
+const noUnsanitizedDownloadSink = defineRule({
+  meta: {
+    type: 'problem',
+    messages: {
+      unsanitizedDownloadSink:
+        'Do not assign ".download =" directly; use triggerBrowserDownload() from "@tools/core" (or <ActionExportBar>) so download filenames are sanitized.',
+    },
+  },
+  create(context) {
+    return {
+      AssignmentExpression(node) {
+        const left = node.left;
+        if (
+          left?.type === 'MemberExpression' &&
+          !left.computed &&
+          left.property?.type === 'Identifier' &&
+          left.property.name === 'download'
+        ) {
+          context.report({ node: left.property, messageId: 'unsanitizedDownloadSink' });
+        } else if (
+          left?.type === 'MemberExpression' &&
+          left.computed &&
+          left.property?.type === 'Literal' &&
+          left.property.value === 'download'
+        ) {
+          context.report({ node: left.property, messageId: 'unsanitizedDownloadSink' });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: 'tools' },
   rules: {
@@ -315,5 +347,6 @@ export default definePlugin({
     'no-non-legacy-pdfjs': noNonLegacyPdfjs,
     'no-shell-hoisted-vue-imports': noShellHoistedVueImports,
     'safe-window-keydown': safeWindowKeydown,
+    'no-unsanitized-download-sink': noUnsanitizedDownloadSink,
   },
 });

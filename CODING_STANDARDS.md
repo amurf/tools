@@ -4,7 +4,7 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 
 ## Vue 3.5+ & `vite-ssg`
 
-- Prefer idiomatic Vue 3.5+ `<script setup lang="ts">` syntax everywhere: `defineModel()` for two-way component bindings, reactive props destructuring, same-name `:prop` shorthand, native `v-model` on form elements, conditional named slots (`<template v-if #...>`), `reactive`/`readonly` where grouped state is clearer, and `useId()` for SSR-safe unique DOM IDs (`aria-labelledby`, form labels). Never hand-roll prop/emit or `:value`/`@input` workarounds just to micro-optimize Shell bytes ([ADR-0008](docs/adr/0008-shell-budget-and-vue-ergonomics.md)).
+- Prefer idiomatic Vue 3.5+ `<script setup lang="ts">` syntax everywhere: `defineModel()` for two-way component bindings, reactive props destructuring, same-name `:prop` shorthand, native `v-model` on form elements, conditional named slots (`<template v-if #...>`), `reactive`/`readonly` where grouped state is clearer, and `useId()` for SSR-safe unique DOM IDs (`aria-labelledby`, form labels). Never hand-roll prop/emit or `:value`/`@input` workarounds just to micro-optimize Shell bytes ([ADR-0009](docs/adr/0009-shell-budget-and-vue-ergonomics.md)).
 - Keep runtime state SSR-safe: create reactive singletons inside app-scoped factories (`create*State()`) and share them via typed `InjectionKey` + `provide`/`inject` in `apps/web/src/main.ts` rather than module-level mutable refs.
 - Split Tool workbenches into focused child components or a `use<Tool>Workbench.ts` composable (`scripts/check-vue-templates.mjs` enforces the SFC line ceiling).
 
@@ -29,7 +29,7 @@ Before upgrading, adding, or specifying packages, query exact npm metadata (`npm
 
 - **`vue-router@^4.6.5`**: Pinned to `4.x`. `vue-router@5.x` unconditionally writes `sessionStorage['vue-router:scroll']` on `push`/`replace` with no opt-out, violating v1's zero-storage guarantee.
 - **`typescript@^6.0.3`**: Pinned to `<7` until `@volar/typescript` (`vue-tsc`) supports TypeScript 7.
-- **Native Service Worker registration in `apps/web/src/pwa.ts`**: Register `/sw.js` directly with `navigator.serviceWorker.register` instead of `workbox-window` / `virtual:pwa-register` to eliminate 2 chained startup requests and keep initial Shell headroom comfortably under `<= 50 KB gz` ([ADR-0008](docs/adr/0008-shell-budget-and-vue-ergonomics.md)).
+- **Native Service Worker registration in `apps/web/src/pwa.ts`**: Register `/sw.js` directly with `navigator.serviceWorker.register` instead of `workbox-window` / `virtual:pwa-register` to eliminate 2 chained startup requests and keep initial Shell headroom comfortably under `<= 50 KB gz` ([ADR-0009](docs/adr/0009-shell-budget-and-vue-ergonomics.md)).
 - **No `workbox-expiration`**: Never add `expiration` options to Workbox `runtimeCaching` rules—`workbox-expiration` creates an IndexedDB database, violating v1's zero-IndexedDB gate.
-- **No `reka-ui` in `@tools/ui`** ([ADR-0001](docs/adr/0001-shell-budget-and-ui-primitives.md), [ADR-0008](docs/adr/0008-shell-budget-and-vue-ergonomics.md)): Avoid Vue component libraries that pull `Teleport`, `TransitionGroup`, or `defineAsyncComponent` into the root `app.js` Shell chunk.
+- **No `reka-ui` in `@tools/ui`** ([ADR-0001](docs/adr/0001-shell-budget-and-ui-primitives.md), [ADR-0009](docs/adr/0009-shell-budget-and-vue-ergonomics.md)): Avoid Vue component libraries that pull `Teleport`, `TransitionGroup`, or `defineAsyncComponent` into the root `app.js` Shell chunk.
 - **On-demand PDF engines** ([ADR-0002](docs/adr/0002-pdf-on-demand-engine-chunking.md), [ADR-0003](docs/adr/0003-lazy-shared-engine-packages.md)): Keep `@cantoo/pdf-lib` and `pdfjs-dist/legacy/*` strictly behind dynamic `import()` inside `@tools/engine-pdf` and `@tools/pdf`.

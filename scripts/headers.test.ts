@@ -72,14 +72,20 @@ describe('Cloudflare Pages _headers parser', () => {
     const headersPath = path.resolve(process.cwd(), 'apps/web/public/_headers');
     const rules = parseHeadersFile(readFileSync(headersPath, 'utf8'));
 
-    const pageHeaders = toLowerCaseKeys(getHeadersForPath(rules, '/about'));
-    for (const directive of REQUIRED_CSP_DIRECTIVES) {
-      expect(pageHeaders['content-security-policy']).toContain(directive);
+    for (const route of ['/', '/about']) {
+      const pageHeaders = toLowerCaseKeys(getHeadersForPath(rules, route));
+      for (const directive of REQUIRED_CSP_DIRECTIVES) {
+        expect(pageHeaders['content-security-policy']).toContain(directive);
+      }
+      expect(pageHeaders['content-security-policy']).toContain("img-src 'self' blob: data:");
+      for (const [name, expected] of Object.entries(REQUIRED_SECURITY_HEADERS)) {
+        expect(pageHeaders[name]).toBe(expected);
+      }
+      expect(pageHeaders['permissions-policy']).toBe(
+        'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()',
+      );
+      expect(pageHeaders['cache-control']).toBe('no-cache');
     }
-    for (const [name, expected] of Object.entries(REQUIRED_SECURITY_HEADERS)) {
-      expect(pageHeaders[name]).toBe(expected);
-    }
-    expect(pageHeaders['cache-control']).toBe('no-cache');
 
     const assetsRule = rules.find((rule) => rule.pattern === '/assets/*');
     expect(assetsRule?.headers).toEqual([
@@ -88,6 +94,16 @@ describe('Cloudflare Pages _headers parser', () => {
     ]);
 
     const assetHeaders = toLowerCaseKeys(getHeadersForPath(rules, '/assets/index-abc.js'));
+    for (const directive of REQUIRED_CSP_DIRECTIVES) {
+      expect(assetHeaders['content-security-policy']).toContain(directive);
+    }
+    expect(assetHeaders['content-security-policy']).toContain("img-src 'self' blob: data:");
+    for (const [name, expected] of Object.entries(REQUIRED_SECURITY_HEADERS)) {
+      expect(assetHeaders[name]).toBe(expected);
+    }
+    expect(assetHeaders['permissions-policy']).toBe(
+      'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()',
+    );
     expect(assetHeaders['cache-control']).toBe(IMMUTABLE_ASSET_CACHE_CONTROL);
     expect(assetHeaders['cross-origin-resource-policy']).toBe('same-origin');
   });
