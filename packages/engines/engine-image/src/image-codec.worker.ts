@@ -1,4 +1,4 @@
-import { bindEphemeralWorkerHandler } from '@suite/core';
+import { bindEphemeralWorkerHandler } from '@tools/core';
 import { hasWebpSignature, type ImageCodecFormat } from './canvas-clamping.ts';
 
 interface ImageCodecWorkerRequest {

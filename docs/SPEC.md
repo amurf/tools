@@ -1,7 +1,7 @@
-# Product & Architecture Spec: Privacy-Focused Zero-Cloud Web Suite (v1)
+# Product & Architecture Spec: amrf/Tools (v1)
 
 > **Status**: v1.0.0 OSS release specification (MIT open-source, 18 Stateless Tools)
-> **Domain Vocabulary**: Canonical terms (**Suite**, **Shell**, **Tool**, **Stateless Tool**, **Stateful Tool**, **Tool Category**, **Engine**, **Heavy Asset**) are defined in [GLOSSARY.md](../GLOSSARY.md).
+> **Domain Vocabulary**: Canonical terms (**amrf/Tools**, **Shell**, **Tool**, **Workbench**, **Stateless Tool**, **Stateful Tool**, **Tool Category**, **Engine**, **Heavy Asset**) are defined in [GLOSSARY.md](../GLOSSARY.md).
 > **Brand & Origin**: Publicly branded **amrf/Tools** on `tools.amrf.dev`, source at `https://github.com/amurf/tools`.
 
 ---
@@ -9,12 +9,12 @@
 ## 1. Product Positioning, Audience & Trust Promise
 
 ### 1.1 Archetype & Primary Audience
-- **Archetype**: A cohesive, free, open-source, zero-cloud **Suite** of quick, useful, everyday single-purpose **Tools** on a single origin (`tools.amrf.dev/<tool>`). Each **Tool** feels like a calm, independent web app while sharing one unmistakable minimalist signature style and whisper-quiet **Shell**.
+- **Archetype**: A cohesive, free, open-source, zero-cloud home for quick, useful, everyday single-purpose **Tools** on a single origin (`tools.amrf.dev/<tool>`). Each **Tool** feels like a calm, independent web app while sharing one unmistakable minimalist signature style and whisper-quiet **Shell**.
 - **Primary Audience**: Everyday web users and tech-savvy generalists on both desktop and mobile who want fast, clean, private alternatives to ad-riddled, paywalled, or clunky single-purpose utility sites.
-- **Discovery & Retention Model**: **Tool**-first discovery (clean standalone routes capturing search and direct word-of-mouth links), **Suite**-level retention (direct `/` discovery and offline PWA install convert one-off visitors into repeat **Suite** users).
+- **Discovery & Retention Model**: **Tool**-first discovery (clean standalone routes capturing search and direct word-of-mouth links), **amrf/Tools**-level retention (direct `/` discovery and offline PWA install convert one-off visitors into repeat users).
 
 ### 1.2 Tool Inclusion Bar
-Every **Tool** added to the **Suite** must satisfy all four criteria:
+Every **Tool** added to **amrf/Tools** must satisfy all four criteria:
 1. **One clear job**: Usable in seconds with zero onboarding or cluttered settings.
 2. **Noticeable craft upgrade**: Faster, calmer, cleaner, ad-free, and genuinely ergonomic on mobile compared to typical web search results.
 3. **100% local & zero-account**: Runs entirely client-side with a silent network tab during normal operation.
@@ -41,20 +41,20 @@ v1.0.0 ships **18 Stateless Tools** across five **Tool Categories** on a zero-`S
 
 | Route | Tool | Category | Core Job | Execution Stack | Heavy Asset? |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `/pdf` | **PDF Organizer & Redactor** | PDF | Merge, reorder, rotate, split, metadata-strip, and true rasterized redact | `@suite/engine-pdf` (`@cantoo/pdf-lib`, lazy `pdfjs-dist` Worker), native Canvas, `client-zip` | No |
-| `/pdf-compress` | **PDF Size Compressor** | PDF | Lossless structural compaction or image downsampling for portal caps | `@suite/engine-pdf` + lazy `@neslinesli93/qpdf-wasm` Worker + `client-zip` | No |
-| `/pdf-to-image` | **PDF to Image** | PDF | Render PDF pages to PNG, JPEG, or WebP with ZIP export | `@suite/engine-pdf` + `@suite/engine-image` + `client-zip` | No |
-| `/pdf-to-md` | **PDF to Markdown** | PDF | Convert text-based PDFs into structured Markdown with headings and tables | `@suite/engine-pdf` (`pdfjs-dist` positional text runs) | No |
-| `/sign` | **PDF Signer & Date Stamper** | PDF | Draw, type, or stamp ink signatures and dates onto PDFs | `@suite/engine-pdf` + native Canvas | No |
-| `/fill` | **PDF Form Filler** | PDF | Fill AcroForm fields, type text, place checkmarks, and sign | `@suite/engine-pdf` + native Canvas | No |
-| `/invoice` | **Invoice & Receipt Generator** | Documents & Text | Build vector PDF invoices and receipts with portable JSON templates | `@suite/engine-pdf` | No |
-| `/resume` | **Resume / CV Builder** | Documents & Text | Author ATS-clean PDF resumes with portable JSON files | `@suite/engine-pdf` | No |
-| `/ocr` | **Image & PDF OCR** | Documents & Text | Extract English text from images and scanned PDFs locally | Lazy `tesseract.js-core` LSTM WASM + `eng_fast.traineddata` + `@suite/engine-pdf` | Yes (~6.8 MB raw) |
-| `/compress` | **Image Compress & Convert** | Images & Photos | Batch optimize, resize, format-convert, and strip EXIF | Native Canvas + `@suite/engine-image` (`@jsquash/{jpeg,oxipng,webp}`) + `client-zip` | No |
+| `/pdf` | **PDF Organizer & Redactor** | PDF | Merge, reorder, rotate, split, metadata-strip, and true rasterized redact | `@tools/engine-pdf` (`@cantoo/pdf-lib`, lazy `pdfjs-dist` Worker), native Canvas, `client-zip` | No |
+| `/pdf-compress` | **PDF Size Compressor** | PDF | Lossless structural compaction or image downsampling for portal caps | `@tools/engine-pdf` + lazy `@neslinesli93/qpdf-wasm` Worker + `client-zip` | No |
+| `/pdf-to-image` | **PDF to Image** | PDF | Render PDF pages to PNG, JPEG, or WebP with ZIP export | `@tools/engine-pdf` + `@tools/engine-image` + `client-zip` | No |
+| `/pdf-to-md` | **PDF to Markdown** | PDF | Convert text-based PDFs into structured Markdown with headings and tables | `@tools/engine-pdf` (`pdfjs-dist` positional text runs) | No |
+| `/sign` | **PDF Signer & Date Stamper** | PDF | Draw, type, or stamp ink signatures and dates onto PDFs | `@tools/engine-pdf` + native Canvas | No |
+| `/fill` | **PDF Form Filler** | PDF | Fill AcroForm fields, type text, place checkmarks, and sign | `@tools/engine-pdf` + native Canvas | No |
+| `/invoice` | **Invoice & Receipt Generator** | Documents & Text | Build vector PDF invoices and receipts with portable JSON templates | `@tools/engine-pdf` | No |
+| `/resume` | **Resume / CV Builder** | Documents & Text | Author ATS-clean PDF resumes with portable JSON files | `@tools/engine-pdf` | No |
+| `/ocr` | **Image & PDF OCR** | Documents & Text | Extract English text from images and scanned PDFs locally | Lazy `tesseract.js-core` LSTM WASM + `eng_fast.traineddata` + `@tools/engine-pdf` | Yes (~6.8 MB raw) |
+| `/compress` | **Image Compress & Convert** | Images & Photos | Batch optimize, resize, format-convert, and strip EXIF | Native Canvas + `@tools/engine-image` (`@jsquash/{jpeg,oxipng,webp}`) + `client-zip` | No |
 | `/edit` | **Image Editor & Redactor** | Images & Photos | Screenshot crop/redact/markup + EXIF inspect/strip | Native Canvas, lazy `exifr`, `< 3 KB` lossless binary EXIF/XMP/PNG stripper | No |
-| `/passport` | **Passport & ID Photo Sheet Maker** | Images & Photos | Frame passport/ID photos, hit KB caps, and tile 4×6 sheets | Native Canvas + `@suite/engine-image` + `@suite/engine-pdf` | No |
-| `/stitch` | **Screenshot Stitcher & ID Sheet** | Images & Photos | Stitch scrolling screenshots, photo grids, or ID sheets | Native Canvas + `@suite/engine-pdf` | No |
-| `/scan` | **Document & Receipt Scanner** | Images & Photos | Perspective-dewarp document photos, clean shadows, and export PDFs | Native Canvas + `@suite/engine-pdf` + `client-zip` | No |
+| `/passport` | **Passport & ID Photo Sheet Maker** | Images & Photos | Frame passport/ID photos, hit KB caps, and tile 4×6 sheets | Native Canvas + `@tools/engine-image` + `@tools/engine-pdf` | No |
+| `/stitch` | **Screenshot Stitcher & ID Sheet** | Images & Photos | Stitch scrolling screenshots, photo grids, or ID sheets | Native Canvas + `@tools/engine-pdf` | No |
+| `/scan` | **Document & Receipt Scanner** | Images & Photos | Perspective-dewarp document photos, clean shadows, and export PDFs | Native Canvas + `@tools/engine-pdf` + `client-zip` | No |
 | `/bg` | **Background Remover** | Images & Photos | Cut out portraits and objects to transparent PNG | Lazy single-threaded `onnxruntime-web` SIMD WASM + `u2netp.onnx` | Yes (~16.5 MB raw) |
 | `/gif` | **Video to GIF & Frames** | Video | Trim clips into GIFs or EXIF-free still frames | Native `<video>` + Canvas + lazy `gifenc` + `client-zip` | No |
 | `/video` | **Video Trimmer & Compressor** | Video | Trim, resize, mute, and compress MP4 clips | Hardware WebCodecs + lazy `mediabunny` ephemeral Worker (graceful fallback) | No |
@@ -112,7 +112,7 @@ v1.0.0 ships **18 Stateless Tools** across five **Tool Categories** on a zero-`S
 
 ### 3.1 Zero-Enterprise-Chrome Navigation
 - **No Tool switcher, sidebar, or cross-Tool command palette**: Each **Tool** presents as an independent, focused single-purpose web app.
-- **Root Index (`/`)**: Minimalist Command Index (`max-w-3xl`)—**Suite** name, one crisp positioning sentence, sticky instant search input (`/` or `⌘/Ctrl + K`, `↑`/`↓`, `↵`, `Esc`) with zero inline category pill chrome, compact single-line hairline rows grouped under static **Tool Categories** (*PDF*, *Documents & Text*, *Images & Photos*, *Video*, and *Privacy & Security*, scaling cleanly to 100+ **Tools** while keeping index-only copy out of `app.js`), and quiet footer. Zero marketing hero blocks or promo cards.
+- **Root Index (`/`)**: Minimalist Command Index (`max-w-3xl`)—**amrf/Tools** name, one crisp positioning sentence, sticky instant search input (`/` or `⌘/Ctrl + K`, `↑`/`↓`, `↵`, `Esc`) with zero inline category pill chrome, compact single-line hairline rows grouped under static **Tool Categories** (*PDF*, *Documents & Text*, *Images & Photos*, *Video*, and *Privacy & Security*, scaling cleanly to 100+ **Tools** while keeping index-only copy out of `app.js`), and quiet footer. Zero marketing hero blocks or promo cards.
 - **Inside a Tool (`tools.amrf.dev/<tool>`)**:
   - **Top row**: Zero navigation chrome or back-arrow header links so each **Tool** feels genuinely independent; surface only, strictly when applicable, a conditional `Offline · Ready` or `Update available · Reload` pill in the top-right corner (invisible while online and up-to-date).
   - **Bottom cue**: Quiet static `Local · Open Source · About` cue tucked unobtrusively below the workspace without competing with sticky mobile action bars.
@@ -163,7 +163,7 @@ v1.0.0 ships **18 Stateless Tools** across five **Tool Categories** on a zero-`S
 - **Zero inline `<script>` guarantee**:
   - Strip empty `window.__INITIAL_STATE__` via `vite-ssg`'s `transformState` / `onPageRendered` hook so pre-rendered HTML contains zero inline `<script>` blocks.
   - Configure `vite-plugin-pwa` with `injectRegister: false` and register `/sw.js` natively from bundled JS (`apps/web/src/pwa.ts`).
-- **Canonical Static Routes**: Pre-rendered from `SUITE_ROUTES` in `@suite/core` (`/`, `/about`, and every registered **Tool** route).
+- **Canonical Static Routes**: Pre-rendered from `TOOLS_ROUTES` in `@tools/core` (`/`, `/about`, and every registered **Tool** route).
 
 ### 4.2 Monorepo Layout (`pnpm` Workspaces)
 Direct TypeScript/Vue source exports (`"./src/index.ts"` compiled by `apps/web`'s Vite build—zero intermediate package build step, instant HMR, clean `new URL(..., import.meta.url)` Worker/WASM asset bundling):
@@ -175,19 +175,19 @@ Direct TypeScript/Vue source exports (`"./src/index.ts"` compiled by `apps/web`'
 ├── packages/
 │   ├── ui/                     # Tailwind CSS v4 (@theme tokens), self-hosted WOFF2 font, Shell layout, 9 primitives
 │   ├── core/                   # Zero-UI Shell-safe utilities: ephemeral Worker runner, lazy WASM loader, file I/O + ObjectURL registry, diagnostics builder
-│   ├── engines/                # Post-v1 lazy-only shared Engines (e.g. @suite/engine-pdf, @suite/engine-image; ADR-0003)
+│   ├── engines/                # Lazy-only shared Engines (e.g. @tools/engine-pdf, @tools/engine-image; ADR-0003)
 │   └── tools/
-│       ├── tool-pdf/           # /pdf
-│       ├── tool-image-compress/# /compress
-│       ├── tool-image-edit/    # /edit
-│       └── tool-secret-locker/ # /lock
+│       ├── pdf/                # /pdf (@tools/pdf)
+│       ├── image-compress/     # /compress (@tools/image-compress)
+│       ├── image-edit/         # /edit (@tools/image-edit)
+│       └── secret-locker/      # /lock (@tools/secret-locker)
 ├── docs/
 │   └── SPEC.md                 # This specification
 └── GLOSSARY.md                 # Canonical domain vocabulary
 ```
 
 - **Unidirectional Dependency Boundaries** (enforced via `package.json` + Oxlint via Vite+):
-  - `packages/tools/*` may depend only on `packages/ui`, `packages/core`, and dynamically imported `packages/engines/*` (never sibling `tool-*` packages).
+  - `packages/tools/*` may depend only on `packages/ui`, `packages/core`, and dynamically imported `packages/engines/*` (never sibling `packages/tools/*` packages).
   - `packages/engines/*` may depend only on `packages/core` (zero UI, zero `packages/tools/*`; see [ADR-0003](adr/0003-lazy-shared-engine-packages.md)).
   - `packages/ui` and `packages/core` never import from `packages/tools/*` or `packages/engines/*`.
   - `apps/web` imports `packages/tools/*` exclusively via dynamic route `() => import(...)` and never imports `packages/engines/*`, so no **Tool** or **Engine** code enters the initial **Shell** chunk.
@@ -202,7 +202,7 @@ Direct TypeScript/Vue source exports (`"./src/index.ts"` compiled by `apps/web`'
 Both **"Copy debug info"** and pre-filled **"Report on GitHub"** issue URLs emit a compact, human-readable Markdown key-value block built strictly from a **closed allowlist**:
 
 ```markdown
-- suiteVersion: 1.0.0
+- toolsVersion: 1.0.0
 - toolId: compress
 - errorCode: WASM_LOAD_FAILED
 - message: Could not load WebP encoder chunk while offline.

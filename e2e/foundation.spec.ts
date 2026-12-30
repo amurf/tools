@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
 import {
-  SUITE_NAME,
-  SUITE_ORIGIN,
-  SUITE_REPO_URL,
-  SUITE_ROUTES,
-  SUITE_SPONSORS_URL,
-  SUITE_TAGLINE,
-  SUITE_TOOLS,
-  SUITE_TOOL_CATEGORIES,
+  TOOLS_NAME,
+  TOOLS_ORIGIN,
+  TOOLS_REPO_URL,
+  TOOLS_ROUTES,
+  TOOLS_SPONSORS_URL,
+  TOOLS_TAGLINE,
+  TOOLS,
+  TOOL_CATEGORIES,
   getRouteTitle,
 } from '../packages/core/src/index.ts';
 import {
@@ -30,7 +30,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    for (const route of SUITE_ROUTES) {
+    for (const route of TOOLS_ROUTES) {
       const response = await page.goto(route, { waitUntil: 'networkidle' });
       expect(response, `Response for ${route}`).not.toBeNull();
       if (!response) {
@@ -87,8 +87,8 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const metaDescription = await page.evaluate(
       () => document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content ?? null,
     );
-    expect(metaDescription).toBe(SUITE_TAGLINE);
-    await expect(page.getByRole('heading', { level: 1, name: SUITE_NAME })).toBeVisible();
+    expect(metaDescription).toBe(TOOLS_TAGLINE);
+    await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
     await expect(page.getByRole('status')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
 
@@ -100,7 +100,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(requestedPaths.some((p) => /\/assets\/workbench-.*\.css$/i.test(p))).toBe(false);
 
     // Renders all canonical Tool Category headings and minimalist command search (zero inline category pills)
-    for (const category of SUITE_TOOL_CATEGORIES) {
+    for (const category of TOOL_CATEGORIES) {
       await expect(page.getByRole('heading', { level: 2, name: category.label })).toBeVisible();
     }
     await expect(page.getByRole('tablist')).toHaveCount(0);
@@ -108,10 +108,10 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(searchbox).toBeVisible();
     await expect(page.getByText(/Press\s*\//i)).toBeVisible();
 
-    // Lists every registered Tool from @suite/core (grouped by category with concise job-first labels)
+    // Lists every registered Tool from @tools/core (grouped by category with concise job-first labels)
     const toolsNav = page.getByRole('navigation', { name: 'Tools' });
-    await expect(toolsNav.getByRole('link')).toHaveCount(SUITE_TOOLS.length);
-    for (const tool of SUITE_TOOLS) {
+    await expect(toolsNav.getByRole('link')).toHaveCount(TOOLS.length);
+    for (const tool of TOOLS) {
       await expect(
         toolsNav.getByRole('link', { name: new RegExp(`${tool.route}(?:\\s|$)`) }),
       ).toBeVisible();
@@ -136,11 +136,11 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page).toHaveURL(/\/about$/);
     await expect(page).toHaveTitle(getRouteTitle('/about'));
     await expect(
-      page.getByRole('heading', { level: 1, name: `About ${SUITE_NAME}` }),
+      page.getByRole('heading', { level: 1, name: `About ${TOOLS_NAME}` }),
     ).toBeVisible();
-    const escapedSuiteName = SUITE_NAME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escapedToolsName = TOOLS_NAME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     await expect(
-      page.getByRole('link', { name: new RegExp(`← ${escapedSuiteName}`, 'i') }),
+      page.getByRole('link', { name: new RegExp(`← ${escapedToolsName}`, 'i') }),
     ).toHaveCount(0);
 
     // Three Transparency Sheet sections only (no permanent fourth section)
@@ -151,12 +151,12 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'Open source' })).toBeVisible();
     await expect(page.getByRole('link', { name: /View repository on GitHub/i })).toHaveAttribute(
       'href',
-      SUITE_REPO_URL,
+      TOOLS_REPO_URL,
     );
     await expect(page.getByRole('heading', { level: 2, name: 'Support' })).toBeVisible();
     await expect(page.getByRole('link', { name: /Sponsor on GitHub/i })).toHaveAttribute(
       'href',
-      SUITE_SPONSORS_URL,
+      TOOLS_SPONSORS_URL,
     );
 
     // Primary Shell button uses crisp desktop height (<= 36px) on desktop viewport
@@ -167,7 +167,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(desktopWarmupBox?.height).toBeLessThanOrEqual(36);
 
     // Install button is hidden unless beforeinstallprompt fires
-    const installButton = page.getByRole('button', { name: `Install ${SUITE_NAME}` });
+    const installButton = page.getByRole('button', { name: `Install ${TOOLS_NAME}` });
     await expect(installButton).toHaveCount(0);
     await page.evaluate(() => {
       const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
@@ -306,18 +306,18 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await page.getByRole('link', { name: 'About' }).click();
     await expect(page).toHaveURL(/\/about$/);
     await expect(
-      page.getByRole('heading', { level: 1, name: `About ${SUITE_NAME}` }),
+      page.getByRole('heading', { level: 1, name: `About ${TOOLS_NAME}` }),
     ).toBeVisible();
 
     // Full document navigation (hard reload) on /about while offline, served by Service Worker Cache Storage
     await page.reload({ waitUntil: 'load' });
     await expect(
-      page.getByRole('heading', { level: 1, name: `About ${SUITE_NAME}` }),
+      page.getByRole('heading', { level: 1, name: `About ${TOOLS_NAME}` }),
     ).toBeVisible();
 
     // Direct navigation back to / while offline, served by Service Worker Cache Storage
     await page.goto('/', { waitUntil: 'load' });
-    await expect(page.getByRole('heading', { level: 1, name: SUITE_NAME })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
 
     // Restore online status
     await setOfflineMode(context, page, false);
@@ -337,13 +337,13 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(robotsResp.status()).toBe(200);
     const robotsText = await robotsResp.text();
     expect(robotsText).toContain('Allow: /');
-    expect(robotsText).toContain(`Sitemap: ${SUITE_ORIGIN}/sitemap.xml`);
+    expect(robotsText).toContain(`Sitemap: ${TOOLS_ORIGIN}/sitemap.xml`);
 
     const sitemapResp = await page.request.get('/sitemap.xml');
     expect(sitemapResp.status()).toBe(200);
     const sitemapText = await sitemapResp.text();
-    for (const route of SUITE_ROUTES) {
-      const expectedLoc = route === '/' ? `${SUITE_ORIGIN}/` : `${SUITE_ORIGIN}${route}`;
+    for (const route of TOOLS_ROUTES) {
+      const expectedLoc = route === '/' ? `${TOOLS_ORIGIN}/` : `${TOOLS_ORIGIN}${route}`;
       expect(sitemapText).toContain(`<loc>${expectedLoc}</loc>`);
     }
     expect(sitemapText).not.toContain('/404');
@@ -357,8 +357,8 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       ogTitle: document.querySelector<HTMLMetaElement>('meta[property="og:title"]')?.content,
     }));
     expect(lockMeta.description).toContain('Encrypt text');
-    expect(lockMeta.canonical).toBe(`${SUITE_ORIGIN}/lock`);
-    expect(lockMeta.ogImage).toBe(`${SUITE_ORIGIN}/og-image.png`);
+    expect(lockMeta.canonical).toBe(`${TOOLS_ORIGIN}/lock`);
+    expect(lockMeta.ogImage).toBe(`${TOOLS_ORIGIN}/og-image.png`);
     expect(lockMeta.ogTitle).toBe(getRouteTitle('/lock'));
 
     // Unknown route serves HTTP 404 with monochrome Not Found page and noindex

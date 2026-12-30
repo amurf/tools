@@ -1,0 +1,17 @@
+{
+  "name": "@tools/video",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tools/core": "workspace:*",
+    "@tools/ui": "workspace:*",
+    "mediabunny": "1.66.8"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.48"
+  }
+}

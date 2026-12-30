@@ -1,4 +1,4 @@
-import { SUITE_REPO_URL, SUITE_TOOLS, SUITE_VERSION, type ToolId } from './tools.ts';
+import { TOOLS_REPO_URL, TOOLS, TOOLS_VERSION, type ToolId } from './tools.ts';
 
 export type DiagnosticsToolId = ToolId | 'shell' | 'about';
 
@@ -13,7 +13,7 @@ export type FileSizeBucket =
   | '> 200 MB';
 
 export interface DiagnosticsReport {
-  readonly suiteVersion: string;
+  readonly toolsVersion: string;
   readonly toolId: DiagnosticsToolId;
   readonly errorCode: string;
   readonly message: string;
@@ -27,7 +27,7 @@ export interface DiagnosticsReport {
 }
 
 export interface DiagnosticsInput {
-  readonly suiteVersion?: string;
+  readonly toolsVersion?: string;
   readonly toolId?: DiagnosticsToolId;
   readonly errorCode?: string;
   readonly message?: string;
@@ -50,7 +50,7 @@ export interface EnvironmentLike {
 }
 
 const ALLOWED_TOOL_IDS: ReadonlySet<string> = new Set<DiagnosticsToolId>([
-  ...SUITE_TOOLS.map((tool) => tool.id),
+  ...TOOLS.map((tool) => tool.id),
   'shell',
   'about',
 ]);
@@ -242,10 +242,10 @@ export function buildDiagnosticsReport(
   env?: EnvironmentLike,
 ): DiagnosticsReport {
   const detected = collectEnvironmentDiagnostics(env);
-  const versionCandidate = input.suiteVersion?.trim() ?? SUITE_VERSION;
+  const versionCandidate = input.toolsVersion?.trim() ?? TOOLS_VERSION;
 
   return {
-    suiteVersion: VERSION_PATTERN.test(versionCandidate) ? versionCandidate : SUITE_VERSION,
+    toolsVersion: VERSION_PATTERN.test(versionCandidate) ? versionCandidate : TOOLS_VERSION,
     toolId: sanitizeToolId(input.toolId),
     errorCode: sanitizeCode(input.errorCode),
     message: sanitizeMessage(input.message),
@@ -262,7 +262,7 @@ export function buildDiagnosticsReport(
 export function formatDiagnosticsMarkdown(report: DiagnosticsReport): string {
   const safe = buildDiagnosticsReport(report);
   return [
-    `- suiteVersion: ${safe.suiteVersion}`,
+    `- toolsVersion: ${safe.toolsVersion}`,
     `- toolId: ${safe.toolId}`,
     `- errorCode: ${safe.errorCode}`,
     `- message: ${safe.message}`,
@@ -287,5 +287,5 @@ export function buildGitHubIssueUrl(report: DiagnosticsReport, customTitle?: str
     diagnostics: markdown,
   });
 
-  return `${SUITE_REPO_URL}/issues/new?${params.toString()}`;
+  return `${TOOLS_REPO_URL}/issues/new?${params.toString()}`;
 }

@@ -1,9 +1,9 @@
 import { ref, shallowRef, type Ref, type ShallowRef } from 'vue';
-import { loadHtmlImage, type ObjectUrlRegistry } from '@suite/core';
+import { loadHtmlImage, type ObjectUrlRegistry } from '@tools/core';
 
 export interface UsePdfPagePreviewOptions {
   readonly urls: ObjectUrlRegistry;
-  /** Callback injected by the Tool from lazy `@suite/engine-pdf` (keeps `@suite/ui` engine-free per ADR-0003). */
+  /** Callback injected by the Tool from lazy `@tools/engine-pdf` (keeps `@tools/ui` engine-free per ADR-0003). */
   readonly renderPage: (
     pdfBytes: Uint8Array,
     pageIndex: number,

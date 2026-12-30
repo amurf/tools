@@ -1,0 +1,18 @@
+{
+  "name": "@tools/bg",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tools/core": "workspace:*",
+    "@tools/engine-image": "workspace:*",
+    "@tools/ui": "workspace:*",
+    "onnxruntime-web": "1.24.3"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.48"
+  }
+}

@@ -1,5 +1,5 @@
 import type { PDFPage } from '@cantoo/pdf-lib';
-import type { NormalizedBox, QuarterTurnDegrees } from '@suite/core';
+import type { NormalizedBox, QuarterTurnDegrees } from '@tools/core';
 
 export interface PdfBox {
   readonly x: number;

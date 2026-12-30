@@ -1,6 +1,6 @@
 # New Tool Checklist & Issue Template
 
-Reference for proposing, reviewing, or scaffolding a new **Tool** in the **Suite**. Use canonical terms from [GLOSSARY.md](../../GLOSSARY.md) (**Suite**, **Shell**, **Tool**, **Stateless Tool**, **Tool Category**, **Engine**, **Heavy Asset**).
+Reference for proposing, reviewing, or scaffolding a new **Tool** in **amrf/Tools**. Use canonical terms from [GLOSSARY.md](../../GLOSSARY.md) (**amrf/Tools**, **Shell**, **Tool**, **Stateless Tool**, **Tool Category**, **Engine**, **Heavy Asset**).
 
 ## Inclusion & Privacy Bar
 
@@ -12,15 +12,15 @@ Every new **Tool** must satisfy [docs/SPEC.md](../SPEC.md) §1.2 and these stand
 - **Bundle, Engine & Heavy Asset budgets** ([ADR-0001](../adr/0001-shell-budget-and-ui-primitives.md), [ADR-0002](../adr/0002-pdf-on-demand-engine-chunking.md), [ADR-0003](../adr/0003-lazy-shared-engine-packages.md), [ADR-0004](../adr/0004-heavy-assets-warmup-and-sourcing.md)): Initial **Shell** `<= 80 KB gz` (`<= 45 KB gz` JS+CSS); per-**Tool** lazy JS chunk `<= 200 KB gz`; single on-demand asset hard cap `<= 15 MB` raw. Keep heavy engines/WASM behind dynamic `import()` on intake/export inside ephemeral single-threaded Web Workers (zero `SharedArrayBuffer`) terminated on finish, cancel, wipe, or unmount. Classify any **Tool** with `> 2 MB` raw combined on-demand binaries/models as carrying **Heavy Assets** (excluded from default `/about` warm-up; pinned-URL + SHA-256 build fetch; explicit MB readout). Record any new `> 200 KB` raw runtime dependency in [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md).
 - **Mobile, UX & diagnostics safety**: Follow [docs/DESIGN.md](../DESIGN.md) for Linear Focus anatomy, progressive disclosure, aligned inspector controls, and 1-click export. Enforce soft-warn size/count guardrails, `>= 44×44px` touch targets, `100dvh` safe-area layout, immediate `canvas.width = 0; height = 0` and `ObjectURL` cleanup, and zero user content/filenames/secrets in `DiagnosticsBanner`.
 
-## Suite Registration Touchpoints
+## Registration Touchpoints
 
-When scaffolding a **Tool**, wire all of these without breaking unidirectional boundaries (`packages/tools/*` imports only `@suite/ui`, `@suite/core`, and dynamically imported `packages/engines/*` — never sibling tools):
+When scaffolding a **Tool**, wire all of these without breaking unidirectional boundaries (`packages/tools/*` imports only `@tools/ui`, `@tools/core`, and dynamically imported `packages/engines/*` — never sibling tools):
 
-1. `packages/tools/tool-<id>` (`index.ts` exporting `<Tool>Workbench.vue` directly — `apps/web/src/ToolRouteView.vue` and `apps/web/src/toolLoaders.ts` handle lazy single-hop `ToolLazyLoader` wrapping while `apps/web/src/routes.ts` handles intent prefetching — `<Tool>Workbench.vue` `<= 520` lines, `use<Tool>Workbench.ts` composable with local `GuardrailPolicy` passed to `evaluateGuardrails(policy, input)`, `useToast()`, and unit tests) and, where shared across 2+ **Tools**, a lazy **Engine** in `packages/engines/*`.
-2. `@suite/core` (`SUITE_ROUTES`, `SUITE_TOOLS` with **Tool Category** assignment — keeping index-only copy out of `app.js`).
-3. `apps/web` (`TOOL_LOADERS` lazy entry in `apps/web/src/toolLoaders.ts`, 1-line `summary` + optional grouped `label` in `TOOL_COPY` inside `apps/web/src/index-copy.ts`, and `scripts/heavy-assets.manifest.json` if shipping external model weights).
+1. `packages/tools/<pkg>` (`@tools/<pkg>`, `index.ts` exporting `<Tool>Workbench.vue` directly — `apps/web/src/ToolRouteView.vue` and `apps/web/src/toolLoaders.ts` handle lazy single-hop `ToolLazyLoader` wrapping while `apps/web/src/routes.ts` handles intent prefetching — `<Tool>Workbench.vue` `<= 520` lines, `use<Tool>Workbench.ts` composable with local `GuardrailPolicy` passed to `evaluateGuardrails(policy, input)`, `useToast()`, and unit tests) and, where shared across 2+ **Tools**, a lazy **Engine** in `packages/engines/*`.
+2. `@tools/core` (`TOOLS_ROUTES`, `TOOLS` with **Tool Category** assignment — keeping index-only copy out of `app.js`).
+3. `apps/web` (`TOOL_LOADERS` lazy entry in `apps/web/src/toolLoaders.ts`, `TOOL_PACKAGE_BY_ID` entry in `apps/web/src/tool-packages.ts`, 1-line `summary` + optional grouped `label` in `TOOL_COPY` inside `apps/web/src/index-copy.ts`, and `scripts/heavy-assets.manifest.json` if shipping external model weights).
 4. `e2e/<tool>.spec.ts` (happy-path + Airplane Mode offline test; do not append new tools to `e2e/offline-warmup.spec.ts`, which tests warm-up mechanics across a representative subset).
-5. [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md) if introducing a `> 200 KB` raw lazy runtime (`scripts/check-bundle-budget.mjs` derives `expectedToolPrefixByPage` automatically from `apps/web/src/toolLoaders.ts` and `SUITE_TOOLS`).
+5. [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md) if introducing a `> 200 KB` raw lazy runtime (`scripts/check-bundle-budget.mjs` derives `expectedToolPrefixByPage` automatically from `apps/web/src/toolLoaders.ts` and `TOOLS`).
 
 ## GitHub Issue Template (Tool Proposals)
 
@@ -29,8 +29,8 @@ When scaffolding a **Tool**, wire all of these without breaking unidirectional b
 3. Title format: `<Tool Name> (/<route>): <Concise Core Job & Hook>`
 4. Include six sections:
    - `## Why this Tool` — concrete privacy/usability sting vs. existing web results.
-   - `## What to build` — package path, reused `@suite/ui` / `@suite/core` primitives, Stage 1 intake, Stage 2 workbench, export & 1-click Wipe.
-   - `## Technical & Privacy Architecture` — exact stack/licenses (`0 KB` or verified SPDX), Worker/WASM/CSP/memory handling, and **Suite** registration touchpoints.
+   - `## What to build` — package path, reused `@tools/ui` / `@tools/core` primitives, Stage 1 intake, Stage 2 workbench, export & 1-click Wipe.
+   - `## Technical & Privacy Architecture` — exact stack/licenses (`0 KB` or verified SPDX), Worker/WASM/CSP/memory handling, and **amrf/Tools** registration touchpoints.
    - `## Guardrails & Mobile Ergonomics` — mobile/desktop soft warnings, hard caps, touch layout, and desktop keyboard shortcuts (`?` popover).
    - `## Explicit Non-Goals` — crisp scope exclusions to keep the **Tool** single-purpose and solo-maintainable.
    - `## Acceptance criteria` — checkboxes covering registration/budgets, core behavior, unit test vectors, `pnpm check:templates`, and Playwright E2E (offline Airplane Mode, zero egress, zero storage, zero CSP errors, `pnpm verify`).

@@ -1,4 +1,4 @@
-import { SUITE_REPO_URL } from '@suite/core';
+import { TOOLS_REPO_URL } from '@tools/core';
 import { cleanup, render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -43,7 +43,7 @@ describe('DiagnosticsBanner', () => {
 
     const githubLink = screen.getByRole('link', { name: /report on github/i });
     const href = githubLink.getAttribute('href') ?? '';
-    expect(href).toContain(`${SUITE_REPO_URL}/issues/new?`);
+    expect(href).toContain(`${TOOLS_REPO_URL}/issues/new?`);
     const params = new URL(href).searchParams;
     expect(params.get('template')).toBe('bug_report.yml');
     expect(params.get('diagnostics')).toContain('- toolId: about');

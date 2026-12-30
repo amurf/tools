@@ -1,5 +1,5 @@
 import type { RouteRecordRaw } from 'vue-router';
-import { SUITE_TOOLS, type ToolId } from '@suite/core';
+import { TOOLS, type ToolId } from '@tools/core';
 
 // Keep ToolLazyLoader + TOOL_LOADERS split out of app.js so / and /about stay lean (ADR-0001).
 const loadToolRoute = () => import('./toolRoute.ts');
@@ -34,7 +34,7 @@ export const routes: RouteRecordRaw[] = [
     path: '/about',
     component: () => import('./pages/AboutPage.vue'),
   },
-  ...SUITE_TOOLS.map((tool): RouteRecordRaw => ({
+  ...TOOLS.map((tool): RouteRecordRaw => ({
     path: tool.route,
     component: loadToolRoute,
     props: { toolId: tool.id },

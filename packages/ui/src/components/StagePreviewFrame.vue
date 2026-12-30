@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
-import { isComposingEvent, isEditableTarget, loadHtmlImage } from '@suite/core';
+import { isComposingEvent, isEditableTarget, loadHtmlImage } from '@tools/core';
 
 const {
   originalUrl = '',
@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
 
     <!-- Preview stage -->
     <div
-      class="suite-checker-backdrop relative flex min-h-64 flex-1 items-center justify-center overflow-auto p-4"
+      class="ui-checker-backdrop relative flex min-h-64 flex-1 items-center justify-center overflow-auto p-4"
     >
       <canvas
         v-if="originalUrl || processedUrl"
@@ -321,7 +321,7 @@ onBeforeUnmount(() => {
       <template v-else>
         <button
           type="button"
-          class="suite-touch-target w-full rounded-md border border-border-strong bg-surface-subtle px-3 text-xs font-medium text-ink cursor-pointer"
+          class="ui-touch-target w-full rounded-md border border-border-strong bg-surface-subtle px-3 text-xs font-medium text-ink cursor-pointer"
           @pointerdown="holdingOriginal = true"
           @pointerup="holdingOriginal = false"
           @pointerleave="holdingOriginal = false"

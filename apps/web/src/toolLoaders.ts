@@ -1,28 +1,28 @@
 import type { Component } from 'vue';
-import type { ToolId } from '@suite/core';
+import type { ToolId } from '@tools/core';
 
 export type ToolModule = { readonly default: Component };
 type ToolLoader = () => Promise<ToolModule>;
 
 const TOOL_LOADERS: Readonly<Record<ToolId, ToolLoader>> = {
-  pdf: () => import('@suite/tool-pdf'),
-  'pdf-compress': () => import('@suite/tool-pdf-compress'),
-  'pdf-to-image': () => import('@suite/tool-pdf-to-image'),
-  'pdf-to-md': () => import('@suite/tool-pdf-to-md'),
-  sign: () => import('@suite/tool-sign'),
-  fill: () => import('@suite/tool-fill'),
-  invoice: () => import('@suite/tool-invoice'),
-  resume: () => import('@suite/tool-resume'),
-  ocr: () => import('@suite/tool-ocr'),
-  compress: () => import('@suite/tool-image-compress'),
-  edit: () => import('@suite/tool-image-edit'),
-  passport: () => import('@suite/tool-passport'),
-  stitch: () => import('@suite/tool-stitch'),
-  scan: () => import('@suite/tool-scan'),
-  bg: () => import('@suite/tool-bg'),
-  gif: () => import('@suite/tool-gif'),
-  video: () => import('@suite/tool-video'),
-  lock: () => import('@suite/tool-secret-locker'),
+  pdf: () => import('@tools/pdf'),
+  'pdf-compress': () => import('@tools/pdf-compress'),
+  'pdf-to-image': () => import('@tools/pdf-to-image'),
+  'pdf-to-md': () => import('@tools/pdf-to-md'),
+  sign: () => import('@tools/sign'),
+  fill: () => import('@tools/fill'),
+  invoice: () => import('@tools/invoice'),
+  resume: () => import('@tools/resume'),
+  ocr: () => import('@tools/ocr'),
+  compress: () => import('@tools/image-compress'),
+  edit: () => import('@tools/image-edit'),
+  passport: () => import('@tools/passport'),
+  stitch: () => import('@tools/stitch'),
+  scan: () => import('@tools/scan'),
+  bg: () => import('@tools/bg'),
+  gif: () => import('@tools/gif'),
+  video: () => import('@tools/video'),
+  lock: () => import('@tools/secret-locker'),
 };
 
 const loadedToolModules = new Map<ToolId, ToolModule>();

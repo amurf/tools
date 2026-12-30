@@ -6,13 +6,13 @@ import {
   toFileSizeBucket,
   type DiagnosticsInput,
 } from './diagnostics.ts';
-import { SUITE_ORIGIN } from './tools.ts';
+import { TOOLS_ORIGIN } from './tools.ts';
 
 describe('diagnostics scrubber', () => {
   it('serializes all 11 allowlisted fields cleanly into compact Markdown', () => {
     const report = buildDiagnosticsReport(
       {
-        suiteVersion: '1.0.0',
+        toolsVersion: '1.0.0',
         toolId: 'compress',
         errorCode: 'WASM_LOAD_FAILED',
         message: 'Could not load WebP encoder chunk while offline.',
@@ -37,7 +37,7 @@ describe('diagnostics scrubber', () => {
 
     expect(markdown).toBe(
       [
-        '- suiteVersion: 1.0.0',
+        '- toolsVersion: 1.0.0',
         '- toolId: compress',
         '- errorCode: WASM_LOAD_FAILED',
         '- message: Could not load WebP encoder chunk while offline.',
@@ -57,7 +57,7 @@ describe('diagnostics scrubber', () => {
       {
         toolId: 'lock' as const,
         errorCode: 'CRYPTO_FAILED',
-        message: `Failed on /Users/alice/secret-tax-return.pdf at ${SUITE_ORIGIN}/lock#TopSecretFragmentPayload9999 with GPS 37°46'29"N\n    at decryptEnvelope (/app/src/crypto.ts:42:11)\n    at runWorker`,
+        message: `Failed on /Users/alice/secret-tax-return.pdf at ${TOOLS_ORIGIN}/lock#TopSecretFragmentPayload9999 with GPS 37°46'29"N\n    at decryptEnvelope (/app/src/crypto.ts:42:11)\n    at runWorker`,
         fileMime: 'application/pdf; name=secret-tax-return.pdf',
       },
       {
@@ -84,7 +84,7 @@ describe('diagnostics scrubber', () => {
     const issueUrl = buildGitHubIssueUrl(report);
 
     expect(Object.keys(report)).toEqual([
-      'suiteVersion',
+      'toolsVersion',
       'toolId',
       'errorCode',
       'message',

@@ -27,10 +27,10 @@ export async function readDownloadBuffer(download: Download): Promise<Buffer> {
 
 declare global {
   interface Window {
-    suiteStorageWrites?: string[];
-    suiteCspViolations?: string[];
-    suiteReportStorageWrite?: (entry: string) => void;
-    suiteReportCspViolation?: (entry: string) => void;
+    toolsStorageWrites?: string[];
+    toolsCspViolations?: string[];
+    toolsReportStorageWrite?: (entry: string) => void;
+    toolsReportCspViolation?: (entry: string) => void;
   }
 }
 
@@ -62,22 +62,22 @@ export async function attachPrivacyMonitors(
   };
 
   // Expose host bindings so CSP violations and storage writes persist across mid-test navigations & reloads
-  await page.exposeFunction('suiteReportStorageWrite', (entry: string) => {
+  await page.exposeFunction('toolsReportStorageWrite', (entry: string) => {
     record.storageWrites.push(entry);
   });
-  await page.exposeFunction('suiteReportCspViolation', (entry: string) => {
+  await page.exposeFunction('toolsReportCspViolation', (entry: string) => {
     record.cspViolations.push(entry);
   });
 
   await page.addInitScript(() => {
     const storageWrites: string[] = [];
     const cspViolations: string[] = [];
-    window.suiteStorageWrites = storageWrites;
-    window.suiteCspViolations = cspViolations;
+    window.toolsStorageWrites = storageWrites;
+    window.toolsCspViolations = cspViolations;
 
     const recordStorage = (entry: string) => {
       storageWrites.push(entry);
-      window.suiteReportStorageWrite?.(entry);
+      window.toolsReportStorageWrite?.(entry);
     };
 
     const origSetItem: unknown = Object.getOwnPropertyDescriptor(
@@ -126,7 +126,7 @@ export async function attachPrivacyMonitors(
     document.addEventListener('securitypolicyviolation', (event) => {
       const entry = `${event.violatedDirective}: ${event.blockedURI}`;
       cspViolations.push(entry);
-      window.suiteReportCspViolation?.(entry);
+      window.toolsReportCspViolation?.(entry);
     });
   });
 
@@ -174,8 +174,8 @@ export async function assertZeroStorageAndNoInlineScripts(
       localStorageLength: localStorage.length,
       sessionStorageLength: sessionStorage.length,
       idbCount,
-      storageWrites: window.suiteStorageWrites ?? [],
-      cspViolations: window.suiteCspViolations ?? [],
+      storageWrites: window.toolsStorageWrites ?? [],
+      cspViolations: window.toolsCspViolations ?? [],
       inlineScripts,
       inlineStyles,
     };

@@ -102,7 +102,7 @@ export function extractDistGraphFromBundle(bundle, options = {}) {
       ? item.moduleIds.map((id) => normalizeId(id))
       : [];
 
-    const toolMatch = facade.match(/\/packages\/tools\/(tool-[^/]+)\//);
+    const toolMatch = facade.match(/\/packages\/tools\/([^/]+)\//);
     const toolPackage = toolMatch?.[1] ?? null;
 
     const isHelperChunk =

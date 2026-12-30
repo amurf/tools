@@ -28,12 +28,12 @@ export {
 } from './components/SignaturePad.vue';
 export { default as StagePreviewFrame } from './components/StagePreviewFrame.vue';
 export { default as StatusPill, type ShellStatus } from './components/StatusPill.vue';
-export { default as SuiteButton } from './components/SuiteButton.vue';
-export { default as SuiteInput } from './components/SuiteInput.vue';
-export { default as SuiteSlider } from './components/SuiteSlider.vue';
-export { default as SuiteSwitch } from './components/SuiteSwitch.vue';
-export { default as SuiteTextarea } from './components/SuiteTextarea.vue';
-export { default as SuiteToast } from './components/SuiteToast.vue';
+export { default as UiButton } from './components/UiButton.vue';
+export { default as UiInput } from './components/UiInput.vue';
+export { default as UiSlider } from './components/UiSlider.vue';
+export { default as UiSwitch } from './components/UiSwitch.vue';
+export { default as UiTextarea } from './components/UiTextarea.vue';
+export { default as UiToast } from './components/UiToast.vue';
 export { default as ToolLazyLoader } from './components/ToolLazyLoader.vue';
 export { default as WindowDropVeil } from './components/WindowDropVeil.vue';
 export { default as WorkbenchHeader } from './components/WorkbenchHeader.vue';

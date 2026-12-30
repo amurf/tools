@@ -5,7 +5,7 @@ import {
   stripPngMetadata,
   toExactArrayBuffer,
   type QuarterTurnDegrees,
-} from '@suite/core';
+} from '@tools/core';
 
 export const PDF_MAX_THUMBNAIL_PIXELS = 500_000; // <= 0.5 MP per SPEC §2.1 & §5.1
 export const PDF_MOBILE_MAX_RASTER_PIXELS = 16_000_000; // <= 16 MP mobile Safari safety ceiling

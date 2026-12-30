@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router';
-import { SUITE_NAME } from '@suite/core';
+import { TOOLS_NAME } from '@tools/core';
 </script>
 
 <template>
@@ -10,8 +10,8 @@ import { SUITE_NAME } from '@suite/core';
     <p class="font-mono text-xs text-ink-muted">404</p>
     <h1 class="text-2xl font-medium tracking-tight text-ink">Page not found</h1>
     <p class="text-sm leading-relaxed text-ink-secondary">
-      This route does not exist in {{ SUITE_NAME }}. Every tool runs locally from the index.
+      This route does not exist in {{ TOOLS_NAME }}. Every tool runs locally from the index.
     </p>
-    <RouterLink to="/" class="suite-btn-primary mt-2"> Browse all tools </RouterLink>
+    <RouterLink to="/" class="ui-btn-primary mt-2"> Browse all tools </RouterLink>
   </section>
 </template>

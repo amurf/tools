@@ -1,5 +1,5 @@
 import { ViteSSG } from 'vite-ssg';
-import '@suite/ui/styles/font.css';
+import '@tools/ui/styles/font.css';
 import './styles/app.css';
 import App from './App.vue';
 import { createPwaState, PWA_STATE_KEY } from './pwa.ts';

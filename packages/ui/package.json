@@ -1,5 +1,5 @@
 {
-  "name": "@suite/ui",
+  "name": "@tools/ui",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
-    "@suite/core": "workspace:*"
+    "@tools/core": "workspace:*"
   },
   "peerDependencies": {
     "vue": "^3.5.48",

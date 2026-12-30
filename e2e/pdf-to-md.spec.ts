@@ -10,7 +10,7 @@ import {
 
 declare global {
   interface Window {
-    suiteCopiedMd?: string;
+    toolsCopiedMd?: string;
   }
 }
 
@@ -100,7 +100,7 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
 
     await page.addInitScript(() => {
       let lastCopied = '';
-      Object.defineProperty(window, 'suiteCopiedMd', {
+      Object.defineProperty(window, 'toolsCopiedMd', {
         configurable: true,
         get: () => lastCopied,
       });
@@ -164,7 +164,7 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
     // Trigger Copy Markdown button and verify copied clipboard payload + UI confirmation
     await page.getByRole('button', { name: /copy markdown/i }).click();
     await expect(page.getByRole('button', { name: /copied ✓/i })).toBeVisible();
-    const copiedMd = await page.evaluate(() => window.suiteCopiedMd ?? '');
+    const copiedMd = await page.evaluate(() => window.toolsCopiedMd ?? '');
     expect(copiedMd).toContain('# Product Spec');
     expect(copiedMd).toContain('| Metric | Budget |');
 
@@ -208,7 +208,7 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
 
     await page.addInitScript(() => {
       let lastCopied = '';
-      Object.defineProperty(window, 'suiteCopiedMd', {
+      Object.defineProperty(window, 'toolsCopiedMd', {
         configurable: true,
         get: () => lastCopied,
       });
