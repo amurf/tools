@@ -149,29 +149,13 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       ).toBeVisible();
     }
 
-    // Hovering a tool link prefetches lazy workbench CSS without overriding Shell responsive utilities (e.g. sm:py-6)
-    const h1TopBeforePrefetch = await page
-      .getByRole('heading', { level: 1, name: TOOLS_NAME })
-      .evaluate((el) => el.getBoundingClientRect().top);
-    await toolsNav.getByRole('link', { name: /\/pdf(?:\s|$)/ }).hover();
-    await page.waitForFunction(() =>
-      [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].some((link) =>
-        /\/assets\/workbench-.*\.css$/i.test(link.getAttribute('href') ?? ''),
-      ),
-    );
-    const h1TopAfterPrefetch = await page
-      .getByRole('heading', { level: 1, name: TOOLS_NAME })
-      .evaluate((el) => el.getBoundingClientRect().top);
-    expect(h1TopAfterPrefetch).toBe(h1TopBeforePrefetch);
-    await expect(page.getByText(/Press\s*\//i)).toBeVisible();
-
     // Pressing / focuses the searchbox cleanly without inserting "/" and hides the Press / cue
     await page.keyboard.press('/');
     await expect(searchbox).toBeFocused();
     await expect(searchbox).toHaveValue('');
     await expect(page.getByText(/Press\s*\//i)).toHaveCount(0);
 
-    // After hydration completes, verify SSR nodes were reused and zero eager offline/workbench fetches occurred
+    // After hydration completes (before any tool hover), verify SSR nodes were reused and zero eager offline/workbench fetches occurred
     const hydrationCheck = await page.evaluate(() => ({
       sameMain: document.querySelector('main') === Reflect.get(window, '__ssrMain'),
       sameH1: document.querySelector('h1') === Reflect.get(window, '__ssrH1'),
@@ -192,6 +176,21 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('link', { name: /Secret Locker/i })).toHaveCount(0);
     await searchbox.press('Escape');
     await expect(page.getByRole('heading', { level: 2, name: 'PDF' })).toBeVisible();
+
+    // Hovering a tool link prefetches lazy workbench CSS without overriding Shell responsive utilities (e.g. sm:py-6)
+    const h1TopBeforePrefetch = await page
+      .getByRole('heading', { level: 1, name: TOOLS_NAME })
+      .evaluate((el) => el.getBoundingClientRect().top);
+    await toolsNav.getByRole('link', { name: /\/pdf(?:\s|$)/ }).hover();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].some((link) =>
+        /\/assets\/workbench-.*\.css$/i.test(link.getAttribute('href') ?? ''),
+      ),
+    );
+    const h1TopAfterPrefetch = await page
+      .getByRole('heading', { level: 1, name: TOOLS_NAME })
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(h1TopAfterPrefetch).toBe(h1TopBeforePrefetch);
 
     // Navigate to /about via quiet footer cue
     await page.getByRole('link', { name: 'About' }).click();

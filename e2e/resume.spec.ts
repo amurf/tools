@@ -175,7 +175,7 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
       const page = await ctx.newPage();
 
       for (const { route, title, importLabel } of mobileRoutes) {
-        await page.goto(route, { waitUntil: 'networkidle' });
+        await page.goto(route);
 
         const heading = page.getByRole('heading', { level: 1, name: title });
         const settingsBtn = page.getByRole('button', { name: 'Settings' });
@@ -256,7 +256,7 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
       viewport: { width: 1280, height: 800 },
     });
     const desktopPage = await desktopCtx.newPage();
-    await desktopPage.goto('/resume', { waitUntil: 'networkidle' });
+    await desktopPage.goto('/resume');
 
     const desktopHeading = desktopPage.getByRole('heading', {
       level: 1,
