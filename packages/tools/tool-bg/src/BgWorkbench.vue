@@ -10,28 +10,27 @@ import {
   StagePreviewFrame,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import DiagnosticsBanner from '@suite/ui/diagnostics';
 import BgInspector from './BgInspector.vue';
 import { getBgHeavyAssetDescriptors } from './bg-assets.ts';
+import type { BgInferenceRunner } from './bg-inference.ts';
+import type { CompositedCutout } from './matte-math.ts';
 import {
-  decodeImageForBg,
-  renderCutoutToBlob,
+  useBgWorkbench,
   type DecodedBgImage,
   type ExportedCutoutBlob,
   type RenderCutoutOptions,
-} from './bg-export.ts';
-import type { BgInferenceRunner } from './bg-inference.ts';
-import type { CompositedCutout } from './matte-math.ts';
-import { useBgWorkbench } from './useBgWorkbench.ts';
+} from './useBgWorkbench.ts';
 
 const {
   heavyAssets = getBgHeavyAssetDescriptors(),
   isOfflineFn = () => typeof navigator !== 'undefined' && !navigator.onLine,
   inferenceRunner = null,
-  decodeImageFn = decodeImageForBg,
-  renderCutoutFn = renderCutoutToBlob,
+  decodeImageFn = undefined,
+  renderCutoutFn = undefined,
 } = defineProps<{
   heavyAssets?: readonly HeavyAssetDescriptor[];
   isOfflineFn?: () => boolean;
@@ -78,6 +77,7 @@ const {
   showDiagnostics,
   mobileInspectorOpen,
   showShortcuts,
+  isWindowDragOver,
   toast,
   hasImage,
   hasMask,
@@ -123,7 +123,6 @@ const {
       title="Drop an image to remove its background"
       formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
       accept="image/jpeg,image/png,image/webp"
-      enable-paste
       button-label="Choose image"
       @files="handleFilesPicked"
     />
@@ -288,6 +287,8 @@ const {
         />
       </InspectorPanel>
     </div>
+
+    <WindowDropVeil :visible="isWindowDragOver" />
 
     <SuiteToast
       :message="toast.message.value"

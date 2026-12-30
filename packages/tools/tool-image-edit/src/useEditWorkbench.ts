@@ -12,7 +12,6 @@ import {
   createImageMegapixelGuardrailRule,
   createImageSizeGuardrailRule,
   detectDeviceProfile,
-  evaluateGuardrails,
   formatByteSize,
   getToolById,
   loadHtmlImage,
@@ -20,13 +19,14 @@ import {
   toExactArrayBuffer,
   triggerBrowserDownload,
   type GuardrailPolicy,
-  type GuardrailWarning,
 } from '@suite/core';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -59,6 +59,8 @@ import {
 
 export type EditGroup = 'redact' | 'markup' | 'trim';
 
+export const EDIT_LOSSLESS_MAX_BYTES = 50 * 1024 * 1024;
+
 export const EDIT_GUARDRAIL_POLICY: GuardrailPolicy = {
   rules: [
     createImageMegapixelGuardrailRule(
@@ -68,7 +70,7 @@ export const EDIT_GUARDRAIL_POLICY: GuardrailPolicy = {
     ),
     createImageSizeGuardrailRule('EDIT_SIZE'),
   ],
-  canvasFatal: 'edit-lossless-aware',
+  canvasFatal: 'mobile-clamp-edge-or-pixels',
 };
 
 export const EDIT_GROUP_OPTIONS: readonly SegmentedOption[] = [
@@ -151,8 +153,9 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
   // Shell / Guardrail state
   const mobileInspectorOpen = ref(false);
   const showShortcuts = ref(false);
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrails = useGuardrails(EDIT_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const fatalGuardrailMessage = ref('');
   const errorMessage = ref('');
   const showDiagnostics = ref(false);
@@ -175,9 +178,7 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
   const canRedo = computed(() => history.value.future.length > 0);
 
   const blockedByGuardrail = computed(
-    () =>
-      Boolean(fatalGuardrailMessage.value) ||
-      (guardrailWarnings.value.length > 0 && !guardrailAccepted.value),
+    () => Boolean(fatalGuardrailMessage.value) || guardrails.isBlocked.value,
   );
 
   function clearExport(): void {
@@ -527,17 +528,12 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     canvasWidth.value = img.naturalWidth;
     canvasHeight.value = img.naturalHeight;
 
-    const device = detectDeviceProfile();
-    const check = evaluateGuardrails(EDIT_GUARDRAIL_POLICY, {
-      device,
+    guardrails.evaluate({
       totalBytes: file.size,
       imageWidth: img.naturalWidth,
       imageHeight: img.naturalHeight,
-      isLosslessMetadataOnly: true,
     });
-    guardrailWarnings.value = check.softWarnings;
-    guardrailAccepted.value = !check.hasSoftWarning;
-    losslessBypassAllowed.value = !check.fatalFlags.exceedsLosslessBypassLimit;
+    losslessBypassAllowed.value = file.size <= EDIT_LOSSLESS_MAX_BYTES;
 
     inspecting.value = true;
     try {
@@ -721,8 +717,7 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     draftCropRect.value = null;
     pendingTextPoint.value = null;
     textDraft.value = '';
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     fatalGuardrailMessage.value = '';
     errorMessage.value = '';
     showDiagnostics.value = false;
@@ -863,8 +858,22 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     },
   ]);
 
+  const { isWindowDragOver } = useWindowFileIntake({
+    multiple: false,
+    canDropFiles: () => !sourceFile.value,
+    onDropFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+    canPaste: () => !sourceFile.value,
+    pasteMimePrefix: 'image/',
+    onPasteFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+  });
+
   return {
     tool,
+    isWindowDragOver,
     editGroupOptions: EDIT_GROUP_OPTIONS,
     shortcutsList: EDIT_SHORTCUTS,
     sourceFile,
@@ -891,6 +900,7 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     showShortcuts,
     guardrailWarnings,
     guardrailAccepted,
+    acceptGuardrailOverride: guardrails.acceptOverride,
     fatalGuardrailMessage,
     errorMessage,
     showDiagnostics,

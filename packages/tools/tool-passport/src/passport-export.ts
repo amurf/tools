@@ -248,21 +248,17 @@ export async function exportSinglePassportJpeg(
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Canvas 2D context unavailable.');
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const { createImageCodecRunner, stripJpegMetadata } = await import('@suite/engine-image');
-        const runner = createImageCodecRunner();
-        try {
-          const encoded = await runner.encode({
-            rgba: imageData.data,
-            width: canvas.width,
-            height: canvas.height,
-            format: 'jpeg',
-            quality,
-            allowNativeFallback: false,
-          });
-          return stripJpegMetadata(encoded.bytes);
-        } finally {
-          runner.dispose();
-        }
+        const { encodeCleanImage } = await import('@suite/engine-image');
+        const encoded = await encodeCleanImage({
+          rgba: imageData.data,
+          width: canvas.width,
+          height: canvas.height,
+          format: 'jpeg',
+          quality,
+          preferWasm: true,
+          allowNativeFallback: false,
+        });
+        return encoded.bytes;
       };
     }
 
@@ -301,24 +297,16 @@ export async function exportPrintSheetPdf(
   sheetJpegBytes: Uint8Array,
   sheet: PrintSheetSpec,
 ): Promise<Uint8Array> {
-  const { loadPdfLib, stripPdfMetadata } = await import('@suite/engine-pdf');
-  const { PDFDocument, PDFName } = await loadPdfLib();
-
-  const pdfDoc = await PDFDocument.create();
-  const pageWidthPt = sheet.widthIn * 72;
-  const pageHeightPt = sheet.heightIn * 72;
-  const page = pdfDoc.addPage([pageWidthPt, pageHeightPt]);
-
-  const embedded = await pdfDoc.embedJpg(sheetJpegBytes);
-  page.drawImage(embedded, {
-    x: 0,
-    y: 0,
-    width: pageWidthPt,
-    height: pageHeightPt,
-  });
-
-  stripPdfMetadata(pdfDoc, PDFName);
-  return pdfDoc.save();
+  const { buildPdfFromImages } = await import('@suite/engine-pdf');
+  return buildPdfFromImages([
+    {
+      bytes: sheetJpegBytes,
+      mime: 'image/jpeg',
+      pageWidthPt: sheet.widthIn * 72,
+      pageHeightPt: sheet.heightIn * 72,
+      fillPage: true,
+    },
+  ]);
 }
 
 /**

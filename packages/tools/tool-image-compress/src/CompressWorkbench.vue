@@ -15,6 +15,7 @@ import {
   SuiteInput,
   SuiteSlider,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import { useCompressWorkbench } from './useCompressWorkbench.ts';
@@ -23,6 +24,7 @@ const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 
 const {
   tool,
+  isWindowDragOver,
   session,
   formatOptions,
   presetOptions,
@@ -86,7 +88,6 @@ const {
       formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
       accept=".jpg,.jpeg,.png,.webp,image/*"
       multiple
-      enable-paste
       button-label="Choose images"
       @files="handleFilesPicked"
     />
@@ -340,4 +341,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

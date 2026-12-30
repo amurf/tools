@@ -1,4 +1,6 @@
-import { LOCK_FRAGMENT_MAX_BYTES, toExactArrayBuffer } from '@suite/core';
+import { toExactArrayBuffer } from '@suite/core';
+
+export const LOCK_FRAGMENT_MAX_BYTES = 4096;
 
 export const ENVELOPE_MAGIC = new Uint8Array([0x53, 0x4c, 0x4b, 0x31]); // "SLK1"
 export const ENVELOPE_VERSION = 1;

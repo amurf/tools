@@ -9,6 +9,7 @@ import {
   SegmentedControl,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import DiagnosticsBanner from '@suite/ui/diagnostics';
@@ -25,6 +26,7 @@ const stageRef = shallowRef<InstanceType<typeof GifStage> | null>(null);
 
 const {
   tool,
+  isWindowDragOver,
   modeOptions,
   shortcuts,
   videoUrl,
@@ -264,4 +266,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

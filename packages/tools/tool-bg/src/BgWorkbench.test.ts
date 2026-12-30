@@ -10,9 +10,12 @@ import {
   type HeavyAssetDescriptor,
 } from '@suite/core';
 import BgWorkbench from './BgWorkbench.vue';
-import type { DecodedBgImage, ExportedCutoutBlob } from './bg-export.ts';
 import type { BgInferenceRunner } from './bg-inference.ts';
-import { BG_GUARDRAIL_POLICY } from './useBgWorkbench.ts';
+import {
+  BG_GUARDRAIL_POLICY,
+  type DecodedBgImage,
+  type ExportedCutoutBlob,
+} from './useBgWorkbench.ts';
 
 const ROUTER_LINK_STUB = {
   stubs: {
@@ -489,8 +492,6 @@ describe('BG_GUARDRAIL_POLICY', () => {
       exceedsIosCanvasLimit: false,
       shouldClampCanvasEdge: false,
       clampMaxEdgePx: null,
-      useArmoredTextBlock: false,
-      exceedsLosslessBypassLimit: false,
     });
     expect(mobileAtLimit.canProceedWithOverride).toBe(true);
 
@@ -535,8 +536,6 @@ describe('BG_GUARDRAIL_POLICY', () => {
       exceedsIosCanvasLimit: false,
       shouldClampCanvasEdge: true,
       clampMaxEdgePx: MOBILE_EDIT_MAX_EDGE_PX,
-      useArmoredTextBlock: false,
-      exceedsLosslessBypassLimit: false,
     });
     expect(mobileEdgeClamp.canProceedWithOverride).toBe(true);
 
@@ -582,8 +581,6 @@ describe('BG_GUARDRAIL_POLICY', () => {
       exceedsIosCanvasLimit: false,
       shouldClampCanvasEdge: false,
       clampMaxEdgePx: null,
-      useArmoredTextBlock: false,
-      exceedsLosslessBypassLimit: false,
     });
     expect(desktopOver.canProceedWithOverride).toBe(true);
   });

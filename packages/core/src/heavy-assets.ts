@@ -160,7 +160,10 @@ async function safeCachePut(cache: Cache | null, url: string, response: Response
 async function safeCacheDelete(cache: Cache | null, url: string): Promise<void> {
   if (!cache) return;
   try {
-    await cache.delete(url);
+    const deleted = await cache.delete(url);
+    if (deleted) {
+      notifyAssetCacheChanged(url);
+    }
   } catch {
     // Ignore Cache Storage errors in restricted contexts (e.g., Firefox Private Browsing).
   }
@@ -251,10 +254,7 @@ async function fetchValidatedAssetPayload(
   }
 
   if (isOffline()) {
-    throw new HeavyAssetLoadError(
-      'OFFLINE_UNCACHED',
-      `OFFLINE_UNCACHED: Cannot download ${label} while offline.`,
-    );
+    throw new HeavyAssetLoadError('OFFLINE_UNCACHED', `Cannot download ${label} while offline.`);
   }
 
   let response: Response;
@@ -268,10 +268,7 @@ async function fetchValidatedAssetPayload(
       throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
     }
     if (isOffline()) {
-      throw new HeavyAssetLoadError(
-        'OFFLINE_UNCACHED',
-        `OFFLINE_UNCACHED: Cannot download ${label} while offline.`,
-      );
+      throw new HeavyAssetLoadError('OFFLINE_UNCACHED', `Cannot download ${label} while offline.`);
     }
     throw new HeavyAssetLoadError('NETWORK_ERROR', `Could not download ${label}.`, {
       cause: error,
@@ -305,10 +302,7 @@ async function fetchValidatedAssetPayload(
       throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
     }
     if (isOffline()) {
-      throw new HeavyAssetLoadError(
-        'OFFLINE_UNCACHED',
-        `OFFLINE_UNCACHED: Cannot download ${label} while offline.`,
-      );
+      throw new HeavyAssetLoadError('OFFLINE_UNCACHED', `Cannot download ${label} while offline.`);
     }
     throw new HeavyAssetLoadError('NETWORK_ERROR', `Could not read ${label}.`, { cause: error });
   }
@@ -347,6 +341,41 @@ async function readValidCachedEntry(cache: Cache | null, url: string): Promise<U
   }
 }
 
+type AssetCacheListener = (url?: string) => void;
+const assetCacheListeners = new Set<AssetCacheListener>();
+
+/**
+ * Subscribes to same-tab `suite-lazy-assets` cache writes and evictions so `OfflineStore`
+ * and `useHeavyAssets` stay synchronized without global browser events or cross-tab side effects.
+ */
+export function subscribeAssetCacheChanges(listener: AssetCacheListener): () => void {
+  assetCacheListeners.add(listener);
+  return () => {
+    assetCacheListeners.delete(listener);
+  };
+}
+
+/**
+ * Notifies same-tab subscribers that a cached asset (or the cache as a whole when `url` is
+ * omitted) was written or evicted.
+ */
+export function notifyAssetCacheChanged(url?: string): void {
+  for (const listener of assetCacheListeners) {
+    try {
+      listener(url);
+    } catch {
+      // Isolate subscriber errors from cache writes.
+    }
+  }
+}
+
+/**
+ * Single canonical validity check for a cached non-HTML asset `Response` in `suite-lazy-assets`.
+ */
+export function isValidCachedAssetResponse(response: Response | undefined): boolean {
+  return Boolean(response && response.ok && !isHtmlContentType(response.headers));
+}
+
 export function getHeavyAssetsTotalBytes(assets: readonly HeavyAssetDescriptor[]): number {
   let total = 0;
   for (const asset of assets) {
@@ -373,7 +402,7 @@ export async function isHeavyAssetSetCached(
 
   for (const asset of assets) {
     const hit = await safeCacheMatch(cache, asset.url);
-    if (!hit || !hit.ok || isHtmlContentType(hit.headers)) return false;
+    if (!isValidCachedAssetResponse(hit)) return false;
   }
   return true;
 }
@@ -414,6 +443,7 @@ export async function cacheValidatedAsset(
 
   if (cache) {
     await safeCachePut(cache, url, createCacheableAssetResponse(bytes, response));
+    notifyAssetCacheChanged(url);
   }
 
   return { fetched: true, byteLength: bytes.byteLength };
@@ -449,6 +479,7 @@ export async function loadCachedAssetBytes(
 
   if (cache && url.startsWith('/assets/')) {
     await safeCachePut(cache, url, createCacheableAssetResponse(bytes, response));
+    notifyAssetCacheChanged(url);
   }
 
   return bytes;

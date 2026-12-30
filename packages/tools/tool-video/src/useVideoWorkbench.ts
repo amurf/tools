@@ -1,15 +1,8 @@
 import { computed, onMounted, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue';
-import {
-  BYTES_PER_MB,
-  detectDeviceProfile,
-  evaluateGuardrails,
-  formatByteSize,
-  getToolById,
-  type GuardrailPolicy,
-  type GuardrailWarning,
-} from '@suite/core';
+import { BYTES_PER_MB, formatByteSize, getToolById, type GuardrailPolicy } from '@suite/core';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
@@ -134,8 +127,9 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   const processing = ref(false);
   const processingProgress = ref<number | null>(null);
   const statusLabel = ref('Inspecting video…');
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrails = useGuardrails(VIDEO_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const errorMessage = ref('');
   const errorCode = ref<VideoEngineErrorCode | ''>('');
   const showDiagnostics = ref(false);
@@ -213,22 +207,20 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   const canExport = computed(() => {
     if (!sourceFile.value || !metadata.value || processing.value) return false;
     if (!capabilities.value.supported) return false;
-    if (guardrailWarnings.value.length > 0 && !guardrailAccepted.value) return false;
+    if (guardrails.isBlocked.value) return false;
     return true;
   });
 
   function refreshGuardrails(): void {
     const file = sourceFile.value;
     if (!file || !metadata.value) {
-      guardrailWarnings.value = [];
+      guardrails.reset();
       return;
     }
-    const result = evaluateGuardrails(VIDEO_GUARDRAIL_POLICY, {
-      device: detectDeviceProfile(),
+    guardrails.evaluate({
       totalBytes: file.size,
       durationSeconds: trimmedDuration.value,
     });
-    guardrailWarnings.value = result.softWarnings;
   }
 
   function clearExportedOutput(): void {
@@ -261,7 +253,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     errorMessage.value = '';
     errorCode.value = '';
     showDiagnostics.value = false;
-    guardrailAccepted.value = false;
+    guardrails.reset();
     processing.value = true;
     processingProgress.value = null;
     statusLabel.value = 'Inspecting video…';
@@ -424,8 +416,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     metadata.value = null;
     trimStart.value = 0;
     trimEnd.value = 0;
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     errorMessage.value = '';
     errorCode.value = '';
     showDiagnostics.value = false;
@@ -447,16 +438,10 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     }
   });
 
-  useWindowFileIntake({
-    preventDropNavigation: () =>
-      !(
-        !sourceFile.value &&
-        capabilitiesChecked.value &&
-        capabilities.value.supported &&
-        !processing.value
-      ),
+  const { isWindowDragOver } = useWindowFileIntake({
+    multiple: false,
     canDropFiles: () =>
-      Boolean(sourceFile.value) && capabilities.value.supported && !processing.value,
+      capabilitiesChecked.value && capabilities.value.supported && !processing.value,
     onDropFiles: (files) => {
       void handleFiles(files);
     },
@@ -559,6 +544,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
 
   return {
     tool,
+    isWindowDragOver,
     WEBCODECS_UNSUPPORTED_NOTICE,
     shortcutsList: VIDEO_SHORTCUTS,
     previewToggleOptions: VIDEO_PREVIEW_TOGGLE_OPTIONS,
@@ -586,6 +572,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     statusLabel,
     guardrailWarnings,
     guardrailAccepted,
+    acceptGuardrailOverride: guardrails.acceptOverride,
     errorMessage,
     errorCode,
     showDiagnostics,

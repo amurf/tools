@@ -54,7 +54,7 @@ onBeforeUnmount(() => {
       :aria-controls="popoverId"
       aria-label="Toggle keyboard shortcuts"
       title="Keyboard shortcuts (?)"
-      class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-surface font-mono text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer"
+      class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-surface font-mono text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer"
       @click="emit('toggle')"
     >
       ?

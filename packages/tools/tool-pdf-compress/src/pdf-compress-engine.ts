@@ -660,13 +660,14 @@ export async function compressPdfDocument(
   const device = options.device ?? detectDeviceProfile();
   const targetBytes = getTargetSizeBytes(settings.targetPreset);
 
-  const { loadPdfLib, stripPdfMetadata } = await import('@suite/engine-pdf');
+  const { loadPdfLib, loadUnencryptedPdfDocument, stripPdfMetadata } =
+    await import('@suite/engine-pdf');
   const pdfLib = await loadPdfLib();
 
   // Validate readability and reject encrypted PDFs before invoking QPDF WASM
   let initialDoc: Awaited<ReturnType<PdfLibModule['PDFDocument']['load']>>;
   try {
-    initialDoc = await pdfLib.PDFDocument.load(inputBytes, { updateMetadata: false });
+    initialDoc = await loadUnencryptedPdfDocument(inputBytes);
   } catch (error: unknown) {
     throw classifyPdfLoadError(error);
   }

@@ -1,3 +1,4 @@
+import { bindEphemeralWorkerHandler } from '@suite/core';
 import {
   computeRectifiedDimensions,
   dewarpRgba,
@@ -84,41 +85,21 @@ function isScanWorkerRequest(value: unknown): value is ScanWorkerRequest {
   );
 }
 
-if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
-  self.addEventListener('message', (event: MessageEvent<unknown>) => {
-    try {
-      if (!isScanWorkerRequest(event.data)) {
-        self.postMessage(
-          {
-            type: 'error',
-            message: 'Invalid perspective scan payload.',
-          },
-          { transfer: [] },
-        );
-        return;
-      }
-
-      const result = processScanPayload(event.data, (progress) => {
-        self.postMessage({ type: 'progress', progress }, { transfer: [] });
-      });
-
-      const transferableRgba = new Uint8ClampedArray(result.rgba);
-      self.postMessage(
-        {
-          type: 'result',
-          data: {
-            rgba: transferableRgba,
-            width: result.width,
-            height: result.height,
-            wasClamped: result.wasClamped,
-          },
-        },
-        { transfer: [transferableRgba.buffer] },
-      );
-    } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : 'Perspective scan processing failed.';
-      self.postMessage({ type: 'error', message }, { transfer: [] });
-    }
-  });
-}
+bindEphemeralWorkerHandler<ScanWorkerRequest, ScanWorkerResult>({
+  validate: isScanWorkerRequest,
+  invalidRequestMessage: 'Invalid perspective scan payload.',
+  defaultErrorMessage: 'Perspective scan processing failed.',
+  handle: (req, ctx) => {
+    const result = processScanPayload(req, ctx.reportProgress);
+    const transferableRgba = new Uint8ClampedArray(result.rgba);
+    return {
+      data: {
+        rgba: transferableRgba,
+        width: result.width,
+        height: result.height,
+        wasClamped: result.wasClamped,
+      },
+      transfer: [transferableRgba.buffer],
+    };
+  },
+});

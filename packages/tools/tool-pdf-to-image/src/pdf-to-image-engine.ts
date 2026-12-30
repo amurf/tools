@@ -1,4 +1,4 @@
-import { canvasToBlob, toExactArrayBuffer, type QuarterTurnDegrees } from '@suite/core';
+import { toExactArrayBuffer, type QuarterTurnDegrees } from '@suite/core';
 import type { ImageCodecRunner } from '@suite/engine-image';
 import type { EphemeralPdfSession } from '@suite/engine-pdf';
 
@@ -9,7 +9,6 @@ export interface PdfInspectSession {
   readonly destroy: () => Promise<void>;
 }
 import {
-  computePageRenderDimensions,
   formatPageFilename,
   formatToMime,
   formatZipFilename,
@@ -102,14 +101,6 @@ export interface PdfToImageExportResult {
   readonly wasClampedAny: boolean;
 }
 
-function normalizeQuarterTurn(angle: number): QuarterTurnDegrees {
-  const normalized = ((Math.round(angle) % 360) + 360) % 360;
-  if (normalized === 90 || normalized === 180 || normalized === 270) {
-    return normalized;
-  }
-  return 0;
-}
-
 function isAbortLike(error: unknown, signal?: AbortSignal): boolean {
   if (signal?.aborted) return true;
   if (error instanceof PdfToImageError && error.code === 'CANCELLED') return true;
@@ -174,20 +165,6 @@ export function classifyPdfError(error: unknown, signal?: AbortSignal): PdfToIma
   );
 }
 
-function checkWebpMagic(bytes: Uint8Array): boolean {
-  return (
-    bytes.byteLength >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  );
-}
-
 async function stripExportedImageMetadata(
   bytes: Uint8Array,
   format: PdfImageFormat,
@@ -214,70 +191,11 @@ export async function inspectPdfAndRenderThumbnails(
     readonly createSession?: (signal?: AbortSignal) => Promise<PdfInspectSession>;
   } = {},
 ): Promise<readonly PdfPageMeta[]> {
-  const enginePdf = await import('@suite/engine-pdf');
-  const session = await (options.createSession ?? enginePdf.createEphemeralPdfSession)(
-    options.signal,
-  );
-
+  const { inspectPdfPagesAndThumbnails } = await import('@suite/engine-pdf');
   try {
-    const pdf = await session.openDocument(pdfBytes).promise;
-    const metas: PdfPageMeta[] = [];
-
-    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-      if (options.shouldCancel?.() || options.signal?.aborted) {
-        throw new PdfToImageError('CANCELLED', 'Loading cancelled.');
-      }
-      const page = await pdf.getPage(pageNumber);
-      try {
-        const rotation = normalizeQuarterTurn(page.rotate);
-        const unrotatedVp = page.getViewport({ scale: 1, rotation: 0 });
-        metas.push({
-          pageNumber,
-          widthPt: unrotatedVp.width,
-          heightPt: unrotatedVp.height,
-          rotation,
-        });
-      } finally {
-        page.cleanup();
-      }
-    }
-
-    callbacks.onMeta(metas);
-
-    for (const meta of metas) {
-      if (options.shouldCancel?.() || options.signal?.aborted) break;
-      const page = await pdf.getPage(meta.pageNumber);
-      const baseVp = page.getViewport({ scale: 1 });
-      const scale = enginePdf.computePdfThumbnailScale(baseVp.width, baseVp.height);
-      const viewport = page.getViewport({ scale });
-
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(viewport.width));
-      canvas.height = Math.max(1, Math.round(viewport.height));
-      try {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' })
-            .promise;
-          const blob = await canvasToBlob(canvas, 'image/jpeg', 0.8);
-          if (blob && !options.shouldCancel?.() && !options.signal?.aborted) {
-            callbacks.onThumbnail(meta.pageNumber, blob);
-          }
-        }
-      } finally {
-        canvas.width = 0;
-        canvas.height = 0;
-        page.cleanup();
-      }
-    }
-
-    return metas;
+    return await inspectPdfPagesAndThumbnails(pdfBytes, callbacks, options);
   } catch (error: unknown) {
     throw classifyPdfError(error, options.signal);
-  } finally {
-    await session.destroy();
   }
 }
 
@@ -321,87 +239,55 @@ async function createBrowserExportRasterizer(
   readonly rasterize: ExportPageRasterizer;
   readonly cleanup: () => Promise<void>;
 }> {
-  const { createEphemeralPdfSession } = await import('@suite/engine-pdf');
-  const session = await createEphemeralPdfSession(signal);
-  const pdf = await session.openDocument(pdfBytes).promise;
+  const { createMultiDocPdfRasterizer } = await import('@suite/engine-pdf');
+  const multiDoc = await createMultiDocPdfRasterizer(signal);
 
   const rasterize: ExportPageRasterizer = async (pageNumber, opts) => {
-    if (opts.signal?.aborted) {
-      throw new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
-    }
-
-    const page = await pdf.getPage(pageNumber);
-    const rotation = normalizeQuarterTurn(page.rotate);
-    const unrotatedVp = page.getViewport({ scale: 1, rotation: 0 });
-    const dims = computePageRenderDimensions(
-      unrotatedVp.width,
-      unrotatedVp.height,
-      rotation,
-      opts.dpi,
-      opts.isMobile,
-    );
-    const viewport = page.getViewport({ scale: dims.scale });
     const useTransparent = opts.format !== 'jpeg' && opts.transparentBackground;
-
-    const canvas = document.createElement('canvas');
-    canvas.width = dims.width;
-    canvas.height = dims.height;
     try {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        throw new PdfToImageError('RENDER_FAILED', 'Canvas 2D context is unavailable.');
-      }
+      return await multiDoc.withRasterizedPage(
+        'source',
+        pdfBytes,
+        pageNumber,
+        {
+          isMobile: opts.isMobile,
+          dpi: opts.dpi,
+          background: useTransparent ? 'transparent' : '#ffffff',
+          signal: opts.signal,
+        },
+        async ({ canvas, ctx, width, height, wasClamped }) => {
+          if (opts.format === 'webp') {
+            const imageData = ctx.getImageData(0, 0, width, height);
+            return {
+              width,
+              height,
+              wasClamped,
+              rgba: imageData.data,
+            };
+          }
 
-      if (useTransparent) {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-      } else {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-      }
-
-      await page.render({
-        canvas,
-        canvasContext: ctx,
-        viewport,
-        background: useTransparent ? 'rgba(0,0,0,0)' : '#ffffff',
-      }).promise;
-
-      if (opts.signal?.aborted) {
-        throw new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
-      }
-
-      if (opts.format === 'webp') {
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        return {
-          width: canvas.width,
-          height: canvas.height,
-          wasClamped: dims.wasClamped,
-          rgba: imageData.data,
-        };
-      }
-
-      const { encodeCanvasToCleanImage } = await import('@suite/engine-image');
-      const encoded = await encodeCanvasToCleanImage(canvas, {
-        format: opts.format,
-        quality: opts.quality,
-      });
-      return {
-        width: canvas.width,
-        height: canvas.height,
-        wasClamped: dims.wasClamped,
-        bytes: encoded.bytes,
-        mime: encoded.mime,
-      };
-    } finally {
-      canvas.width = 0;
-      canvas.height = 0;
-      page.cleanup();
+          const { encodeCanvasToCleanImage } = await import('@suite/engine-image');
+          const encoded = await encodeCanvasToCleanImage(canvas, {
+            format: opts.format,
+            quality: opts.quality,
+          });
+          return {
+            width,
+            height,
+            wasClamped,
+            bytes: encoded.bytes,
+            mime: encoded.mime,
+          };
+        },
+      );
+    } catch (error: unknown) {
+      throw classifyPdfError(error, opts.signal);
     }
   };
 
   return {
     rasterize,
-    cleanup: () => session.destroy(),
+    cleanup: () => multiDoc.cleanup(),
   };
 }
 
@@ -475,7 +361,8 @@ export async function exportPdfPagesToImages(
 
       let outputBytes: Uint8Array;
       if (options.format === 'webp') {
-        if (raster.bytes && checkWebpMagic(raster.bytes)) {
+        const { hasWebpSignature, createImageCodecRunner } = await import('@suite/engine-image');
+        if (raster.bytes && hasWebpSignature(raster.bytes)) {
           outputBytes = raster.bytes;
         } else if (raster.rgba) {
           try {
@@ -487,10 +374,7 @@ export async function exportPdfPagesToImages(
                 options.quality,
               );
             } else {
-              if (!webpRunner) {
-                const { createImageCodecRunner } = await import('@suite/engine-image');
-                webpRunner = createImageCodecRunner();
-              }
+              webpRunner ??= createImageCodecRunner();
               const encoded = await webpRunner.encode({
                 rgba: raster.rgba,
                 width: raster.width,
@@ -514,7 +398,7 @@ export async function exportPdfPagesToImages(
             throw new PdfToImageError('RENDER_FAILED', 'Could not encode WebP image.');
           }
 
-          if (!checkWebpMagic(outputBytes)) {
+          if (!hasWebpSignature(outputBytes)) {
             throw new PdfToImageError(
               'RENDER_FAILED',
               'WebP encoder did not produce a valid WebP image.',
@@ -536,7 +420,12 @@ export async function exportPdfPagesToImages(
         outputBytes = raster.bytes;
       }
 
-      const cleanBytes = await stripExportedImageMetadata(outputBytes, options.format);
+      const usedCustomEncoder =
+        options.rasterizePage !== undefined ||
+        (options.format === 'webp' && options.encodeWebp !== undefined);
+      const cleanBytes = usedCustomEncoder
+        ? await stripExportedImageMetadata(outputBytes, options.format)
+        : outputBytes;
       const filename = formatPageFilename(sourceFileName, pageNumber, totalPages, options.format);
       filenames.push(filename);
       entries.push({ name: filename, input: cleanBytes });

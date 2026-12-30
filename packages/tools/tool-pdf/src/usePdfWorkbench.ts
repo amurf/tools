@@ -2,7 +2,6 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
   createPdfPagesGuardrailRule,
   detectDeviceProfile,
-  evaluateGuardrails,
   formatByteSize,
   getToolById,
   loadHtmlImage,
@@ -10,13 +9,14 @@ import {
   toExactArrayBuffer,
   triggerBrowserDownload,
   type GuardrailPolicy,
-  type GuardrailWarning,
 } from '@suite/core';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -97,8 +97,9 @@ export function usePdfWorkbench() {
   const exportedFile = shallowRef<File | null>(null);
   const exportedKind = ref<'merged' | 'subset' | 'split' | null>(null);
 
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrails = useGuardrails(PDF_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const errorMessage = ref('');
   const showDiagnostics = ref(false);
 
@@ -127,9 +128,7 @@ export function usePdfWorkbench() {
   const totalRedactionCount = computed(() =>
     pages.value.reduce((sum, p) => sum + p.redactions.length, 0),
   );
-  const blockedByGuardrail = computed(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const blockedByGuardrail = guardrails.isBlocked;
 
   function setPdfMode(next: string): void {
     redactMode.value = next === 'redact';
@@ -259,15 +258,10 @@ export function usePdfWorkbench() {
   }
 
   function evaluateCurrentGuardrails(): void {
-    const check = evaluateGuardrails(PDF_GUARDRAIL_POLICY, {
-      device: detectDeviceProfile(),
+    guardrails.evaluate({
       totalBytes: totalInputBytes.value,
       pageCount: pages.value.length,
     });
-    guardrailWarnings.value = check.softWarnings;
-    if (!check.hasSoftWarning) {
-      guardrailAccepted.value = true;
-    }
   }
 
   async function handleFilesPicked(files: File[]): Promise<void> {
@@ -590,8 +584,7 @@ export function usePdfWorkbench() {
     sources.clear();
     totalInputBytes.value = 0;
     activeIndex.value = 0;
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     errorMessage.value = '';
     showDiagnostics.value = false;
     session.reset();
@@ -693,8 +686,16 @@ export function usePdfWorkbench() {
     },
   ]);
 
+  const { isWindowDragOver } = useWindowFileIntake({
+    canDropFiles: () => !processing.value,
+    onDropFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+  });
+
   return {
     tool,
+    isWindowDragOver,
     shortcutsList: PDF_SHORTCUTS,
     pdfModeOptions: PDF_MODE_OPTIONS,
     totalInputBytes,
@@ -714,6 +715,7 @@ export function usePdfWorkbench() {
     exportedFile,
     guardrailWarnings,
     guardrailAccepted,
+    acceptGuardrailOverride: guardrails.acceptOverride,
     errorMessage,
     showDiagnostics,
     toast,

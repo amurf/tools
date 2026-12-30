@@ -190,4 +190,41 @@ describe('useHeavyAssets', () => {
     expect(controller.state.value).toBe('ready');
     expect(controller.progress.value).toBe(100);
   });
+
+  it('transitions from ready back to idle/offline-uncached when a cached asset is evicted in the same tab', async () => {
+    let offline = false;
+    const { cacheStorage, store } = createMemoryCacheStorage();
+    store.set(
+      '/assets/model.onnx',
+      new Response(new Uint8Array(4096).fill(1), {
+        status: 200,
+        headers: { 'Content-Type': 'application/octet-stream' },
+      }),
+    );
+
+    let controller!: UseHeavyAssetsController;
+    const Host = defineComponent({
+      setup() {
+        controller = useHeavyAssets(DESCRIPTORS, {
+          cacheStorage,
+          isOffline: () => offline,
+        });
+        return () => h('div', controller.state.value);
+      },
+    });
+    render(Host);
+
+    await waitFor(() => {
+      expect(controller.state.value).toBe('ready');
+    });
+
+    store.delete('/assets/model.onnx');
+    offline = true;
+    const { notifyAssetCacheChanged } = await import('@suite/core');
+    notifyAssetCacheChanged('/assets/model.onnx');
+
+    await waitFor(() => {
+      expect(controller.state.value).toBe('offline-uncached');
+    });
+  });
 });

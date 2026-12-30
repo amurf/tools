@@ -1,6 +1,7 @@
-import { defineComponent, h } from 'vue';
-import { cleanup, render } from '@testing-library/vue';
+import { defineComponent, h, nextTick } from 'vue';
+import { cleanup, render, screen } from '@testing-library/vue';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import WindowDropVeil from '../components/WindowDropVeil.vue';
 import { useWindowFileIntake } from './useWindowFileIntake.ts';
 
 afterEach(() => {
@@ -8,35 +9,76 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('useWindowFileIntake', () => {
-  it('prevents Stage-2 window drop navigation, forwards dropped files when enabled, ignores editable paste targets, and detaches on unmount', () => {
+function createDragEvent(
+  type: string,
+  opts: { files?: File[]; relatedTarget?: EventTarget | null } = {},
+): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'dataTransfer', {
+    value: {
+      types: ['Files'],
+      files: opts.files ?? [],
+    },
+  });
+  Object.defineProperty(event, 'relatedTarget', {
+    value: opts.relatedTarget ?? null,
+  });
+  return event;
+}
+
+describe('useWindowFileIntake + WindowDropVeil', () => {
+  it('prevents window drop navigation, forwards dropped files, drives WindowDropVeil, ignores editable paste targets, and detaches on unmount', async () => {
     const onDropFiles = vi.fn();
     const onPasteFiles = vi.fn();
-    let stage2Active = true;
+    let allowIntake = true;
 
     const Host = defineComponent({
       setup() {
-        useWindowFileIntake({
-          preventDropNavigation: () => stage2Active,
+        const { isWindowDragOver } = useWindowFileIntake({
           onDropFiles,
+          canDropFiles: () => allowIntake,
           onPasteFiles,
-          canPaste: () => stage2Active,
+          canPaste: () => allowIntake,
           pasteMimePrefix: 'image/',
         });
-        return () => h('input', { 'aria-label': 'Notes' });
+        return () =>
+          h('div', [
+            h('input', { 'aria-label': 'Notes' }),
+            h(WindowDropVeil, { visible: isWindowDragOver.value }),
+          ]);
       },
     });
 
     const view = render(Host);
 
-    // Stage 2 dragover & drop prevent default navigation and deliver files
-    const dragOver = new Event('dragover', { cancelable: true });
+    // Drag enter / leave / blur / dragend drive WindowDropVeil cleanly
+    window.dispatchEvent(createDragEvent('dragenter'));
+    window.dispatchEvent(createDragEvent('dragenter'));
+    expect(await screen.findByText('Drop file to open locally')).toBeTruthy();
+
+    window.dispatchEvent(createDragEvent('dragleave', { relatedTarget: null }));
+    await nextTick();
+    expect(screen.queryByText('Drop file to open locally')).toBeNull();
+
+    window.dispatchEvent(createDragEvent('dragenter'));
+    expect(await screen.findByText('Drop file to open locally')).toBeTruthy();
+    window.dispatchEvent(new Event('blur'));
+    await nextTick();
+    expect(screen.queryByText('Drop file to open locally')).toBeNull();
+
+    window.dispatchEvent(createDragEvent('dragenter'));
+    expect(await screen.findByText('Drop file to open locally')).toBeTruthy();
+    window.dispatchEvent(new Event('dragend'));
+    await nextTick();
+    expect(screen.queryByText('Drop file to open locally')).toBeNull();
+
+    // Dragover & drop prevent default navigation and deliver files
+    const dragOver = createDragEvent('dragover');
     window.dispatchEvent(dragOver);
     expect(dragOver.defaultPrevented).toBe(true);
 
     const droppedFile = new File([new Uint8Array([1])], 'clip.mp4', { type: 'video/mp4' });
-    const dropEvent = new Event('drop', { cancelable: true });
-    Object.defineProperty(dropEvent, 'dataTransfer', { value: { files: [droppedFile] } });
+    const dropEvent = createDragEvent('drop', { files: [droppedFile] });
     window.dispatchEvent(dropEvent);
     expect(dropEvent.defaultPrevented).toBe(true);
     expect(onDropFiles).toHaveBeenCalledWith([droppedFile]);
@@ -49,38 +91,78 @@ describe('useWindowFileIntake', () => {
     inputEl.dispatchEvent(editablePaste);
     expect(onPasteFiles).not.toHaveBeenCalled();
 
-    // Paste on window delivers matching image files and ignores non-image files
-    const textFile = new File(['hi'], 'note.txt', { type: 'text/plain' });
-    const nonMatchingPaste = new Event('paste', { cancelable: true });
-    Object.defineProperty(nonMatchingPaste, 'clipboardData', { value: { files: [textFile] } });
-    window.dispatchEvent(nonMatchingPaste);
-    expect(onPasteFiles).not.toHaveBeenCalled();
-
-    const imagePaste = new Event('paste', { cancelable: true });
-    Object.defineProperty(imagePaste, 'clipboardData', { value: { files: [pastedImage] } });
-    window.dispatchEvent(imagePaste);
-    expect(imagePaste.defaultPrevented).toBe(true);
+    // Paste falls back to clipboardData.items when clipboardData.files is empty
+    const itemPaste = new Event('paste', { cancelable: true });
+    Object.defineProperty(itemPaste, 'clipboardData', {
+      value: {
+        files: [],
+        items: [{ kind: 'file', type: 'image/png', getAsFile: () => pastedImage }],
+      },
+    });
+    window.dispatchEvent(itemPaste);
+    expect(itemPaste.defaultPrevented).toBe(true);
     expect(onPasteFiles).toHaveBeenCalledWith([pastedImage]);
 
-    // When preventDropNavigation() returns false while mounted, dragover/drop are not intercepted
-    stage2Active = false;
+    // When canDropFiles() returns false, navigation is still prevented without emitting files or veil
+    allowIntake = false;
     onDropFiles.mockClear();
-    const stage1DragOver = new Event('dragover', { cancelable: true });
-    window.dispatchEvent(stage1DragOver);
-    expect(stage1DragOver.defaultPrevented).toBe(false);
-    const stage1Drop = new Event('drop', { cancelable: true });
-    Object.defineProperty(stage1Drop, 'dataTransfer', { value: { files: [droppedFile] } });
-    window.dispatchEvent(stage1Drop);
-    expect(stage1Drop.defaultPrevented).toBe(false);
+    window.dispatchEvent(createDragEvent('dragenter'));
+    await nextTick();
+    expect(screen.queryByText('Drop file to open locally')).toBeNull();
+    const blockedDrop = createDragEvent('drop', { files: [droppedFile] });
+    window.dispatchEvent(blockedDrop);
+    expect(blockedDrop.defaultPrevented).toBe(true);
     expect(onDropFiles).not.toHaveBeenCalled();
 
-    // After unmount, listeners are removed even if stage2Active is true
-    stage2Active = true;
+    // After unmount, listeners are removed
+    allowIntake = true;
     view.unmount();
-    const afterUnmountDrop = new Event('drop', { cancelable: true });
-    Object.defineProperty(afterUnmountDrop, 'dataTransfer', { value: { files: [droppedFile] } });
+    const afterUnmountDrop = createDragEvent('drop', { files: [droppedFile] });
     window.dispatchEvent(afterUnmountDrop);
     expect(afterUnmountDrop.defaultPrevented).toBe(false);
     expect(onDropFiles).not.toHaveBeenCalled();
+  });
+
+  it('dismisses WindowDropVeil without double-firing when a child dropzone calls stopPropagation on drop', async () => {
+    const onWindowDrop = vi.fn();
+    const onLocalDrop = vi.fn();
+
+    const Host = defineComponent({
+      setup() {
+        const { isWindowDragOver } = useWindowFileIntake({
+          onDropFiles: onWindowDrop,
+        });
+        return () =>
+          h('div', [
+            h(
+              'button',
+              {
+                type: 'button',
+                onDrop: (event: Event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onLocalDrop();
+                },
+              },
+              'Local Zone',
+            ),
+            h(WindowDropVeil, { visible: isWindowDragOver.value }),
+          ]);
+      },
+    });
+
+    const view = render(Host);
+    window.dispatchEvent(createDragEvent('dragenter'));
+    expect(await screen.findByText('Drop file to open locally')).toBeTruthy();
+
+    const droppedFile = new File([new Uint8Array([3])], 'local.png', { type: 'image/png' });
+    view
+      .getByRole('button', { name: 'Local Zone' })
+      .dispatchEvent(createDragEvent('drop', { files: [droppedFile] }));
+    await nextTick();
+
+    expect(onLocalDrop).toHaveBeenCalledTimes(1);
+    expect(onWindowDrop).not.toHaveBeenCalled();
+    expect(screen.queryByText('Drop file to open locally')).toBeNull();
   });
 });

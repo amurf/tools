@@ -3,20 +3,19 @@ import {
   copyTextToClipboard,
   createImageMegapixelGuardrailRule,
   detectDeviceProfile,
-  evaluateGuardrails,
   formatByteSize,
   getToolById,
   loadHtmlImage,
   rotateClockwise90,
   rotateNormalizedBox90,
   type GuardrailPolicy,
-  type GuardrailWarning,
   type NormalizedBox,
   type QuarterTurnDegrees,
 } from '@suite/core';
 import {
   hasNonEmptySelection,
   isPrimaryModifier,
+  useGuardrails,
   useHeavyAssets,
   useKeyboardShortcuts,
   useToast,
@@ -25,15 +24,35 @@ import {
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
+import type { PdfEngineError } from '@suite/engine-pdf';
 import { renderSourceToOcrRgba } from './image-preprocess.ts';
 import { getOcrHeavyAssetDescriptors, OCR_TOTAL_DISPLAY_BYTES } from './ocr-assets.ts';
 import { createOcrRunner, OcrEngineError, type OcrErrorCode } from './ocr-runner.ts';
-import {
-  inspectPdfForOcr,
-  PDF_OCR_TARGET_DPI,
-  rasterizePdfPagesSequentially,
-  renderPdfPagePreviewBlob,
-} from './pdf-rasterizer.ts';
+
+const PDF_OCR_TARGET_DPI = 200;
+
+function isPdfEngineError(error: unknown): error is PdfEngineError {
+  return error instanceof Error && error.name === 'PdfEngineError' && 'code' in error;
+}
+
+function mapPdfEngineError(error: unknown): OcrEngineError {
+  if (error instanceof OcrEngineError) return error;
+  if (isPdfEngineError(error)) {
+    if (error.code === 'ENCRYPTED_PDF') {
+      return new OcrEngineError(
+        'ENCRYPTED_PDF',
+        'This PDF is password-protected or encrypted. Unlock it before running OCR.',
+      );
+    }
+    if (error.code === 'CANCELLED') {
+      return new OcrEngineError('CANCELLED', 'PDF rendering cancelled.');
+    }
+  }
+  return new OcrEngineError(
+    'PROCESSING_FAILED',
+    'Could not open this PDF locally. Ensure the file is a valid PDF.',
+  );
+}
 import {
   computeTextStats,
   deriveExportFilename,
@@ -144,8 +163,9 @@ export function useOcrWorkbench(
   const processing = ref(false);
   const processingProgress = ref<number | null>(null);
   const statusLabel = ref('Running local OCR…');
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrails = useGuardrails(OCR_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const errorMessage = ref('');
   const errorCode = ref<OcrErrorCode | ''>('');
   const showDiagnostics = ref(false);
@@ -158,9 +178,7 @@ export function useOcrWorkbench(
   let pickSeq = 0;
 
   const hasActiveFile = computed(() => sourceKind.value !== null);
-  const blockedByGuardrail = computed(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const blockedByGuardrail = guardrails.isBlocked;
 
   const pageSelectionResult = computed(() =>
     parseOcrPageSelection(pageRangeInput.value, Math.max(0, pdfTotalPages.value)),
@@ -264,29 +282,22 @@ export function useOcrWorkbench(
   }
 
   function updateGuardrails(): boolean {
-    const device = detectDeviceProfile();
     if (sourceKind.value === 'pdf') {
       const pagesCount = pageSelectionResult.value.ok
         ? pageSelectionResult.value.pages.length
         : pdfTotalPages.value;
-      const check = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
-        device,
+      const check = guardrails.evaluate({
         totalBytes: sourceSize.value,
         pageCount: pagesCount,
       });
-      guardrailWarnings.value = check.softWarnings;
-      guardrailAccepted.value = !check.hasSoftWarning;
       return check.hasSoftWarning;
     }
 
-    const check = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
-      device,
+    const check = guardrails.evaluate({
       totalBytes: sourceSize.value,
       imageWidth: imageWidth.value,
       imageHeight: imageHeight.value,
     });
-    guardrailWarnings.value = check.softWarnings;
-    guardrailAccepted.value = !check.hasSoftWarning;
     return check.hasSoftWarning;
   }
 
@@ -364,43 +375,56 @@ export function useOcrWorkbench(
       const selectedPages = pageSelectionResult.value.pages;
       const collected: OcrPageText[] = [];
 
-      await rasterizePdfPagesSequentially(
-        bytes,
-        selectedPages,
-        {
-          signal,
-          isMobile: device.isMobile,
-          targetDpi: PDF_OCR_TARGET_DPI,
-          rotation: rotation.value,
-          cropRect: cropRect.value,
-          grayscaleContrast: grayscaleContrast.value,
-        },
-        async (pageNumber, bitmap, index, total) => {
-          if (signal.aborted) return;
-          statusLabel.value = `OCR page ${index + 1} of ${total} (p. ${pageNumber})…`;
+      const { forEachPdfPageRasterized } = await import('@suite/engine-pdf');
+      try {
+        await forEachPdfPageRasterized(
+          bytes,
+          selectedPages,
+          {
+            signal,
+            isMobile: device.isMobile,
+            targetDpi: PDF_OCR_TARGET_DPI,
+            background: '#ffffff',
+          },
+          async (pageNumber, renderCanvas, index, total, releasePage) => {
+            if (signal.aborted) return;
+            const bitmap = renderSourceToOcrRgba(renderCanvas, {
+              rotation: rotation.value,
+              cropRect: cropRect.value,
+              grayscaleContrast: grayscaleContrast.value,
+              isMobile: device.isMobile,
+            });
+            releasePage();
+            statusLabel.value = `OCR page ${index + 1} of ${total} (p. ${pageNumber})…`;
 
-          const result = await ocrRunner.recognizeRgba(
-            {
-              rgba: bitmap.rgba,
-              width: bitmap.width,
-              height: bitmap.height,
-              dpi: PDF_OCR_TARGET_DPI,
-            },
-            {
-              signal,
-              onProgress: (pagePct) => {
-                const overall = Math.round(((index + pagePct / 100) / Math.max(1, total)) * 100);
-                processingProgress.value = Math.max(0, Math.min(100, overall));
+            const result = await ocrRunner.recognizeRgba(
+              {
+                rgba: bitmap.rgba,
+                width: bitmap.width,
+                height: bitmap.height,
+                dpi: PDF_OCR_TARGET_DPI,
               },
-            },
-          );
-          collected.push({
-            pageNumber,
-            text: result.text,
-            confidence: result.confidence,
-          });
-        },
-      );
+              {
+                signal,
+                onProgress: (pagePct) => {
+                  const overall = Math.round(((index + pagePct / 100) / Math.max(1, total)) * 100);
+                  processingProgress.value = Math.max(0, Math.min(100, overall));
+                },
+              },
+            );
+            collected.push({
+              pageNumber,
+              text: result.text,
+              confidence: result.confidence,
+            });
+          },
+        );
+      } catch (err: unknown) {
+        if (isPdfEngineError(err)) {
+          throw mapPdfEngineError(err);
+        }
+        throw err;
+      }
 
       if (signal.aborted) return;
       ocrPages.value = collected;
@@ -444,9 +468,16 @@ export function useOcrWorkbench(
     previewAbort = ctrl;
     const seq = ++previewLoadSeq;
     try {
-      const { blob, width, height } = await renderPdfPagePreviewBlob(bytes, pageNumber, {
+      const { renderPdfPageToBlob } = await import('@suite/engine-pdf');
+      const rendered = await renderPdfPageToBlob(bytes, pageNumber, {
+        maxPixels: 1_500_000,
+        background: '#ffffff',
+        mime: 'image/png',
+        clampPage: true,
         signal: ctrl.signal,
       });
+      if (!rendered) return;
+      const { blob, width, height } = rendered;
       if (seq !== previewLoadSeq || ctrl.signal.aborted || pdfBytes.value !== bytes) return;
       revokePreviewUrl();
       imagePreviewUrl.value = session.urls.create(blob);
@@ -522,7 +553,13 @@ export function useOcrWorkbench(
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (isAborted(signal) || myPickSeq !== pickSeq) return;
-      const { pageCount } = await inspectPdfForOcr(bytes, { signal });
+      const { inspectPdfPageCount } = await import('@suite/engine-pdf');
+      let pageCount: number;
+      try {
+        pageCount = await inspectPdfPageCount(bytes, { signal });
+      } catch (err: unknown) {
+        throw mapPdfEngineError(err);
+      }
       if (isAborted(signal) || myPickSeq !== pickSeq) return;
 
       sourceKind.value = 'pdf';
@@ -573,7 +610,7 @@ export function useOcrWorkbench(
   }
 
   function handleOverrideGuardrail(): void {
-    guardrailAccepted.value = true;
+    guardrails.acceptOverride();
     if (heavyAssetState.value === 'ready') {
       void runOcr();
     }
@@ -635,8 +672,7 @@ export function useOcrWorkbench(
     extractedText.value = '';
     hasRunOcr.value = false;
     userEditedText.value = false;
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     errorMessage.value = '';
     errorCode.value = '';
     showDiagnostics.value = false;
@@ -646,16 +682,15 @@ export function useOcrWorkbench(
     session.reset();
   }
 
-  useWindowFileIntake({
-    preventDropNavigation: () => hasActiveFile.value,
+  const { isWindowDragOver } = useWindowFileIntake({
+    multiple: false,
     canDropFiles: () => !processing.value,
     onDropFiles: (files) => {
       void handleFilesPicked(files);
     },
-    canPaste: () => hasActiveFile.value && !processing.value,
+    canPaste: () => !processing.value,
     onPasteFiles: (files) => {
-      const first = files[0];
-      if (first) void handleFilesPicked([first]);
+      void handleFilesPicked(files);
     },
   });
 
@@ -768,6 +803,7 @@ export function useOcrWorkbench(
     heavyAssetError,
     sourceKind,
     sourceSize,
+    isWindowDragOver,
     sourceMime,
     imagePreviewUrl,
     pdfTotalPages,

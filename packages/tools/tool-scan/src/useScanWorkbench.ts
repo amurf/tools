@@ -2,20 +2,20 @@ import { computed, ref, shallowRef, useId, watch, type Ref } from 'vue';
 import {
   BYTES_PER_MB,
   detectDeviceProfile,
-  evaluateGuardrails,
   formatByteSize,
   getToolById,
   rotateClockwise90,
   triggerBrowserDownload,
   type GuardrailPolicy,
-  type GuardrailWarning,
   type QuarterTurnDegrees,
 } from '@suite/core';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -138,8 +138,9 @@ export function useScanWorkbench(refs?: {
   const exportedUrl = ref('');
   const exportedFile = shallowRef<File | null>(null);
 
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrails = useGuardrails(SCAN_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const errorMessage = ref('');
   const errorCode = ref<ScanEngineErrorCode | ''>('');
   const showDiagnostics = ref(false);
@@ -189,23 +190,15 @@ export function useScanWorkbench(refs?: {
     return exportFormat.value === 'png' ? 'Export PNG' : 'Export JPEG';
   });
 
-  const needsGuardrailOverride = computed(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const needsGuardrailOverride = guardrails.isBlocked;
 
   const primaryFileMime = computed(() => activePage.value?.mime ?? 'image/jpeg');
 
   function refreshGuardrails(): void {
-    const device = detectDeviceProfile();
-    const evaluation = evaluateGuardrails(SCAN_GUARDRAIL_POLICY, {
-      device,
+    guardrails.evaluate({
       pageCount: pages.value.length,
       totalBytes: totalInputBytes.value,
     });
-    guardrailWarnings.value = evaluation.softWarnings;
-    if (!evaluation.hasSoftWarning) {
-      guardrailAccepted.value = false;
-    }
   }
 
   function clearExportArtifact(): void {
@@ -680,8 +673,7 @@ export function useScanWorkbench(refs?: {
     previewDimensions.value = '';
     exportedUrl.value = '';
     exportedFile.value = null;
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     clearError();
     session.reset();
     toast.show('Session cleared');
@@ -790,12 +782,25 @@ export function useScanWorkbench(refs?: {
     },
   ]);
 
+  const { isWindowDragOver } = useWindowFileIntake({
+    canDropFiles: () => !processing.value,
+    onDropFiles: (files) => {
+      void handleIncomingFiles(files);
+    },
+    canPaste: () => !processing.value,
+    pasteMimePrefix: 'image/',
+    onPasteFiles: (files) => {
+      void handleIncomingFiles(files);
+    },
+  });
+
   session.onDispose(() => {
     cancelPendingWork();
   });
 
   return {
     tool,
+    isWindowDragOver,
     stageCameraInputId,
     stageCameraInputRef,
     shortcutsList: SCAN_SHORTCUTS,
@@ -818,6 +823,7 @@ export function useScanWorkbench(refs?: {
     exportedFile,
     guardrailWarnings,
     guardrailAccepted,
+    acceptGuardrailOverride: guardrails.acceptOverride,
     errorMessage,
     errorCode,
     showDiagnostics,

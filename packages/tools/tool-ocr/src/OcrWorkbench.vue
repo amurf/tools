@@ -15,6 +15,7 @@ import {
   SuiteSwitch,
   SuiteTextarea,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import OcrCropCanvas from './OcrCropCanvas.vue';
@@ -35,6 +36,7 @@ const {
   heavyAssetError,
   sourceKind,
   sourceSize,
+  isWindowDragOver,
   sourceMime,
   imagePreviewUrl,
   pdfTotalPages,
@@ -120,7 +122,6 @@ const {
       description="English text only"
       formats="PNG · JPEG · WEBP · PDF · PASTE ⌘/Ctrl+V"
       accept="image/png,image/jpeg,image/webp,application/pdf"
-      enable-paste
       :disabled="processing"
       button-label="Choose image or PDF"
       @files="handleFilesPicked"
@@ -413,4 +414,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

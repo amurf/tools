@@ -7,21 +7,28 @@ import {
   FileDropzone,
   InspectorDisclosure,
   InspectorPanel,
+  PdfOverlayCanvas,
   ProcessingGuardrailStrip,
   SegmentedControl,
   SuiteButton,
   SuiteSwitch,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import SignatureCreatorPanel from './SignatureCreatorPanel.vue';
-import SignPageCanvas from './SignPageCanvas.vue';
 import { useSignWorkbench } from './useSignWorkbench.ts';
 
 const {
   tool,
+  isWindowDragOver,
   shortcutsList,
   flattenOptions,
+  overlayBounds,
+  canvasAriaLabel,
+  canvasRenderKey,
+  drawSignCanvas,
+  handleSignPointerDown,
   pdfFileName,
   pdfByteSize,
   pageCount,
@@ -30,9 +37,7 @@ const {
   pagePreviewImage,
   pageLoading,
   sessionAssets,
-  stampImageMap,
   placedStamps,
-  selectedStampId,
   undoStack,
   redoStack,
   flattenMode,
@@ -42,6 +47,7 @@ const {
   showShortcuts,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   processing,
   processingProgress,
   statusLabel,
@@ -51,7 +57,6 @@ const {
   toast,
   exportedFile,
   hasDocument,
-  currentPageStamps,
   selectedStamp,
   blockedByGuardrail,
   signedPageCount,
@@ -192,7 +197,7 @@ const {
       :warnings="guardrailWarnings"
       :override-accepted="guardrailAccepted"
       @cancel="cancelProcessing"
-      @override="guardrailAccepted = true"
+      @override="acceptGuardrailOverride"
     />
 
     <!-- Inline error banner -->
@@ -265,17 +270,16 @@ const {
           </SuiteButton>
         </div>
 
-        <SignPageCanvas
+        <PdfOverlayCanvas
           :page-image="pagePreviewImage"
-          :page-number="currentPageIndex + 1"
-          :page-stamps="currentPageStamps"
-          :selected-stamp-id
-          :stamp-images="stampImageMap"
+          :aria-label="canvasAriaLabel"
           :loading="pageLoading"
-          @select="selectedStampId = $event"
+          :render-key="canvasRenderKey"
+          :bounds="overlayBounds"
+          :draw="drawSignCanvas"
+          :on-pointer-down-hit="handleSignPointerDown"
           @preview-rect="onPreviewStampRect"
           @commit-rect="onCommitStampRect"
-          @delete-stamp="deleteStampById"
         />
 
         <ActionExportBar
@@ -348,4 +352,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

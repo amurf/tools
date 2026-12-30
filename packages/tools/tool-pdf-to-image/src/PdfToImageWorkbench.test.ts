@@ -296,8 +296,6 @@ describe('PDF_TO_IMAGE_GUARDRAIL_POLICY', () => {
     exceedsIosCanvasLimit: false,
     shouldClampCanvasEdge: false,
     clampMaxEdgePx: null,
-    useArmoredTextBlock: false,
-    exceedsLosslessBypassLimit: false,
   };
 
   it('evaluates exact mobile and desktop PDF size and page-count thresholds with no fatal flags', () => {

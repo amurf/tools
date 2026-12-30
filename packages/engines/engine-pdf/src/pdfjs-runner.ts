@@ -1,5 +1,11 @@
 import type * as PdfJsNs from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { canvasToBlob, releaseCanvas, type QuarterTurnDegrees } from '@suite/core';
+import {
+  canvasToBlob,
+  releaseCanvas,
+  stripPngMetadata,
+  toExactArrayBuffer,
+  type QuarterTurnDegrees,
+} from '@suite/core';
 
 export const PDF_MAX_THUMBNAIL_PIXELS = 500_000; // <= 0.5 MP per SPEC §2.1 & §5.1
 export const PDF_MOBILE_MAX_RASTER_PIXELS = 16_000_000; // <= 16 MP mobile Safari safety ceiling
@@ -125,9 +131,23 @@ export function computePdfRasterScale(
   if (!isMobile) {
     return desiredScale;
   }
-  const area = Math.max(1, pageWidthPt * pageHeightPt);
-  const maxMobileScale = Math.sqrt(PDF_MOBILE_MAX_RASTER_PIXELS / area);
-  return Math.max(0.5, Math.min(desiredScale, maxMobileScale));
+  const safeW = Math.max(1, pageWidthPt);
+  const safeH = Math.max(1, pageHeightPt);
+  const rawWidth = Math.max(1, Math.round(safeW * desiredScale));
+  const rawHeight = Math.max(1, Math.round(safeH * desiredScale));
+  if (rawWidth * rawHeight <= PDF_MOBILE_MAX_RASTER_PIXELS) {
+    return desiredScale;
+  }
+  const areaFactor = Math.sqrt(PDF_MOBILE_MAX_RASTER_PIXELS / (rawWidth * rawHeight));
+  const clampedScale = desiredScale * areaFactor;
+  let width = Math.max(1, Math.floor(safeW * clampedScale));
+  let height = Math.max(1, Math.floor(safeH * clampedScale));
+  while (width * height > PDF_MOBILE_MAX_RASTER_PIXELS) {
+    if (width >= height && width > 1) width -= 1;
+    else if (height > 1) height -= 1;
+    else break;
+  }
+  return Math.min(width / safeW, height / safeH);
 }
 
 /**
@@ -350,12 +370,20 @@ export async function renderPdfPageToBlob(
 
       if (options.signal?.aborted) return null;
 
-      const blob = await canvasToBlob(
+      const rawBlob = await canvasToBlob(
         canvas,
         mime,
         mime === 'image/jpeg' ? options.quality : undefined,
       );
-      if (!blob) return null;
+      if (!rawBlob) return null;
+
+      const blob =
+        mime === 'image/png'
+          ? new Blob(
+              [toExactArrayBuffer(stripPngMetadata(new Uint8Array(await rawBlob.arrayBuffer())))],
+              { type: 'image/png' },
+            )
+          : rawBlob;
 
       return { blob, width: canvas.width, height: canvas.height };
     } finally {
@@ -366,6 +394,32 @@ export async function renderPdfPageToBlob(
   } finally {
     releaseCanvas(canvas);
     await session.destroy();
+  }
+}
+
+async function renderThumbnailPage(
+  page: Awaited<
+    ReturnType<Awaited<ReturnType<EphemeralPdfSession['openDocument']>['promise']>['getPage']>
+  >,
+  maxPixels: number,
+  quality: number,
+): Promise<Blob | null> {
+  const baseVp = page.getViewport({ scale: 1 });
+  const scale = computePdfThumbnailScale(baseVp.width, baseVp.height, maxPixels);
+  const viewport = page.getViewport({ scale });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(viewport.width));
+  canvas.height = Math.max(1, Math.round(viewport.height));
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    prepareCanvasBackdrop(ctx, canvas.width, canvas.height, '#ffffff');
+    await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' }).promise;
+    return await canvasToBlob(canvas, 'image/jpeg', quality);
+  } finally {
+    releaseCanvas(canvas);
+    page.cleanup();
   }
 }
 
@@ -385,31 +439,13 @@ export async function renderPdfThumbnailsSequential(
     for (const pageIndex of pageIndices) {
       if (options.shouldCancel?.() || options.signal?.aborted) break;
       const page = await pdf.getPage(pageIndex + 1);
-      const baseVp = page.getViewport({ scale: 1 });
-      const scale = computePdfThumbnailScale(
-        baseVp.width,
-        baseVp.height,
+      const blob = await renderThumbnailPage(
+        page,
         options.maxPixels ?? PDF_MAX_THUMBNAIL_PIXELS,
+        options.quality ?? 0.78,
       );
-      const viewport = page.getViewport({ scale });
-
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(viewport.width));
-      canvas.height = Math.max(1, Math.round(viewport.height));
-      try {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          prepareCanvasBackdrop(ctx, canvas.width, canvas.height, '#ffffff');
-          await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' })
-            .promise;
-          const blob = await canvasToBlob(canvas, 'image/jpeg', options.quality ?? 0.78);
-          if (blob && !options.shouldCancel?.() && !options.signal?.aborted) {
-            onThumbnail(pageIndex, blob);
-          }
-        }
-      } finally {
-        releaseCanvas(canvas);
-        page.cleanup();
+      if (blob && !options.shouldCancel?.() && !options.signal?.aborted) {
+        onThumbnail(pageIndex, blob);
       }
     }
   } finally {
@@ -545,4 +581,221 @@ export async function forEachPdfPageRasterized(
   } finally {
     await session.destroy();
   }
+}
+
+export interface PdfInspectedPageMeta {
+  readonly pageNumber: number;
+  readonly widthPt: number;
+  readonly heightPt: number;
+  readonly rotation: 0 | 90 | 180 | 270;
+}
+
+export interface PdfInspectSessionLike {
+  readonly openDocument: (bytes: Uint8Array) => {
+    readonly promise: ReturnType<EphemeralPdfSession['openDocument']>['promise'];
+  };
+  readonly destroy: () => Promise<void>;
+}
+
+export interface InspectPdfPagesAndThumbnailsCallbacks {
+  readonly onMeta: (pages: readonly PdfInspectedPageMeta[]) => void;
+  readonly onThumbnail: (pageNumber: number, blob: Blob) => void;
+}
+
+export interface InspectPdfPagesAndThumbnailsOptions {
+  readonly signal?: AbortSignal;
+  readonly shouldCancel?: () => boolean;
+  readonly maxPixels?: number;
+  readonly quality?: number;
+  readonly createSession?: (signal?: AbortSignal) => Promise<PdfInspectSessionLike>;
+}
+
+function normalizeQuarterTurnDegrees(raw: number): 0 | 90 | 180 | 270 {
+  const normalized = (((Math.round(raw / 90) * 90) % 360) + 360) % 360;
+  if (normalized === 90 || normalized === 180 || normalized === 270) {
+    return normalized;
+  }
+  return 0;
+}
+
+/**
+ * Inspects a PDF's page count, unrotated dimensions, and `/Rotate` angles, then sequentially
+ * streams `<= 0.5 MP` JPEG thumbnails (`concurrency = 1`) through one ephemeral `pdfjs-dist` worker.
+ */
+export async function inspectPdfPagesAndThumbnails(
+  pdfBytes: Uint8Array,
+  callbacks: InspectPdfPagesAndThumbnailsCallbacks,
+  options: InspectPdfPagesAndThumbnailsOptions = {},
+): Promise<readonly PdfInspectedPageMeta[]> {
+  const session = await (options.createSession ?? createEphemeralPdfSession)(options.signal);
+
+  try {
+    const pdf = await session.openDocument(pdfBytes).promise;
+    const metas: PdfInspectedPageMeta[] = [];
+
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      if (options.shouldCancel?.() || options.signal?.aborted) {
+        throw new PdfEngineError('CANCELLED', 'PDF loading cancelled.');
+      }
+      const page = await pdf.getPage(pageNumber);
+      try {
+        const rotation = normalizeQuarterTurnDegrees(page.rotate);
+        const unrotatedVp = page.getViewport({ scale: 1, rotation: 0 });
+        metas.push({
+          pageNumber,
+          widthPt: unrotatedVp.width,
+          heightPt: unrotatedVp.height,
+          rotation,
+        });
+      } finally {
+        page.cleanup();
+      }
+    }
+
+    callbacks.onMeta(metas);
+
+    for (const meta of metas) {
+      if (options.shouldCancel?.() || options.signal?.aborted) break;
+      const page = await pdf.getPage(meta.pageNumber);
+      const blob = await renderThumbnailPage(
+        page,
+        options.maxPixels ?? PDF_MAX_THUMBNAIL_PIXELS,
+        options.quality ?? 0.8,
+      );
+      if (blob && !options.shouldCancel?.() && !options.signal?.aborted) {
+        callbacks.onThumbnail(meta.pageNumber, blob);
+      }
+    }
+
+    return metas;
+  } catch (error: unknown) {
+    throw classifyPdfJsError(error, options.signal);
+  } finally {
+    await session.destroy();
+  }
+}
+
+export interface RasterizePdfPageRenderOptions {
+  readonly extraRotation?: number;
+  readonly isMobile: boolean;
+  readonly dpi: number;
+  readonly background?: '#ffffff' | 'transparent';
+  readonly signal?: AbortSignal;
+}
+
+export interface RasterizedPdfCanvasContext {
+  readonly canvas: HTMLCanvasElement;
+  readonly ctx: CanvasRenderingContext2D;
+  readonly width: number;
+  readonly height: number;
+  readonly baseWidthPt: number;
+  readonly baseHeightPt: number;
+  readonly wasClamped: boolean;
+}
+
+export interface MultiDocPdfRasterizer {
+  readonly withRasterizedPage: <T>(
+    docKey: string,
+    pdfBytes: Uint8Array,
+    pageNumber: number,
+    options: RasterizePdfPageRenderOptions,
+    consumer: (rendered: RasterizedPdfCanvasContext) => Promise<T> | T,
+  ) => Promise<T>;
+  readonly cleanup: () => Promise<void>;
+}
+
+/**
+ * Ephemeral multi-document PDF rasterizer backed by one `pdfjs-dist` worker session.
+ * Handles document caching, mobile clamping, backdrop fill, canvas zeroing, and `page.cleanup()`.
+ */
+export async function createMultiDocPdfRasterizer(
+  signal?: AbortSignal,
+): Promise<MultiDocPdfRasterizer> {
+  const session = await createEphemeralPdfSession(signal);
+  type OpenedPdf = Awaited<ReturnType<typeof session.openDocument>['promise']>;
+  const openedDocs = new Map<string, OpenedPdf>();
+
+  async function withRasterizedPage<T>(
+    docKey: string,
+    pdfBytes: Uint8Array,
+    pageNumber: number,
+    options: RasterizePdfPageRenderOptions,
+    consumer: (rendered: RasterizedPdfCanvasContext) => Promise<T> | T,
+  ): Promise<T> {
+    if (options.signal?.aborted) {
+      throw new PdfEngineError('CANCELLED', 'PDF rasterization cancelled.');
+    }
+
+    let doc = openedDocs.get(docKey);
+    if (!doc) {
+      doc = await session.openDocument(pdfBytes).promise;
+      openedDocs.set(docKey, doc);
+    }
+
+    const page = await doc.getPage(pageNumber);
+    const totalRotation =
+      options.extraRotation !== undefined
+        ? (page.rotate + options.extraRotation) % 360
+        : page.rotate;
+    const baseVp = page.getViewport({ scale: 1, rotation: totalRotation });
+    const rawScale = options.dpi / 72;
+    const scale = computePdfRasterScale(baseVp.width, baseVp.height, options.isMobile, options.dpi);
+    const wasClamped = scale < rawScale - 1e-6;
+    const viewport = page.getViewport({ scale, rotation: totalRotation });
+    const background = options.background ?? '#ffffff';
+
+    const canvas = document.createElement('canvas');
+    let width = Math.max(1, wasClamped ? Math.floor(viewport.width) : Math.round(viewport.width));
+    let height = Math.max(
+      1,
+      wasClamped ? Math.floor(viewport.height) : Math.round(viewport.height),
+    );
+    if (options.isMobile) {
+      while (width * height > PDF_MOBILE_MAX_RASTER_PIXELS) {
+        if (width >= height && width > 1) width -= 1;
+        else if (height > 1) height -= 1;
+        else break;
+      }
+    }
+    canvas.width = width;
+    canvas.height = height;
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new PdfEngineError('RENDER_FAILED', 'Canvas 2D unavailable for PDF rasterization.');
+      }
+      prepareCanvasBackdrop(ctx, canvas.width, canvas.height, background);
+      await page.render({
+        canvas,
+        canvasContext: ctx,
+        viewport,
+        background: background === 'transparent' ? 'rgba(0,0,0,0)' : '#ffffff',
+      }).promise;
+
+      if (options.signal?.aborted) {
+        throw new PdfEngineError('CANCELLED', 'PDF rasterization cancelled.');
+      }
+
+      return await consumer({
+        canvas,
+        ctx,
+        width: canvas.width,
+        height: canvas.height,
+        baseWidthPt: baseVp.width,
+        baseHeightPt: baseVp.height,
+        wasClamped,
+      });
+    } finally {
+      releaseCanvas(canvas);
+      page.cleanup();
+    }
+  }
+
+  return {
+    withRasterizedPage,
+    async cleanup(): Promise<void> {
+      openedDocs.clear();
+      await session.destroy();
+    },
+  };
 }

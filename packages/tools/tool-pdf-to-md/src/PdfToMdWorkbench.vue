@@ -12,6 +12,7 @@ import {
   SuiteInput,
   SuiteSwitch,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import MarkdownPreviewView from './MarkdownPreviewView.vue';
@@ -23,6 +24,7 @@ import {
 
 const {
   tool,
+  isWindowDragOver,
   sourceSize,
   totalPages,
   isScannedOrEmpty,
@@ -314,4 +316,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

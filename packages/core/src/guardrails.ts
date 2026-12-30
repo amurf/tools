@@ -1,8 +1,6 @@
 export const BYTES_PER_MB = 1024 * 1024;
 export const IOS_MAX_CANVAS_PIXELS = 16_777_216; // 4096 x 4096
 export const MOBILE_EDIT_MAX_EDGE_PX = 4096;
-export const LOCK_FRAGMENT_MAX_BYTES = 4096;
-export const EDIT_LOSSLESS_MAX_BYTES = 50 * BYTES_PER_MB;
 
 export interface DeviceProfile {
   readonly isMobile: boolean;
@@ -18,8 +16,6 @@ export interface GuardrailFatalFlags {
   readonly exceedsIosCanvasLimit: boolean;
   readonly shouldClampCanvasEdge: boolean;
   readonly clampMaxEdgePx: number | null;
-  readonly useArmoredTextBlock: boolean;
-  readonly exceedsLosslessBypassLimit: boolean;
 }
 
 export interface GuardrailResult {
@@ -40,8 +36,6 @@ export interface GuardrailInput {
   readonly durationSeconds?: number;
   readonly clipDurationSeconds?: number;
   readonly frameCount?: number;
-  readonly plaintextBytes?: number;
-  readonly isLosslessMetadataOnly?: boolean;
 }
 
 export type GuardrailMetric =
@@ -62,16 +56,11 @@ export interface SoftGuardrailRule {
   readonly formatMessage: (limit: number, isMobile: boolean) => string;
 }
 
-export type CanvasFatalMode =
-  | 'mobile-ios-pixel-limit'
-  | 'mobile-or-ios-pixel-limit'
-  | 'mobile-clamp-edge-or-pixels'
-  | 'edit-lossless-aware';
+export type CanvasFatalMode = 'mobile-ios-pixel-limit' | 'mobile-clamp-edge-or-pixels';
 
 export interface GuardrailPolicy {
   readonly rules: readonly SoftGuardrailRule[];
   readonly canvasFatal?: CanvasFatalMode;
-  readonly armoredFragmentLimitBytes?: number;
 }
 
 export function detectDeviceProfile(env?: {
@@ -169,7 +158,7 @@ export function evaluateGuardrails(
   policy: GuardrailPolicy,
   input: GuardrailInput,
 ): GuardrailResult {
-  const { isMobile, isIosSafari } = input.device;
+  const { isMobile } = input.device;
   const totalBytes = input.totalBytes ?? 0;
   const pixels = computePixels(input.imageWidth, input.imageHeight);
   const maxEdge = Math.max(input.imageWidth ?? 0, input.imageHeight ?? 0);
@@ -199,16 +188,10 @@ export function evaluateGuardrails(
   let exceedsIosCanvasLimit = false;
   let shouldClampCanvasEdge = false;
   let clampMaxEdgePx: number | null = null;
-  let exceedsLosslessBypassLimit = false;
 
   switch (policy.canvasFatal) {
     case 'mobile-ios-pixel-limit':
       if (isMobile && pixels > IOS_MAX_CANVAS_PIXELS) {
-        exceedsIosCanvasLimit = true;
-      }
-      break;
-    case 'mobile-or-ios-pixel-limit':
-      if ((isIosSafari || isMobile) && pixels > IOS_MAX_CANVAS_PIXELS) {
         exceedsIosCanvasLimit = true;
       }
       break;
@@ -218,28 +201,9 @@ export function evaluateGuardrails(
         clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
       }
       break;
-    case 'edit-lossless-aware':
-      if (input.isLosslessMetadataOnly) {
-        if (totalBytes > EDIT_LOSSLESS_MAX_BYTES) {
-          exceedsLosslessBypassLimit = true;
-        }
-      } else {
-        if (isMobile && maxEdge > MOBILE_EDIT_MAX_EDGE_PX) {
-          shouldClampCanvasEdge = true;
-          clampMaxEdgePx = MOBILE_EDIT_MAX_EDGE_PX;
-        }
-        if (isIosSafari && pixels > IOS_MAX_CANVAS_PIXELS) {
-          exceedsIosCanvasLimit = true;
-        }
-      }
-      break;
     case undefined:
       break;
   }
-
-  const useArmoredTextBlock =
-    policy.armoredFragmentLimitBytes !== undefined &&
-    (input.plaintextBytes ?? 0) > policy.armoredFragmentLimitBytes;
 
   return {
     softWarnings: warnings,
@@ -248,8 +212,6 @@ export function evaluateGuardrails(
       exceedsIosCanvasLimit,
       shouldClampCanvasEdge,
       clampMaxEdgePx,
-      useArmoredTextBlock,
-      exceedsLosslessBypassLimit,
     },
     canProceedWithOverride: !exceedsIosCanvasLimit,
   };

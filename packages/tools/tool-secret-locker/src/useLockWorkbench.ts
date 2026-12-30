@@ -2,22 +2,20 @@ import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 import {
   BYTES_PER_MB,
   copyTextToClipboard,
-  detectDeviceProfile,
-  evaluateGuardrails,
   getToolById,
-  LOCK_FRAGMENT_MAX_BYTES,
   SUITE_ORIGIN,
   toExactArrayBuffer,
   triggerBrowserDownload,
   type GuardrailPolicy,
-  type GuardrailWarning,
 } from '@suite/core';
 import {
   isEditableTarget,
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -28,6 +26,7 @@ import {
   encryptFileSecret,
   encryptTextSecret,
   extractEncodedPayload,
+  LOCK_FRAGMENT_MAX_BYTES,
   SecretLockerError,
 } from './envelope.ts';
 import { createArgon2KeyRunner } from './kdf.ts';
@@ -44,7 +43,6 @@ export const LOCK_GUARDRAIL_POLICY: GuardrailPolicy = {
         `Large encrypted file (> ${isMobile ? '50 MB' : '200 MB'}) may require substantial memory on this device.`,
     },
   ],
-  armoredFragmentLimitBytes: LOCK_FRAGMENT_MAX_BYTES,
 };
 
 export const LOCK_TARGET_OPTIONS: readonly SegmentedOption[] = [
@@ -92,8 +90,9 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
 
   // File (.enc) state
   const selectedFile = shallowRef<File | null>(null);
-  const fileGuardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const fileGuardrailAccepted = ref(false);
+  const fileGuardrails = useGuardrails(LOCK_GUARDRAIL_POLICY);
+  const fileGuardrailWarnings = fileGuardrails.warnings;
+  const fileGuardrailAccepted = fileGuardrails.overrideAccepted;
   const encryptedArtifact = shallowRef<ExportedFileArtifact | null>(null);
   const decryptedArtifact = shallowRef<ExportedFileArtifact | null>(null);
 
@@ -170,9 +169,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
   const plaintextByteCount = computed(() => new TextEncoder().encode(plaintext.value).byteLength);
   const willUseArmoredBlock = computed(() => plaintextByteCount.value > LOCK_FRAGMENT_MAX_BYTES);
 
-  const fileBlockedByGuardrail = computed(
-    () => fileGuardrailWarnings.value.length > 0 && !fileGuardrailAccepted.value,
-  );
+  const fileBlockedByGuardrail = fileGuardrails.isBlocked;
 
   const fileArtifact = computed<ExportedFileArtifact | null>(() =>
     mode.value === 'lock' ? encryptedArtifact.value : decryptedArtifact.value,
@@ -227,12 +224,9 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     showRetryKdf.value = false;
     targetKind.value = 'file';
 
-    const result = evaluateGuardrails(LOCK_GUARDRAIL_POLICY, {
-      device: detectDeviceProfile(),
+    fileGuardrails.evaluate({
       totalBytes: file.size,
     });
-    fileGuardrailWarnings.value = result.softWarnings;
-    fileGuardrailAccepted.value = !result.hasSoftWarning;
 
     if (file.name.toLowerCase().endsWith('.enc')) {
       mode.value = 'unlock';
@@ -439,8 +433,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     selectedFile.value = null;
     isFragmentAutoUnlock.value = false;
     isFileAutoUnlock.value = false;
-    fileGuardrailWarnings.value = [];
-    fileGuardrailAccepted.value = false;
+    fileGuardrails.reset();
     resetFileExports();
     clearStatus();
     session.reset();
@@ -537,35 +530,29 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     enterTextUnlock(pastedText.trim(), false);
   }
 
-  function handleGlobalDragOver(event: DragEvent): void {
-    if (targetKind.value === 'text') event.preventDefault();
-  }
-
-  function handleGlobalDrop(event: DragEvent): void {
-    const first = targetKind.value === 'text' ? event.dataTransfer?.files[0] : undefined;
-    if (!first) return;
-    event.preventDefault();
-    handleFilePicked([first]);
-  }
+  const { isWindowDragOver } = useWindowFileIntake({
+    multiple: false,
+    canDropFiles: () => !busy.value,
+    onDropFiles: (files) => {
+      handleFilePicked(files);
+    },
+  });
 
   onMounted(() => {
     applyHashPayload();
     if (typeof window !== 'undefined') {
       window.addEventListener('hashchange', applyHashPayload);
       window.addEventListener('paste', handleGlobalPaste);
-      window.addEventListener('dragover', handleGlobalDragOver);
-      window.addEventListener('drop', handleGlobalDrop);
       session.onDispose(() => {
         window.removeEventListener('hashchange', applyHashPayload);
         window.removeEventListener('paste', handleGlobalPaste);
-        window.removeEventListener('dragover', handleGlobalDragOver);
-        window.removeEventListener('drop', handleGlobalDrop);
       });
     }
   });
 
   return {
     tool,
+    isWindowDragOver,
     targetOptions: LOCK_TARGET_OPTIONS,
     shortcutsList: LOCK_SHORTCUTS,
     mode,
@@ -582,6 +569,7 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
     selectedFile,
     fileGuardrailWarnings,
     fileGuardrailAccepted,
+    acceptFileGuardrailOverride: fileGuardrails.acceptOverride,
     fileArtifact,
     busy,
     statusLabel,

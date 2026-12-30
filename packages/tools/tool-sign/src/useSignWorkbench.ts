@@ -1,15 +1,14 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
   STANDARD_PDF_GUARDRAIL_POLICY,
-  detectDeviceProfile,
-  evaluateGuardrails,
   formatByteSize,
   getToolById,
   loadHtmlImage,
   toExactArrayBuffer,
   triggerBrowserDownload,
-  type GuardrailWarning,
   type NormalizedBox,
+  type OverlayPoint,
+  type OverlayViewportSize,
 } from '@suite/core';
 import type * as PdfEngineNs from '@suite/engine-pdf';
 import type {
@@ -20,16 +19,23 @@ import type {
 } from '@suite/engine-pdf';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
+  useOverlayHistory,
+  usePdfPagePreview,
   useToast,
   useToolSession,
   useWindowFileIntake,
+  type PdfOverlayPointerAction,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
+import { drawSignStageCanvas } from './sign-canvas.ts';
 import {
+  STAMP_OVERLAY_BOUNDS,
   buildSignedFilename,
   createCenteredStampRect,
+  hitTestPageStamps,
   type PlacedStamp,
   type SessionStampAsset,
 } from './sign-types.ts';
@@ -57,10 +63,6 @@ function cloneStamps(list: readonly PlacedStamp[]): PlacedStamp[] {
   return list.map((stamp) => ({ ...stamp, rect: { ...stamp.rect } }));
 }
 
-function isAborted(signal: AbortSignal): boolean {
-  return signal.aborted;
-}
-
 async function loadPdfEngine(): Promise<typeof PdfEngineNs> {
   return import('@suite/engine-pdf');
 }
@@ -76,16 +78,29 @@ export function useSignWorkbench() {
   const currentPageIndex = ref(0);
   const existingSignatureCount = ref(0);
 
-  const pagePreviewUrl = ref('');
-  const pagePreviewImage = shallowRef<HTMLImageElement | null>(null);
-  const pageLoading = ref(false);
+  const guardrails = useGuardrails(STANDARD_PDF_GUARDRAIL_POLICY);
+  const preview = usePdfPagePreview({
+    urls: session.urls,
+    renderPage: async (bytes, pageIndex, signal) => {
+      const engine = await loadPdfEngine();
+      return engine.renderSinglePdfPagePreview(bytes, pageIndex, { signal });
+    },
+    onError: (message) => {
+      errorCode.value = 'PDF_RENDER_FAILED';
+      errorMessage.value = message;
+    },
+  });
+  const history = useOverlayHistory<PlacedStamp>({ clone: cloneStamps });
+
+  const pagePreviewImage = preview.pageImage;
+  const pageLoading = preview.pageLoading;
 
   const sessionAssets = ref<SessionStampAsset[]>([]);
   const stampImageMap = shallowRef<Map<string, HTMLImageElement>>(new Map());
-  const placedStamps = ref<PlacedStamp[]>([]);
+  const placedStamps = history.items;
   const selectedStampId = ref<string | null>(null);
-  const undoStack = ref<PlacedStamp[][]>([]);
-  const redoStack = ref<PlacedStamp[][]>([]);
+  const undoStack = history.undoStack;
+  const redoStack = history.redoStack;
 
   const flattenMode = ref<PdfFlattenMode>('signed-pages');
   const stripMetadata = ref(true);
@@ -93,8 +108,8 @@ export function useSignWorkbench() {
   const mobileInspectorOpen = ref(false);
   const showShortcuts = ref(false);
 
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const processing = ref(false);
   const processingProgress = ref<number | null>(null);
   const statusLabel = ref('Working locally…');
@@ -109,7 +124,6 @@ export function useSignWorkbench() {
   let activeAbort: AbortController | null = null;
   let cancelRequested = false;
   let idSeq = 0;
-  let dragBaselineSnapshot: PlacedStamp[] | null = null;
 
   function beginAbortableOp(): AbortSignal {
     activeAbort?.abort();
@@ -128,9 +142,7 @@ export function useSignWorkbench() {
   const selectedStamp = computed(
     () => placedStamps.value.find((stamp) => stamp.id === selectedStampId.value) ?? null,
   );
-  const blockedByGuardrail = computed(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const blockedByGuardrail = guardrails.isBlocked;
   const signedPageCount = computed(() => {
     const unique = new Set(placedStamps.value.map((stamp) => stamp.pageIndex));
     return unique.size;
@@ -159,16 +171,11 @@ export function useSignWorkbench() {
   }
 
   function pushHistorySnapshot(snapshot: readonly PlacedStamp[]): void {
-    undoStack.value = [...undoStack.value.slice(-39), cloneStamps(snapshot)];
-    redoStack.value = [];
+    history.pushSnapshot(snapshot);
   }
 
   function undo(): void {
-    const prev = undoStack.value[undoStack.value.length - 1];
-    if (!prev) return;
-    redoStack.value = [...redoStack.value, cloneStamps(placedStamps.value)];
-    undoStack.value = undoStack.value.slice(0, -1);
-    placedStamps.value = cloneStamps(prev);
+    if (!history.undo()) return;
     if (
       selectedStampId.value &&
       !placedStamps.value.some((stamp) => stamp.id === selectedStampId.value)
@@ -179,11 +186,7 @@ export function useSignWorkbench() {
   }
 
   function redo(): void {
-    const next = redoStack.value[redoStack.value.length - 1];
-    if (!next) return;
-    undoStack.value = [...undoStack.value, cloneStamps(placedStamps.value)];
-    redoStack.value = redoStack.value.slice(0, -1);
-    placedStamps.value = cloneStamps(next);
+    if (!history.redo()) return;
     clearExportArtifact();
   }
 
@@ -195,43 +198,10 @@ export function useSignWorkbench() {
     exportedFile.value = null;
   }
 
-  function releasePagePreview(): void {
-    if (pagePreviewUrl.value) {
-      session.urls.revoke(pagePreviewUrl.value);
-      pagePreviewUrl.value = '';
-    }
-    pagePreviewImage.value = null;
-  }
-
   async function renderCurrentPage(): Promise<void> {
     const bytes = pdfBytes.value;
     if (!bytes || pageCount.value <= 0) return;
-
-    releasePagePreview();
-    pageLoading.value = true;
-    const signal = beginAbortableOp();
-    try {
-      const engine = await loadPdfEngine();
-      const preview = await engine.renderSinglePdfPagePreview(bytes, currentPageIndex.value, {
-        signal,
-      });
-      if (!preview || signal.aborted) return;
-      const url = session.urls.create(preview.blob);
-      pagePreviewUrl.value = url;
-      const img = await loadHtmlImage(url);
-      if (!img || isAborted(signal)) return;
-      pagePreviewImage.value = img;
-    } catch (error: unknown) {
-      if (!signal.aborted) {
-        errorCode.value = 'PDF_RENDER_FAILED';
-        errorMessage.value =
-          error instanceof Error && /offline|fetch|import/i.test(error.message)
-            ? 'This tool needs a one-time download while online, or use "Download all tools for offline use" in About.'
-            : 'Could not render this PDF page locally.';
-      }
-    } finally {
-      pageLoading.value = false;
-    }
+    await preview.loadPage(bytes, currentPageIndex.value);
   }
 
   async function handlePdfFiles(files: File[]): Promise<void> {
@@ -272,13 +242,10 @@ export function useSignWorkbench() {
       currentPageIndex.value = 0;
       existingSignatureCount.value = inspection.signatures.signatureCount;
 
-      const evaluation = evaluateGuardrails(STANDARD_PDF_GUARDRAIL_POLICY, {
-        device: detectDeviceProfile(),
+      guardrails.evaluate({
         totalBytes: file.size,
         pageCount: inspection.pageCount,
       });
-      guardrailWarnings.value = evaluation.softWarnings;
-      guardrailAccepted.value = false;
 
       session.markDirty();
       await renderCurrentPage();
@@ -391,27 +358,19 @@ export function useSignWorkbench() {
   }
 
   function onPreviewStampRect(payload: {
-    readonly stampId: string;
+    readonly id: string;
     readonly rect: NormalizedBox;
   }): void {
-    dragBaselineSnapshot ??= cloneStamps(placedStamps.value);
+    history.beginDrag();
     placedStamps.value = placedStamps.value.map((stamp) =>
-      stamp.id === payload.stampId ? { ...stamp, rect: payload.rect } : stamp,
+      stamp.id === payload.id ? { ...stamp, rect: payload.rect } : stamp,
     );
   }
 
-  function onCommitStampRect(payload: {
-    readonly stampId: string;
-    readonly rect: NormalizedBox;
-  }): void {
-    if (dragBaselineSnapshot) {
-      pushHistorySnapshot(dragBaselineSnapshot);
-      dragBaselineSnapshot = null;
-    } else {
-      pushHistorySnapshot(placedStamps.value);
-    }
+  function onCommitStampRect(payload: { readonly id: string; readonly rect: NormalizedBox }): void {
+    history.commitDrag();
     placedStamps.value = placedStamps.value.map((stamp) =>
-      stamp.id === payload.stampId ? { ...stamp, rect: payload.rect } : stamp,
+      stamp.id === payload.id ? { ...stamp, rect: payload.rect } : stamp,
     );
     clearExportArtifact();
     session.markDirty();
@@ -478,11 +437,10 @@ export function useSignWorkbench() {
         }
       }
 
-      const device = detectDeviceProfile();
       const outBytes = await engine.applyStampsAndExportPdf(bytes, engineStamps, {
         flattenMode: flattenMode.value,
         stripMetadata: stripMetadata.value,
-        isMobile: device.isMobile,
+        isMobile: guardrails.device.isMobile,
         rasterDpi: 180,
         onProgress: (pct) => {
           processingProgress.value = pct;
@@ -529,10 +487,10 @@ export function useSignWorkbench() {
     cancelRequested = true;
     activeAbort?.abort();
     activeAbort = null;
-    dragBaselineSnapshot = null;
+    preview.cancel();
 
     clearExportArtifact();
-    releasePagePreview();
+    preview.release();
     session.urls.revokeAll();
 
     pdfBytes.value = null;
@@ -544,13 +502,10 @@ export function useSignWorkbench() {
 
     sessionAssets.value = [];
     stampImageMap.value = new Map();
-    placedStamps.value = [];
+    history.reset();
     selectedStampId.value = null;
-    undoStack.value = [];
-    redoStack.value = [];
 
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     processing.value = false;
     processingProgress.value = null;
     errorMessage.value = '';
@@ -572,8 +527,12 @@ export function useSignWorkbench() {
     wipeAllState();
   });
 
-  useWindowFileIntake({
-    preventDropNavigation: () => hasDocument.value,
+  const { isWindowDragOver } = useWindowFileIntake({
+    multiple: false,
+    canDropFiles: () => !hasDocument.value && !processing.value,
+    onDropFiles: (files) => {
+      void handlePdfFiles(files);
+    },
   });
 
   useKeyboardShortcuts(() => [
@@ -673,11 +632,62 @@ export function useSignWorkbench() {
     },
   ]);
 
+  const canvasAriaLabel = computed(
+    () =>
+      `PDF page ${currentPageIndex.value + 1} signing canvas with ${currentPageStamps.value.length} placed stamp${currentPageStamps.value.length === 1 ? '' : 's'}`,
+  );
+
+  const canvasRenderKey = computed(
+    () => [currentPageStamps.value, selectedStampId.value, stampImageMap.value.size] as const,
+  );
+
+  function drawSignCanvas(canvas: HTMLCanvasElement, pageImage: HTMLImageElement): void {
+    drawSignStageCanvas({
+      canvas,
+      pageImage,
+      pageStamps: currentPageStamps.value,
+      selectedStampId: selectedStampId.value,
+      stampImages: stampImageMap.value,
+    });
+  }
+
+  function handleSignPointerDown(
+    point: OverlayPoint,
+    viewport: OverlayViewportSize,
+  ): PdfOverlayPointerAction {
+    const hit = hitTestPageStamps(currentPageStamps.value, selectedStampId.value, point, viewport);
+    if (!hit) {
+      selectedStampId.value = null;
+      return { kind: 'handled' };
+    }
+    if (hit.target === 'delete') {
+      deleteStampById(hit.stampId);
+      return { kind: 'handled' };
+    }
+    const stamp = currentPageStamps.value.find((entry) => entry.id === hit.stampId);
+    if (!stamp) return { kind: 'handled' };
+    selectedStampId.value = stamp.id;
+    return {
+      kind: 'drag',
+      mode: hit.target,
+      id: stamp.id,
+      startRect: stamp.rect,
+      aspectRatio: stamp.aspectRatio,
+      lockAspect: stamp.kind === 'image',
+    };
+  }
+
   return {
     tool,
+    isWindowDragOver,
     NON_PKI_DISCLOSURE,
     shortcutsList: SIGN_SHORTCUTS,
     flattenOptions: SIGN_FLATTEN_OPTIONS,
+    overlayBounds: STAMP_OVERLAY_BOUNDS,
+    canvasAriaLabel,
+    canvasRenderKey,
+    drawSignCanvas,
+    handleSignPointerDown,
     pdfFileName,
     pdfByteSize,
     pageCount,
@@ -698,6 +708,7 @@ export function useSignWorkbench() {
     showShortcuts,
     guardrailWarnings,
     guardrailAccepted,
+    acceptGuardrailOverride: guardrails.acceptOverride,
     processing,
     processingProgress,
     statusLabel,

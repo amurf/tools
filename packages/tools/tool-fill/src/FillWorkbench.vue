@@ -6,18 +6,20 @@ import {
   DiagnosticsBanner,
   FileDropzone,
   InspectorPanel,
+  PdfOverlayCanvas,
   ProcessingGuardrailStrip,
   SegmentedControl,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import FillInspectorControls from './FillInspectorControls.vue';
-import FillPageCanvas from './FillPageCanvas.vue';
 import { useFillWorkbench } from './useFillWorkbench.ts';
 
 const {
   tool,
+  isWindowDragOver,
   shortcutsList,
   toolbarGroupOptions,
   pdfFileName,
@@ -34,7 +36,6 @@ const {
   selectedAnnotationId,
   undoStack,
   redoStack,
-  signatureImageMap,
   pagePreviewImage,
   pageLoading,
   toolMode,
@@ -50,6 +51,7 @@ const {
   showShortcuts,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   processing,
   processingProgress,
   statusLabel,
@@ -62,7 +64,11 @@ const {
   hasDocument,
   blockedByGuardrail,
   selectedAnnotation,
-  currentPageVisualHeightPt,
+  canvasAriaLabel,
+  canvasRenderKey,
+  overlayBounds,
+  drawFillCanvas,
+  handleFillPointerDown,
   exportButtonLabel,
   undo,
   redo,
@@ -72,9 +78,7 @@ const {
   setToolbarGroup,
   goToPage,
   focusField,
-  handleCanvasSelectField,
   updateFieldValue,
-  handleCanvasPlaceAtPoint,
   handlePlaceSignature,
   handlePreviewRect,
   handleCommitRect,
@@ -195,7 +199,7 @@ const {
       :warnings="guardrailWarnings"
       :override-accepted="guardrailAccepted"
       @cancel="cancelActiveOperation"
-      @override="guardrailAccepted = true"
+      @override="acceptGuardrailOverride"
     />
 
     <!-- Existing digital signature warning -->
@@ -329,24 +333,16 @@ const {
           </div>
         </div>
 
-        <FillPageCanvas
+        <PdfOverlayCanvas
           :page-image="pagePreviewImage"
-          :page-index="currentPageIndex"
-          :page-visual-height-pt="currentPageVisualHeightPt"
-          :fields="formFields"
-          :field-values
-          :selected-field-name
-          :annotations
-          :selected-annotation-id
-          :signature-images="signatureImageMap"
-          :tool-mode
+          :aria-label="canvasAriaLabel"
           :loading="pageLoading"
-          @select-field="handleCanvasSelectField"
-          @select-annotation="selectedAnnotationId = $event"
-          @place-at-point="handleCanvasPlaceAtPoint"
+          :render-key="canvasRenderKey"
+          :bounds="overlayBounds"
+          :draw="drawFillCanvas"
+          :on-pointer-down-hit="handleFillPointerDown"
           @preview-rect="handlePreviewRect"
           @commit-rect="handleCommitRect"
-          @delete-annotation="deleteAnnotation"
         />
 
         <!-- Self-Framed Action / Export Bar inside desktop stage column -->
@@ -416,4 +412,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

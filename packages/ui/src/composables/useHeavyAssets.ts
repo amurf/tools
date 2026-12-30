@@ -4,6 +4,7 @@ import {
   getHeavyAssetsTotalBytes,
   HeavyAssetLoadError,
   isHeavyAssetSetCached,
+  subscribeAssetCacheChanges,
   type HeavyAssetDescriptor,
   type HeavyAssetLoadState,
 } from '@suite/core';
@@ -152,13 +153,24 @@ export function useHeavyAssets(
     errorMessage.value = message;
   }
 
-  if (options.checkOnMount !== false) {
-    onMounted(() => {
-      void checkCache();
+  let unsubscribeCacheChanges: (() => void) | null = null;
+  const descriptorUrls = new Set(descriptors.map((item) => item.url));
+
+  onMounted(() => {
+    unsubscribeCacheChanges = subscribeAssetCacheChanges((url) => {
+      if (state.value === 'downloading') return;
+      if (url === undefined || descriptorUrls.has(url)) {
+        void checkCache();
+      }
     });
-  }
+    if (options.checkOnMount !== false) {
+      void checkCache();
+    }
+  });
 
   onBeforeUnmount(() => {
+    unsubscribeCacheChanges?.();
+    unsubscribeCacheChanges = null;
     cancel();
   });
 

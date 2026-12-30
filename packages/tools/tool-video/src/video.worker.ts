@@ -1,29 +1,51 @@
 /// <reference lib="webworker" />
 
+import { bindEphemeralWorkerHandler } from '@suite/core';
 import { handleInspect, handleTranscode } from './video-worker-handlers.ts';
-import type { VideoWorkerRequest } from './video-worker-protocol.ts';
+import type { VideoWorkerRequest, VideoWorkerResult } from './video-worker-protocol.ts';
 
-async function handleWorkerMessage(event: MessageEvent<VideoWorkerRequest>): Promise<void> {
-  const payload = event.data;
-  try {
+function isVideoWorkerRequest(raw: unknown): raw is VideoWorkerRequest {
+  if (typeof raw !== 'object' || raw === null || !('kind' in raw) || !('file' in raw)) {
+    return false;
+  }
+  if (!(raw.file instanceof File)) return false;
+  if (raw.kind === 'inspect') return true;
+  if (raw.kind !== 'transcode') return false;
+  return (
+    'startSec' in raw &&
+    typeof raw.startSec === 'number' &&
+    'endSec' in raw &&
+    typeof raw.endSec === 'number' &&
+    'width' in raw &&
+    typeof raw.width === 'number' &&
+    'height' in raw &&
+    typeof raw.height === 'number' &&
+    'videoBitrateBps' in raw &&
+    typeof raw.videoBitrateBps === 'number' &&
+    'audioBitrateBps' in raw &&
+    typeof raw.audioBitrateBps === 'number' &&
+    'muteAudio' in raw &&
+    typeof raw.muteAudio === 'boolean' &&
+    'videoCodec' in raw &&
+    typeof raw.videoCodec === 'string' &&
+    'audioCodec' in raw &&
+    (raw.audioCodec === null || typeof raw.audioCodec === 'string')
+  );
+}
+
+bindEphemeralWorkerHandler<VideoWorkerRequest, VideoWorkerResult>({
+  validate: isVideoWorkerRequest,
+  invalidRequestMessage: 'Invalid video worker request.',
+  defaultErrorMessage: 'Video processing failed.',
+  handle: async (payload, ctx) => {
     // Strictly lazy dynamic import inside the ephemeral Worker (zero static Shell/Tool load).
     const mb = await import('mediabunny');
     if (payload.kind === 'inspect') {
       const result = await handleInspect(mb, payload);
-      self.postMessage({ type: 'result', data: result });
-      return;
+      return { data: result };
     }
 
-    const result = await handleTranscode(mb, payload, (progress) => {
-      self.postMessage({ type: 'progress', progress });
-    });
-    self.postMessage({ type: 'result', data: result }, [result.bytes.buffer]);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Video processing failed.';
-    self.postMessage({ type: 'error', message });
-  }
-}
-
-self.addEventListener('message', (event: MessageEvent<VideoWorkerRequest>) => {
-  void handleWorkerMessage(event);
+    const result = await handleTranscode(mb, payload, ctx.reportProgress);
+    return { data: result, transfer: [result.bytes.buffer] };
+  },
 });

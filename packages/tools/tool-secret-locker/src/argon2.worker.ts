@@ -1,3 +1,4 @@
+import { bindEphemeralWorkerHandler } from '@suite/core';
 import { argon2id } from 'hash-wasm';
 
 interface Argon2WorkerRequest {
@@ -24,34 +25,23 @@ function isRequest(data: unknown): data is Argon2WorkerRequest {
   );
 }
 
-self.addEventListener('message', (event: MessageEvent<unknown>) => {
-  void (async () => {
-    try {
-      if (!isRequest(event.data)) {
-        self.postMessage(
-          { type: 'error', message: 'Invalid Argon2id request payload.' },
-          { transfer: [] },
-        );
-        return;
-      }
+bindEphemeralWorkerHandler<Argon2WorkerRequest, Uint8Array>({
+  validate: isRequest,
+  invalidRequestMessage: 'Invalid Argon2id request payload.',
+  defaultErrorMessage: 'Argon2id key derivation failed in worker.',
+  handle: async (req) => {
+    const derived = await argon2id({
+      password: req.passphrase,
+      salt: req.salt,
+      parallelism: req.parallelism,
+      iterations: req.iterations,
+      memorySize: req.memoryKiB,
+      hashLength: 32,
+      outputType: 'binary',
+    });
 
-      const derived = await argon2id({
-        password: event.data.passphrase,
-        salt: event.data.salt,
-        parallelism: event.data.parallelism,
-        iterations: event.data.iterations,
-        memorySize: event.data.memoryKiB,
-        hashLength: 32,
-        outputType: 'binary',
-      });
-
-      const keyCopy = new Uint8Array(derived.byteLength);
-      keyCopy.set(derived);
-      self.postMessage({ type: 'result', data: keyCopy }, { transfer: [keyCopy.buffer] });
-    } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : 'Argon2id key derivation failed in worker.';
-      self.postMessage({ type: 'error', message }, { transfer: [] });
-    }
-  })();
+    const keyCopy = new Uint8Array(derived.byteLength);
+    keyCopy.set(derived);
+    return { data: keyCopy, transfer: [keyCopy.buffer] };
+  },
 });

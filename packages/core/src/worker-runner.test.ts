@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
-  createEphemeralWorkerRunner,
+  WorkerCodedError,
   WorkerRunnerError,
+  bindEphemeralWorkerHandler,
+  createEphemeralWorkerRunner,
   type WorkerErrorEventLike,
   type WorkerLike,
   type WorkerMessageEventLike,
+  type WorkerScopeLike,
 } from './worker-runner.ts';
 
 class FakeWorker implements WorkerLike {
@@ -140,5 +143,107 @@ describe('createEphemeralWorkerRunner', () => {
 
     // Subsequent runs after dispose reject immediately
     await expect(runner.run('after-dispose')).rejects.toMatchObject({ code: 'WORKER_DISPOSED' });
+  });
+
+  it('preserves structured envelope.code on WorkerRunnerError.workerCode', async () => {
+    const workers: FakeWorker[] = [];
+    const runner = createEphemeralWorkerRunner<string, string>(() => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker;
+    }, parseString);
+
+    const job = runner.run('fetch-model');
+    workers[0]?.emitMessage({
+      type: 'error',
+      code: 'OFFLINE_UNCACHED',
+      message: 'Cannot download model while offline.',
+    });
+
+    await expect(job).rejects.toMatchObject({
+      code: 'WORKER_RUNTIME_ERROR',
+      workerCode: 'OFFLINE_UNCACHED',
+      message: 'Cannot download model while offline.',
+    });
+    expect(workers[0]?.terminated).toBe(true);
+  });
+
+  it('cancels immediately on pre-aborted or mid-flight AbortSignal', async () => {
+    const workers: FakeWorker[] = [];
+    const runner = createEphemeralWorkerRunner<string, string>(() => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker;
+    }, parseString);
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await expect(runner.run('skip', { signal: preAborted.signal })).rejects.toMatchObject({
+      code: 'WORKER_CANCELLED',
+    });
+    expect(workers).toHaveLength(0);
+
+    const controller = new AbortController();
+    const job = runner.run('in-flight', { signal: controller.signal });
+    expect(workers).toHaveLength(1);
+    controller.abort();
+    await expect(job).rejects.toMatchObject({ code: 'WORKER_CANCELLED' });
+    expect(workers[0]?.terminated).toBe(true);
+  });
+});
+
+describe('bindEphemeralWorkerHandler', () => {
+  it('routes progress, result transferables, and structured WorkerCodedError codes', async () => {
+    const posted: Array<{ message: unknown; transfer?: Transferable[] }> = [];
+    let listener: ((event: WorkerMessageEventLike) => void) | null = null;
+    const scope: WorkerScopeLike = {
+      addEventListener(_type, fn) {
+        listener = fn;
+      },
+      postMessage(message, opts) {
+        posted.push({ message, transfer: opts?.transfer });
+      },
+    };
+
+    bindEphemeralWorkerHandler<string, Uint8Array>({
+      scope,
+      validate: (raw): raw is string => typeof raw === 'string',
+      invalidRequestMessage: 'Bad payload',
+      handle: async (req, ctx) => {
+        if (req === 'fail') {
+          throw new WorkerCodedError('WASM_UNAVAILABLE', 'WASM missing');
+        }
+        ctx.reportProgress(0.5);
+        const bytes = new Uint8Array([1, 2, 3]);
+        return { data: bytes, transfer: [bytes.buffer] };
+      },
+    });
+
+    const dispatch = (data: unknown): void => {
+      if (!listener) {
+        throw new Error('Expected worker listener to be registered');
+      }
+      listener({ data });
+    };
+
+    dispatch(123);
+    await Promise.resolve();
+    expect(posted.at(-1)?.message).toEqual({ type: 'error', message: 'Bad payload' });
+
+    dispatch('ok');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(posted.slice(-2).map((entry) => entry.message)).toEqual([
+      { type: 'progress', progress: 0.5 },
+      { type: 'result', data: new Uint8Array([1, 2, 3]) },
+    ]);
+    expect(posted.at(-1)?.transfer).toHaveLength(1);
+
+    dispatch('fail');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(posted.at(-1)?.message).toEqual({
+      type: 'error',
+      code: 'WASM_UNAVAILABLE',
+      message: 'WASM missing',
+    });
   });
 });
