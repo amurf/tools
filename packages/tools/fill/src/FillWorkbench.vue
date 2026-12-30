@@ -1,180 +1,81 @@
 <script setup lang="ts">
 import '@tools/ui/styles/workbench.css';
-import { formatByteSize } from '@tools/core';
 import {
   ActionExportBar,
   DiagnosticsBanner,
-  FileDropzone,
   InspectorPanel,
   PdfOverlayCanvas,
-  ProcessingGuardrailStrip,
   SegmentedControl,
+  ToolFeedbackRegion,
+  ToolIntakeStage,
   UiButton,
   UiToast,
   WindowDropVeil,
   WorkbenchHeader,
 } from '@tools/ui';
 import FillInspectorControls from './FillInspectorControls.vue';
-import { useFillWorkbench } from './useFillWorkbench.ts';
+import { FILL_OVERLAY_BOUNDS } from './fill-state.ts';
+import {
+  FILL_SHORTCUTS,
+  FILL_TOOLBAR_GROUP_OPTIONS,
+  useFillWorkbench,
+} from './useFillWorkbench.ts';
 
-const {
-  tool,
-  isWindowDragOver,
-  shortcutsList,
-  toolbarGroupOptions,
-  pdfFileName,
-  pdfByteSize,
-  pageCount,
-  currentPageIndex,
-  existingSignatureCount,
-  hasXfa,
-  isXfaOnly,
-  formFields,
-  fieldValues,
-  selectedFieldName,
-  annotations,
-  selectedAnnotationId,
-  undoStack,
-  redoStack,
-  pagePreviewImage,
-  pageLoading,
-  toolMode,
-  activeToolbarGroup,
-  inspectorTab,
-  defaultFontSize,
-  defaultInkColor,
-  defaultFontWeight,
-  flattenForm,
-  stripMetadata,
-  showAdvanced,
-  mobileInspectorOpen,
-  showShortcuts,
-  guardrailWarnings,
-  guardrailAccepted,
-  acceptGuardrailOverride,
-  processing,
-  processingProgress,
-  statusLabel,
-  errorMessage,
-  errorCode,
-  showDiagnostics,
-  toast,
-  unsupportedChars,
-  exportedFile,
-  hasDocument,
-  blockedByGuardrail,
-  selectedAnnotation,
-  canvasAriaLabel,
-  canvasRenderKey,
-  overlayBounds,
-  drawFillCanvas,
-  handleFillPointerDown,
-  exportButtonLabel,
-  undo,
-  redo,
-  wipeAllState,
-  handlePdfFiles,
-  setToolMode,
-  setToolbarGroup,
-  goToPage,
-  focusField,
-  updateFieldValue,
-  handlePlaceSignature,
-  handlePreviewRect,
-  handleCommitRect,
-  deleteAnnotation,
-  updateSelectedAnnotationText,
-  updateSelectedAnnotationFontSize,
-  updateSelectedAnnotationInk,
-  updateSelectedAnnotationWeight,
-  exportPdf,
-  cancelActiveOperation,
-} = useFillWorkbench();
+const wb = useFillWorkbench();
+
+const MARK_BUTTONS = [
+  { mode: 'check', glyph: '✓', sr: ' Checkmark', shortcut: 'X' },
+  { mode: 'cross', glyph: '✗', sr: ' Cross' },
+  { mode: 'bullet', glyph: '•', sr: ' Bullet' },
+  { mode: 'date', glyph: 'Date', sr: '' },
+] as const;
 </script>
 
 <template>
-  <!-- Stage 1: Calm Centered Intake -->
-  <section
-    v-if="!hasDocument"
-    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 py-8"
+  <ToolIntakeStage
+    v-if="!wb.doc.value"
+    :title="wb.tool.name"
+    description="Fill interactive PDF forms, stamp text, checkmarks, dates, and ink signatures onto any PDF locally."
+    drop-title="Drop a PDF form to fill"
+    drop-description="Works with fillable PDFs and flat scanned forms."
+    formats="PDF"
+    accept="application/pdf,.pdf"
+    button-label="Choose PDF"
+    :processing="wb.processing.value"
+    :status-label="wb.statusLabel.value"
+    :progress="wb.processingProgress.value"
+    :error-message="wb.showDiagnostics.value ? '' : wb.errorMessage.value"
+    @files="wb.handlePdfFiles"
+    @cancel="wb.cancelActiveOperation"
   >
-    <header class="text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">
-        {{ tool.name }}
-      </h1>
-      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Fill interactive PDF forms, stamp text, checkmarks, dates, and ink signatures onto any PDF
-        locally.
-      </p>
-    </header>
+    <template #after-dropzone>
+      <DiagnosticsBanner
+        v-if="wb.showDiagnostics.value && wb.errorMessage.value"
+        :description="wb.errorMessage.value"
+        :input="{ toolId: 'fill', errorCode: wb.errorCode.value, fileMime: 'application/pdf' }"
+        variant="error"
+        class="mt-4 w-full"
+        @dismiss="wb.clearError"
+      />
+    </template>
+  </ToolIntakeStage>
 
-    <FileDropzone
-      title="Drop a PDF form to fill"
-      description="Works with fillable PDFs and flat scanned forms."
-      formats="PDF"
-      accept="application/pdf,.pdf"
-      button-label="Choose PDF"
-      :disabled="processing"
-      @files="handlePdfFiles"
-    />
-
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress="processingProgress"
-      class="w-full"
-      @cancel="cancelActiveOperation"
-    />
-
-    <DiagnosticsBanner
-      v-if="showDiagnostics && errorMessage"
-      :description="errorMessage"
-      :input="{
-        toolId: 'fill',
-        errorCode,
-        fileMime: 'application/pdf',
-        fileSizeBytes: pdfByteSize || undefined,
-      }"
-      variant="error"
-      class="w-full"
-      @dismiss="
-        showDiagnostics = false;
-        errorMessage = '';
-      "
-    />
-
-    <p
-      v-else-if="errorMessage"
-      role="alert"
-      class="w-full rounded-lg border border-danger/30 bg-danger/5 px-3.5 py-2.5 text-xs text-danger"
-    >
-      {{ errorMessage }}
-    </p>
-  </section>
-
-  <!-- Stage 2: Active Form Filler & Annotator Workbench -->
   <section v-else class="flex min-h-0 flex-1 flex-col gap-3 py-2 sm:py-3">
     <WorkbenchHeader
-      :title="tool.name"
-      :shortcuts="shortcutsList"
-      :shortcuts-open="showShortcuts"
-      @open-settings="mobileInspectorOpen = true"
-      @update:shortcuts-open="showShortcuts = $event"
+      :title="wb.tool.name"
+      :meta="wb.headerMeta.value"
+      :shortcuts="FILL_SHORTCUTS"
+      :shortcuts-open="wb.showShortcuts.value"
+      @open-settings="wb.mobileInspectorOpen.value = true"
+      @update:shortcuts-open="wb.showShortcuts.value = $event"
     >
-      <template #meta>
-        {{ pdfFileName }} · {{ formatByteSize(pdfByteSize) }} · {{ pageCount }}
-        {{ pageCount === 1 ? 'page' : 'pages' }} · {{ formFields.length }}
-        {{ formFields.length === 1 ? 'field' : 'fields' }} · {{ annotations.length }}
-        {{ annotations.length === 1 ? 'stamp' : 'stamps' }}
-      </template>
-
       <template #actions>
         <UiButton
           variant="ghost"
           compact
           shortcut="⌘Z"
-          :disabled="undoStack.length === 0 || processing"
-          @click="undo"
+          :disabled="!wb.history.canUndo.value || wb.processing.value"
+          @click="wb.undo"
         >
           Undo
         </UiButton>
@@ -182,76 +83,54 @@ const {
           variant="ghost"
           compact
           shortcut="⇧⌘Z"
-          :disabled="redoStack.length === 0 || processing"
-          @click="redo"
+          :disabled="!wb.history.canRedo.value || wb.processing.value"
+          @click="wb.redo"
         >
           Redo
         </UiButton>
       </template>
     </WorkbenchHeader>
 
-    <!-- Guardrails / Progress Strip -->
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress="processingProgress"
-      :warnings="guardrailWarnings"
-      :override-accepted="guardrailAccepted"
-      @cancel="cancelActiveOperation"
-      @override="acceptGuardrailOverride"
+    <ToolFeedbackRegion
+      tool-id="fill"
+      :processing="wb.processing.value"
+      :status-label="wb.statusLabel.value"
+      :progress="wb.processingProgress.value"
+      :warnings="wb.guardrails.warnings.value"
+      :override-accepted="wb.guardrails.overrideAccepted.value"
+      :error-message="wb.errorMessage.value"
+      :error-code="wb.errorCode.value"
+      :show-diagnostics="wb.showDiagnostics.value"
+      file-mime="application/pdf"
+      :file-size-bytes="wb.doc.value.size"
+      @cancel="wb.cancelActiveOperation"
+      @override="wb.guardrails.acceptOverride"
+      @dismiss-error="wb.clearError"
     />
 
-    <!-- Existing digital signature warning -->
     <p
-      v-if="existingSignatureCount > 0"
+      v-if="wb.doc.value.signatures.signatureCount > 0"
       role="status"
       class="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning tabular-nums"
     >
-      Existing digital signature detected ({{ existingSignatureCount }}). Modifying and saving this
-      PDF will invalidate the original cryptographic certificate signature.
+      Existing digital signature detected ({{ wb.doc.value.signatures.signatureCount }}). Modifying
+      and saving this PDF will invalidate the original cryptographic certificate signature.
     </p>
 
-    <!-- Dynamic XFA notice -->
     <p
-      v-if="hasXfa"
+      v-if="wb.doc.value.hasXfa"
       role="status"
       class="rounded-lg border border-border-strong bg-surface-subtle px-3 py-2 text-xs text-ink-secondary"
     >
       {{
-        isXfaOnly
+        wb.doc.value.isXfaOnly
           ? 'Dynamic XFA-only form detected. XFA scripting is unsupported, but flat text, checkmarks, dates, and signatures still work anywhere on this PDF.'
           : 'Dynamic XFA extensions detected. Standard form fields and flat text/signature overlays remain available locally.'
       }}
     </p>
 
-    <DiagnosticsBanner
-      v-if="showDiagnostics && errorMessage"
-      :description="errorMessage"
-      :input="{
-        toolId: 'fill',
-        errorCode,
-        fileMime: 'application/pdf',
-        fileSizeBytes: pdfByteSize || undefined,
-      }"
-      variant="error"
-      @dismiss="
-        showDiagnostics = false;
-        errorMessage = '';
-      "
-    />
-
-    <p
-      v-else-if="errorMessage"
-      role="alert"
-      class="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-danger"
-    >
-      {{ errorMessage }}
-    </p>
-
-    <!-- Main Workbench Grid: Stage + Collapsible Inspector -->
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
       <div class="flex min-w-0 flex-1 flex-col gap-3">
-        <!-- Grouped 4-Mode Toolbar + Page Navigation -->
         <div
           role="toolbar"
           aria-label="Placement tools"
@@ -259,72 +138,52 @@ const {
         >
           <div class="flex flex-wrap items-center gap-2">
             <SegmentedControl
-              :model-value="activeToolbarGroup"
-              :options="toolbarGroupOptions"
+              :model-value="wb.activeToolbarGroup.value"
+              :options="FILL_TOOLBAR_GROUP_OPTIONS"
               label="Placement tool mode"
               compact
-              @update:model-value="setToolbarGroup"
+              @update:model-value="wb.setToolMode"
             />
-
             <div
-              v-if="activeToolbarGroup === 'mark'"
+              v-if="wb.activeToolbarGroup.value === 'mark'"
               role="group"
               aria-label="Mark type"
               class="flex flex-wrap items-center gap-1"
             >
               <UiButton
-                :variant="toolMode === 'check' ? 'primary' : 'ghost'"
+                v-for="item in MARK_BUTTONS"
+                :key="item.mode"
+                :variant="wb.toolMode.value === item.mode ? 'primary' : 'ghost'"
                 compact
-                shortcut="X"
-                :aria-pressed="toolMode === 'check'"
-                @click="setToolMode('check')"
+                :shortcut="'shortcut' in item ? item.shortcut : ''"
+                :aria-pressed="wb.toolMode.value === item.mode"
+                @click="wb.setToolMode(item.mode)"
               >
-                ✓<span class="sr-only"> Checkmark</span>
-              </UiButton>
-              <UiButton
-                :variant="toolMode === 'cross' ? 'primary' : 'ghost'"
-                compact
-                :aria-pressed="toolMode === 'cross'"
-                @click="setToolMode('cross')"
-              >
-                ✗<span class="sr-only"> Cross</span>
-              </UiButton>
-              <UiButton
-                :variant="toolMode === 'bullet' ? 'primary' : 'ghost'"
-                compact
-                :aria-pressed="toolMode === 'bullet'"
-                @click="setToolMode('bullet')"
-              >
-                •<span class="sr-only"> Bullet</span>
-              </UiButton>
-              <UiButton
-                :variant="toolMode === 'date' ? 'primary' : 'ghost'"
-                compact
-                :aria-pressed="toolMode === 'date'"
-                @click="setToolMode('date')"
-              >
-                Date
+                {{ item.glyph }}<span v-if="item.sr" class="sr-only">{{ item.sr }}</span>
               </UiButton>
             </div>
           </div>
 
-          <div v-if="pageCount > 1" class="flex items-center gap-1.5">
+          <div v-if="wb.doc.value.pageCount > 1" class="flex items-center gap-1.5">
             <UiButton
               variant="outline"
               compact
-              :disabled="currentPageIndex <= 0 || pageLoading"
-              @click="goToPage(currentPageIndex - 1)"
+              :disabled="wb.currentPageIndex.value <= 0 || wb.preview.pageLoading.value"
+              @click="wb.goToPage(wb.currentPageIndex.value - 1)"
             >
               Prev
             </UiButton>
             <span class="px-1.5 font-mono text-xs text-ink-secondary tabular-nums">
-              {{ currentPageIndex + 1 }} / {{ pageCount }}
+              {{ wb.currentPageIndex.value + 1 }} / {{ wb.doc.value.pageCount }}
             </span>
             <UiButton
               variant="outline"
               compact
-              :disabled="currentPageIndex >= pageCount - 1 || pageLoading"
-              @click="goToPage(currentPageIndex + 1)"
+              :disabled="
+                wb.currentPageIndex.value >= wb.doc.value.pageCount - 1 ||
+                wb.preview.pageLoading.value
+              "
+              @click="wb.goToPage(wb.currentPageIndex.value + 1)"
             >
               Next
             </UiButton>
@@ -332,84 +191,46 @@ const {
         </div>
 
         <PdfOverlayCanvas
-          :page-image="pagePreviewImage"
-          :aria-label="canvasAriaLabel"
-          :loading="pageLoading"
-          :render-key="canvasRenderKey"
-          :bounds="overlayBounds"
-          :draw="drawFillCanvas"
-          :on-pointer-down-hit="handleFillPointerDown"
-          @preview-rect="handlePreviewRect"
-          @commit-rect="handleCommitRect"
+          :page-image="wb.preview.pageImage.value"
+          :aria-label="wb.canvasAriaLabel.value"
+          :loading="wb.preview.pageLoading.value"
+          :render-key="wb.canvasRenderKey.value"
+          :bounds="FILL_OVERLAY_BOUNDS"
+          :draw="wb.drawFillCanvas"
+          :on-pointer-down-hit="wb.handleFillPointerDown"
+          @preview-rect="wb.handlePreviewRect"
+          @commit-rect="wb.handleCommitRect"
         />
 
-        <!-- Self-Framed Action / Export Bar inside desktop stage column -->
         <ActionExportBar
-          :share-file="exportedFile"
+          :share-file="wb.exportedFile.value"
           clear-label="Reset"
-          :disabled="processing"
-          @clear="wipeAllState"
+          :disabled="wb.processing.value"
+          @clear="wb.wipeAllState"
         >
           <UiButton
             variant="primary"
-            :disabled="processing || blockedByGuardrail"
+            :disabled="wb.processing.value || wb.guardrails.isBlocked.value"
             shortcut="⌘S"
-            @click="exportPdf"
+            @click="wb.exportPdf"
           >
-            {{ exportButtonLabel }}
+            {{ wb.exportButtonLabel.value }}
           </UiButton>
         </ActionExportBar>
       </div>
 
       <InspectorPanel
         title="Form & annotations"
-        :mobile-open="mobileInspectorOpen"
+        :mobile-open="wb.mobileInspectorOpen.value"
         collapsible
-        @update:mobile-open="mobileInspectorOpen = $event"
+        @update:mobile-open="wb.mobileInspectorOpen.value = $event"
       >
-        <FillInspectorControls
-          :active-tab="inspectorTab"
-          :fields="formFields"
-          :field-values
-          :selected-field-name
-          :selected-annotation
-          :default-font-size
-          :default-ink-color
-          :default-font-weight
-          :unsupported-chars
-          :flatten-form
-          :strip-metadata
-          :show-advanced
-          :disabled="processing"
-          @update:active-tab="inspectorTab = $event"
-          @update:flatten-form="flattenForm = $event"
-          @update:strip-metadata="stripMetadata = $event"
-          @update:show-advanced="showAdvanced = $event"
-          @update:default-font-size="defaultFontSize = $event"
-          @update:default-ink-color="defaultInkColor = $event"
-          @update:default-font-weight="defaultFontWeight = $event"
-          @focus-field="focusField"
-          @update-field-value="updateFieldValue"
-          @update-annotation-text="updateSelectedAnnotationText"
-          @update-annotation-font-size="updateSelectedAnnotationFontSize"
-          @update-annotation-ink="updateSelectedAnnotationInk"
-          @update-annotation-weight="updateSelectedAnnotationWeight"
-          @delete-selected-annotation="
-            selectedAnnotationId && deleteAnnotation(selectedAnnotationId)
-          "
-          @place-signature="handlePlaceSignature"
-          @error="errorMessage = $event"
-        />
+        <FillInspectorControls :wb />
       </InspectorPanel>
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 
-  <WindowDropVeil :visible="isWindowDragOver" />
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

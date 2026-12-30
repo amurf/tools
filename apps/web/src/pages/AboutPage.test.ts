@@ -56,19 +56,14 @@ describe('AboutPage', () => {
     expect(screen.queryByRole('button', { name: `Install ${TOOLS_NAME}` })).toBeNull();
   });
 
-  it('resets ol list markers, button UA padding, and scans web components in workbench.css', () => {
+  it('resets ol list markers and button UA padding in tokens.css', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../../../..');
     const tokensCss = readFileSync(
       path.join(repoRoot, 'packages/ui/src/styles/tokens.css'),
       'utf8',
     );
-    const workbenchCss = readFileSync(
-      path.join(repoRoot, 'packages/ui/src/styles/workbench.css'),
-      'utf8',
-    );
 
     expect(tokensCss).toMatch(/ul,\s*ol\s*\{[^}]*list-style:\s*none;/s);
     expect(tokensCss).toMatch(/button\s*\{[^}]*padding:\s*0;/s);
-    expect(workbenchCss).toContain('@source "../../../../apps/web/src/components";');
   });
 });

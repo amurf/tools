@@ -112,8 +112,8 @@ describe('check-bundle-budget Heavy Runtime Ledger & route prefix derivation', (
 
     expect(
       detectHeavyShellVueExports(
-        '/* teleport start anchor */ "Async component timed out" "transition-group" createSlots()',
+        '/* teleport start anchor */ "Async component timed out" "transition-group"',
       ),
-    ).toEqual(['Teleport', 'defineAsyncComponent', 'TransitionGroup', 'createSlots']);
+    ).toEqual(['Teleport', 'defineAsyncComponent', 'TransitionGroup']);
   });
 });

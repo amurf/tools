@@ -3,19 +3,17 @@ import {
   BYTES_PER_MB,
   buildSafeZipBlob,
   detectDeviceProfile,
-  getToolById,
-  triggerBrowserDownload,
+  nextLocalId,
   type GuardrailPolicy,
 } from '@tools/core';
 import {
-  isPrimaryModifier,
-  useGuardrails,
+  cmdKeyShortcut,
+  escapeKeyShortcut,
   useKeyboardShortcuts,
-  useToast,
-  useToolSession,
-  useWindowFileIntake,
+  useWorkbenchBase,
   type SegmentedOption,
   type ShortcutDisplayItem,
+  type WorkbenchBaseController,
 } from '@tools/ui';
 import type { ImageCodecRunner } from '@tools/engine-image';
 import {
@@ -76,21 +74,35 @@ export interface UseCompressWorkbenchOptions {
   readonly downloadAnchorRef?: ShallowRef<HTMLAnchorElement | null>;
 }
 
-function parseOptionalPositiveInt(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const parsed = Number.parseInt(trimmed, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
+const parsePosInt = (raw: string): number | null => {
+  const n = Number.parseInt(raw.trim(), 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
 
 export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) {
-  const tool = getToolById('compress');
-  const session = useToolSession();
-  const toast = useToast();
   const downloadAnchorRef = options.downloadAnchorRef ?? shallowRef<HTMLAnchorElement | null>(null);
+  const wb: WorkbenchBaseController = useWorkbenchBase({
+    toolId: 'compress',
+    guardrailPolicy: COMPRESS_GUARDRAIL_POLICY,
+    defaultStatus: 'Optimizing locally…',
+    toastTone: 'default',
+    intake: {
+      canDropFiles: () => !wb.processing.value,
+      onDropFiles: (files) => void handleFilesPicked(files),
+      canPaste: () => !wb.processing.value,
+      pasteMimePrefix: 'image/',
+      onPasteFiles: (files) => void handleFilesPicked(files),
+    },
+  });
 
   let codecRunner: ImageCodecRunner | null = null;
-  session.onDispose(() => {
+  let qualityTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearQualityTimer = (): void => {
+    if (qualityTimer !== null) clearTimeout(qualityTimer);
+    qualityTimer = null;
+  };
+  wb.session.onDispose(() => {
+    clearQualityTimer();
     codecRunner = null;
   });
 
@@ -100,70 +112,38 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
   const quality = ref(QUALITY_PRESET_VALUES.balanced);
   const maxWidthStr = ref('');
   const maxHeightStr = ref('');
-
-  const mobileInspectorOpen = ref(false);
   const showAdvanced = ref(false);
-  const showShortcuts = ref(false);
-  const processing = ref(false);
-  const processingProgress = ref<number | null>(null);
-  const statusLabel = ref('Optimizing locally…');
-  const errorMessage = ref('');
-  const errorCode = ref('');
-  const showDiagnostics = ref(false);
-
-  const guardrails = useGuardrails(COMPRESS_GUARDRAIL_POLICY);
-  const guardrailWarnings = guardrails.warnings;
-  const guardrailAccepted = guardrails.overrideAccepted;
   const fatalGuardrailMessage = ref('');
   const unavailableOfflineFormats = ref<string[]>([]);
   const nativeFallbackNotice = ref(false);
   const zipBuilding = ref(false);
-  const zipDownloadUrl = ref('');
-
-  let currentRunId = 0;
-  let itemSeq = 0;
-  let qualityDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const activeItem = computed(() => items.value[activeIndex.value] ?? null);
   const completedItems = computed(() =>
     items.value.filter((it) => it.status === 'done' && it.outputBlob !== null),
   );
-  const totalOriginalBytes = computed(() => items.value.reduce((sum, it) => sum + it.file.size, 0));
-  const totalOutputBytes = computed(() =>
-    completedItems.value.reduce((sum, it) => sum + it.outputBytes, 0),
-  );
+  const totalOriginalBytes = computed(() => items.value.reduce((s, it) => s + it.file.size, 0));
   const totalSavings = computed(() => {
-    if (items.value.length <= 1 || totalOutputBytes.value <= 0) return null;
-    return formatByteSavings(totalOriginalBytes.value, totalOutputBytes.value);
+    const out = completedItems.value.reduce((s, it) => s + it.outputBytes, 0);
+    return items.value.length > 1 && out > 0
+      ? formatByteSavings(totalOriginalBytes.value, out)
+      : null;
   });
-
-  const activePreset = computed<QualityPreset>(() => {
-    if (quality.value <= 66) return 'small';
-    if (quality.value <= 84) return 'balanced';
-    return 'high';
-  });
-
+  const activePreset = computed<QualityPreset>(() =>
+    quality.value <= 66 ? 'small' : quality.value <= 84 ? 'balanced' : 'high',
+  );
   const activeSavings = computed(() => {
-    const item = activeItem.value;
-    if (!item || item.outputBytes <= 0) return null;
-    return formatByteSavings(item.file.size, item.outputBytes);
+    const it = activeItem.value;
+    return it && it.outputBytes > 0 ? formatByteSavings(it.file.size, it.outputBytes) : null;
   });
-
   const blockedByGuardrail = computed(
-    () => Boolean(fatalGuardrailMessage.value) || guardrails.isBlocked.value,
+    () => Boolean(fatalGuardrailMessage.value) || wb.guardrails.isBlocked.value,
   );
 
   function setFormatChoice(next: string): void {
     if (next === 'keep' || next === 'jpeg' || next === 'png' || next === 'webp') {
       formatChoice.value = next;
       void compressAllItems();
-    }
-  }
-
-  function clearQualityTimer(): void {
-    if (qualityDebounceTimer !== null) {
-      clearTimeout(qualityDebounceTimer);
-      qualityDebounceTimer = null;
     }
   }
 
@@ -174,72 +154,40 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
     }
   }
 
-  function revokeZipUrl(): void {
-    if (zipDownloadUrl.value) {
-      session.urls.revoke(zipDownloadUrl.value);
-      zipDownloadUrl.value = '';
-    }
-  }
-
-  function revokeAllItems(): void {
-    revokeZipUrl();
-    for (const item of items.value) {
-      session.urls.revoke(item.originalUrl);
-      if (item.outputUrl) {
-        session.urls.revoke(item.outputUrl);
-      }
-    }
-    items.value = [];
-    activeIndex.value = 0;
-  }
-
   async function handleFilesPicked(files: File[]): Promise<void> {
     if (files.length === 0) return;
-
-    errorMessage.value = '';
+    wb.clearError();
     fatalGuardrailMessage.value = '';
     unavailableOfflineFormats.value = [];
 
-    const totalBytes =
-      items.value.reduce((acc, it) => acc + it.file.size, 0) +
-      files.reduce((acc, f) => acc + f.size, 0);
-    const totalCount = items.value.length + files.length;
-    guardrails.evaluate({
-      fileCount: totalCount,
-      totalBytes,
+    wb.guardrails.evaluate({
+      fileCount: items.value.length + files.length,
+      totalBytes: totalOriginalBytes.value + files.reduce((s, f) => s + f.size, 0),
     });
 
     for (const file of files) {
-      const originalUrl = session.urls.create(file);
-      items.value.push(createPendingCompressItem(`img-${++itemSeq}`, file, originalUrl));
+      items.value.push(
+        createPendingCompressItem(nextLocalId('img'), file, wb.session.urls.create(file)),
+      );
     }
-
-    if (activeIndex.value >= items.value.length) {
-      activeIndex.value = 0;
-    }
-
-    if (!blockedByGuardrail.value) {
-      await compressAllItems();
-    }
+    if (activeIndex.value >= items.value.length) activeIndex.value = 0;
+    if (!blockedByGuardrail.value) await compressAllItems();
   }
 
   async function compressAllItems(): Promise<void> {
     if (items.value.length === 0 || blockedByGuardrail.value) return;
-
     clearQualityTimer();
-
-    const runId = ++currentRunId;
     codecRunner?.cancel();
-    revokeZipUrl();
-    processing.value = true;
-    processingProgress.value = 0;
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
+    wb.clearExport();
+
+    const signal = wb.beginOp();
+    wb.processing.value = true;
+    wb.processingProgress.value = 0;
+    wb.clearError();
     nativeFallbackNotice.value = false;
 
-    const maxWidth = parseOptionalPositiveInt(maxWidthStr.value);
-    const maxHeight = parseOptionalPositiveInt(maxHeightStr.value);
+    const maxWidth = parsePosInt(maxWidthStr.value);
+    const maxHeight = parsePosInt(maxHeightStr.value);
     const device = detectDeviceProfile();
     const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
     const total = items.value.length;
@@ -248,24 +196,17 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
     try {
       const { ImageEngineError, createImageCodecRunner, decodeImageToRgba } =
         await import('@tools/engine-image');
-      if (runId !== currentRunId) return;
-      codecRunner ??= session.manageWorker(createImageCodecRunner());
+      if (wb.isAborted(signal)) return;
+      codecRunner ??= wb.session.manageWorker(createImageCodecRunner());
 
-      for (let i = 0; i < total; i++) {
-        if (runId !== currentRunId) return;
-        const item = items.value[i];
-        if (!item) continue;
-
+      for (const [i, item] of items.value.entries()) {
+        if (wb.isAborted(signal)) return;
         item.status = 'processing';
         item.errorMessage = '';
-        statusLabel.value = `Optimizing ${i + 1} of ${total}…`;
+        wb.statusLabel.value = `Optimizing ${i + 1} of ${total}…`;
 
-        const targetFormat = resolveOutputFormat(
-          formatChoice.value,
-          item.file.type,
-          item.file.name,
-        );
-        const currentFormatLabel = targetFormat.toUpperCase();
+        const format = resolveOutputFormat(formatChoice.value, item.file.type, item.file.name);
+        const fmtLabel = format.toUpperCase();
 
         try {
           const decoded = await decodeImageToRgba(item.file, {
@@ -275,211 +216,140 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
             autoClampMobile: false,
             rejectOverIosCanvasLimit: true,
           });
-          if (runId !== currentRunId) return;
+          if (wb.isAborted(signal)) return;
 
           const encoded = await codecRunner.encode({
             rgba: decoded.rgba,
             width: decoded.width,
             height: decoded.height,
-            format: targetFormat,
+            format,
             quality: quality.value,
             allowNativeFallback: isOffline,
           });
-          if (runId !== currentRunId) return;
+          if (wb.isAborted(signal)) return;
 
-          if (item.outputUrl) session.urls.revoke(item.outputUrl);
-          const outputName = buildCompressedFilename(item.file.name, targetFormat);
-          item.outputUrl = session.urls.create(encoded.blob);
-          item.outputBlob = encoded.blob;
-          item.outputFile = new File([encoded.blob], outputName, { type: encoded.mime });
-          item.outputName = outputName;
-          item.outputBytes = encoded.bytes.byteLength;
-          item.outputWidth = encoded.width;
-          item.outputHeight = encoded.height;
-          item.outputMime = encoded.mime;
-          item.usedNativeFallback = encoded.usedNativeFallback;
+          if (item.outputUrl) wb.session.urls.revoke(item.outputUrl);
+          const outputName = buildCompressedFilename(item.file.name, format);
+          Object.assign(item, {
+            outputUrl: wb.session.urls.create(encoded.blob),
+            outputBlob: encoded.blob,
+            outputFile: new File([encoded.blob], outputName, { type: encoded.mime }),
+            outputName,
+            outputBytes: encoded.bytes.byteLength,
+            outputWidth: encoded.width,
+            outputHeight: encoded.height,
+            outputMime: encoded.mime,
+            usedNativeFallback: encoded.usedNativeFallback,
+            status: 'done' as const,
+          });
           if (encoded.usedNativeFallback) nativeFallbackNotice.value = true;
-          item.status = 'done';
-        } catch (itemError: unknown) {
-          if (runId !== currentRunId) return;
-          if (itemError instanceof ImageEngineError) {
-            if (itemError.code === 'CANCELLED') return;
-            if (itemError.code === 'CANVAS_LIMIT_EXCEEDED') {
-              item.status = 'error';
-              item.errorMessage = itemError.message;
-              fatalGuardrailMessage.value = itemError.message;
+        } catch (err: unknown) {
+          if (wb.isAborted(signal)) return;
+          if (err instanceof ImageEngineError) {
+            if (err.code === 'CANCELLED') return;
+            Object.assign(item, { status: 'error' as const, errorMessage: err.message });
+            if (err.code === 'CANVAS_LIMIT_EXCEEDED') {
+              fatalGuardrailMessage.value = err.message;
               return;
             }
             if (
-              itemError.code === 'WASM_UNAVAILABLE' &&
-              !unavailableOfflineFormats.value.includes(currentFormatLabel)
+              err.code === 'WASM_UNAVAILABLE' &&
+              !unavailableOfflineFormats.value.includes(fmtLabel)
             ) {
-              unavailableOfflineFormats.value = [
-                ...unavailableOfflineFormats.value,
-                currentFormatLabel,
-              ];
+              unavailableOfflineFormats.value = [...unavailableOfflineFormats.value, fmtLabel];
             }
-            item.status = 'error';
-            item.errorMessage = itemError.message;
-            errorMessage.value = itemError.message;
-            errorCode.value = itemError.code;
+            wb.setError(err.message, err.code);
           } else {
-            item.status = 'error';
-            item.errorMessage = 'Could not decode or optimize this image locally.';
-            errorMessage.value = 'Could not decode or optimize this image locally.';
-            errorCode.value = 'COMPRESS_FAILED';
-            showDiagnostics.value = true;
+            const msg = 'Could not decode or optimize this image locally.';
+            Object.assign(item, { status: 'error' as const, errorMessage: msg });
+            wb.setError(msg, 'COMPRESS_FAILED', true);
           }
           failedCount += 1;
         }
 
-        if (runId !== currentRunId) return;
-        processingProgress.value = Math.round(((i + 1) / total) * 100);
+        if (wb.isAborted(signal)) return;
+        wb.processingProgress.value = Math.round(((i + 1) / total) * 100);
       }
 
-      if (runId !== currentRunId) return;
+      if (wb.isAborted(signal)) return;
       if (failedCount > 0 && completedItems.value.length > 0 && total > 1) {
-        errorMessage.value = `${failedCount} of ${total} images failed to optimize; the remaining ${completedItems.value.length} are ready.`;
+        wb.errorMessage.value = `${failedCount} of ${total} images failed to optimize; the remaining ${completedItems.value.length} are ready.`;
       }
-      if (items.value.some((it) => it.status === 'done')) {
-        session.markDirty();
-      }
+      if (items.value.some((it) => it.status === 'done')) wb.session.markDirty();
     } finally {
-      if (runId === currentRunId) {
-        processing.value = false;
-        processingProgress.value = null;
+      if (!signal.aborted) {
+        wb.processing.value = false;
+        wb.processingProgress.value = null;
       }
     }
   }
 
   function handleCancel(): void {
     clearQualityTimer();
-    currentRunId += 1;
+    wb.requestCancel();
     codecRunner?.cancel();
-    processing.value = false;
-    processingProgress.value = null;
-    toast.show('Compression cancelled.');
-  }
-
-  function handleAcceptGuardrail(): void {
-    guardrails.acceptOverride();
-    void compressAllItems();
+    wb.processing.value = false;
+    wb.processingProgress.value = null;
+    wb.toast.show('Compression cancelled.');
   }
 
   function handleClearAll(): void {
     clearQualityTimer();
-    currentRunId += 1;
-    processing.value = false;
-    processingProgress.value = null;
-    revokeAllItems();
-    guardrails.reset();
+    items.value = [];
+    activeIndex.value = 0;
     fatalGuardrailMessage.value = '';
     unavailableOfflineFormats.value = [];
     nativeFallbackNotice.value = false;
-    errorMessage.value = '';
-    showDiagnostics.value = false;
-    session.reset();
+    wb.resetBase();
   }
 
   async function handleDownloadAllZip(): Promise<void> {
     const ready = completedItems.value;
     if (ready.length < 2 || zipBuilding.value) return;
-
     zipBuilding.value = true;
     try {
       const uniqueNames = makeUniqueZipNames(ready.map((it) => it.outputName));
-      const entries = ready.map((item, idx) => ({
-        name: uniqueNames[idx] ?? item.outputName,
-        input: item.outputBlob ?? new Blob(),
-      }));
-      const zipBlob = await buildSafeZipBlob(entries);
-      revokeZipUrl();
-      const url = session.urls.create(zipBlob);
-      zipDownloadUrl.value = url;
-
-      triggerBrowserDownload(url, 'compressed-images.zip');
-      session.markClean();
-      toast.show(`Downloaded ${ready.length} images as ZIP.`, 'success');
+      const zipBlob = await buildSafeZipBlob(
+        ready.map((it, i) => ({
+          name: uniqueNames[i] ?? it.outputName,
+          input: it.outputBlob ?? new Blob(),
+        })),
+      );
+      wb.setExport(zipBlob, 'compressed-images.zip');
+      wb.session.markClean();
+      wb.toast.show(`Downloaded ${ready.length} images as ZIP.`, 'success');
     } catch {
-      errorMessage.value = 'Could not assemble ZIP archive. Retry or download images individually.';
+      wb.errorMessage.value =
+        'Could not assemble ZIP archive. Retry or download images individually.';
     } finally {
       zipBuilding.value = false;
     }
   }
 
-  function triggerActiveDownload(): void {
-    const item = activeItem.value;
-    if (!item?.outputUrl || !downloadAnchorRef.value) return;
-    downloadAnchorRef.value.click();
-    session.markClean();
-  }
-
   watch(quality, () => {
     if (items.value.length === 0 || blockedByGuardrail.value) return;
-    if (qualityDebounceTimer !== null) clearTimeout(qualityDebounceTimer);
-    qualityDebounceTimer = setTimeout(() => {
-      void compressAllItems();
-    }, 180);
+    clearQualityTimer();
+    qualityTimer = setTimeout(() => void compressAllItems(), 180);
   });
 
-  onBeforeUnmount(() => {
-    if (qualityDebounceTimer !== null) clearTimeout(qualityDebounceTimer);
-  });
+  onBeforeUnmount(clearQualityTimer);
 
   useKeyboardShortcuts(() => [
-    {
-      id: 'toggle-shortcuts',
-      keys: '?',
-      label: 'Toggle shortcuts',
-      match: (e) => e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        showShortcuts.value = !showShortcuts.value;
-      },
-    },
-    {
-      id: 'save-active',
-      keys: '⌘/Ctrl + S',
-      label: 'Download active image',
-      allowInInput: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
-      handler: () => {
-        triggerActiveDownload();
-      },
-    },
-    {
-      id: 'escape',
-      keys: 'Esc',
-      label: 'Close sheet / cancel',
-      allowInInput: true,
-      match: (e) => e.key === 'Escape',
-      handler: () => {
-        if (processing.value) {
-          handleCancel();
-        } else if (showShortcuts.value) {
-          showShortcuts.value = false;
-        } else if (mobileInspectorOpen.value) {
-          mobileInspectorOpen.value = false;
-        }
-      },
-    },
+    wb.shortcutsToggleDef(),
+    cmdKeyShortcut('save-active', 's', 'Download active image', () => {
+      if (!activeItem.value?.outputUrl || !downloadAnchorRef.value) return;
+      downloadAnchorRef.value.click();
+      wb.session.markClean();
+    }),
+    escapeKeyShortcut(() => {
+      if (wb.processing.value) handleCancel();
+      else if (wb.showShortcuts.value) wb.showShortcuts.value = false;
+      else if (wb.mobileInspectorOpen.value) wb.mobileInspectorOpen.value = false;
+    }, 'Close sheet / cancel'),
   ]);
 
-  const { isWindowDragOver } = useWindowFileIntake({
-    canDropFiles: () => !processing.value,
-    onDropFiles: (files) => {
-      void handleFilesPicked(files);
-    },
-    canPaste: () => !processing.value,
-    pasteMimePrefix: 'image/',
-    onPasteFiles: (files) => {
-      void handleFilesPicked(files);
-    },
-  });
-
   return {
-    tool,
-    isWindowDragOver,
-    session,
+    ...wb,
     formatOptions: COMPRESS_FORMAT_OPTIONS,
     presetOptions: COMPRESS_PRESET_OPTIONS,
     shortcutsList: COMPRESS_SHORTCUTS,
@@ -489,18 +359,7 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
     quality,
     maxWidthStr,
     maxHeightStr,
-    mobileInspectorOpen,
     showAdvanced,
-    showShortcuts,
-    processing,
-    processingProgress,
-    statusLabel,
-    errorMessage,
-    errorCode,
-    showDiagnostics,
-    toast,
-    guardrailWarnings,
-    guardrailAccepted,
     fatalGuardrailMessage,
     unavailableOfflineFormats,
     nativeFallbackNotice,
@@ -516,7 +375,10 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
     handleFilesPicked,
     compressAllItems,
     handleCancel,
-    handleAcceptGuardrail,
+    handleAcceptGuardrail: () => {
+      wb.guardrails.acceptOverride();
+      void compressAllItems();
+    },
     handleClearAll,
     handleDownloadAllZip,
   };

@@ -3,11 +3,10 @@ import '@tools/ui/styles/workbench.css';
 import { useId } from 'vue';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
   InspectorDisclosure,
   InspectorPanel,
-  ProcessingGuardrailStrip,
   SegmentedControl,
+  ToolFeedbackRegion,
   UiButton,
   UiInput,
   UiSwitch,
@@ -28,65 +27,30 @@ import {
 
 const importInputId = useId();
 const currencySelectId = useId();
-
-const {
-  tool,
-  draft,
-  logoUrl,
-  includeItemsInTemplate,
-  mobilePane,
-  mobileInspectorOpen,
-  showShortcuts,
-  isDraggingJson,
-  exporting,
-  guardrailAccepted,
-  needsGuardrailOverride,
-  lastExportedFile,
-  errorMessage,
-  errorCode,
-  showDiagnostics,
-  toast,
-  totals,
-  unsupportedWinAnsiChars,
-  guardrailResult,
-  headerSummary,
-  logoInfo,
-  isCustomCurrency,
-  selectedCurrencyPreset,
-  updateDraft,
-  setPageSize,
-  setTaxMode,
-  setDiscountType,
-  onCurrencyPresetChange,
-  addLineItem,
-  duplicateLineItem,
-  removeLineItem,
-  moveLineItem,
-  clearLogo,
-  handleLogoUpload,
-  handleDownloadPdf,
-  handleExportJson,
-  onImportInputChange,
-  onWorkbenchDrop,
-  resetSession,
-} = useInvoiceWorkbench();
+const wb = useInvoiceWorkbench();
+const patchDraft = (p: Partial<typeof wb.draft.value>) =>
+  wb.updateDraft({ ...wb.draft.value, ...p });
+const CUSTOM_CURRENCY_FIELDS = [
+  { key: 'currencySymbol', label: 'Symbol', placeholder: '$' },
+  { key: 'currencyCode', label: 'ISO code', placeholder: 'USD' },
+] as const;
 </script>
 
 <template>
   <section
     class="flex w-full flex-1 flex-col gap-3.5 py-1"
-    :class="isDraggingJson ? 'ring-2 ring-border-strong rounded-lg' : ''"
-    @dragover.prevent="isDraggingJson = true"
-    @dragleave.self="isDraggingJson = false"
-    @drop.prevent="onWorkbenchDrop"
+    :class="wb.isDraggingJson.value ? 'ring-2 ring-border-strong rounded-lg' : ''"
+    @dragover.prevent="wb.isDraggingJson.value = true"
+    @dragleave.self="wb.isDraggingJson.value = false"
+    @drop.prevent="wb.onWorkbenchDrop"
   >
     <WorkbenchHeader
-      :title="tool.name"
-      :meta="headerSummary"
+      :title="wb.tool.name"
+      :meta="wb.headerSummary.value"
       :shortcuts="INVOICE_SHORTCUTS"
-      :shortcuts-open="showShortcuts"
-      @open-settings="mobileInspectorOpen = true"
-      @update:shortcuts-open="showShortcuts = $event"
+      :shortcuts-open="wb.showShortcuts.value"
+      @open-settings="wb.mobileInspectorOpen.value = true"
+      @update:shortcuts-open="wb.showShortcuts.value = $event"
     >
       <template #actions>
         <label
@@ -101,110 +65,99 @@ const {
           accept=".json,application/json"
           class="sr-only"
           aria-label="Import .invoice.json"
-          @change="onImportInputChange"
+          @change="wb.onImportInputChange"
         />
-
         <SegmentedControl
-          :model-value="mobilePane"
+          :model-value="wb.mobilePane.value"
           :options="INVOICE_MOBILE_PANE_OPTIONS"
           label="Workspace view"
           compact
           class="lg:hidden"
-          @update:model-value="(val) => (mobilePane = val === 'preview' ? 'preview' : 'edit')"
+          @update:model-value="wb.mobilePane.value = $event === 'preview' ? 'preview' : 'edit'"
         />
       </template>
     </WorkbenchHeader>
 
-    <!-- Guardrails, errors & WinAnsi glyph warning -->
-    <ProcessingGuardrailStrip
-      :active="exporting"
+    <ToolFeedbackRegion
+      tool-id="invoice"
+      :processing="wb.processing.value"
       status-label="Generating vector PDF locally…"
       :cancellable="false"
-      :warnings="guardrailResult.softWarnings"
-      :can-proceed-with-override="guardrailResult.canProceedWithOverride"
-      :override-accepted="guardrailAccepted"
-      @override="guardrailAccepted = true"
-    />
-
-    <DiagnosticsBanner
-      v-if="showDiagnostics"
-      heading="Export error"
-      :description="errorMessage || 'Local invoice PDF export failed.'"
-      :input="{
-        toolId: 'invoice',
-        errorCode,
-      }"
-      variant="error"
-      @dismiss="
-        showDiagnostics = false;
-        errorMessage = '';
-      "
+      :warnings="wb.guardrailResult.value.softWarnings"
+      :can-proceed-with-override="wb.guardrailResult.value.canProceedWithOverride"
+      :override-accepted="wb.guardrailAccepted.value"
+      :error-message="wb.errorMessage.value"
+      :error-code="wb.errorCode.value"
+      :show-diagnostics="wb.showDiagnostics.value"
+      fallback-error="Local invoice PDF export failed."
+      @override="wb.guardrailAccepted.value = true"
+      @dismiss-error="wb.clearError"
     />
 
     <div
-      v-else-if="errorMessage"
-      role="alert"
-      class="rounded-lg border border-danger/40 bg-surface px-4 py-3 text-xs text-danger"
-    >
-      {{ errorMessage }}
-    </div>
-
-    <div
-      v-if="unsupportedWinAnsiChars.length > 0"
+      v-if="wb.unsupportedWinAnsiChars.value.length > 0"
       role="status"
       class="rounded-lg border border-warning/40 bg-surface px-4 py-2.5 text-xs text-warning"
     >
-      Some characters ({{ unsupportedWinAnsiChars.slice(0, 6).join(' ') }}) are outside standard PDF
-      fonts and will be normalized on PDF export.
+      Some characters ({{ wb.unsupportedWinAnsiChars.value.slice(0, 6).join(' ') }}) are outside
+      standard PDF fonts and will be normalized on PDF export.
     </div>
 
-    <!-- Main Workbench: Editor + Live Print Preview + Self-Framed Action Bar | Collapsible Inspector -->
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
       <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
         <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-2">
-          <div class="min-w-0" :class="mobilePane === 'edit' ? 'block' : 'hidden lg:block'">
+          <div
+            class="min-w-0"
+            :class="wb.mobilePane.value === 'edit' ? 'block' : 'hidden lg:block'"
+          >
             <InvoiceEditorForm
-              :draft
-              :totals
-              :logo-url
-              :logo-info
-              :disabled="exporting"
-              @update:draft="updateDraft"
-              @upload-logo="handleLogoUpload"
-              @remove-logo="clearLogo"
-              @add-item="addLineItem"
-              @duplicate-item="duplicateLineItem"
-              @remove-item="removeLineItem"
-              @move-item="moveLineItem"
+              :draft="wb.draft.value"
+              :totals="wb.totals.value"
+              :logo-url="wb.logoUrl.value"
+              :logo-info="wb.logoInfo.value"
+              :disabled="wb.processing.value"
+              @update:draft="wb.updateDraft"
+              @upload-logo="wb.handleLogoUpload"
+              @remove-logo="wb.clearLogo"
+              @add-item="wb.addLineItem"
+              @duplicate-item="wb.duplicateLineItem"
+              @remove-item="wb.removeLineItem"
+              @move-item="wb.moveLineItem"
             />
           </div>
-
-          <div class="min-w-0" :class="mobilePane === 'preview' ? 'block' : 'hidden lg:block'">
+          <div
+            class="min-w-0"
+            :class="wb.mobilePane.value === 'preview' ? 'block' : 'hidden lg:block'"
+          >
             <div class="lg:sticky lg:top-4">
-              <InvoiceLivePreview :draft :totals :logo-url />
+              <InvoiceLivePreview
+                :draft="wb.draft.value"
+                :totals="wb.totals.value"
+                :logo-url="wb.logoUrl.value"
+              />
             </div>
           </div>
         </div>
 
         <ActionExportBar
-          :share-file="lastExportedFile"
+          :share-file="wb.exportedFile.value"
           clear-label="Reset"
-          :disabled="exporting"
-          @clear="resetSession"
+          :disabled="wb.processing.value"
+          @clear="wb.resetSession"
         >
           <UiButton
             variant="primary"
             shortcut="⌘S"
-            :disabled="exporting || needsGuardrailOverride"
-            @click="handleDownloadPdf"
+            :disabled="wb.processing.value || wb.needsGuardrailOverride.value"
+            @click="wb.handleDownloadPdf"
           >
-            {{ exporting ? 'Generating PDF…' : 'Download PDF' }}
+            {{ wb.processing.value ? 'Generating PDF…' : 'Download PDF' }}
           </UiButton>
           <UiButton
             variant="outline"
             shortcut="⌘⇧S"
-            :disabled="exporting"
-            @click="handleExportJson"
+            :disabled="wb.processing.value"
+            @click="wb.handleExportJson"
           >
             Export .invoice.json
           </UiButton>
@@ -213,17 +166,17 @@ const {
 
       <InspectorPanel
         title="Invoice settings"
-        :mobile-open="mobileInspectorOpen"
+        :mobile-open="wb.mobileInspectorOpen.value"
         collapsible
-        @update:mobile-open="(open) => (mobileInspectorOpen = open)"
+        @update:mobile-open="wb.mobileInspectorOpen.value = $event"
       >
         <div class="space-y-1.5">
           <span class="block text-[11px] font-medium text-ink-secondary">Page size</span>
           <SegmentedControl
-            :model-value="draft.pageSize"
+            :model-value="wb.draft.value.pageSize"
             :options="INVOICE_PAGE_SIZE_OPTIONS"
             label="Page size"
-            @update:model-value="setPageSize"
+            @update:model-value="wb.setPageSize"
           />
         </div>
 
@@ -233,34 +186,24 @@ const {
           </label>
           <select
             :id="currencySelectId"
-            :value="selectedCurrencyPreset"
+            :value="wb.selectedCurrencyPreset.value"
             class="min-h-11 w-full rounded-md border border-border bg-canvas px-2.5 text-sm text-ink focus:border-border-strong md:min-h-8 md:text-xs"
-            @change="onCurrencyPresetChange"
+            @change="wb.onCurrencyPresetChange"
           >
-            <option
-              v-for="preset in INVOICE_CURRENCY_PRESETS"
-              :key="preset.code"
-              :value="preset.code"
-            >
-              {{ preset.label }}
+            <option v-for="p in INVOICE_CURRENCY_PRESETS" :key="p.code" :value="p.code">
+              {{ p.label }}
             </option>
             <option value="CUSTOM">Custom</option>
           </select>
-
-          <div v-if="isCustomCurrency" class="grid grid-cols-2 gap-2">
+          <div v-if="wb.isCustomCurrency.value" class="grid grid-cols-2 gap-2">
             <UiInput
-              :model-value="draft.currencySymbol"
-              label="Symbol"
-              placeholder="$"
+              v-for="f in CUSTOM_CURRENCY_FIELDS"
+              :key="f.key"
+              :model-value="wb.draft.value[f.key]"
+              :label="f.label"
+              :placeholder="f.placeholder"
               monospace
-              @update:model-value="(val) => updateDraft({ ...draft, currencySymbol: val })"
-            />
-            <UiInput
-              :model-value="draft.currencyCode"
-              label="ISO code"
-              placeholder="USD"
-              monospace
-              @update:model-value="(val) => updateDraft({ ...draft, currencyCode: val })"
+              @update:model-value="patchDraft({ [f.key]: $event })"
             />
           </div>
         </div>
@@ -269,27 +212,25 @@ const {
           <div class="space-y-1.5">
             <span class="block text-[11px] font-medium text-ink-secondary">Tax mode</span>
             <SegmentedControl
-              :model-value="draft.taxMode"
+              :model-value="wb.draft.value.taxMode"
               :options="INVOICE_TAX_MODE_OPTIONS"
               label="Tax mode"
-              @update:model-value="setTaxMode"
+              @update:model-value="wb.setTaxMode"
             />
           </div>
-
           <UiInput
-            :model-value="draft.taxLabel"
+            :model-value="wb.draft.value.taxLabel"
             label="Tax label"
             placeholder="Tax / GST / VAT"
-            @update:model-value="(val) => updateDraft({ ...draft, taxLabel: val })"
+            @update:model-value="patchDraft({ taxLabel: $event })"
           />
-
           <UiInput
-            v-if="draft.taxMode === 'global'"
-            :model-value="draft.globalTaxRate"
+            v-if="wb.draft.value.taxMode === 'global'"
+            :model-value="wb.draft.value.globalTaxRate"
             label="Tax rate (%)"
             placeholder="0"
             monospace
-            @update:model-value="(val) => updateDraft({ ...draft, globalTaxRate: val })"
+            @update:model-value="patchDraft({ globalTaxRate: $event })"
           />
         </div>
 
@@ -297,29 +238,28 @@ const {
           <div class="space-y-1.5">
             <span class="block text-[11px] font-medium text-ink-secondary">Discount</span>
             <SegmentedControl
-              :model-value="draft.discountType"
+              :model-value="wb.draft.value.discountType"
               :options="INVOICE_DISCOUNT_TYPE_OPTIONS"
               label="Discount type"
-              @update:model-value="setDiscountType"
+              @update:model-value="wb.setDiscountType"
             />
           </div>
-
           <UiInput
-            v-if="draft.discountType !== 'none'"
-            :model-value="draft.discountValue"
-            :label="draft.discountType === 'percent' ? 'Discount (%)' : 'Discount amount'"
+            v-if="wb.draft.value.discountType !== 'none'"
+            :model-value="wb.draft.value.discountValue"
+            :label="wb.draft.value.discountType === 'percent' ? 'Discount (%)' : 'Discount amount'"
             placeholder="0"
             monospace
-            @update:model-value="(val) => updateDraft({ ...draft, discountValue: val })"
+            @update:model-value="patchDraft({ discountValue: $event })"
           />
         </div>
 
         <InspectorDisclosure
           label="Template export"
-          :summary="includeItemsInTemplate ? 'With items' : 'Details only'"
+          :summary="wb.includeItemsInTemplate.value ? 'With items' : 'Details only'"
         >
           <UiSwitch
-            v-model="includeItemsInTemplate"
+            v-model="wb.includeItemsInTemplate.value"
             label="Include line items"
             description="Off saves sender, client & payment details only"
           />
@@ -327,11 +267,6 @@ const {
       </InspectorPanel>
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 </template>

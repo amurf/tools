@@ -1,30 +1,27 @@
-import { hitTestOverlayRects, type NormalizedBox, type OverlayBoxBounds } from '@tools/core';
+import {
+  clampNumber,
+  hitTestOverlayRects,
+  type NormalizedBox,
+  type OverlayBoxBounds,
+} from '@tools/core';
 import type { AcroFormFieldDescriptor, FillAnnotation } from './fill-engine.ts';
 
 export type FillToolMode = 'select' | 'text' | 'check' | 'cross' | 'bullet' | 'date' | 'sign';
-
 export type FillPageHitTarget =
   | { readonly kind: 'annotation-delete'; readonly annotationId: string }
   | { readonly kind: 'annotation-resize'; readonly annotationId: string }
   | { readonly kind: 'annotation-move'; readonly annotationId: string }
   | { readonly kind: 'field'; readonly fieldName: string; readonly optionValue?: string };
 
-export const FILL_OVERLAY_BOUNDS: OverlayBoxBounds = {
-  minWidth: 0.03,
-  minHeight: 0.02,
-};
+export const FILL_OVERLAY_BOUNDS: OverlayBoxBounds = { minWidth: 0.03, minHeight: 0.02 };
 
-function clamp(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) return min;
-  return Math.max(min, Math.min(max, value));
-}
+const CLICK_SIZES = { text: [0.28, 0.052], mark: [0.045, 0.036], date: [0.2, 0.048] } as const;
+const clampFinite = (v: number, min: number, max: number): number =>
+  Number.isFinite(v) ? clampNumber(v, min, max) : min;
 
 export function buildFilledFilename(originalName: string): string {
-  const trimmed = originalName.trim();
-  const baseOnly = trimmed.split(/[/\\]/).pop() ?? '';
-  const stripped = baseOnly.replace(/\.pdf$/i, '').trim();
-  const safeBase = stripped.length > 0 ? stripped : 'document';
-  return `${safeBase}-filled.pdf`;
+  const base = (originalName.trim().split(/[/\\]/).pop() ?? '').replace(/\.pdf$/i, '').trim();
+  return `${base.length > 0 ? base : 'document'}-filled.pdf`;
 }
 
 export function createClickAnnotationRect(
@@ -32,25 +29,24 @@ export function createClickAnnotationRect(
   kind: 'text' | 'mark' | 'date' | 'signature',
   options?: { readonly aspectRatio?: number; readonly pageAspectRatio?: number },
 ): NormalizedBox {
-  let width = 0.28;
-  let height = 0.052;
-
-  if (kind === 'mark') {
-    width = 0.045;
-    height = 0.036;
-  } else if (kind === 'date') {
-    width = 0.2;
-    height = 0.048;
-  } else if (kind === 'signature') {
-    const aspect = Math.max(0.6, Math.min(6, options?.aspectRatio ?? 2.6));
-    const pageAspect = Math.max(0.4, Math.min(2.5, options?.pageAspectRatio ?? 0.77));
-    width = 0.26;
-    height = clamp((width * pageAspect) / aspect, 0.04, 0.22);
-  }
-
-  const x = clamp(point.x - width / 2, 0, Math.max(0, 1 - width));
-  const y = clamp(point.y - height / 2, 0, Math.max(0, 1 - height));
-  return { x, y, width, height };
+  const [width, height] =
+    kind === 'signature'
+      ? [
+          0.26,
+          clampFinite(
+            (0.26 * clampNumber(options?.pageAspectRatio ?? 0.77, 0.4, 2.5)) /
+              clampNumber(options?.aspectRatio ?? 2.6, 0.6, 6),
+            0.04,
+            0.22,
+          ),
+        ]
+      : CLICK_SIZES[kind];
+  return {
+    x: clampFinite(point.x - width / 2, 0, Math.max(0, 1 - width)),
+    y: clampFinite(point.y - height / 2, 0, Math.max(0, 1 - height)),
+    width,
+    height,
+  };
 }
 
 export function hitTestFillPage(params: {
@@ -62,48 +58,34 @@ export function hitTestFillPage(params: {
   readonly fields: readonly AcroFormFieldDescriptor[];
 }): FillPageHitTarget | null {
   const { pageIndex, point, viewport, annotations, selectedAnnotationId, fields } = params;
-  const pageAnnotations = annotations
-    .filter((ann) => ann.pageIndex === pageIndex)
-    .map((ann) => ({
-      id: ann.id,
-      rect: ann.rect,
-      hitPadPx: ann.kind === 'mark' ? 10 : 6,
-    }));
-
-  // 1 & 2. Hit-test selected annotation >= 44x44px handles, then annotation bodies (topmost wins)
-  const overlayHit = hitTestOverlayRects({
-    items: pageAnnotations,
+  const hit = hitTestOverlayRects({
+    items: annotations
+      .filter((a) => a.pageIndex === pageIndex)
+      .map((a) => ({ id: a.id, rect: a.rect, hitPadPx: a.kind === 'mark' ? 10 : 6 })),
     selectedId: selectedAnnotationId,
     point,
     viewport,
   });
-  if (overlayHit) {
-    return {
-      kind: `annotation-${overlayHit.target}`,
-      annotationId: overlayHit.id,
-    };
-  }
+  if (hit) return { kind: `annotation-${hit.target}`, annotationId: hit.id };
 
-  // 3. Check AcroForm field widgets on the active page
   const px = point.x * viewport.width;
   const py = point.y * viewport.height;
   for (const field of fields) {
-    for (const widget of field.widgets) {
-      if (widget.pageIndex !== pageIndex) continue;
-      const left = widget.rect.x * viewport.width;
-      const right = (widget.rect.x + widget.rect.width) * viewport.width;
-      const top = widget.rect.y * viewport.height;
-      const bottom = (widget.rect.y + widget.rect.height) * viewport.height;
-      const pad = 4;
-      if (px >= left - pad && px <= right + pad && py >= top - pad && py <= bottom + pad) {
+    for (const w of field.widgets) {
+      if (w.pageIndex !== pageIndex) continue;
+      if (
+        px >= w.rect.x * viewport.width - 4 &&
+        px <= (w.rect.x + w.rect.width) * viewport.width + 4 &&
+        py >= w.rect.y * viewport.height - 4 &&
+        py <= (w.rect.y + w.rect.height) * viewport.height + 4
+      ) {
         return {
           kind: 'field',
           fieldName: field.name,
-          ...(widget.optionValue !== undefined ? { optionValue: widget.optionValue } : {}),
+          ...(w.optionValue !== undefined ? { optionValue: w.optionValue } : {}),
         };
       }
     }
   }
-
   return null;
 }

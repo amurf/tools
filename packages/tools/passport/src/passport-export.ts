@@ -1,4 +1,4 @@
-import { releaseCanvas, toExactArrayBuffer } from '@tools/core';
+import { clampNumber, releaseCanvas, toExactArrayBuffer } from '@tools/core';
 import type {
   PrintSheetSpec,
   ResolvedPhotoDimensions,
@@ -12,52 +12,6 @@ import {
 } from './passport-render.ts';
 
 export const PORTAL_TARGET_PRESETS_KB = [240, 500, 1024] as const;
-
-const JPEG_SOI_0 = 0xff;
-const JPEG_SOI_1 = 0xd8;
-const JPEG_SOS = 0xda;
-const JPEG_EOI = 0xd9;
-const JPEG_COM = 0xfe;
-
-function isStrippableJpegMarker(marker: number): boolean {
-  // Strip APP1 (EXIF/XMP), APP3–APP13 (IPTC/etc.), APP15, and COM comments.
-  // Preserve APP0 (JFIF), APP2 (ICC color profile), and APP14 (Adobe).
-  if (marker === JPEG_COM) return true;
-  if (marker === 0xe1) return true;
-  if (marker >= 0xe3 && marker <= 0xed) return true;
-  if (marker === 0xef) return true;
-  return false;
-}
-
-/**
- * Inspects a JPEG byte stream for APP1 (EXIF/GPS/XMP), APP3–APP13, APP15, or COM metadata segments.
- */
-export function hasJpegExifOrGps(bytes: Uint8Array): boolean {
-  if (bytes.byteLength < 4 || bytes[0] !== JPEG_SOI_0 || bytes[1] !== JPEG_SOI_1) {
-    return false;
-  }
-  let offset = 2;
-  while (offset + 1 < bytes.byteLength) {
-    if (bytes[offset] !== 0xff) break;
-    while (offset < bytes.byteLength && bytes[offset] === 0xff) {
-      offset += 1;
-    }
-    if (offset >= bytes.byteLength) break;
-    const marker = bytes[offset] ?? 0;
-    offset += 1;
-    if (marker === JPEG_SOS || marker === JPEG_EOI) break;
-    // Standalone markers without length field (RST0-RST7, TEM)
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
-    if (offset + 1 >= bytes.byteLength) break;
-    const length = ((bytes[offset] ?? 0) << 8) | (bytes[offset + 1] ?? 0);
-    if (length < 2 || offset + length > bytes.byteLength) break;
-    if (isStrippableJpegMarker(marker)) {
-      return true;
-    }
-    offset += length;
-  }
-  return false;
-}
 
 export interface TargetJpegSearchOptions {
   readonly targetBytes: number;
@@ -75,130 +29,6 @@ export interface TargetJpegSearchResult {
   readonly attempts: number;
 }
 
-async function runBinarySearch(
-  targetBytes: number,
-  encodeAtQuality: (quality: number) => Promise<Uint8Array>,
-  minQuality: number,
-  maxQuality: number,
-): Promise<{
-  readonly bestUnder: { readonly quality: number; readonly bytes: Uint8Array } | null;
-  readonly smallest: { readonly quality: number; readonly bytes: Uint8Array };
-  readonly attempts: number;
-}> {
-  let attempts = 0;
-  const maxBytes = await encodeAtQuality(maxQuality);
-  attempts += 1;
-  if (maxBytes.byteLength <= targetBytes) {
-    const hit = { quality: maxQuality, bytes: maxBytes };
-    return { bestUnder: hit, smallest: hit, attempts };
-  }
-
-  let bestUnder: { readonly quality: number; readonly bytes: Uint8Array } | null = null;
-  let smallest: { readonly quality: number; readonly bytes: Uint8Array } = {
-    quality: maxQuality,
-    bytes: maxBytes,
-  };
-
-  let low = minQuality;
-  let high = maxQuality - 1;
-
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2);
-    const bytes = await encodeAtQuality(mid);
-    attempts += 1;
-
-    if (bytes.byteLength < smallest.bytes.byteLength) {
-      smallest = { quality: mid, bytes };
-    }
-
-    if (bytes.byteLength <= targetBytes) {
-      bestUnder = { quality: mid, bytes };
-      low = mid + 1;
-    } else {
-      high = mid - 1;
-    }
-  }
-
-  return { bestUnder, smallest, attempts };
-}
-
-/**
- * Binary-searches JPEG quality to guarantee output stays strictly <= `targetBytes`
- * whenever achievable, optionally falling back to a tighter encoder (e.g. MozJPEG)
- * if the primary Canvas encoder cannot meet a strict portal KB ceiling.
- */
-export async function encodeJpegToTargetBytes(
-  options: TargetJpegSearchOptions,
-): Promise<TargetJpegSearchResult> {
-  const minQuality = Math.max(5, Math.min(95, Math.round(options.minQuality ?? 15)));
-  const maxQuality = Math.max(minQuality, Math.min(98, Math.round(options.maxQuality ?? 94)));
-
-  const primary = await runBinarySearch(
-    options.targetBytes,
-    options.encodeAtQuality,
-    minQuality,
-    maxQuality,
-  );
-
-  if (primary.bestUnder) {
-    return {
-      bytes: primary.bestUnder.bytes,
-      quality: primary.bestUnder.quality,
-      metTarget: true,
-      usedFallbackEncoder: false,
-      attempts: primary.attempts,
-    };
-  }
-
-  if (options.fallbackEncodeAtQuality) {
-    const fallback = await runBinarySearch(
-      options.targetBytes,
-      options.fallbackEncodeAtQuality,
-      minQuality,
-      maxQuality,
-    );
-    const totalAttempts = primary.attempts + fallback.attempts;
-    if (fallback.bestUnder) {
-      return {
-        bytes: fallback.bestUnder.bytes,
-        quality: fallback.bestUnder.quality,
-        metTarget: true,
-        usedFallbackEncoder: true,
-        attempts: totalAttempts,
-      };
-    }
-    if (fallback.smallest.bytes.byteLength < primary.smallest.bytes.byteLength) {
-      return {
-        bytes: fallback.smallest.bytes,
-        quality: fallback.smallest.quality,
-        metTarget: false,
-        usedFallbackEncoder: true,
-        attempts: totalAttempts,
-      };
-    }
-  }
-
-  return {
-    bytes: primary.smallest.bytes,
-    quality: primary.smallest.quality,
-    metTarget: false,
-    usedFallbackEncoder: false,
-    attempts: primary.attempts,
-  };
-}
-
-async function encodeCanvasToJpegBytes(
-  canvas: HTMLCanvasElement,
-  qualityPercent: number,
-): Promise<Uint8Array> {
-  const { encodeCanvasToCleanImage } = await import('@tools/engine-image');
-  const encoded = await encodeCanvasToCleanImage(canvas, {
-    format: 'jpeg',
-    quality: Math.max(5, Math.min(98, qualityPercent)),
-  });
-  return encoded.bytes;
-}
-
 export interface PassportExportArtifact {
   readonly bytes: Uint8Array;
   readonly blob: Blob;
@@ -209,15 +39,108 @@ export interface PassportExportArtifact {
 }
 
 export interface ExportSinglePhotoOptions {
-  /** Target byte ceiling (e.g. 240 * 1024), or null for high-quality 300 DPI JPEG. */
   readonly targetBytes: number | null;
-  /** Allow lazy @tools/engine-image MozJPEG fallback if native Canvas exceeds targetBytes. */
   readonly allowMozJpegFallback?: boolean;
 }
 
-/**
- * Renders and exports a single 300 DPI zero-EXIF passport JPEG, optionally targeting a strict portal KB limit.
- */
+export interface ExportPrintSheetOptions {
+  readonly showCropMarks: boolean;
+  readonly format: 'jpeg' | 'pdf';
+}
+
+export function hasJpegExifOrGps(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
+  let i = 2;
+  while (i + 1 < bytes.byteLength && bytes[i] === 0xff) {
+    while (i < bytes.byteLength && bytes[i] === 0xff) i += 1;
+    if (i >= bytes.byteLength) break;
+    const m = bytes[i++] ?? 0;
+    if (m === 0xda || m === 0xd9) break;
+    if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) continue;
+    if (i + 1 >= bytes.byteLength) break;
+    const len = ((bytes[i] ?? 0) << 8) | (bytes[i + 1] ?? 0);
+    if (len < 2 || i + len > bytes.byteLength) break;
+    if (m === 0xfe || m === 0xe1 || (m >= 0xe3 && m <= 0xed) || m === 0xef) return true;
+    i += len;
+  }
+  return false;
+}
+
+async function runBinarySearch(
+  targetBytes: number,
+  encode: (q: number) => Promise<Uint8Array>,
+  minQ: number,
+  maxQ: number,
+) {
+  let attempts = 1;
+  const maxBytes = await encode(maxQ);
+  let smallest = { quality: maxQ, bytes: maxBytes };
+  if (maxBytes.byteLength <= targetBytes) return { bestUnder: smallest, smallest, attempts };
+
+  let bestUnder: { readonly quality: number; readonly bytes: Uint8Array } | null = null;
+  let low = minQ;
+  let high = maxQ - 1;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const bytes = await encode(mid);
+    attempts += 1;
+    if (bytes.byteLength < smallest.bytes.byteLength) smallest = { quality: mid, bytes };
+    if (bytes.byteLength <= targetBytes) {
+      bestUnder = { quality: mid, bytes };
+      low = mid + 1;
+    } else high = mid - 1;
+  }
+  return { bestUnder, smallest, attempts };
+}
+
+export async function encodeJpegToTargetBytes(
+  options: TargetJpegSearchOptions,
+): Promise<TargetJpegSearchResult> {
+  const minQ = clampNumber(Math.round(options.minQuality ?? 15), 5, 95);
+  const maxQ = clampNumber(Math.round(options.maxQuality ?? 94), minQ, 98);
+  const p = await runBinarySearch(options.targetBytes, options.encodeAtQuality, minQ, maxQ);
+  if (p.bestUnder) {
+    return { ...p.bestUnder, metTarget: true, usedFallbackEncoder: false, attempts: p.attempts };
+  }
+  if (options.fallbackEncodeAtQuality) {
+    const fb = await runBinarySearch(
+      options.targetBytes,
+      options.fallbackEncodeAtQuality,
+      minQ,
+      maxQ,
+    );
+    const attempts = p.attempts + fb.attempts;
+    if (fb.bestUnder)
+      return { ...fb.bestUnder, metTarget: true, usedFallbackEncoder: true, attempts };
+    if (fb.smallest.bytes.byteLength < p.smallest.bytes.byteLength) {
+      return { ...fb.smallest, metTarget: false, usedFallbackEncoder: true, attempts };
+    }
+  }
+  return { ...p.smallest, metTarget: false, usedFallbackEncoder: false, attempts: p.attempts };
+}
+
+async function encodeCanvasJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Uint8Array> {
+  const { encodeCanvasToCleanImage } = await import('@tools/engine-image');
+  return (
+    await encodeCanvasToCleanImage(canvas, { format: 'jpeg', quality: clampNumber(quality, 5, 98) })
+  ).bytes;
+}
+
+const makeArtifact = (
+  bytes: Uint8Array,
+  mime: 'image/jpeg' | 'application/pdf',
+  quality: number,
+  metTarget = true,
+  usedMozJpeg = false,
+): PassportExportArtifact => ({
+  bytes,
+  blob: new Blob([toExactArrayBuffer(bytes)], { type: mime }),
+  mime,
+  quality,
+  metTarget,
+  usedMozJpeg,
+});
+
 export async function exportSinglePassportJpeg(
   source: CanvasImageSource & { readonly width: number; readonly height: number },
   dims: ResolvedPhotoDimensions,
@@ -228,71 +151,43 @@ export async function exportSinglePassportJpeg(
   const canvas = document.createElement('canvas');
   try {
     renderPassportPhotoToCanvas(canvas, source, dims.widthPx, dims.heightPx, framing, lighting);
-
-    if (options.targetBytes === null || options.targetBytes <= 0) {
-      const bytes = await encodeCanvasToJpegBytes(canvas, 94);
-      const blob = new Blob([toExactArrayBuffer(bytes)], { type: 'image/jpeg' });
-      return {
-        bytes,
-        blob,
-        mime: 'image/jpeg',
-        quality: 94,
-        metTarget: true,
-        usedMozJpeg: false,
-      };
+    if (!options.targetBytes || options.targetBytes <= 0) {
+      return makeArtifact(await encodeCanvasJpeg(canvas, 94), 'image/jpeg', 94);
     }
 
-    let mozJpegFallback: ((quality: number) => Promise<Uint8Array>) | undefined;
-    if (options.allowMozJpegFallback !== false) {
-      mozJpegFallback = async (quality: number): Promise<Uint8Array> => {
-        const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('Canvas 2D context unavailable.');
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const { encodeCleanImage } = await import('@tools/engine-image');
-        const encoded = await encodeCleanImage({
-          rgba: imageData.data,
-          width: canvas.width,
-          height: canvas.height,
-          format: 'jpeg',
-          quality,
-          preferWasm: true,
-          allowNativeFallback: false,
-        });
-        return encoded.bytes;
-      };
-    }
+    const fallbackEncodeAtQuality =
+      options.allowMozJpegFallback === false
+        ? undefined
+        : async (quality: number): Promise<Uint8Array> => {
+            const ctx = canvas.getContext('2d');
+            if (!ctx) throw new Error('Canvas 2D context unavailable.');
+            const { encodeCleanImage } = await import('@tools/engine-image');
+            return (
+              await encodeCleanImage({
+                rgba: ctx.getImageData(0, 0, canvas.width, canvas.height).data,
+                width: canvas.width,
+                height: canvas.height,
+                format: 'jpeg',
+                quality,
+                preferWasm: true,
+                allowNativeFallback: false,
+              })
+            ).bytes;
+          };
 
-    const search = await encodeJpegToTargetBytes({
+    const s = await encodeJpegToTargetBytes({
       targetBytes: options.targetBytes,
-      encodeAtQuality: (q) => encodeCanvasToJpegBytes(canvas, q),
-      fallbackEncodeAtQuality: mozJpegFallback,
+      encodeAtQuality: (q) => encodeCanvasJpeg(canvas, q),
+      fallbackEncodeAtQuality,
       minQuality: 15,
       maxQuality: 94,
     });
-
-    const blob = new Blob([toExactArrayBuffer(search.bytes)], { type: 'image/jpeg' });
-    return {
-      bytes: search.bytes,
-      blob,
-      mime: 'image/jpeg',
-      quality: search.quality,
-      metTarget: search.metTarget,
-      usedMozJpeg: search.usedFallbackEncoder,
-    };
+    return makeArtifact(s.bytes, 'image/jpeg', s.quality, s.metTarget, s.usedFallbackEncoder);
   } finally {
     releaseCanvas(canvas);
   }
 }
 
-export interface ExportPrintSheetOptions {
-  readonly showCropMarks: boolean;
-  readonly format: 'jpeg' | 'pdf';
-}
-
-/**
- * Embeds a 300 DPI sheet JPEG into an exact physical-dimension single-page PDF with stripped metadata.
- * Dynamically imports `@tools/engine-pdf` per ADR-0002/0003.
- */
 export async function exportPrintSheetPdf(
   sheetJpegBytes: Uint8Array,
   sheet: PrintSheetSpec,
@@ -309,10 +204,6 @@ export async function exportPrintSheetPdf(
   ]);
 }
 
-/**
- * Renders and exports a 300 DPI multi-up print sheet (.jpg or .pdf) with zero EXIF/PDF metadata,
- * releasing all intermediate canvases immediately upon completion or error.
- */
 export async function exportPrintSheetArtifact(
   source: CanvasImageSource & { readonly width: number; readonly height: number },
   dims: ResolvedPhotoDimensions,
@@ -335,30 +226,10 @@ export async function exportPrintSheetArtifact(
     renderPrintSheetToCanvas(sheetCanvas, photoCanvas, layout, {
       showCropMarks: options.showCropMarks,
     });
-    const sheetJpegBytes = await encodeCanvasToJpegBytes(sheetCanvas, 94);
-
-    if (options.format === 'pdf') {
-      const pdfBytes = await exportPrintSheetPdf(sheetJpegBytes, layout.sheet);
-      const blob = new Blob([toExactArrayBuffer(pdfBytes)], { type: 'application/pdf' });
-      return {
-        bytes: pdfBytes,
-        blob,
-        mime: 'application/pdf',
-        quality: 94,
-        metTarget: true,
-        usedMozJpeg: false,
-      };
-    }
-
-    const blob = new Blob([toExactArrayBuffer(sheetJpegBytes)], { type: 'image/jpeg' });
-    return {
-      bytes: sheetJpegBytes,
-      blob,
-      mime: 'image/jpeg',
-      quality: 94,
-      metTarget: true,
-      usedMozJpeg: false,
-    };
+    const jpeg = await encodeCanvasJpeg(sheetCanvas, 94);
+    return options.format === 'pdf'
+      ? makeArtifact(await exportPrintSheetPdf(jpeg, layout.sheet), 'application/pdf', 94)
+      : makeArtifact(jpeg, 'image/jpeg', 94);
   } finally {
     releaseCanvas(photoCanvas);
     releaseCanvas(sheetCanvas);

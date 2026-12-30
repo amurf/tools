@@ -3,12 +3,11 @@ import '@tools/ui/styles/workbench.css';
 import { formatByteSize } from '@tools/core';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
-  FileDropzone,
   InspectorDisclosure,
   InspectorPanel,
-  ProcessingGuardrailStrip,
   SegmentedControl,
+  ToolFeedbackRegion,
+  ToolIntakeStage,
   UiInput,
   UiSwitch,
   UiToast,
@@ -16,168 +15,101 @@ import {
   WorkbenchHeader,
 } from '@tools/ui';
 import MarkdownPreviewView from './MarkdownPreviewView.vue';
+import type { ReconstructStats } from './layout-reconstructor.ts';
 import {
   PDF_TO_MD_SHORTCUTS,
   PDF_TO_MD_VIEW_MODE_OPTIONS,
   usePdfToMdWorkbench,
 } from './usePdfToMdWorkbench.ts';
 
-const {
-  tool,
-  isWindowDragOver,
-  sourceSize,
-  totalPages,
-  isScannedOrEmpty,
-  hasExtracted,
-  viewMode,
-  pageRangeInput,
-  stripHeadersFooters,
-  detectTables,
-  includePageSeparators,
-  includeFrontmatter,
-  showAdvanced,
-  mobileInspectorOpen,
-  showShortcuts,
-  markdownText,
-  previewBlocks,
-  reconstructStats,
-  downloadUrl,
-  downloadName,
-  downloadFile,
-  processing,
-  processingProgress,
-  statusLabel,
-  guardrailWarnings,
-  guardrailAccepted,
-  errorMessage,
-  errorCode,
-  showDiagnostics,
-  toast,
-  hasActiveFile,
-  blockedByGuardrail,
-  pageRangeError,
-  liveWordCount,
-  liveCharCount,
-  liveEstimatedTokens,
-  setViewMode,
-  handleFilesPicked,
-  handleOverrideGuardrail,
-  handleCancel,
-  handleMarkdownEdited,
-  handleCopied,
-  handleCopyError,
-  handleDownloaded,
-  handleShared,
-  handleWipe,
-} = usePdfToMdWorkbench();
+const wb = usePdfToMdWorkbench();
+const { doc, processing, guardrails, isContentReady } = wb;
+
+const SWITCHES = [
+  [wb.stripHeadersFooters, 'Strip headers & footers', 'Remove repeating margins and page numbers'],
+  [wb.detectTables, 'Detect GFM tables', 'Convert aligned columns into Markdown tables'],
+  [wb.includePageSeparators, 'Page separators (---)', 'Insert horizontal rules between pages'],
+] as const;
+
+const STAT_ROWS: readonly (readonly [string, keyof ReconstructStats])[] = [
+  ['Headings', 'headingCount'],
+  ['Tables', 'tableCount'],
+  ['Lists', 'listItemCount'],
+  ['Code blocks', 'codeBlockCount'],
+  ['Stripped', 'strippedHeaderFooterLines'],
+];
 </script>
 
 <template>
-  <!-- STAGE 1: Centered dropzone -->
-  <section
-    v-if="!hasActiveFile"
-    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
-  >
-    <header class="mb-6 text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">
-        {{ tool.name }}
-      </h1>
-      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Convert PDFs into clean, structured Markdown with headings, lists, and GFM tables.
-      </p>
-    </header>
+  <ToolIntakeStage
+    v-if="!doc"
+    :title="wb.tool.name"
+    description="Convert PDFs into clean, structured Markdown with headings, lists, and GFM tables."
+    drop-title="Drop a PDF to convert to Markdown"
+    formats="PDF"
+    accept=".pdf,application/pdf"
+    button-label="Choose PDF"
+    :processing
+    :status-label="wb.statusLabel.value"
+    :progress="wb.processingProgress.value"
+    :error-message="wb.errorMessage.value"
+    @files="wb.handleFilesPicked"
+    @cancel="wb.handleCancel"
+  />
 
-    <FileDropzone
-      title="Drop a PDF to convert to Markdown"
-      formats="PDF"
-      accept=".pdf,application/pdf"
-      button-label="Choose PDF"
-      :disabled="processing"
-      @files="handleFilesPicked"
-    />
-
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress="processingProgress"
-      class="mt-4 w-full"
-      @cancel="handleCancel"
-    />
-
-    <p v-if="errorMessage" role="alert" class="mt-4 text-center text-xs text-danger">
-      {{ errorMessage }}
-    </p>
-  </section>
-
-  <!-- STAGE 2: Active Markdown Workbench + Inspector -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
     <WorkbenchHeader
-      v-model:shortcuts-open="showShortcuts"
-      :title="tool.name"
+      v-model:shortcuts-open="wb.showShortcuts.value"
+      :title="wb.tool.name"
       :shortcuts="PDF_TO_MD_SHORTCUTS"
-      @open-settings="mobileInspectorOpen = true"
+      @open-settings="wb.mobileInspectorOpen.value = true"
     >
       <template #meta>
-        {{ totalPages }} {{ totalPages === 1 ? 'page' : 'pages' }} ·
-        {{ formatByteSize(sourceSize) }}
-        <template v-if="hasExtracted && !isScannedOrEmpty">
-          · {{ liveWordCount.toLocaleString() }} words · {{ liveCharCount.toLocaleString() }} chars
-          · ~{{ liveEstimatedTokens.toLocaleString() }} tokens
+        {{ doc.totalPages }} {{ doc.totalPages === 1 ? 'page' : 'pages' }} ·
+        {{ formatByteSize(doc.size) }}
+        <template v-if="isContentReady">
+          · {{ wb.liveStats.value.words.toLocaleString() }} words ·
+          {{ wb.liveStats.value.chars.toLocaleString() }} chars · ~{{
+            wb.liveStats.value.tokens.toLocaleString()
+          }}
+          tokens
         </template>
       </template>
 
       <template #actions>
         <SegmentedControl
-          v-if="hasExtracted && !isScannedOrEmpty"
-          :model-value="viewMode"
+          v-if="isContentReady"
+          :model-value="wb.viewMode.value"
           :options="PDF_TO_MD_VIEW_MODE_OPTIONS"
           label="View mode"
           compact
-          @update:model-value="setViewMode"
+          @update:model-value="wb.viewMode.value = $event === 'preview' ? 'preview' : 'markdown'"
         />
       </template>
     </WorkbenchHeader>
 
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress="processingProgress"
-      :warnings="guardrailWarnings"
-      :override-accepted="guardrailAccepted"
-      @cancel="handleCancel"
-      @override="handleOverrideGuardrail"
+    <ToolFeedbackRegion
+      tool-id="pdf-to-md"
+      :processing
+      :status-label="wb.statusLabel.value"
+      :progress="wb.processingProgress.value"
+      :warnings="guardrails.warnings.value"
+      :override-accepted="guardrails.overrideAccepted.value"
+      :error-message="wb.errorMessage.value"
+      :error-code="wb.errorCode.value || 'LOAD_FAILED'"
+      :show-diagnostics="wb.showDiagnostics.value"
+      fallback-error="Could not extract PDF text locally."
+      file-mime="application/pdf"
+      :file-size-bytes="doc.size"
+      @cancel="wb.handleCancel"
+      @override="wb.handleOverrideGuardrail"
+      @dismiss-error="wb.clearError"
     />
-
-    <DiagnosticsBanner
-      v-if="showDiagnostics"
-      variant="error"
-      :description="errorMessage || 'Could not extract PDF text locally.'"
-      :input="{
-        toolId: 'pdf-to-md',
-        errorCode: errorCode || 'LOAD_FAILED',
-        fileMime: 'application/pdf',
-        fileSizeBytes: sourceSize,
-      }"
-      @dismiss="
-        showDiagnostics = false;
-        errorMessage = '';
-      "
-    />
-
-    <div
-      v-else-if="errorMessage"
-      role="alert"
-      class="rounded-lg border border-border-strong bg-surface p-3 text-xs text-danger"
-    >
-      {{ errorMessage }}
-    </div>
 
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row">
-      <!-- Main Markdown Stage + Sticky Export Bar -->
       <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-        <!-- Honest Scanned / Image-Only PDF Notice -->
         <div
-          v-if="isScannedOrEmpty && !processing"
+          v-if="doc.isScannedOrEmpty && !processing"
           role="status"
           class="flex flex-1 flex-col items-center justify-center rounded-lg border border-border bg-surface p-8 text-center"
         >
@@ -189,9 +121,8 @@ const {
           </p>
         </div>
 
-        <!-- Waiting for guardrail override -->
         <div
-          v-else-if="blockedByGuardrail && !hasExtracted"
+          v-else-if="guardrails.isBlocked.value && !doc.hasExtracted"
           class="flex flex-1 flex-col items-center justify-center rounded-lg border border-border bg-surface p-8 text-center"
         >
           <p class="text-sm font-medium text-ink">Large PDF ready for local extraction</p>
@@ -200,121 +131,94 @@ const {
           </p>
         </div>
 
-        <!-- Raw Monospace Markdown Editor -->
         <div
-          v-else-if="viewMode === 'markdown'"
+          v-else-if="wb.viewMode.value === 'markdown'"
           class="flex min-h-72 flex-1 flex-col rounded-lg border border-border bg-surface"
         >
           <textarea
             aria-label="Converted Markdown"
-            :value="markdownText"
+            :value="wb.markdownText.value"
             :disabled="processing"
             spellcheck="false"
             class="min-h-72 w-full flex-1 resize-none rounded-lg bg-transparent p-4 font-mono text-sm leading-relaxed text-ink outline-none placeholder:text-ink-muted md:text-xs"
             placeholder="Converted Markdown will appear here…"
-            @input="handleMarkdownEdited"
+            @input="wb.handleMarkdownEdited"
           />
         </div>
 
-        <!-- CSP-Safe Structured AST Preview -->
-        <MarkdownPreviewView v-else :blocks="previewBlocks" class="min-h-72 flex-1" />
+        <MarkdownPreviewView v-else :blocks="wb.previewBlocks.value" class="min-h-72 flex-1" />
 
-        <!-- Pinned Bottom Action / Export Bar -->
         <ActionExportBar
-          :copy-text="markdownText"
+          :copy-text="wb.markdownText.value"
           copy-label="Copy Markdown"
-          :download-url="!processing ? downloadUrl : ''"
-          :download-name
-          :download-label="`Download ${downloadName}`"
+          :download-url="!processing ? wb.exportedUrl.value : ''"
+          :download-name="wb.downloadName.value"
+          :download-label="`Download ${wb.downloadName.value}`"
           download-variant="outline"
-          :share-file="downloadFile"
+          :share-file="wb.exportedFile.value"
           clear-label="Reset"
           :disabled="processing"
-          @copied="handleCopied"
-          @copy-error="handleCopyError"
-          @downloaded="handleDownloaded"
-          @shared="handleShared"
-          @clear="handleWipe"
+          @copied="wb.handleCopied"
+          @copy-error="wb.handleCopyError"
+          @downloaded="wb.handleDownloaded"
+          @shared="wb.session.markClean()"
+          @clear="wb.handleWipe"
         />
       </div>
 
-      <!-- Desktop 268px Inspector / Mobile Bottom Sheet -->
       <InspectorPanel
         title="Conversion options"
-        :mobile-open="mobileInspectorOpen"
+        :mobile-open="wb.mobileInspectorOpen.value"
         collapsible
-        @update:mobile-open="mobileInspectorOpen = $event"
+        @update:mobile-open="wb.mobileInspectorOpen.value = $event"
       >
         <UiInput
-          v-model="pageRangeInput"
+          v-model="wb.pageRangeInput.value"
           label="Page range"
           placeholder="All (e.g. 1-5, 8)"
           monospace
           :disabled="processing"
-          :hint="pageRangeError || `1–${Math.max(1, totalPages)} pages`"
+          :hint="wb.pageRangeError.value || `1–${Math.max(1, doc.totalPages)} pages`"
         />
 
         <div class="space-y-2.5 border-t border-border pt-3">
           <UiSwitch
-            v-model="stripHeadersFooters"
-            label="Strip headers & footers"
-            description="Remove repeating margins and page numbers"
-            :disabled="processing"
-          />
-          <UiSwitch
-            v-model="detectTables"
-            label="Detect GFM tables"
-            description="Convert aligned columns into Markdown tables"
-            :disabled="processing"
-          />
-          <UiSwitch
-            v-model="includePageSeparators"
-            label="Page separators (---)"
-            description="Insert horizontal rules between pages"
+            v-for="[model, label, description] in SWITCHES"
+            :key="label"
+            v-model="model.value"
+            :label
+            :description
             :disabled="processing"
           />
         </div>
 
         <InspectorDisclosure
-          v-model="showAdvanced"
+          v-model="wb.showAdvanced.value"
           label="Advanced"
-          :summary="includeFrontmatter ? 'YAML' : ''"
+          :summary="wb.includeFrontmatter.value ? 'YAML' : ''"
         >
           <UiSwitch
-            v-model="includeFrontmatter"
+            v-model="wb.includeFrontmatter.value"
             label="YAML frontmatter"
             description="Prepend title and page count metadata"
             :disabled="processing"
           />
 
           <dl
-            v-if="hasExtracted && !isScannedOrEmpty"
+            v-if="isContentReady"
             class="grid grid-cols-2 gap-x-2 gap-y-1 rounded border border-border bg-surface-subtle p-2.5 font-mono text-[11px] tabular-nums"
           >
-            <dt class="text-ink-muted">Headings</dt>
-            <dd class="text-right text-ink">{{ reconstructStats.headingCount }}</dd>
-            <dt class="text-ink-muted">Tables</dt>
-            <dd class="text-right text-ink">{{ reconstructStats.tableCount }}</dd>
-            <dt class="text-ink-muted">Lists</dt>
-            <dd class="text-right text-ink">{{ reconstructStats.listItemCount }}</dd>
-            <dt class="text-ink-muted">Code blocks</dt>
-            <dd class="text-right text-ink">{{ reconstructStats.codeBlockCount }}</dd>
-            <dt class="text-ink-muted">Stripped</dt>
-            <dd class="text-right text-ink">
-              {{ reconstructStats.strippedHeaderFooterLines }}
-            </dd>
+            <template v-for="[label, key] in STAT_ROWS" :key>
+              <dt class="text-ink-muted">{{ label }}</dt>
+              <dd class="text-right text-ink">{{ wb.reconstructStats.value[key] }}</dd>
+            </template>
           </dl>
         </InspectorDisclosure>
       </InspectorPanel>
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 
-  <WindowDropVeil :visible="isWindowDragOver" />
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

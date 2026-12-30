@@ -13,7 +13,6 @@ export const createApp = ViteSSG(
   },
   {
     hydration: import.meta.env.PROD,
-    // Strip window.__INITIAL_STATE__ inline <script> from pre-rendered static HTML.
     transformState: () => '',
     useHead: false,
     registerComponents: false,

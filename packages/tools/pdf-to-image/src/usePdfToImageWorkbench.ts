@@ -1,21 +1,21 @@
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import {
   PDF_SIZE_GUARDRAIL_RULE,
+  createAbortableOp,
   createPdfPagesGuardrailRule,
   detectDeviceProfile,
   formatByteSize,
-  getToolById,
+  isPdfFile,
   triggerBrowserDownload,
   type GuardrailPolicy,
   type QuarterTurnDegrees,
 } from '@tools/core';
 import {
-  isPrimaryModifier,
-  useGuardrails,
+  cmdKeyShortcut,
+  escapeKeyShortcut,
+  plainKeyShortcut,
   useKeyboardShortcuts,
-  useToast,
-  useToolSession,
-  useWindowFileIntake,
+  useWorkbenchBase,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@tools/ui';
@@ -24,7 +24,6 @@ import {
   inspectPdfAndRenderThumbnails,
   PdfToImageError,
   renderSinglePagePreview,
-  type PdfToImageErrorCode,
 } from './pdf-to-image-engine.ts';
 import {
   computePageRenderDimensions,
@@ -35,14 +34,14 @@ import {
   type PdfRenderDpi,
 } from './pdf-to-image-utils.ts';
 
-export interface PageCardItem {
+export type PageCardItem = {
   readonly pageNumber: number;
   readonly widthPt: number;
   readonly heightPt: number;
   readonly rotation: QuarterTurnDegrees;
   selected: boolean;
   thumbnailUrl: string;
-}
+};
 
 export const PDF_TO_IMAGE_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: '⌘/Ctrl + A', label: 'Select all pages' },
@@ -52,19 +51,29 @@ export const PDF_TO_IMAGE_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: 'Esc', label: 'Cancel / exit preview / clear selection' },
   { keys: '?', label: 'Toggle shortcuts' },
 ];
-
 export const PDF_TO_IMAGE_VIEW_OPTIONS: readonly SegmentedOption[] = [
   { value: 'grid', label: 'Pages' },
   { value: 'preview', label: 'Preview' },
 ];
-
 export const PDF_TO_IMAGE_GUARDRAIL_POLICY: GuardrailPolicy = {
   rules: [PDF_SIZE_GUARDRAIL_RULE, createPdfPagesGuardrailRule(30, 150)],
 };
+const FMT_LABEL: Readonly<Record<PdfImageFormat, string>> = {
+  png: 'PNG',
+  jpeg: 'JPEG',
+  webp: 'WebP',
+};
 
 export function usePdfToImageWorkbench() {
-  const tool = getToolById('pdf-to-image');
-  const session = useToolSession();
+  const base = useWorkbenchBase({
+    toolId: 'pdf-to-image',
+    guardrailPolicy: PDF_TO_IMAGE_GUARDRAIL_POLICY,
+    intake: {
+      multiple: false,
+      canDropFiles: () => !base.processing.value,
+      onDropFiles: (files) => void handleFilesPicked(files),
+    },
+  });
 
   const pdfBytes = shallowRef<Uint8Array | null>(null);
   const sourceFileName = ref('');
@@ -72,284 +81,152 @@ export function usePdfToImageWorkbench() {
   const pages = ref<PageCardItem[]>([]);
   const activePageNumber = ref(1);
   const viewMode = ref<'grid' | 'preview'>('grid');
-
   const format = ref<PdfImageFormat>('png');
   const dpi = ref<PdfRenderDpi>(150);
   const quality = ref(88);
   const transparentBackground = ref(false);
-
   const rangeText = ref('');
   const rangeError = ref('');
-
   const previewUrl = ref('');
   const previewLoading = ref(false);
 
-  const mobileInspectorOpen = ref(false);
-  const showShortcuts = ref(false);
-  const processing = ref(false);
-  const processingProgress = ref<number | null>(null);
-  const statusLabel = ref('Working locally…');
+  const previewOp = createAbortableOp();
+  let lastFailed: (() => Promise<void>) | null = null;
 
-  const exportedUrl = ref('');
-  const exportedName = ref('');
-  const exportedFile = shallowRef<File | null>(null);
-
-  const guardrails = useGuardrails(PDF_TO_IMAGE_GUARDRAIL_POLICY);
-  const guardrailWarnings = guardrails.warnings;
-  const guardrailAccepted = guardrails.overrideAccepted;
-  const errorMessage = ref('');
-  const errorCode = ref<PdfToImageErrorCode | ''>('');
-  const showDiagnostics = ref(false);
-  const toast = useToast('success');
-
-  let cancelFlag = false;
-  let activeAbort: AbortController | null = null;
-  let previewAbort: AbortController | null = null;
-  let lastFailedAction: (() => Promise<void>) | null = null;
-
-  function isAborted(signal: AbortSignal): boolean {
-    return cancelFlag || signal.aborted;
-  }
-
-  function isPreviewMode(): boolean {
-    return viewMode.value === 'preview';
-  }
-
-  function beginAbortableOp(): AbortSignal {
-    activeAbort?.abort();
-    activeAbort = new AbortController();
-    return activeAbort.signal;
-  }
-
-  function beginPreviewOp(): AbortSignal {
-    previewAbort?.abort();
-    previewAbort = new AbortController();
-    return previewAbort.signal;
-  }
-
-  const isMobileDevice = computed<boolean>(() => detectDeviceProfile().isMobile);
-
-  const selectedPageNumbers = computed<readonly number[]>(() =>
+  const isMobile = computed(() => detectDeviceProfile().isMobile);
+  const selectedPageNumbers = computed(() =>
     pages.value.filter((p) => p.selected).map((p) => p.pageNumber),
   );
-
-  const activePage = computed<PageCardItem | null>(
+  const activePage = computed(
     () =>
       pages.value.find((p) => p.pageNumber === activePageNumber.value) ?? pages.value[0] ?? null,
   );
+  const getPageDimensions = (p: PageCardItem): PageRenderDimensions =>
+    computePageRenderDimensions(p.widthPt, p.heightPt, p.rotation, dpi.value, isMobile.value);
+  const activeDimensions = computed(() =>
+    activePage.value ? getPageDimensions(activePage.value) : null,
+  );
+  const exportButtonLabel = computed(() =>
+    selectedPageNumbers.value.length <= 1
+      ? `Export ${FMT_LABEL[format.value]}`
+      : `Export ZIP (${selectedPageNumbers.value.length} pages)`,
+  );
+  const previewMetaLabel = computed(() => `${FMT_LABEL[format.value]} · ${dpi.value} DPI`);
 
-  const activeDimensions = computed<PageRenderDimensions | null>(() => {
-    const page = activePage.value;
-    if (!page) return null;
-    return computePageRenderDimensions(
-      page.widthPt,
-      page.heightPt,
-      page.rotation,
-      dpi.value,
-      isMobileDevice.value,
-    );
-  });
-
-  const blockedByGuardrail = guardrails.isBlocked;
-
-  const exportButtonLabel = computed<string>(() => {
-    const count = selectedPageNumbers.value.length;
-    const formatLabel = format.value === 'jpeg' ? 'JPEG' : format.value === 'webp' ? 'WebP' : 'PNG';
-    if (count <= 1) {
-      return `Export ${formatLabel}`;
-    }
-    return `Export ZIP (${count} pages)`;
-  });
-
-  const previewMetaLabel = computed<string>(() => {
-    const fmt = format.value === 'jpeg' ? 'JPEG' : format.value === 'webp' ? 'WebP' : 'PNG';
-    return `${fmt} · ${dpi.value} DPI`;
-  });
-
-  function getPageDimensions(page: PageCardItem): PageRenderDimensions {
-    return computePageRenderDimensions(
-      page.widthPt,
-      page.heightPt,
-      page.rotation,
-      dpi.value,
-      isMobileDevice.value,
-    );
-  }
-
-  function syncRangeFromSelection(): void {
+  const syncRange = (): void => {
     rangeText.value = formatPageRange(selectedPageNumbers.value);
     rangeError.value = '';
-  }
-
-  function clearExport(): void {
-    if (exportedUrl.value) {
-      session.urls.revoke(exportedUrl.value);
-      exportedUrl.value = '';
-    }
-    exportedName.value = '';
-    exportedFile.value = null;
-  }
+  };
 
   function clearPreview(): void {
-    previewAbort?.abort();
-    previewAbort = null;
-    if (previewUrl.value) {
-      session.urls.revoke(previewUrl.value);
-      previewUrl.value = '';
-    }
+    previewOp.abort();
+    if (previewUrl.value) base.session.urls.revoke(previewUrl.value);
+    previewUrl.value = '';
     previewLoading.value = false;
   }
-
-  function evaluateCurrentGuardrails(): void {
-    guardrails.evaluate({
-      totalBytes: inputBytes.value,
-      pageCount: pages.value.length,
-    });
-  }
+  base.session.onDispose(clearPreview);
 
   async function loadActivePreview(): Promise<void> {
     if (viewMode.value !== 'preview' || !pdfBytes.value || !activePage.value) {
       clearPreview();
       return;
     }
-
     clearPreview();
     previewLoading.value = true;
-    const signal = beginPreviewOp();
-    const pageNum = activePage.value.pageNumber;
-
+    const signal = previewOp.begin();
+    const alive = (): boolean => viewMode.value === 'preview' && !base.isAborted(signal);
     try {
-      const blob = await renderSinglePagePreview(pdfBytes.value, pageNum, {
+      const blob = await renderSinglePagePreview(pdfBytes.value, activePage.value.pageNumber, {
         format: format.value,
         dpi: dpi.value,
         transparentBackground: transparentBackground.value,
-        isMobile: isMobileDevice.value,
+        isMobile: isMobile.value,
         signal,
       });
-      if (!blob || isAborted(signal) || !isPreviewMode()) return;
-      previewUrl.value = session.urls.create(blob);
-    } catch (error: unknown) {
-      if (!signal.aborted) {
-        errorMessage.value =
-          error instanceof PdfToImageError
-            ? error.message
+      if (blob && alive()) previewUrl.value = base.session.urls.create(blob);
+    } catch (err: unknown) {
+      if (!signal.aborted)
+        base.errorMessage.value =
+          err instanceof PdfToImageError
+            ? err.message
             : 'Could not render single-page preview locally.';
-      }
     } finally {
-      if (!signal.aborted) {
-        previewLoading.value = false;
-      }
+      if (!signal.aborted) previewLoading.value = false;
     }
   }
 
   async function handleFilesPicked(files: File[]): Promise<void> {
     if (files.length === 0) return;
-    const file = files.find(
-      (entry) => entry.type === 'application/pdf' || entry.name.toLowerCase().endsWith('.pdf'),
-    );
+    const file = files.find(isPdfFile);
     if (!file) {
-      errorCode.value = 'INVALID_PDF';
-      errorMessage.value = 'Unsupported file type. Please choose a PDF (.pdf) file.';
+      base.setError('Unsupported file type. Please choose a PDF (.pdf) file.', 'INVALID_PDF');
       return;
     }
 
     handleWipe();
-    cancelFlag = false;
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
-
-    const signal = beginAbortableOp();
-    lastFailedAction = () => handleFilesPicked([file]);
-    processing.value = true;
-    processingProgress.value = 0;
-    statusLabel.value = 'Inspecting PDF…';
-
+    const signal = base.beginOp();
+    lastFailed = () => handleFilesPicked([file]);
+    base.processing.value = true;
+    base.processingProgress.value = 0;
+    base.statusLabel.value = 'Inspecting PDF…';
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (isAborted(signal)) return;
-
-      pdfBytes.value = bytes;
-      sourceFileName.value = file.name;
-      inputBytes.value = file.size;
-
-      let renderedThumbs = 0;
-      let totalCount = 1;
-
+      if (base.isAborted(signal)) return;
+      [pdfBytes.value, sourceFileName.value, inputBytes.value] = [bytes, file.name, file.size];
+      let [thumbs, total] = [0, 1];
       await inspectPdfAndRenderThumbnails(
         bytes,
         {
           onMeta: (metas) => {
-            totalCount = Math.max(1, metas.length);
-            pages.value = metas.map((meta) => ({
-              ...meta,
-              selected: true,
-              thumbnailUrl: '',
-            }));
+            total = Math.max(1, metas.length);
+            pages.value = metas.map((m) => ({ ...m, selected: true, thumbnailUrl: '' }));
             activePageNumber.value = 1;
-            syncRangeFromSelection();
-            evaluateCurrentGuardrails();
-            statusLabel.value = `Rendering thumbnails (0 of ${totalCount})…`;
+            syncRange();
+            base.guardrails.evaluate({
+              totalBytes: inputBytes.value,
+              pageCount: pages.value.length,
+            });
+            base.statusLabel.value = `Rendering thumbnails (0 of ${total})…`;
           },
           onThumbnail: (pageNumber, blob) => {
-            const item = pages.value.find((p) => p.pageNumber === pageNumber);
-            if (item) {
-              item.thumbnailUrl = session.urls.create(blob);
-            }
-            renderedThumbs += 1;
-            statusLabel.value = `Rendering thumbnails (${renderedThumbs} of ${totalCount})…`;
-            processingProgress.value = Math.round((renderedThumbs / totalCount) * 100);
+            const it = pages.value.find((p) => p.pageNumber === pageNumber);
+            if (it) it.thumbnailUrl = base.session.urls.create(blob);
+            thumbs += 1;
+            base.statusLabel.value = `Rendering thumbnails (${thumbs} of ${total})…`;
+            base.processingProgress.value = Math.round((thumbs / total) * 100);
           },
         },
-        { shouldCancel: () => cancelFlag, signal },
+        { shouldCancel: () => base.isAborted(signal), signal },
       );
-
-      lastFailedAction = null;
-    } catch (error: unknown) {
-      if (!isAborted(signal)) {
-        const classified =
-          error instanceof PdfToImageError
-            ? error
+      lastFailed = null;
+    } catch (err: unknown) {
+      if (!base.isAborted(signal)) {
+        const e =
+          err instanceof PdfToImageError
+            ? err
             : new PdfToImageError('RENDER_FAILED', 'Could not read this PDF locally.');
-        if (pages.value.length === 0) {
-          pdfBytes.value = null;
-          sourceFileName.value = '';
-          inputBytes.value = 0;
-        }
-        errorCode.value = classified.code;
-        errorMessage.value = classified.message;
-        showDiagnostics.value =
-          classified.code !== 'ENCRYPTED_PDF' && classified.code !== 'INVALID_PDF';
+        if (pages.value.length === 0)
+          [pdfBytes.value, sourceFileName.value, inputBytes.value] = [null, '', 0];
+        base.setError(e.message, e.code, e.code !== 'ENCRYPTED_PDF' && e.code !== 'INVALID_PDF');
       }
     } finally {
-      processing.value = false;
-      processingProgress.value = null;
+      if (!signal.aborted) [base.processing.value, base.processingProgress.value] = [false, null];
     }
+  }
+
+  function setSelection(pred: (p: PageCardItem) => boolean): void {
+    for (const p of pages.value) p.selected = pred(p);
+    base.clearExport();
+    syncRange();
   }
 
   function togglePageSelected(pageNumber: number): void {
-    const item = pages.value.find((p) => p.pageNumber === pageNumber);
-    if (!item) return;
-    item.selected = !item.selected;
+    const it = pages.value.find((p) => p.pageNumber === pageNumber);
+    if (!it) return;
+    it.selected = !it.selected;
     activePageNumber.value = pageNumber;
-    clearExport();
-    syncRangeFromSelection();
-  }
-
-  function selectAllPages(): void {
-    for (const item of pages.value) {
-      item.selected = true;
-    }
-    clearExport();
-    syncRangeFromSelection();
-  }
-
-  function clearPageSelection(): void {
-    for (const item of pages.value) {
-      item.selected = false;
-    }
-    clearExport();
-    syncRangeFromSelection();
+    base.clearExport();
+    syncRange();
   }
 
   function handleApplyRange(): void {
@@ -359,55 +236,26 @@ export function usePdfToImageWorkbench() {
       return;
     }
     const picked = new Set(parsed.pages);
-    for (const item of pages.value) {
-      item.selected = picked.has(item.pageNumber);
-    }
-    if (parsed.pages.length > 0 && parsed.pages[0] !== undefined) {
-      activePageNumber.value = parsed.pages[0];
-    }
-    clearExport();
+    for (const p of pages.value) p.selected = picked.has(p.pageNumber);
+    if (parsed.pages[0] !== undefined) activePageNumber.value = parsed.pages[0];
+    base.clearExport();
     rangeError.value = '';
     rangeText.value = formatPageRange(parsed.pages);
   }
 
-  function setViewMode(next: string): void {
-    viewMode.value = next === 'preview' ? 'preview' : 'grid';
-  }
-
-  function openPreviewForPage(pageNumber: number): void {
-    activePageNumber.value = pageNumber;
-    viewMode.value = 'preview';
-  }
-
-  function switchFormatFromOfflineFallback(nextFormat: 'png' | 'jpeg'): void {
-    format.value = nextFormat;
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
-    clearExport();
-  }
-
   async function handleExport(): Promise<void> {
-    const bytes = pdfBytes.value;
-    const selected = selectedPageNumbers.value;
-    if (!bytes || selected.length === 0 || blockedByGuardrail.value || processing.value) {
+    const [bytes, selected] = [pdfBytes.value, selectedPageNumbers.value];
+    if (!bytes || selected.length === 0 || base.guardrails.isBlocked.value || base.processing.value)
       return;
-    }
-
-    clearExport();
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
-    cancelFlag = false;
-
-    const signal = beginAbortableOp();
-    lastFailedAction = () => handleExport();
-    processing.value = true;
-    processingProgress.value = 0;
-    statusLabel.value = `Rendering Page 1 of ${selected.length}…`;
-
+    base.clearExport();
+    base.clearError();
+    const signal = base.beginOp();
+    lastFailed = () => handleExport();
+    base.processing.value = true;
+    base.processingProgress.value = 0;
+    base.statusLabel.value = `Rendering Page 1 of ${selected.length}…`;
     try {
-      const result = await exportPdfPagesToImages(
+      const res = await exportPdfPagesToImages(
         bytes,
         sourceFileName.value,
         pages.value.length,
@@ -417,78 +265,49 @@ export function usePdfToImageWorkbench() {
           dpi: dpi.value,
           quality: quality.value,
           transparentBackground: transparentBackground.value,
-          isMobile: isMobileDevice.value,
+          isMobile: isMobile.value,
           signal,
-          shouldCancel: () => cancelFlag,
+          shouldCancel: () => base.isAborted(signal),
           onProgress: (p) => {
-            statusLabel.value = `Page ${p.current} of ${p.total}`;
-            processingProgress.value = p.percent;
+            base.statusLabel.value = `Page ${p.current} of ${p.total}`;
+            base.processingProgress.value = p.percent;
           },
         },
       );
-
-      if (isAborted(signal)) return;
-
-      const url = session.urls.create(result.blob);
-      exportedUrl.value = url;
-      exportedName.value = result.filename;
-      exportedFile.value = new File([result.blob], result.filename, { type: result.mime });
-      triggerBrowserDownload(url, result.filename);
-      lastFailedAction = null;
-      session.markClean();
-      toast.show(
-        result.kind === 'zip'
-          ? `Downloaded ${result.filename} (${result.pageCount} images, ${formatByteSize(result.blob.size)}).`
-          : `Downloaded ${result.filename} (${formatByteSize(result.blob.size)}).`,
+      if (base.isAborted(signal)) return;
+      base.setExport(res.blob, res.filename, true);
+      lastFailed = null;
+      base.session.markClean();
+      base.toast.show(
+        res.kind === 'zip'
+          ? `Downloaded ${res.filename} (${res.pageCount} images, ${formatByteSize(res.blob.size)}).`
+          : `Downloaded ${res.filename} (${formatByteSize(res.blob.size)}).`,
         'success',
       );
-    } catch (error: unknown) {
-      if (!isAborted(signal)) {
-        const classified =
-          error instanceof PdfToImageError
-            ? error
+    } catch (err: unknown) {
+      if (!base.isAborted(signal)) {
+        const e =
+          err instanceof PdfToImageError
+            ? err
             : new PdfToImageError('RENDER_FAILED', 'Could not convert PDF pages locally.');
-        if (classified.code === 'CANCELLED') return;
-        errorCode.value = classified.code;
-        errorMessage.value = classified.message;
-        showDiagnostics.value = classified.code !== 'WEBP_OFFLINE_UNAVAILABLE';
+        if (e.code !== 'CANCELLED')
+          base.setError(e.message, e.code, e.code !== 'WEBP_OFFLINE_UNAVAILABLE');
       }
     } finally {
-      processing.value = false;
-      processingProgress.value = null;
+      if (!signal.aborted) [base.processing.value, base.processingProgress.value] = [false, null];
     }
   }
 
   function handleCancel(): void {
-    cancelFlag = true;
-    activeAbort?.abort();
-    activeAbort = null;
-    processing.value = false;
-    processingProgress.value = null;
-    toast.show('PDF conversion cancelled.', 'default');
-  }
-
-  function handleRetryFailedAction(): void {
-    errorMessage.value = '';
-    errorCode.value = '';
-    const action = lastFailedAction;
-    if (action) {
-      void action();
-    }
+    base.requestCancel();
+    [base.processing.value, base.processingProgress.value] = [false, null];
+    base.toast.show('PDF conversion cancelled.', 'default');
   }
 
   function handleWipe(): void {
-    cancelFlag = true;
-    activeAbort?.abort();
-    activeAbort = null;
-    lastFailedAction = null;
-    processing.value = false;
-    processingProgress.value = null;
+    lastFailed = null;
     clearPreview();
-    clearExport();
-    for (const page of pages.value) {
-      if (page.thumbnailUrl) session.urls.revoke(page.thumbnailUrl);
-    }
+    for (const p of pages.value) if (p.thumbnailUrl) base.session.urls.revoke(p.thumbnailUrl);
     pages.value = [];
     pdfBytes.value = null;
     sourceFileName.value = '';
@@ -497,140 +316,56 @@ export function usePdfToImageWorkbench() {
     viewMode.value = 'grid';
     rangeText.value = '';
     rangeError.value = '';
-    guardrails.reset();
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
-    session.urls.revokeAll();
-    session.markClean();
+    base.resetBase();
   }
 
   watch([format, dpi, transparentBackground], () => {
-    clearExport();
-    if (viewMode.value === 'preview') {
-      void loadActivePreview();
-    }
+    base.clearExport();
+    if (viewMode.value === 'preview') void loadActivePreview();
   });
-
-  watch(quality, () => {
-    clearExport();
-  });
-
+  watch(quality, base.clearExport);
   watch([viewMode, activePageNumber], () => {
-    if (viewMode.value === 'preview') {
-      void loadActivePreview();
-    } else {
-      clearPreview();
-    }
+    if (viewMode.value === 'preview') void loadActivePreview();
+    else clearPreview();
   });
 
-  onBeforeUnmount(() => {
-    cancelFlag = true;
-    activeAbort?.abort();
-    activeAbort = null;
-    clearPreview();
-    clearExport();
-  });
+  const stepPage = (delta: number): void => {
+    if (pages.value.length === 0) return;
+    activePageNumber.value = Math.max(
+      1,
+      Math.min(pages.value.length, activePageNumber.value + delta),
+    );
+  };
 
   useKeyboardShortcuts(() => [
-    {
-      id: 'toggle-shortcuts',
-      keys: '?',
-      label: 'Toggle shortcuts',
-      match: (e) => e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        showShortcuts.value = !showShortcuts.value;
-      },
-    },
-    {
-      id: 'select-all',
-      keys: '⌘A',
-      label: 'Select all pages',
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 'a',
-      handler: () => {
-        if (pages.value.length > 0) {
-          selectAllPages();
-        }
-      },
-    },
-    {
-      id: 'export-images',
-      keys: '⌘S',
-      label: 'Export selected pages',
-      allowInInput: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
-      handler: () => {
-        if (exportedUrl.value && exportedName.value) {
-          triggerBrowserDownload(exportedUrl.value, exportedName.value);
-        } else {
-          void handleExport();
-        }
-      },
-    },
-    {
-      id: 'prev-page',
-      keys: '←',
-      label: 'Previous page',
-      match: (e) => e.key === 'ArrowLeft' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        if (pages.value.length > 0) {
-          activePageNumber.value = Math.max(1, activePageNumber.value - 1);
-        }
-      },
-    },
-    {
-      id: 'next-page',
-      keys: '→',
-      label: 'Next page',
-      match: (e) => e.key === 'ArrowRight' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        if (pages.value.length > 0) {
-          activePageNumber.value = Math.min(pages.value.length, activePageNumber.value + 1);
-        }
-      },
-    },
-    {
-      id: 'toggle-preview',
-      keys: 'P',
-      label: 'Toggle Pages / Preview',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'p',
-      handler: () => {
-        if (pages.value.length > 0) {
-          viewMode.value = viewMode.value === 'preview' ? 'grid' : 'preview';
-        }
-      },
-    },
-    {
-      id: 'escape',
-      keys: 'Esc',
-      label: 'Cancel / exit preview / clear selection',
-      allowInInput: true,
-      match: (e) => e.key === 'Escape',
-      handler: () => {
-        if (processing.value) handleCancel();
-        else if (showShortcuts.value) showShortcuts.value = false;
-        else if (mobileInspectorOpen.value) mobileInspectorOpen.value = false;
-        else if (viewMode.value === 'preview') viewMode.value = 'grid';
-        else if (selectedPageNumbers.value.length > 0) clearPageSelection();
-      },
-    },
+    base.shortcutsToggleDef(),
+    cmdKeyShortcut('select-all', 'a', 'Select all pages', () => {
+      if (pages.value.length > 0) setSelection(() => true);
+    }),
+    cmdKeyShortcut('export-images', 's', 'Export selected pages', () => {
+      if (base.exportedUrl.value && base.exportedName.value)
+        triggerBrowserDownload(base.exportedUrl.value, base.exportedName.value);
+      else void handleExport();
+    }),
+    plainKeyShortcut('prev-page', 'ArrowLeft', 'Previous page', () => stepPage(-1), { keys: '←' }),
+    plainKeyShortcut('next-page', 'ArrowRight', 'Next page', () => stepPage(1), { keys: '→' }),
+    plainKeyShortcut('toggle-preview', 'p', 'Toggle Pages / Preview', () => {
+      if (pages.value.length > 0)
+        viewMode.value = viewMode.value === 'preview' ? 'grid' : 'preview';
+    }),
+    escapeKeyShortcut(() => {
+      if (base.processing.value) handleCancel();
+      else if (base.showShortcuts.value) base.showShortcuts.value = false;
+      else if (base.mobileInspectorOpen.value) base.mobileInspectorOpen.value = false;
+      else if (viewMode.value === 'preview') viewMode.value = 'grid';
+      else if (selectedPageNumbers.value.length > 0) setSelection(() => false);
+    }, 'Cancel / exit preview / clear selection'),
   ]);
 
-  const { isWindowDragOver } = useWindowFileIntake({
-    multiple: false,
-    canDropFiles: () => !processing.value,
-    onDropFiles: (files) => {
-      void handleFilesPicked(files);
-    },
-  });
-
   return {
-    tool,
-    isWindowDragOver,
-    session,
+    ...base,
     shortcutsList: PDF_TO_IMAGE_SHORTCUTS,
     viewModeOptions: PDF_TO_IMAGE_VIEW_OPTIONS,
-    sourceFileName,
     inputBytes,
     pages,
     activePageNumber,
@@ -643,39 +378,36 @@ export function usePdfToImageWorkbench() {
     rangeError,
     previewUrl,
     previewLoading,
-    mobileInspectorOpen,
-    showShortcuts,
-    processing,
-    processingProgress,
-    statusLabel,
-    exportedUrl,
-    exportedName,
-    exportedFile,
-    guardrailWarnings,
-    guardrailAccepted,
-    acceptGuardrailOverride: guardrails.acceptOverride,
-    errorMessage,
-    errorCode,
-    showDiagnostics,
-    toast,
     selectedPageNumbers,
     activePage,
     activeDimensions,
-    blockedByGuardrail,
     exportButtonLabel,
     previewMetaLabel,
     getPageDimensions,
     handleFilesPicked,
     togglePageSelected,
-    selectAllPages,
-    clearPageSelection,
+    selectAllPages: () => setSelection(() => true),
+    clearPageSelection: () => setSelection(() => false),
     handleApplyRange,
-    setViewMode,
-    openPreviewForPage,
-    switchFormatFromOfflineFallback,
+    setViewMode: (next: string) => {
+      viewMode.value = next === 'preview' ? 'preview' : 'grid';
+    },
+    openPreviewForPage: (n: number) => {
+      activePageNumber.value = n;
+      viewMode.value = 'preview';
+    },
+    switchFormatFromOfflineFallback: (next: 'png' | 'jpeg') => {
+      format.value = next;
+      base.clearError();
+      base.clearExport();
+    },
     handleExport,
     handleCancel,
-    handleRetryFailedAction,
+    stepPage,
+    handleRetryFailedAction: () => {
+      base.clearError();
+      if (lastFailed) void lastFailed();
+    },
     handleWipe,
   };
 }

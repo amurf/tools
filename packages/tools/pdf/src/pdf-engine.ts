@@ -1,7 +1,10 @@
 import {
   buildSafeZipBlob,
   canvasToBlob,
+  clampNumber,
   loadHtmlImage,
+  moveArrayItem,
+  releaseCanvas,
   rotateClockwise90,
   rotateNormalizedBox90,
   stripPngMetadata,
@@ -9,48 +12,41 @@ import {
   type QuarterTurnDegrees,
 } from '@tools/core';
 
-export interface PdfSourceAsset {
+export type PdfSourceAsset = {
   readonly id: string;
   readonly name: string;
   readonly kind: 'pdf' | 'jpeg' | 'png';
   readonly bytes: Uint8Array;
-}
-
-export interface RedactionBox {
+};
+export type RedactionBox = {
   readonly id: string;
-  readonly x: number; // 0..1 normalized in visual (post-rotation) page coordinates
+  readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
-}
-
-export interface PdfPageItem {
+};
+export type PdfPageItem = {
   readonly id: string;
   readonly sourceId: string;
   readonly sourceName: string;
   readonly sourceKind: 'pdf' | 'jpeg' | 'png';
-  /** 0-based page index inside the source PDF (0 for images). */
   readonly sourcePageIndex: number;
-  /** Additional clockwise rotation in degrees applied by the user. */
   readonly rotation: 0 | 90 | 180 | 270;
   readonly selected: boolean;
   readonly redactions: readonly RedactionBox[];
-}
-
-export interface RasterizedPageImage {
+};
+export type RasterizedPageImage = {
   readonly bytes: Uint8Array;
   readonly mime: 'image/png' | 'image/jpeg';
   readonly widthPt: number;
   readonly heightPt: number;
-}
-
+};
 export type PageRasterizer = (
   asset: PdfSourceAsset,
   pageItem: PdfPageItem,
   options: { readonly isMobile: boolean; readonly dpi: number },
 ) => Promise<RasterizedPageImage>;
-
-export interface ExportPdfOptions {
+export type ExportPdfOptions = {
   readonly stripMetadata?: boolean;
   readonly flattenAllPages?: boolean;
   readonly isMobile?: boolean;
@@ -59,130 +55,116 @@ export interface ExportPdfOptions {
   readonly onProgress?: (progress: number) => void;
   readonly shouldCancel?: () => boolean;
   readonly signal?: AbortSignal;
-}
+};
 
-const MAX_THUMBNAIL_PIXELS = 500_000; // <= 0.5 MP per SPEC §2.1 & §5.1
-
-export function rotatePageDegrees(current: QuarterTurnDegrees): QuarterTurnDegrees {
-  return rotateClockwise90(current);
-}
-
-/**
- * Rotates a normalized redaction box 90° clockwise so it stays aligned with rotated page content.
- */
-export function rotateRedactionBoxClockwise(box: RedactionBox): RedactionBox {
-  return {
-    id: box.id,
-    ...rotateNormalizedBox90(box),
-  };
-}
-
-export function movePageItem<T>(list: readonly T[], fromIndex: number, toIndex: number): T[] {
-  if (
-    fromIndex < 0 ||
-    fromIndex >= list.length ||
-    toIndex < 0 ||
-    toIndex >= list.length ||
-    fromIndex === toIndex
-  ) {
-    return [...list];
-  }
-  const next = [...list];
-  const [moved] = next.splice(fromIndex, 1);
-  if (moved !== undefined) {
-    next.splice(toIndex, 0, moved);
-  }
-  return next;
-}
-
-export function computeThumbnailScale(pageWidthPt: number, pageHeightPt: number): number {
-  const area = Math.max(1, pageWidthPt * pageHeightPt);
-  const maxScaleForArea = Math.sqrt(MAX_THUMBNAIL_PIXELS / area);
-  return Math.max(0.15, Math.min(1.0, maxScaleForArea));
-}
+export const rotatePageDegrees = (cur: QuarterTurnDegrees): QuarterTurnDegrees =>
+  rotateClockwise90(cur);
+export const rotateRedactionBoxClockwise = (box: RedactionBox): RedactionBox => ({
+  id: box.id,
+  ...rotateNormalizedBox90(box),
+});
+export const movePageItem = moveArrayItem;
+export const computeThumbnailScale = (w: number, h: number): number =>
+  clampNumber(Math.sqrt(500_000 / Math.max(1, w * h)), 0.15, 1.0);
 
 export async function getPdfPageCount(pdfBytes: Uint8Array): Promise<number> {
   const { loadUnencryptedPdfDocument } = await import('@tools/engine-pdf');
-  const doc = await loadUnencryptedPdfDocument(pdfBytes);
-  return doc.getPageCount();
+  return (await loadUnencryptedPdfDocument(pdfBytes)).getPageCount();
 }
 
-/**
- * Renders thumbnails lazily and sequentially (concurrency = 1, <= 0.5 MP each)
- * using an ephemeral pdfjs-dist PDFWorker via `@tools/engine-pdf`.
- */
 export async function renderPdfThumbnailsSequential(
   pdfBytes: Uint8Array,
   pageIndices: readonly number[],
   onThumbnail: (pageIndex: number, blob: Blob) => void,
-  options: { readonly shouldCancel?: () => boolean; readonly signal?: AbortSignal } = {},
+  opts: { readonly shouldCancel?: () => boolean; readonly signal?: AbortSignal } = {},
 ): Promise<void> {
-  const { renderPdfThumbnailsSequential: renderSequential } = await import('@tools/engine-pdf');
-  await renderSequential(pdfBytes, pageIndices, onThumbnail, options);
+  const { renderPdfThumbnailsSequential: render } = await import('@tools/engine-pdf');
+  await render(pdfBytes, pageIndices, onThumbnail, opts);
 }
 
-/**
- * Renders a single PDF page onto a preview image Blob for interactive redaction.
- * Terminates its ephemeral PDFWorker immediately after rendering or abort.
- */
+function paintRedactions(
+  ctx: CanvasRenderingContext2D,
+  boxes: readonly RedactionBox[],
+  w: number,
+  h: number,
+): void {
+  if (boxes.length === 0) return;
+  ctx.fillStyle = '#000000';
+  for (const b of boxes)
+    ctx.fillRect(
+      Math.floor(b.x * w),
+      Math.floor(b.y * h),
+      Math.ceil(b.width * w),
+      Math.ceil(b.height * h),
+    );
+}
+
+async function renderImageToPng(
+  asset: PdfSourceAsset,
+  rotation: QuarterTurnDegrees,
+  clamp16Mp: boolean,
+  redactions?: readonly RedactionBox[],
+): Promise<{ blob: Blob; rawW: number; rawH: number } | null> {
+  const url = URL.createObjectURL(
+    new Blob([toExactArrayBuffer(asset.bytes)], {
+      type: asset.kind === 'png' ? 'image/png' : 'image/jpeg',
+    }),
+  );
+  try {
+    const img = await loadHtmlImage(url);
+    if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
+    const swap = rotation === 90 || rotation === 270;
+    const [rawW, rawH] = swap
+      ? [img.naturalHeight, img.naturalWidth]
+      : [img.naturalWidth, img.naturalHeight];
+    const scale = clamp16Mp ? Math.min(1, Math.sqrt(16_000_000 / Math.max(1, rawW * rawH))) : 1;
+    const [w, h] = [Math.max(1, Math.round(rawW * scale)), Math.max(1, Math.round(rawH * scale))];
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [w, h];
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate((rotation * Math.PI) / 180);
+      const [dw, dh] = [
+        Math.round(img.naturalWidth * scale),
+        Math.round(img.naturalHeight * scale),
+      ];
+      ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      ctx.restore();
+      if (redactions) paintRedactions(ctx, redactions, w, h);
+      const blob = await canvasToBlob(canvas, 'image/png');
+      return blob ? { blob, rawW, rawH } : null;
+    } finally {
+      releaseCanvas(canvas);
+    }
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export async function renderPdfPagePreview(
   asset: PdfSourceAsset,
   pageItem: PdfPageItem,
   signal?: AbortSignal,
 ): Promise<Blob | null> {
   if (asset.kind !== 'pdf') {
-    const rawBlob = new Blob([toExactArrayBuffer(asset.bytes)], {
-      type: asset.kind === 'png' ? 'image/png' : 'image/jpeg',
-    });
-    if (pageItem.rotation === 0) {
-      return rawBlob;
-    }
-
-    const url = URL.createObjectURL(rawBlob);
-    try {
-      const img = await loadHtmlImage(url);
-      if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
-
-      const rotated90 = pageItem.rotation === 90 || pageItem.rotation === 270;
-      const rawW = rotated90 ? img.naturalHeight : img.naturalWidth;
-      const rawH = rotated90 ? img.naturalWidth : img.naturalHeight;
-      const scale = Math.min(1, Math.sqrt(16_000_000 / Math.max(1, rawW * rawH)));
-      const w = Math.max(1, Math.round(rawW * scale));
-      const h = Math.max(1, Math.round(rawH * scale));
-
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      try {
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return null;
-        ctx.save();
-        ctx.translate(w / 2, h / 2);
-        ctx.rotate((pageItem.rotation * Math.PI) / 180);
-        const drawW = Math.round(img.naturalWidth * scale);
-        const drawH = Math.round(img.naturalHeight * scale);
-        ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
-        ctx.restore();
-
-        return await canvasToBlob(canvas, 'image/png');
-      } finally {
-        canvas.width = 0;
-        canvas.height = 0;
-      }
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+    if (pageItem.rotation === 0)
+      return new Blob([toExactArrayBuffer(asset.bytes)], {
+        type: asset.kind === 'png' ? 'image/png' : 'image/jpeg',
+      });
+    return (await renderImageToPng(asset, pageItem.rotation, true))?.blob ?? null;
   }
-
   const { renderPdfPageToBlob } = await import('@tools/engine-pdf');
-  const rendered = await renderPdfPageToBlob(asset.bytes, pageItem.sourcePageIndex + 1, {
+  const res = await renderPdfPageToBlob(asset.bytes, pageItem.sourcePageIndex + 1, {
     extraRotation: pageItem.rotation,
     maxWidthPx: 960,
     background: '#ffffff',
     mime: 'image/png',
     signal,
   });
-  return rendered?.blob ?? null;
+  return res?.blob ?? null;
 }
 
 export async function renderImageThumbnail(file: Blob): Promise<Blob | null> {
@@ -190,129 +172,56 @@ export async function renderImageThumbnail(file: Blob): Promise<Blob | null> {
   try {
     const img = await loadHtmlImage(url);
     if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
-    const scale = computeThumbnailScale(img.naturalWidth, img.naturalHeight);
+    const s = computeThumbnailScale(img.naturalWidth, img.naturalHeight);
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    [canvas.width, canvas.height] = [
+      Math.max(1, Math.round(img.naturalWidth * s)),
+      Math.max(1, Math.round(img.naturalHeight * s)),
+    ];
     try {
       const ctx = canvas.getContext('2d');
       if (!ctx) return null;
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       return await canvasToBlob(canvas, 'image/jpeg', 0.8);
     } finally {
-      canvas.width = 0;
-      canvas.height = 0;
+      releaseCanvas(canvas);
     }
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-function paintRedactionsOnContext(
-  ctx: CanvasRenderingContext2D,
-  redactions: readonly RedactionBox[],
-  width: number,
-  height: number,
-): void {
-  ctx.fillStyle = '#000000';
-  for (const box of redactions) {
-    ctx.fillRect(
-      Math.floor(box.x * width),
-      Math.floor(box.y * height),
-      Math.ceil(box.width * width),
-      Math.ceil(box.height * height),
-    );
-  }
-}
-
-async function rasterizeImageAsset(
-  asset: PdfSourceAsset,
-  pageItem: PdfPageItem,
-  isMobile: boolean,
-): Promise<RasterizedPageImage> {
-  const blob = new Blob([toExactArrayBuffer(asset.bytes)], {
-    type: asset.kind === 'png' ? 'image/png' : 'image/jpeg',
-  });
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = await loadHtmlImage(url);
-    if (!img) {
-      throw new Error('Failed to decode image page.');
-    }
-
-    const rotated90 = pageItem.rotation === 90 || pageItem.rotation === 270;
-    const rawW = rotated90 ? img.naturalHeight : img.naturalWidth;
-    const rawH = rotated90 ? img.naturalWidth : img.naturalHeight;
-    const scale = isMobile ? Math.min(1, Math.sqrt(16_000_000 / Math.max(1, rawW * rawH))) : 1;
-    const w = Math.max(1, Math.round(rawW * scale));
-    const h = Math.max(1, Math.round(rawH * scale));
-
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    try {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D unavailable.');
-      ctx.save();
-      ctx.translate(w / 2, h / 2);
-      ctx.rotate((pageItem.rotation * Math.PI) / 180);
-      const drawW = Math.round(img.naturalWidth * scale);
-      const drawH = Math.round(img.naturalHeight * scale);
-      ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
-      ctx.restore();
-
-      paintRedactionsOnContext(ctx, pageItem.redactions, w, h);
-
-      const pngBlob = await canvasToBlob(canvas, 'image/png');
-      if (!pngBlob) {
-        throw new Error('Raster encode failed.');
-      }
-      return {
-        bytes: stripPngMetadata(new Uint8Array(await pngBlob.arrayBuffer())),
-        mime: 'image/png',
-        widthPt: rawW,
-        heightPt: rawH,
-      };
-    } finally {
-      canvas.width = 0;
-      canvas.height = 0;
-    }
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-async function createBrowserPdfRasterizer(signal?: AbortSignal): Promise<{
-  readonly rasterize: PageRasterizer;
-  readonly cleanup: () => Promise<void>;
-}> {
+async function createBrowserRasterizer(signal?: AbortSignal) {
   const { createMultiDocPdfRasterizer } = await import('@tools/engine-pdf');
-  const multiDoc = await createMultiDocPdfRasterizer(signal);
-
-  const rasterize: PageRasterizer = async (asset, pageItem, opts) => {
+  const multi = await createMultiDocPdfRasterizer(signal);
+  const rasterize: PageRasterizer = async (asset, page, opts) => {
     if (asset.kind !== 'pdf') {
-      return rasterizeImageAsset(asset, pageItem, opts.isMobile);
+      const res = await renderImageToPng(asset, page.rotation, opts.isMobile, page.redactions);
+      if (!res) throw new Error('Raster encode failed.');
+      return {
+        bytes: stripPngMetadata(new Uint8Array(await res.blob.arrayBuffer())),
+        mime: 'image/png',
+        widthPt: res.rawW,
+        heightPt: res.rawH,
+      };
     }
-
-    return multiDoc.withRasterizedPage(
+    return multi.withRasterizedPage(
       asset.id,
       asset.bytes,
-      pageItem.sourcePageIndex + 1,
+      page.sourcePageIndex + 1,
       {
-        extraRotation: pageItem.rotation,
+        extraRotation: page.rotation,
         isMobile: opts.isMobile,
         dpi: opts.dpi,
         background: '#ffffff',
         signal,
       },
       async ({ canvas, ctx, width, height, baseWidthPt, baseHeightPt }) => {
-        paintRedactionsOnContext(ctx, pageItem.redactions, width, height);
-        const pngBlob = await canvasToBlob(canvas, 'image/png');
-        if (!pngBlob) {
-          throw new Error('Failed to encode flattened page.');
-        }
+        paintRedactions(ctx, page.redactions, width, height);
+        const png = await canvasToBlob(canvas, 'image/png');
+        if (!png) throw new Error('Failed to encode flattened page.');
         return {
-          bytes: stripPngMetadata(new Uint8Array(await pngBlob.arrayBuffer())),
+          bytes: stripPngMetadata(new Uint8Array(await png.arrayBuffer())),
           mime: 'image/png',
           widthPt: baseWidthPt,
           heightPt: baseHeightPt,
@@ -320,132 +229,84 @@ async function createBrowserPdfRasterizer(signal?: AbortSignal): Promise<{
       },
     );
   };
-
-  return {
-    rasterize,
-    cleanup: () => multiDoc.cleanup(),
-  };
+  return { rasterize, cleanup: () => multi.cleanup() };
 }
 
-/**
- * Assembles an ordered list of PDF and image pages into a single output PDF via `@tools/engine-pdf`.
- * Pages with redactions (or all pages when `flattenAllPages` is enabled) are rasterized sequentially
- * into image-backed PDF pages so underlying selectable text and vector objects are permanently destroyed.
- */
 export async function buildOrganizedPdf(
   sources: ReadonlyMap<string, PdfSourceAsset>,
   pages: readonly PdfPageItem[],
-  options: ExportPdfOptions = {},
+  opts: ExportPdfOptions = {},
 ): Promise<Uint8Array> {
   const { loadPdfLib, stripPdfMetadata } = await import('@tools/engine-pdf');
   const { degrees, PDFDocument, PDFName } = await loadPdfLib();
   const outDoc = await PDFDocument.create();
-  const loadedDocs = new Map<string, Awaited<ReturnType<typeof PDFDocument.load>>>();
-
-  const needsRaster = pages.some(
-    (p) => options.flattenAllPages === true || p.redactions.length > 0,
-  );
-  const browserRasterizer =
-    needsRaster && !options.rasterizePage ? await createBrowserPdfRasterizer(options.signal) : null;
-  const rasterizeFn = options.rasterizePage ?? browserRasterizer?.rasterize ?? null;
-
-  const total = Math.max(1, pages.length);
-  const dpi = options.rasterDpi ?? 150;
-  const isMobile = options.isMobile ?? false;
+  const loaded = new Map<string, Awaited<ReturnType<typeof PDFDocument.load>>>();
+  const needsRaster = pages.some((p) => opts.flattenAllPages === true || p.redactions.length > 0);
+  const browser =
+    needsRaster && !opts.rasterizePage ? await createBrowserRasterizer(opts.signal) : null;
+  const rasterize = opts.rasterizePage ?? browser?.rasterize ?? null;
+  const [total, dpi, isMobile] = [
+    Math.max(1, pages.length),
+    opts.rasterDpi ?? 150,
+    opts.isMobile ?? false,
+  ];
 
   try {
-    for (let i = 0; i < pages.length; i++) {
-      if (options.shouldCancel?.()) {
-        throw new Error('PDF export cancelled.');
-      }
-      const pageItem = pages[i];
-      if (!pageItem) continue;
-      const asset = sources.get(pageItem.sourceId);
+    for (const [i, item] of pages.entries()) {
+      if (opts.shouldCancel?.()) throw new Error('PDF export cancelled.');
+      const asset = sources.get(item.sourceId);
       if (!asset) continue;
-
-      const mustFlatten = options.flattenAllPages === true || pageItem.redactions.length > 0;
-
-      if (mustFlatten && rasterizeFn) {
-        const raster = await rasterizeFn(asset, pageItem, { isMobile, dpi });
-        const embedded =
-          raster.mime === 'image/png'
-            ? await outDoc.embedPng(raster.bytes)
-            : await outDoc.embedJpg(raster.bytes);
-        const page = outDoc.addPage([raster.widthPt, raster.heightPt]);
-        page.drawImage(embedded, {
-          x: 0,
-          y: 0,
-          width: raster.widthPt,
-          height: raster.heightPt,
-        });
+      if ((opts.flattenAllPages === true || item.redactions.length > 0) && rasterize) {
+        const r = await rasterize(asset, item, { isMobile, dpi });
+        const img =
+          r.mime === 'image/png' ? await outDoc.embedPng(r.bytes) : await outDoc.embedJpg(r.bytes);
+        outDoc
+          .addPage([r.widthPt, r.heightPt])
+          .drawImage(img, { x: 0, y: 0, width: r.widthPt, height: r.heightPt });
       } else if (asset.kind === 'pdf') {
-        let srcDoc = loadedDocs.get(asset.id);
-        if (!srcDoc) {
-          srcDoc = await PDFDocument.load(asset.bytes, { ignoreEncryption: true });
-          loadedDocs.set(asset.id, srcDoc);
+        let src = loaded.get(asset.id);
+        if (!src) {
+          src = await PDFDocument.load(asset.bytes, { ignoreEncryption: true });
+          loaded.set(asset.id, src);
         }
-        const [copied] = await outDoc.copyPages(srcDoc, [pageItem.sourcePageIndex]);
+        const [copied] = await outDoc.copyPages(src, [item.sourcePageIndex]);
         if (copied) {
-          const existingAngle = copied.getRotation().angle;
-          const nextAngle = (existingAngle + pageItem.rotation) % 360;
-          copied.setRotation(degrees(nextAngle));
+          copied.setRotation(degrees((copied.getRotation().angle + item.rotation) % 360));
           outDoc.addPage(copied);
         }
       } else {
-        const embedded =
+        const img =
           asset.kind === 'png'
             ? await outDoc.embedPng(asset.bytes)
             : await outDoc.embedJpg(asset.bytes);
-        const dims = embedded.scale(1);
-        const page = outDoc.addPage([dims.width, dims.height]);
-        page.drawImage(embedded, { x: 0, y: 0, width: dims.width, height: dims.height });
-        if (pageItem.rotation !== 0) {
-          page.setRotation(degrees(pageItem.rotation));
-        }
+        const { width, height } = img.scale(1);
+        const p = outDoc.addPage([width, height]);
+        p.drawImage(img, { x: 0, y: 0, width, height });
+        if (item.rotation !== 0) p.setRotation(degrees(item.rotation));
       }
-
-      options.onProgress?.(Math.round(((i + 1) / total) * 100));
+      opts.onProgress?.(Math.round(((i + 1) / total) * 100));
     }
-
-    if (options.stripMetadata !== false) {
-      stripPdfMetadata(outDoc, PDFName);
-    }
-
+    if (opts.stripMetadata !== false) stripPdfMetadata(outDoc, PDFName);
     return await outDoc.save({ updateFieldAppearances: false });
   } finally {
-    if (browserRasterizer) {
-      await browserRasterizer.cleanup();
-    }
+    if (browser) await browser.cleanup();
   }
 }
 
-/**
- * Splits selected pages (or each page individually) into separate PDFs bundled into a sanitized ZIP.
- */
 export async function buildSplitPdfZip(
   sources: ReadonlyMap<string, PdfSourceAsset>,
   pages: readonly PdfPageItem[],
-  options: ExportPdfOptions = {},
+  opts: ExportPdfOptions = {},
 ): Promise<{ readonly blob: Blob; readonly filenames: readonly string[] }> {
   const entries: { readonly name: string; readonly input: Uint8Array }[] = [];
   const filenames: string[] = [];
-
-  for (let i = 0; i < pages.length; i++) {
-    if (options.shouldCancel?.()) {
-      throw new Error('PDF split cancelled.');
-    }
-    const pageItem = pages[i];
-    if (!pageItem) continue;
-    const singleBytes = await buildOrganizedPdf(sources, [pageItem], {
-      ...options,
-      onProgress: undefined,
-    });
+  for (const [i, item] of pages.entries()) {
+    if (opts.shouldCancel?.()) throw new Error('PDF split cancelled.');
+    const input = await buildOrganizedPdf(sources, [item], { ...opts, onProgress: undefined });
     const name = `page-${String(i + 1).padStart(3, '0')}.pdf`;
     filenames.push(name);
-    entries.push({ name, input: singleBytes });
-    options.onProgress?.(Math.round(((i + 1) / Math.max(1, pages.length)) * 100));
+    entries.push({ name, input });
+    opts.onProgress?.(Math.round(((i + 1) / Math.max(1, pages.length)) * 100));
   }
-
-  const blob = await buildSafeZipBlob(entries);
-  return { blob, filenames };
+  return { blob: await buildSafeZipBlob(entries), filenames };
 }

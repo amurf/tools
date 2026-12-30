@@ -9,53 +9,36 @@ import {
   type ShallowRef,
 } from 'vue';
 import {
+  clampNumber,
   createImageMegapixelGuardrailRule,
   createImageSizeGuardrailRule,
   detectDeviceProfile,
   formatByteSize,
-  getToolById,
   loadHtmlImage,
   releaseCanvas,
   toExactArrayBuffer,
-  triggerBrowserDownload,
   type GuardrailPolicy,
 } from '@tools/core';
 import {
-  isPrimaryModifier,
-  useGuardrails,
+  cmdKeyShortcut,
+  escapeKeyShortcut,
+  plainKeyShortcut,
   useKeyboardShortcuts,
-  useToast,
-  useToolSession,
-  useWindowFileIntake,
+  useWorkbenchBase,
   type SegmentedOption,
   type ShortcutDisplayItem,
+  type WorkbenchBaseController,
 } from '@tools/ui';
-import {
-  CURATED_MARKUP_COLORS,
-  createHistory,
-  hasAnyVisualEdits,
-  INITIAL_EDITOR_STATE,
-  normalizeRectFromPoints,
-  pushHistory,
-  redoHistory,
-  remapOperationsForCrop,
-  remapOperationsForFlipH,
-  remapOperationsForFlipV,
-  remapOperationsForRotate90,
-  renderEditedCanvas,
-  rotateClockwise,
-  undoHistory,
-  type CanvasOperation,
-  type EditorStateSnapshot,
-  type EditToolMode,
-  type NormalizedPoint,
-  type NormalizedRect,
+import * as Engine from './editor-engine.ts';
+import type {
+  CanvasOperation,
+  EditorStateSnapshot,
+  EditToolMode,
+  HistoryStack,
+  NormalizedPoint,
+  NormalizedRect,
 } from './editor-engine.ts';
-import {
-  EMPTY_INSPECTED_METADATA,
-  inspectImageMetadata,
-  type InspectedMetadata,
-} from './exif-inspector.ts';
+import { inspectImageMetadata, type InspectedMetadata } from './exif-inspector.ts';
 
 export type EditGroup = 'redact' | 'markup' | 'trim';
 
@@ -98,205 +81,167 @@ export interface UseEditWorkbenchOptions {
   readonly downloadAnchorRef?: ShallowRef<HTMLAnchorElement | null>;
 }
 
-function buildOutputFilename(original: string, extOverride?: 'png' | 'jpg'): string {
+const buildOutputFilename = (original: string, extOverride?: 'png' | 'jpg'): string => {
   const dot = original.lastIndexOf('.');
   const base = dot > 0 ? original.slice(0, dot) : original || 'image';
-  if (extOverride) {
-    return `${base}-edited.${extOverride}`;
-  }
-  const ext = dot > 0 ? original.slice(dot) : '';
-  return `${base}-clean${ext}`;
-}
+  return extOverride
+    ? `${base}-edited.${extOverride}`
+    : `${base}-clean${dot > 0 ? original.slice(dot) : ''}`;
+};
+
+const normalizedPointFromRect = (
+  rect: DOMRect | null | undefined,
+  e: PointerEvent,
+): NormalizedPoint | null =>
+  rect && rect.width > 0 && rect.height > 0
+    ? {
+        x: clampNumber((e.clientX - rect.left) / rect.width, 0, 1),
+        y: clampNumber((e.clientY - rect.top) / rect.height, 0, 1),
+      }
+    : null;
+
+const isNonUpright = (m: InspectedMetadata | null): boolean =>
+  m?.orientation !== undefined && m.orientation !== null && m.orientation !== 1;
 
 export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
-  const tool = getToolById('edit');
-  const session = useToolSession();
-  const toast = useToast();
-
   const canvasRef = options.canvasRef ?? ref<HTMLCanvasElement | null>(null);
   const downloadAnchorRef = options.downloadAnchorRef ?? shallowRef<HTMLAnchorElement | null>(null);
-
   const sourceFile = shallowRef<File | null>(null);
   const sourceImage = shallowRef<HTMLImageElement | null>(null);
+
+  const wb: WorkbenchBaseController = useWorkbenchBase({
+    toolId: 'edit',
+    guardrailPolicy: EDIT_GUARDRAIL_POLICY,
+    defaultErrorCode: 'EDIT_FAILED',
+    toastTone: 'default',
+    intake: {
+      multiple: false,
+      canDropFiles: () => !sourceFile.value,
+      onDropFiles: (f) => void handleFilesPicked(f),
+      canPaste: () => !sourceFile.value,
+      pasteMimePrefix: 'image/',
+      onPasteFiles: (f) => void handleFilesPicked(f),
+    },
+  });
+
   const losslessBypassAllowed = ref(true);
   const previewUrl = ref('');
-  const naturalWidth = ref(0);
-  const naturalHeight = ref(0);
-  const canvasWidth = ref(0);
-  const canvasHeight = ref(0);
-  const scaledForMobile = ref(false);
+  const canvasMeta = shallowRef({ width: 0, height: 0, scaledForMobile: false });
   const metadata = ref<InspectedMetadata | null>(null);
   const inspecting = ref(false);
-
   const canvasActivated = ref(false);
-  const history = ref(createHistory<EditorStateSnapshot>(INITIAL_EDITOR_STATE));
+  const history = ref(Engine.createHistory(Engine.INITIAL_EDITOR_STATE));
   const activeGroup = ref<EditGroup>('redact');
   const activeTool = ref<EditToolMode>('redact-box');
-  const markupColor = ref<string>(CURATED_MARKUP_COLORS[0]?.hex ?? '#dc2626');
-  const markupThickness = ref<number>(4);
+  const markupColor = ref(Engine.CURATED_MARKUP_COLORS[0]?.hex ?? '#dc2626');
+  const markupThickness = ref(4);
   const textDraft = ref('');
   const pendingTextPoint = ref<NormalizedPoint | null>(null);
   const exportFormat = ref<'png' | 'jpeg'>('png');
   const showExif = ref(false);
-
-  // Pointer drag state
-  let dragStart: NormalizedPoint | null = null;
-  let cancelPendingPointerActivation: (() => void) | null = null;
   const draftOp = ref<CanvasOperation | null>(null);
   const draftCropRect = ref<NormalizedRect | null>(null);
 
-  // Export state
-  const exportedUrl = ref('');
-  const exportedName = ref('');
-  const exportedFile = shallowRef<File | null>(null);
-
-  // Shell / Guardrail state
-  const mobileInspectorOpen = ref(false);
-  const showShortcuts = ref(false);
-  const guardrails = useGuardrails(EDIT_GUARDRAIL_POLICY);
-  const guardrailWarnings = guardrails.warnings;
-  const guardrailAccepted = guardrails.overrideAccepted;
-  const fatalGuardrailMessage = ref('');
-  const errorMessage = ref('');
-  const showDiagnostics = ref(false);
+  let dragStart: NormalizedPoint | null = null;
+  let pendingActivation: AbortController | null = null;
 
   const editorState = computed(() => history.value.present);
-  const hasVisualEdits = computed(() => hasAnyVisualEdits(editorState.value));
+  const hasVisualEdits = computed(() => Engine.hasAnyVisualEdits(editorState.value));
   const isSourceJpeg = computed(() => {
-    const file = sourceFile.value;
-    if (!file) return false;
-    return file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name);
+    const f = sourceFile.value;
+    return Boolean(f && (f.type === 'image/jpeg' || /\.jpe?g$/i.test(f.name)));
   });
-  const needsOrientationBake = computed(
-    () =>
-      isSourceJpeg.value &&
-      metadata.value?.orientation !== undefined &&
-      metadata.value.orientation !== null &&
-      metadata.value.orientation !== 1,
-  );
+  const needsOrientationBake = computed(() => isSourceJpeg.value && isNonUpright(metadata.value));
   const canUndo = computed(() => history.value.past.length > 0);
   const canRedo = computed(() => history.value.future.length > 0);
 
-  const blockedByGuardrail = computed(
-    () => Boolean(fatalGuardrailMessage.value) || guardrails.isBlocked.value,
-  );
-
-  function clearExport(): void {
-    if (exportedUrl.value) {
-      session.urls.revoke(exportedUrl.value);
-      exportedUrl.value = '';
-    }
-    exportedName.value = '';
-    exportedFile.value = null;
-  }
-
-  function publishExportBlob(blob: Blob, filename: string, mime: string, toastText: string): void {
-    if (exportedUrl.value) {
-      session.urls.revoke(exportedUrl.value);
-    }
-    const url = session.urls.create(blob);
-    exportedUrl.value = url;
-    exportedName.value = filename;
-    exportedFile.value = new File([blob], filename, { type: mime });
-    triggerBrowserDownload(url, filename);
-    session.markClean();
-    toast.show(toastText, 'success');
+  function publishExport(blob: Blob, filename: string, toastText: string): void {
+    wb.setExport(blob, filename);
+    wb.session.markClean();
+    wb.toast.show(toastText, 'success');
   }
 
   function redrawCanvas(): void {
     const canvas = canvasRef.value;
     const img = sourceImage.value;
     if (!canvas || !img) return;
-    const device = detectDeviceProfile();
-    const rendered = renderEditedCanvas(canvas, img, editorState.value, {
-      isMobile: device.isMobile,
+    canvasMeta.value = Engine.renderEditedCanvas(canvas, img, editorState.value, {
+      isMobile: detectDeviceProfile().isMobile,
       draftOp: draftOp.value,
       draftCropRect: draftCropRect.value,
     });
-    canvasWidth.value = rendered.width;
-    canvasHeight.value = rendered.height;
-    scaledForMobile.value = rendered.scaledForMobile;
+  }
+
+  function syncDirty(): void {
+    if (hasVisualEdits.value) wb.session.markDirty();
+    else wb.session.markClean();
   }
 
   function commitState(next: EditorStateSnapshot): void {
-    history.value = pushHistory(history.value, next);
-    clearExport();
-    if (hasAnyVisualEdits(next)) {
-      session.markDirty();
-    } else {
-      session.markClean();
-    }
+    history.value = Engine.pushHistory(history.value, next);
+    wb.clearExport();
+    syncDirty();
   }
 
-  function handleUndo(): void {
-    if (!canUndo.value) return;
-    history.value = undoHistory(history.value);
-    clearExport();
-    if (!hasVisualEdits.value) session.markClean();
+  function stepHistory(
+    fn: (s: HistoryStack<EditorStateSnapshot>) => HistoryStack<EditorStateSnapshot>,
+  ): void {
+    const next = fn(history.value);
+    if (next === history.value) return;
+    history.value = next;
+    wb.clearExport();
+    syncDirty();
   }
 
-  function handleRedo(): void {
-    if (!canRedo.value) return;
-    history.value = redoHistory(history.value);
-    clearExport();
-    if (hasVisualEdits.value) session.markDirty();
-  }
-
-  function handleRotate90(): void {
+  function applyTransform(patch: (s: EditorStateSnapshot) => EditorStateSnapshot): void {
     if (!sourceImage.value) return;
     canvasActivated.value = true;
-    commitState({
-      ...editorState.value,
-      rotation: rotateClockwise(editorState.value.rotation),
-      flipH: editorState.value.flipV,
-      flipV: editorState.value.flipH,
-      operations: remapOperationsForRotate90(editorState.value.operations),
-    });
+    commitState(patch(editorState.value));
   }
 
-  function handleFlipH(): void {
-    if (!sourceImage.value) return;
-    canvasActivated.value = true;
-    commitState({
-      ...editorState.value,
-      flipH: !editorState.value.flipH,
-      operations: remapOperationsForFlipH(editorState.value.operations),
-    });
-  }
+  const handleRotate90 = (): void =>
+    applyTransform((s) => ({
+      ...s,
+      rotation: Engine.rotateClockwise(s.rotation),
+      flipH: s.flipV,
+      flipV: s.flipH,
+      operations: Engine.remapOperationsForRotate90(s.operations),
+    }));
 
-  function handleFlipV(): void {
-    if (!sourceImage.value) return;
-    canvasActivated.value = true;
-    commitState({
-      ...editorState.value,
-      flipV: !editorState.value.flipV,
-      operations: remapOperationsForFlipV(editorState.value.operations),
-    });
-  }
+  const handleFlipH = (): void =>
+    applyTransform((s) => ({
+      ...s,
+      flipH: !s.flipH,
+      operations: Engine.remapOperationsForFlipH(s.operations),
+    }));
+
+  const handleFlipV = (): void =>
+    applyTransform((s) => ({
+      ...s,
+      flipV: !s.flipV,
+      operations: Engine.remapOperationsForFlipV(s.operations),
+    }));
 
   function handleApplyCrop(): void {
     const rect = draftCropRect.value;
-    if (!rect || rect.width < 0.02 || rect.height < 0.02) {
-      draftCropRect.value = null;
-      return;
-    }
-    const existing = editorState.value.crop;
-    const combined: NormalizedRect = existing
+    draftCropRect.value = null;
+    if (!rect || rect.width < 0.02 || rect.height < 0.02) return;
+    const prev = editorState.value.crop;
+    const crop: NormalizedRect = prev
       ? {
-          x: existing.x + rect.x * existing.width,
-          y: existing.y + rect.y * existing.height,
-          width: rect.width * existing.width,
-          height: rect.height * existing.height,
+          x: prev.x + rect.x * prev.width,
+          y: prev.y + rect.y * prev.height,
+          width: rect.width * prev.width,
+          height: rect.height * prev.height,
         }
       : rect;
-    draftCropRect.value = null;
     commitState({
       ...editorState.value,
-      crop: combined,
-      operations: remapOperationsForCrop(editorState.value.operations, rect),
+      crop,
+      operations: Engine.remapOperationsForCrop(editorState.value.operations, rect),
     });
     activeTool.value = 'redact-box';
-    toast.show('Crop applied.', 'success');
+    wb.toast.show('Crop applied.', 'success');
   }
 
   function handleCancelCrop(): void {
@@ -314,195 +259,124 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
       ...editorState.value,
       operations: [
         ...editorState.value.operations,
-        {
-          kind: 'text',
-          at,
-          text,
-          color: markupColor.value,
-          thickness: markupThickness.value,
-        },
+        { kind: 'text', at, text, color: markupColor.value, thickness: markupThickness.value },
       ],
     });
   }
 
-  function getNormalizedPoint(event: PointerEvent): NormalizedPoint | null {
-    const canvas = canvasRef.value;
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    return {
-      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
-    };
-  }
+  const getCanvasPoint = (e: PointerEvent): NormalizedPoint | null =>
+    normalizedPointFromRect(canvasRef.value?.getBoundingClientRect(), e);
 
-  function buildDraftFromPoints(
-    start: NormalizedPoint,
-    current: NormalizedPoint,
-  ): CanvasOperation | null {
+  function buildDraft(start: NormalizedPoint, cur: NormalizedPoint): CanvasOperation | null {
     const mode = activeTool.value;
     if (mode === 'crop' || mode === 'text') return null;
     if (mode === 'arrow' || mode === 'line') {
       return {
         kind: mode,
         from: start,
-        to: current,
+        to: cur,
         color: markupColor.value,
         thickness: markupThickness.value,
       };
     }
-    const rect = normalizeRectFromPoints(start, current);
+    const rect = Engine.normalizeRectFromPoints(start, cur);
     if (mode === 'redact-box' || mode === 'redact-blur' || mode === 'redact-pixelate') {
       return { kind: mode, rect };
     }
-    return {
-      kind: mode,
-      rect,
-      color: markupColor.value,
-      thickness: markupThickness.value,
-    };
+    return { kind: mode, rect, color: markupColor.value, thickness: markupThickness.value };
   }
 
-  function onStagePointerDown(event: PointerEvent): void {
-    if (blockedByGuardrail.value || !sourceImage.value) return;
-    if (!canvasActivated.value) {
-      cancelPendingPointerActivation?.();
-      const target = event.currentTarget;
-      const rect = target instanceof HTMLElement ? target.getBoundingClientRect() : null;
-      const initialPt =
-        rect && rect.width > 0 && rect.height > 0
-          ? {
-              x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-              y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
-            }
-          : null;
-      const pointerId = event.pointerId;
-      let pointerReleased = false;
-      let aborted = false;
-
-      const onEarlyRelease = (releaseEvent: PointerEvent): void => {
-        if (releaseEvent.pointerId === pointerId) {
-          pointerReleased = true;
-        }
-      };
-      const cleanupListeners = (): void => {
-        if (typeof window !== 'undefined') {
-          window.removeEventListener('pointerup', onEarlyRelease);
-          window.removeEventListener('pointercancel', onEarlyRelease);
-        }
-        if (cancelPendingPointerActivation === abortActivation) {
-          cancelPendingPointerActivation = null;
-        }
-      };
-      const abortActivation = (): void => {
-        aborted = true;
-        cleanupListeners();
-      };
-      cancelPendingPointerActivation = abortActivation;
-
-      if (typeof window !== 'undefined') {
-        window.addEventListener('pointerup', onEarlyRelease);
-        window.addEventListener('pointercancel', onEarlyRelease);
-      }
-
-      canvasActivated.value = true;
-      void nextTick().then(() => {
-        cleanupListeners();
-        if (aborted) return;
-        redrawCanvas();
-        if (!initialPt) return;
-        if (activeTool.value === 'text') {
-          pendingTextPoint.value = initialPt;
-          return;
-        }
-        if (pointerReleased) return;
-        dragStart = initialPt;
-        if (activeTool.value === 'crop') {
-          draftCropRect.value = normalizeRectFromPoints(initialPt, initialPt);
-        }
-        try {
-          canvasRef.value?.setPointerCapture(pointerId);
-        } catch {
-          // Synthetic pointer events in tests may not have an active pointerId
-        }
-      });
-      return;
-    }
-    onCanvasPointerDown(event);
-  }
-
-  function onCanvasPointerDown(event: PointerEvent): void {
-    if (blockedByGuardrail.value || !sourceImage.value) return;
-    const pt = getNormalizedPoint(event);
-    if (!pt) return;
-
+  function beginDragAt(pt: NormalizedPoint, pointerId: number): void {
     if (activeTool.value === 'text') {
       pendingTextPoint.value = pt;
       return;
     }
-
     dragStart = pt;
     draftOp.value = null;
-    if (activeTool.value === 'crop') {
-      draftCropRect.value = normalizeRectFromPoints(pt, pt);
-    }
+    if (activeTool.value === 'crop') draftCropRect.value = Engine.normalizeRectFromPoints(pt, pt);
     try {
-      canvasRef.value?.setPointerCapture(event.pointerId);
+      canvasRef.value?.setPointerCapture(pointerId);
     } catch {
       // Synthetic pointer events in tests may not have an active pointerId
     }
   }
 
+  function onStagePointerDown(event: PointerEvent): void {
+    if (wb.guardrails.isBlocked.value || !sourceImage.value) return;
+    if (canvasActivated.value) {
+      onCanvasPointerDown(event);
+      return;
+    }
+    pendingActivation?.abort();
+    const initialPt = normalizedPointFromRect(
+      event.currentTarget instanceof HTMLElement
+        ? event.currentTarget.getBoundingClientRect()
+        : null,
+      event,
+    );
+    const { pointerId } = event;
+    let pointerReleased = false;
+    const ac = new AbortController();
+    pendingActivation = ac;
+
+    if (typeof window !== 'undefined') {
+      const onUp = (e: PointerEvent): void => {
+        if (e.pointerId === pointerId) pointerReleased = true;
+      };
+      window.addEventListener('pointerup', onUp, { signal: ac.signal });
+      window.addEventListener('pointercancel', onUp, { signal: ac.signal });
+    }
+
+    canvasActivated.value = true;
+    void nextTick().then(() => {
+      const aborted = ac.signal.aborted;
+      ac.abort();
+      if (pendingActivation === ac) pendingActivation = null;
+      if (aborted) return;
+      redrawCanvas();
+      if (initialPt && (activeTool.value === 'text' || !pointerReleased)) {
+        beginDragAt(initialPt, pointerId);
+      }
+    });
+  }
+
+  function onCanvasPointerDown(event: PointerEvent): void {
+    if (wb.guardrails.isBlocked.value || !sourceImage.value) return;
+    const pt = getCanvasPoint(event);
+    if (pt) beginDragAt(pt, event.pointerId);
+  }
+
   function onCanvasPointerMove(event: PointerEvent): void {
     if (!dragStart) return;
-    const pt = getNormalizedPoint(event);
+    const pt = getCanvasPoint(event);
     if (!pt) return;
-
-    if (activeTool.value === 'crop') {
-      draftCropRect.value = normalizeRectFromPoints(dragStart, pt);
-    } else {
-      draftOp.value = buildDraftFromPoints(dragStart, pt);
-    }
+    if (activeTool.value === 'crop')
+      draftCropRect.value = Engine.normalizeRectFromPoints(dragStart, pt);
+    else draftOp.value = buildDraft(dragStart, pt);
     redrawCanvas();
   }
 
   function onCanvasPointerUp(event: PointerEvent): void {
     if (!dragStart) return;
-    const pt = getNormalizedPoint(event);
+    const pt = getCanvasPoint(event);
     const start = dragStart;
     dragStart = null;
-
-    if (!pt) {
-      draftOp.value = null;
-      redrawCanvas();
-      return;
-    }
-
-    if (activeTool.value === 'crop') {
-      draftCropRect.value = normalizeRectFromPoints(start, pt);
-      redrawCanvas();
-      return;
-    }
-
-    const finalOp = buildDraftFromPoints(start, pt);
     draftOp.value = null;
-    if (!finalOp) {
+
+    if (pt && activeTool.value === 'crop') {
+      draftCropRect.value = Engine.normalizeRectFromPoints(start, pt);
       redrawCanvas();
       return;
     }
 
-    const isTiny =
-      'from' in finalOp
-        ? Math.hypot(finalOp.to.x - finalOp.from.x, finalOp.to.y - finalOp.from.y) < 0.01
-        : 'at' in finalOp
-          ? false
-          : finalOp.rect.width < 0.01 && finalOp.rect.height < 0.01;
-
-    if (!isTiny) {
-      commitState({
-        ...editorState.value,
-        operations: [...editorState.value.operations, finalOp],
-      });
+    const op = pt ? buildDraft(start, pt) : null;
+    if (op) {
+      const tiny =
+        'from' in op
+          ? Math.hypot(op.to.x - op.from.x, op.to.y - op.from.y) < 0.01
+          : 'rect' in op && op.rect.width < 0.01 && op.rect.height < 0.01;
+      if (!tiny)
+        commitState({ ...editorState.value, operations: [...editorState.value.operations, op] });
     }
     redrawCanvas();
   }
@@ -510,25 +384,24 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
   async function handleFilesPicked(files: File[]): Promise<void> {
     const file = files[0];
     if (!file) return;
-
     handleReset();
-    const nextPreviewUrl = session.urls.create(file);
-
-    const img = await loadHtmlImage(nextPreviewUrl);
+    const nextUrl = wb.session.urls.create(file);
+    const img = await loadHtmlImage(nextUrl);
     if (!img || img.naturalWidth === 0) {
-      session.urls.revoke(nextPreviewUrl);
-      errorMessage.value = 'Could not decode image file.';
+      wb.session.urls.revoke(nextUrl);
+      wb.errorMessage.value = 'Could not decode image file.';
       return;
     }
-    sourceFile.value = file;
-    previewUrl.value = nextPreviewUrl;
-    sourceImage.value = img;
-    naturalWidth.value = img.naturalWidth;
-    naturalHeight.value = img.naturalHeight;
-    canvasWidth.value = img.naturalWidth;
-    canvasHeight.value = img.naturalHeight;
 
-    guardrails.evaluate({
+    sourceFile.value = file;
+    previewUrl.value = nextUrl;
+    sourceImage.value = img;
+    canvasMeta.value = {
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+      scaledForMobile: false,
+    };
+    wb.guardrails.evaluate({
       totalBytes: file.size,
       imageWidth: img.naturalWidth,
       imageHeight: img.naturalHeight,
@@ -542,8 +415,6 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
         import('@tools/engine-image').catch(() => undefined),
       ]);
       metadata.value = inspected;
-    } catch {
-      metadata.value = EMPTY_INSPECTED_METADATA;
     } finally {
       inspecting.value = false;
     }
@@ -555,332 +426,172 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
       await nextTick();
     }
     const canvas = canvasRef.value;
-    if (!canvas) {
-      throw new Error('Canvas is empty.');
-    }
-    // Ensure crop overlay is NOT baked into export
-    const savedDraftCrop = draftCropRect.value;
+    if (!canvas) throw new Error('Canvas is empty.');
+    const savedCrop = draftCropRect.value;
     draftCropRect.value = null;
     redrawCanvas();
-    if (canvas.width <= 0 || canvas.height <= 0) {
-      throw new Error('Canvas is empty.');
-    }
+    if (canvas.width <= 0 || canvas.height <= 0) throw new Error('Canvas is empty.');
     try {
       const { encodeCanvasToCleanImage } = await import('@tools/engine-image');
-      const encoded = await encodeCanvasToCleanImage(canvas, {
-        format,
-        quality: 92,
-      });
-      return encoded.blob;
+      return (await encodeCanvasToCleanImage(canvas, { format, quality: 92 })).blob;
     } finally {
-      draftCropRect.value = savedDraftCrop;
+      draftCropRect.value = savedCrop;
       redrawCanvas();
     }
   }
 
   function setEditGroup(next: string): void {
-    if (next === 'redact') {
-      activeGroup.value = 'redact';
-      if (!activeTool.value.startsWith('redact-')) activeTool.value = 'redact-box';
-    } else if (next === 'markup') {
-      activeGroup.value = 'markup';
-      if (activeTool.value.startsWith('redact-') || activeTool.value === 'crop') {
-        activeTool.value = 'arrow';
-      }
-    } else if (next === 'trim') {
-      activeGroup.value = 'trim';
-      activeTool.value = 'crop';
-    }
+    if (next !== 'redact' && next !== 'markup' && next !== 'trim') return;
+    activeGroup.value = next;
+    if (next === 'redact' && !activeTool.value.startsWith('redact-'))
+      activeTool.value = 'redact-box';
+    else if (
+      next === 'markup' &&
+      (activeTool.value.startsWith('redact-') || activeTool.value === 'crop')
+    ) {
+      activeTool.value = 'arrow';
+    } else if (next === 'trim') activeTool.value = 'crop';
   }
 
   function selectTool(mode: EditToolMode): void {
     activeTool.value = mode;
-    if (mode.startsWith('redact-')) activeGroup.value = 'redact';
-    else if (mode === 'crop') activeGroup.value = 'trim';
-    else activeGroup.value = 'markup';
+    activeGroup.value = mode.startsWith('redact-') ? 'redact' : mode === 'crop' ? 'trim' : 'markup';
   }
 
   async function handleExport(): Promise<void> {
     const file = sourceFile.value;
-    if (!file || blockedByGuardrail.value) return;
-
-    errorMessage.value = '';
-    showDiagnostics.value = false;
-    clearExport();
+    if (!file || wb.guardrails.isBlocked.value) return;
+    wb.clearError();
+    wb.clearExport();
 
     try {
       if (!hasVisualEdits.value && losslessBypassAllowed.value) {
-        let currentMeta = metadata.value;
-        if (isSourceJpeg.value && (inspecting.value || currentMeta === null)) {
-          currentMeta = await inspectImageMetadata(file).catch(() => EMPTY_INSPECTED_METADATA);
-          metadata.value = currentMeta;
+        let meta = metadata.value;
+        if (isSourceJpeg.value && (inspecting.value || meta === null)) {
+          meta = await inspectImageMetadata(file);
+          metadata.value = meta;
         }
-
-        const orientationNeedsBake =
-          isSourceJpeg.value &&
-          currentMeta?.orientation !== undefined &&
-          currentMeta.orientation !== null &&
-          currentMeta.orientation !== 1;
-
-        if (orientationNeedsBake) {
-          // Portrait/rotated EXIF Orientation on JPEG: bake upright pixels via Canvas re-encode
-          // so stripping APP1 never rotates the photo sideways.
-          const blob = await renderCanvasToBlob('jpeg');
+        if (isSourceJpeg.value && isNonUpright(meta)) {
           const outName = buildOutputFilename(file.name, 'jpg');
-          publishExportBlob(
-            blob,
+          publishExport(
+            await renderCanvasToBlob('jpeg'),
             outName,
-            'image/jpeg',
             `Downloaded ${outName} (orientation baked upright & metadata stripped).`,
           );
           return;
         }
-
-        // Zero visual edits (<= 50 MB) and upright pixels: bypass Canvas and strip metadata losslessly!
         const [{ stripImageMetadataLossless }, raw] = await Promise.all([
           import('@tools/engine-image'),
           file.arrayBuffer().then((buf) => new Uint8Array(buf)),
         ]);
-        const stripped = stripImageMetadataLossless(raw);
-        const mime = file.type || 'application/octet-stream';
-        const blob = new Blob([toExactArrayBuffer(stripped.bytes)], { type: mime });
+        const blob = new Blob([toExactArrayBuffer(stripImageMetadataLossless(raw).bytes)], {
+          type: file.type || 'application/octet-stream',
+        });
         const outName = buildOutputFilename(file.name);
-        publishExportBlob(
-          blob,
-          outName,
-          mime,
-          `Downloaded ${outName} (metadata stripped losslessly).`,
-        );
+        publishExport(blob, outName, `Downloaded ${outName} (metadata stripped losslessly).`);
         return;
       }
 
       const blob = await renderCanvasToBlob(exportFormat.value);
-      const ext = exportFormat.value === 'jpeg' ? 'jpg' : 'png';
-      const outName = buildOutputFilename(file.name, ext);
-      publishExportBlob(
-        blob,
-        outName,
-        blob.type,
-        `Downloaded ${outName} (${formatByteSize(blob.size)}).`,
-      );
+      const outName = buildOutputFilename(file.name, exportFormat.value === 'jpeg' ? 'jpg' : 'png');
+      publishExport(blob, outName, `Downloaded ${outName} (${formatByteSize(blob.size)}).`);
     } catch {
-      errorMessage.value = 'Could not export edited image locally.';
-      showDiagnostics.value = true;
+      wb.setError('Could not export edited image locally.', 'EDIT_FAILED', true);
     }
   }
 
   async function handleCopyImage(): Promise<void> {
-    if (!sourceImage.value || blockedByGuardrail.value) return;
+    if (!sourceImage.value || wb.guardrails.isBlocked.value) return;
     const nav: { readonly clipboard?: Partial<Clipboard> } | undefined =
       typeof navigator !== 'undefined' ? navigator : undefined;
     if (typeof nav?.clipboard?.write !== 'function' || typeof ClipboardItem === 'undefined') {
-      toast.show('Image clipboard copy is not supported in this browser; use Download.', 'warning');
+      wb.toast.show(
+        'Image clipboard copy is not supported in this browser; use Download.',
+        'warning',
+      );
       return;
     }
     try {
-      const pngBlobPromise = renderCanvasToBlob('png');
-      await nav.clipboard.write([new ClipboardItem({ 'image/png': pngBlobPromise })]);
-      session.markClean();
-      toast.show('Image copied to clipboard.', 'success');
+      await nav.clipboard.write([new ClipboardItem({ 'image/png': renderCanvasToBlob('png') })]);
+      wb.session.markClean();
+      wb.toast.show('Image copied to clipboard.', 'success');
     } catch {
-      toast.show('Clipboard copy blocked by browser; use Download.', 'danger');
+      wb.toast.show('Clipboard copy blocked by browser; use Download.', 'danger');
     }
   }
 
   function handleReset(): void {
-    cancelPendingPointerActivation?.();
+    pendingActivation?.abort();
+    pendingActivation = null;
     dragStart = null;
-    clearExport();
-    if (previewUrl.value) {
-      session.urls.revoke(previewUrl.value);
-      previewUrl.value = '';
-    }
-    const canvas = canvasRef.value;
-    if (canvas) {
-      releaseCanvas(canvas);
-    }
+    if (canvasRef.value) releaseCanvas(canvasRef.value);
     sourceFile.value = null;
     sourceImage.value = null;
+    previewUrl.value = '';
     losslessBypassAllowed.value = true;
     canvasActivated.value = false;
-    naturalWidth.value = 0;
-    naturalHeight.value = 0;
-    canvasWidth.value = 0;
-    canvasHeight.value = 0;
-    scaledForMobile.value = false;
+    canvasMeta.value = { width: 0, height: 0, scaledForMobile: false };
     metadata.value = null;
     showExif.value = false;
-    history.value = createHistory<EditorStateSnapshot>(INITIAL_EDITOR_STATE);
+    history.value = Engine.createHistory(Engine.INITIAL_EDITOR_STATE);
     activeGroup.value = 'redact';
     activeTool.value = 'redact-box';
     draftOp.value = null;
     draftCropRect.value = null;
     pendingTextPoint.value = null;
     textDraft.value = '';
-    guardrails.reset();
-    fatalGuardrailMessage.value = '';
-    errorMessage.value = '';
-    showDiagnostics.value = false;
-    session.reset();
+    wb.resetBase();
   }
 
   watch([editorState, canvasActivated], () => {
-    if (canvasActivated.value) {
-      void nextTick().then(() => redrawCanvas());
-    }
+    if (canvasActivated.value) void nextTick().then(redrawCanvas);
   });
 
   onBeforeUnmount(() => {
-    cancelPendingPointerActivation?.();
-    const canvas = canvasRef.value;
-    if (canvas) {
-      releaseCanvas(canvas);
-    }
+    pendingActivation?.abort();
+    if (canvasRef.value) releaseCanvas(canvasRef.value);
     sourceImage.value = null;
   });
 
+  const toolKey = (id: string, key: string, label: string, mode: EditToolMode) =>
+    plainKeyShortcut(id, key, label, () => {
+      if (sourceImage.value) selectTool(mode);
+    });
+
   useKeyboardShortcuts(() => [
+    wb.shortcutsToggleDef(),
+    toolKey('tool-redact-box', 'b', 'Redact box', 'redact-box'),
+    toolKey('tool-crop', 'c', 'Crop', 'crop'),
+    toolKey('tool-arrow', 'a', 'Arrow', 'arrow'),
+    toolKey('tool-text', 't', 'Text label', 'text'),
+    plainKeyShortcut('rotate-90', 'r', 'Rotate 90°', handleRotate90),
+    cmdKeyShortcut('undo', 'z', 'Undo', () => stepHistory(Engine.undoHistory)),
+    cmdKeyShortcut('redo', 'z', 'Redo', () => stepHistory(Engine.redoHistory), { shift: true }),
+    cmdKeyShortcut('save-export', 's', 'Export image', () => {
+      if (wb.exportedUrl.value && downloadAnchorRef.value) downloadAnchorRef.value.click();
+      else void handleExport();
+    }),
     {
-      id: 'toggle-shortcuts',
-      keys: '?',
-      label: 'Toggle shortcuts',
-      match: (e) => e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        showShortcuts.value = !showShortcuts.value;
-      },
-    },
-    {
-      id: 'tool-redact-box',
-      keys: 'B',
-      label: 'Redact box',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'b',
-      handler: () => {
-        if (sourceImage.value) selectTool('redact-box');
-      },
-    },
-    {
-      id: 'tool-crop',
-      keys: 'C',
-      label: 'Crop',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'c',
-      handler: () => {
-        if (sourceImage.value) selectTool('crop');
-      },
-    },
-    {
-      id: 'tool-arrow',
-      keys: 'A',
-      label: 'Arrow',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'a',
-      handler: () => {
-        if (sourceImage.value) selectTool('arrow');
-      },
-    },
-    {
-      id: 'tool-text',
-      keys: 'T',
-      label: 'Text label',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 't',
-      handler: () => {
-        if (sourceImage.value) selectTool('text');
-      },
-    },
-    {
-      id: 'rotate-90',
-      keys: 'R',
-      label: 'Rotate 90°',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'r',
-      handler: () => {
-        handleRotate90();
-      },
-    },
-    {
-      id: 'undo',
-      keys: '⌘/Ctrl + Z',
-      label: 'Undo',
-      match: (e) => isPrimaryModifier(e) && !e.shiftKey && e.key.toLowerCase() === 'z',
-      handler: () => {
-        handleUndo();
-      },
-    },
-    {
-      id: 'redo',
-      keys: '⌘/Ctrl + ⇧ + Z',
-      label: 'Redo',
-      match: (e) => isPrimaryModifier(e) && e.shiftKey && e.key.toLowerCase() === 'z',
-      handler: () => {
-        handleRedo();
-      },
-    },
-    {
-      id: 'save-export',
-      keys: '⌘/Ctrl + S',
-      label: 'Export image',
-      allowInInput: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
-      handler: () => {
-        if (exportedUrl.value && downloadAnchorRef.value) {
-          downloadAnchorRef.value.click();
-        } else {
-          void handleExport();
-        }
-      },
-    },
-    {
-      id: 'copy-image',
-      keys: '⌘/Ctrl + C',
-      label: 'Copy image',
+      ...cmdKeyShortcut('copy-image', 'c', 'Copy image', () => void handleCopyImage()),
       requireEmptySelection: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 'c',
-      handler: () => {
-        void handleCopyImage();
-      },
     },
-    {
-      id: 'escape',
-      keys: 'Esc',
-      label: 'Cancel / close',
-      allowInInput: true,
-      match: (e) => e.key === 'Escape',
-      handler: () => {
-        if (pendingTextPoint.value) {
-          pendingTextPoint.value = null;
-          textDraft.value = '';
-        } else if (draftCropRect.value) {
-          draftCropRect.value = null;
-          redrawCanvas();
-        } else if (showShortcuts.value) {
-          showShortcuts.value = false;
-        } else if (mobileInspectorOpen.value) {
-          mobileInspectorOpen.value = false;
-        }
-      },
-    },
+    escapeKeyShortcut(() => {
+      if (pendingTextPoint.value) {
+        pendingTextPoint.value = null;
+        textDraft.value = '';
+      } else if (draftCropRect.value) handleCancelCrop();
+      else if (wb.showShortcuts.value) wb.showShortcuts.value = false;
+      else if (wb.mobileInspectorOpen.value) wb.mobileInspectorOpen.value = false;
+    }),
   ]);
 
-  const { isWindowDragOver } = useWindowFileIntake({
-    multiple: false,
-    canDropFiles: () => !sourceFile.value,
-    onDropFiles: (files) => {
-      void handleFilesPicked(files);
-    },
-    canPaste: () => !sourceFile.value,
-    pasteMimePrefix: 'image/',
-    onPasteFiles: (files) => {
-      void handleFilesPicked(files);
-    },
-  });
-
   return {
-    tool,
-    isWindowDragOver,
+    ...wb,
     editGroupOptions: EDIT_GROUP_OPTIONS,
     shortcutsList: EDIT_SHORTCUTS,
     sourceFile,
     previewUrl,
-    canvasWidth,
-    canvasHeight,
-    scaledForMobile,
+    canvasMeta,
     metadata,
     inspecting,
     canvasActivated,
@@ -893,25 +604,12 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     exportFormat,
     showExif,
     draftCropRect,
-    exportedUrl,
-    exportedName,
-    exportedFile,
-    mobileInspectorOpen,
-    showShortcuts,
-    guardrailWarnings,
-    guardrailAccepted,
-    acceptGuardrailOverride: guardrails.acceptOverride,
-    fatalGuardrailMessage,
-    errorMessage,
-    showDiagnostics,
-    toast,
     hasVisualEdits,
     needsOrientationBake,
     canUndo,
     canRedo,
-    blockedByGuardrail,
-    handleUndo,
-    handleRedo,
+    handleUndo: () => stepHistory(Engine.undoHistory),
+    handleRedo: () => stepHistory(Engine.redoHistory),
     handleRotate90,
     handleFlipH,
     handleFlipV,

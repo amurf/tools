@@ -1,4 +1,4 @@
-import type { QuarterTurnDegrees } from '@tools/core';
+import { clampNumber, releaseCanvas, type QuarterTurnDegrees } from '@tools/core';
 import type { OverlapStripInput } from './overlap-detector.ts';
 import {
   PAPER_DIMENSIONS_PT,
@@ -15,6 +15,7 @@ import {
 } from './stitch-layout.ts';
 
 const MAX_PDF_PAGE_PT = 14_400;
+const PNG_META_CHUNKS = new Set(['eXIf', 'tEXt', 'iTXt', 'zTXt']);
 
 export const BACKGROUND_HEX: Readonly<Record<Exclude<StitchBackground, 'transparent'>, string>> = {
   white: '#ffffff',
@@ -22,10 +23,16 @@ export const BACKGROUND_HEX: Readonly<Record<Exclude<StitchBackground, 'transpar
   dark: '#18181b',
 };
 
+const MODE_FILENAME_PREFIX: Readonly<Record<StitchLayoutMode, string>> = {
+  vertical: 'stitched-vertical',
+  horizontal: 'stitched-side-by-side',
+  grid: 'photo-grid',
+  'id-sheet': 'id-card-sheet',
+};
+
 export interface StitchRenderOptions extends StitchLayoutOptions {
   readonly background: StitchBackground;
   readonly exportFormat?: StitchExportFormat;
-  /** Optional preview cap so interactive canvas rendering stays fast without losing export resolution. */
   readonly maxPreviewEdgePx?: number;
 }
 
@@ -53,48 +60,24 @@ export interface ExportedStitchPdf {
   readonly pageHeightPt: number;
 }
 
-export function resolveEffectiveBackground(
+export const resolveEffectiveBackground = (
   background: StitchBackground,
   format: StitchExportFormat,
   mode: StitchLayoutMode,
-): StitchBackground {
-  if (mode === 'id-sheet') {
-    return 'white';
-  }
-  if (background === 'transparent' && format !== 'png') {
-    return 'white';
-  }
-  return background;
-}
+): StitchBackground =>
+  mode === 'id-sheet' || (background === 'transparent' && format !== 'png') ? 'white' : background;
 
-const MODE_FILENAME_PREFIX: Readonly<Record<StitchLayoutMode, string>> = {
-  vertical: 'stitched-vertical',
-  horizontal: 'stitched-side-by-side',
-  grid: 'photo-grid',
-  'id-sheet': 'id-card-sheet',
-};
-
-export function buildStitchFilename(mode: StitchLayoutMode, format: StitchExportFormat): string {
-  const ext = format === 'jpeg' ? 'jpg' : format;
-  return `${MODE_FILENAME_PREFIX[mode]}.${ext}`;
-}
+export const buildStitchFilename = (mode: StitchLayoutMode, format: StitchExportFormat): string =>
+  `${MODE_FILENAME_PREFIX[mode]}.${format === 'jpeg' ? 'jpg' : format}`;
 
 export function computePdfPageDimensionsPt(
   canvasWidth: number,
   canvasHeight: number,
   pageSize: PdfPageSize,
 ): { readonly width: number; readonly height: number } {
-  if (pageSize === 'a4') {
-    return PAPER_DIMENSIONS_PT.a4;
-  }
-  if (pageSize === 'letter') {
-    return PAPER_DIMENSIONS_PT.letter;
-  }
-  const safeW = Math.max(1, canvasWidth);
-  const safeH = Math.max(1, canvasHeight);
-  // 96 CSS px = 72 PDF pt
-  let widthPt = (safeW * 72) / 96;
-  let heightPt = (safeH * 72) / 96;
+  if (pageSize !== 'match-canvas') return PAPER_DIMENSIONS_PT[pageSize];
+  let widthPt = (Math.max(1, canvasWidth) * 72) / 96;
+  let heightPt = (Math.max(1, canvasHeight) * 72) / 96;
   const maxDim = Math.max(widthPt, heightPt);
   if (maxDim > MAX_PDF_PAGE_PT) {
     const scale = MAX_PDF_PAGE_PT / maxDim;
@@ -107,29 +90,20 @@ export function computePdfPageDimensionsPt(
   };
 }
 
-/**
- * Inspects JPEG (APP1 EXIF / COM) or PNG (eXIf / tEXt / iTXt / zTXt) container chunks
- * to verify exported images carry zero EXIF/GPS or embedded text metadata.
- */
 export function hasExifOrTextMetadataMarkers(bytes: Uint8Array): boolean {
-  // JPEG SOI (FF D8)
   if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
     let offset = 2;
-    while (offset + 3 < bytes.length) {
-      if (bytes[offset] !== 0xff) break;
+    while (offset + 3 < bytes.length && bytes[offset] === 0xff) {
       const marker = bytes[offset + 1] ?? 0;
-      if (marker === 0xd9 || marker === 0xda) break; // EOI or SOS
+      if (marker === 0xd9 || marker === 0xda) break;
       const segLen = ((bytes[offset + 2] ?? 0) << 8) | (bytes[offset + 3] ?? 0);
       if (segLen < 2) break;
-      if (marker === 0xe1 || marker === 0xfe) {
-        return true;
-      }
+      if (marker === 0xe1 || marker === 0xfe) return true;
       offset += 2 + segLen;
     }
     return false;
   }
 
-  // PNG signature (89 50 4E 47 0D 0A 1A 0A)
   if (
     bytes.length >= 8 &&
     bytes[0] === 0x89 &&
@@ -144,26 +118,17 @@ export function hasExifOrTextMetadataMarkers(bytes: Uint8Array): boolean {
         ((bytes[offset + 1] ?? 0) << 16) |
         ((bytes[offset + 2] ?? 0) << 8) |
         (bytes[offset + 3] ?? 0);
-      const chunkType = String.fromCharCode(
+      const chunk = String.fromCharCode(
         bytes[offset + 4] ?? 0,
         bytes[offset + 5] ?? 0,
         bytes[offset + 6] ?? 0,
         bytes[offset + 7] ?? 0,
       );
-      if (
-        chunkType === 'eXIf' ||
-        chunkType === 'tEXt' ||
-        chunkType === 'iTXt' ||
-        chunkType === 'zTXt'
-      ) {
-        return true;
-      }
-      if (chunkType === 'IEND') break;
+      if (PNG_META_CHUNKS.has(chunk)) return true;
+      if (chunk === 'IEND') break;
       offset += 12 + Math.max(0, length);
     }
-    return false;
   }
-
   return false;
 }
 
@@ -192,33 +157,23 @@ function drawPlacedImage(
   );
   const scaleX = dw / Math.max(1, sw);
   const scaleY = dh / Math.max(1, sh);
-  const originX = dx - sx * scaleX;
-  const originY = dy - sy * scaleY;
-  const fullRotW = rotDims.width * scaleX;
-  const fullRotH = rotDims.height * scaleY;
-  const centerX = originX + fullRotW / 2;
-  const centerY = originY + fullRotH / 2;
-
-  const isQuarterTurn = placement.rotation === 90 || placement.rotation === 270;
-  const drawW = isQuarterTurn ? descriptor.naturalWidth * scaleY : descriptor.naturalWidth * scaleX;
-  const drawH = isQuarterTurn
-    ? descriptor.naturalHeight * scaleX
-    : descriptor.naturalHeight * scaleY;
+  const isQuarter = placement.rotation === 90 || placement.rotation === 270;
+  const drawW = descriptor.naturalWidth * (isQuarter ? scaleY : scaleX);
+  const drawH = descriptor.naturalHeight * (isQuarter ? scaleX : scaleY);
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(dx, dy, dw, dh);
   ctx.clip();
-  ctx.translate(centerX, centerY);
+  ctx.translate(
+    dx - sx * scaleX + (rotDims.width * scaleX) / 2,
+    dy - sy * scaleY + (rotDims.height * scaleY) / 2,
+  );
   ctx.rotate((placement.rotation * Math.PI) / 180);
   ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
   ctx.restore();
 }
 
-/**
- * Renders the stitched composition onto a Canvas element using deterministic layout math.
- * Zero extra intermediate canvases are allocated even when items are rotated.
- */
 export function renderStitchedCanvas(
   canvas: HTMLCanvasElement,
   items: readonly StitchImageDescriptor[],
@@ -227,18 +182,15 @@ export function renderStitchedCanvas(
 ): StitchLayoutPlan {
   const plan = computeStitchLayout(items, options);
   if (plan.width <= 0 || plan.height <= 0 || plan.placements.length === 0) {
-    canvas.width = 0;
-    canvas.height = 0;
+    releaseCanvas(canvas);
     return plan;
   }
 
-  let previewScale = 1;
-  if (options.maxPreviewEdgePx && options.maxPreviewEdgePx > 0) {
-    const longest = Math.max(plan.width, plan.height);
-    if (longest > options.maxPreviewEdgePx) {
-      previewScale = options.maxPreviewEdgePx / longest;
-    }
-  }
+  const longest = Math.max(plan.width, plan.height);
+  const previewScale =
+    options.maxPreviewEdgePx && options.maxPreviewEdgePx > 0 && longest > options.maxPreviewEdgePx
+      ? options.maxPreviewEdgePx / longest
+      : 1;
 
   const renderW = Math.max(1, Math.round(plan.width * previewScale));
   const renderH = Math.max(1, Math.round(plan.height * previewScale));
@@ -246,9 +198,7 @@ export function renderStitchedCanvas(
   canvas.height = renderH;
 
   const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Canvas 2D context unavailable.');
-  }
+  if (!ctx) throw new Error('Canvas 2D context unavailable.');
 
   ctx.clearRect(0, 0, renderW, renderH);
   const bg = resolveEffectiveBackground(
@@ -265,17 +215,11 @@ export function renderStitchedCanvas(
   for (const placement of plan.placements) {
     const source = imagesById.get(placement.itemId);
     const descriptor = itemsById.get(placement.itemId);
-    if (!source || !descriptor) continue;
-    drawPlacedImage(ctx, source, descriptor, placement, previewScale);
+    if (source && descriptor) drawPlacedImage(ctx, source, descriptor, placement, previewScale);
   }
-
   return plan;
 }
 
-/**
- * Samples a rotated image into a small normalized RGBA strip for scroll-overlap detection
- * and immediately zeroes the temporary canvas via `@tools/engine-image`.
- */
 export async function extractNormalizedStripForOverlap(
   source: CanvasImageSource,
   naturalWidth: number,
@@ -283,20 +227,16 @@ export async function extractNormalizedStripForOverlap(
   rotation: QuarterTurnDegrees,
   sampleWidth = 128,
 ): Promise<OverlapStripInput> {
-  const { releaseCanvas } = await import('@tools/engine-image');
   const rot = getRotatedDimensions(naturalWidth, naturalHeight, rotation);
   const targetW = Math.max(16, Math.min(sampleWidth, rot.width));
-  const scale = targetW / Math.max(1, rot.width);
-  const targetH = Math.max(16, Math.round(rot.height * scale));
+  const targetH = Math.max(16, Math.round(rot.height * (targetW / Math.max(1, rot.width))));
 
   const canvas = document.createElement('canvas');
   canvas.width = targetW;
   canvas.height = targetH;
   try {
     const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Canvas 2D context unavailable.');
-    }
+    if (!ctx) throw new Error('Canvas 2D context unavailable.');
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, targetW, targetH);
     ctx.save();
@@ -307,17 +247,12 @@ export async function extractNormalizedStripForOverlap(
     const dh = isQuarter ? targetW : targetH;
     ctx.drawImage(source, -dw / 2, -dh / 2, dw, dh);
     ctx.restore();
-    const data = ctx.getImageData(0, 0, targetW, targetH).data;
-    return { rgba: data, width: targetW, height: targetH };
+    return { rgba: ctx.getImageData(0, 0, targetW, targetH).data, width: targetW, height: targetH };
   } finally {
     releaseCanvas(canvas);
   }
 }
 
-/**
- * Composites and exports an EXIF-stripped PNG or JPEG on a temporary offscreen Canvas
- * and immediately releases the canvas backing store in `finally`.
- */
 export async function exportStitchedImage(
   items: readonly StitchImageDescriptor[],
   imagesById: ReadonlyMap<string, CanvasImageSource>,
@@ -325,7 +260,7 @@ export async function exportStitchedImage(
   format: 'png' | 'jpeg',
   qualityPercent = 92,
 ): Promise<ExportedStitchImage> {
-  const { encodeCanvasToCleanImage, releaseCanvas } = await import('@tools/engine-image');
+  const { encodeCanvasToCleanImage } = await import('@tools/engine-image');
   const canvas = document.createElement('canvas');
   try {
     const plan = renderStitchedCanvas(canvas, items, imagesById, {
@@ -333,21 +268,17 @@ export async function exportStitchedImage(
       exportFormat: format,
       maxPreviewEdgePx: undefined,
     });
-    if (plan.width <= 0 || plan.height <= 0) {
-      throw new Error('No images available to export.');
-    }
-
-    const mime: 'image/png' | 'image/jpeg' = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+    if (plan.width <= 0 || plan.height <= 0) throw new Error('No images available to export.');
     const encoded = await encodeCanvasToCleanImage(canvas, {
       format,
-      quality: Math.max(40, Math.min(100, qualityPercent)),
+      quality: clampNumber(qualityPercent, 40, 100),
     });
     return {
       blob: encoded.blob,
       bytes: encoded.bytes,
       width: plan.width,
       height: plan.height,
-      mime,
+      mime: format === 'jpeg' ? 'image/jpeg' : 'image/png',
       wasClamped: plan.wasClamped,
     };
   } finally {
@@ -355,15 +286,10 @@ export async function exportStitchedImage(
   }
 }
 
-/**
- * Wraps the EXIF-stripped stitched image inside a clean single-page PDF (A4, US Letter,
- * or Match Canvas) via lazy `@tools/engine-pdf` with Info + XMP metadata stripped.
- */
 export async function exportStitchedPdf(
   options: ExportStitchedPdfOptions,
 ): Promise<ExportedStitchPdf> {
   const { buildPdfFromImages } = await import('@tools/engine-pdf');
-
   const pageDims = computePdfPageDimensionsPt(
     options.canvasWidth,
     options.canvasHeight,
@@ -371,8 +297,7 @@ export async function exportStitchedPdf(
   );
   const imgW = Math.max(1, options.canvasWidth);
   const imgH = Math.max(1, options.canvasHeight);
-
-  const isDirectSheetMatch =
+  const fillPage =
     options.pageSize === 'match-canvas' ||
     (options.layoutMode === 'id-sheet' &&
       Math.abs(imgW / imgH - pageDims.width / pageDims.height) < 0.02);
@@ -383,16 +308,11 @@ export async function exportStitchedPdf(
       mime: options.mime,
       pageWidthPt: pageDims.width,
       pageHeightPt: pageDims.height,
-      fillPage: isDirectSheetMatch,
+      fillPage,
       marginPt: options.layoutMode === 'id-sheet' ? 0 : 28,
       imageWidth: imgW,
       imageHeight: imgH,
     },
   ]);
-
-  return {
-    bytes,
-    pageWidthPt: pageDims.width,
-    pageHeightPt: pageDims.height,
-  };
+  return { bytes, pageWidthPt: pageDims.width, pageHeightPt: pageDims.height };
 }

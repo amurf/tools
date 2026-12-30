@@ -16,24 +16,22 @@ const emit = defineEmits<{
   delete: [index: number];
 }>();
 
-const dragSourceIndex = ref<number | null>(null);
+const ROTATION_CLASS: Readonly<Record<0 | 90 | 180 | 270, string>> = {
+  0: '',
+  90: 'rotate-90',
+  180: 'rotate-180',
+  270: '-rotate-90',
+};
+const CARD_BTN =
+  'inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs hover:bg-surface-subtle cursor-pointer md:min-h-7';
 
-function onDragStart(index: number): void {
-  dragSourceIndex.value = index;
-}
+const dragSourceIndex = ref<number | null>(null);
 
 function onDropOnPage(targetIndex: number): void {
   if (dragSourceIndex.value !== null && dragSourceIndex.value !== targetIndex) {
     emit('move', dragSourceIndex.value, targetIndex);
   }
   dragSourceIndex.value = null;
-}
-
-function rotationClass(rotation: 0 | 90 | 180 | 270): string {
-  if (rotation === 90) return 'rotate-90';
-  if (rotation === 180) return 'rotate-180';
-  if (rotation === 270) return '-rotate-90';
-  return '';
 }
 </script>
 
@@ -46,7 +44,7 @@ function rotationClass(rotation: 0 | 90 | 180 | 270): string {
       class="group flex flex-col rounded-lg border bg-surface p-2 transition-colors"
       :class="idx === activeIndex ? 'border-accent' : 'border-border hover:border-border-strong'"
       @click="emit('selectActive', idx)"
-      @dragstart="onDragStart(idx)"
+      @dragstart="dragSourceIndex = idx"
       @dragover.prevent
       @drop.prevent="onDropOnPage(idx)"
     >
@@ -64,9 +62,9 @@ function rotationClass(rotation: 0 | 90 | 180 | 270): string {
           <span>{{ idx + 1 }}</span>
         </label>
         <span class="truncate font-mono text-[11px] text-ink-muted tabular-nums">
-          <template v-if="page.redactions.length > 0">
-            {{ page.redactions.length }} redacted
-          </template>
+          <template v-if="page.redactions.length > 0"
+            >{{ page.redactions.length }} redacted</template
+          >
           <template v-else-if="page.rotation > 0">{{ page.rotation }}°</template>
         </span>
       </div>
@@ -79,12 +77,11 @@ function rotationClass(rotation: 0 | 90 | 180 | 270): string {
           :src="page.thumbnailUrl"
           :alt="`Page ${idx + 1} from ${page.sourceName}`"
           class="max-h-full max-w-full object-contain transition-transform"
-          :class="rotationClass(page.rotation)"
+          :class="ROTATION_CLASS[page.rotation]"
         />
         <span v-else class="font-mono text-xs text-ink-muted">Rendering…</span>
       </div>
 
-      <!-- Quiet hover/focus/active-revealed card action row -->
       <div
         class="mt-2 flex flex-wrap items-center justify-between gap-1 transition-opacity"
         :class="
@@ -98,7 +95,7 @@ function rotationClass(rotation: 0 | 90 | 180 | 270): string {
             type="button"
             :disabled="idx === 0"
             :aria-label="`Move page ${idx + 1} earlier`"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-7 md:min-w-7"
+            :class="[CARD_BTN, 'text-ink-secondary hover:text-ink disabled:opacity-30 md:min-w-7']"
             @click.stop="emit('move', idx, idx - 1)"
           >
             ←
@@ -107,7 +104,7 @@ function rotationClass(rotation: 0 | 90 | 180 | 270): string {
             type="button"
             :disabled="idx === pages.length - 1"
             :aria-label="`Move page ${idx + 1} later`"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-30 md:min-h-7 md:min-w-7"
+            :class="[CARD_BTN, 'text-ink-secondary hover:text-ink disabled:opacity-30 md:min-w-7']"
             @click.stop="emit('move', idx, idx + 1)"
           >
             →
@@ -117,7 +114,7 @@ function rotationClass(rotation: 0 | 90 | 180 | 270): string {
           <button
             type="button"
             :aria-label="`Redact page ${idx + 1}`"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:min-w-0"
+            :class="[CARD_BTN, 'px-2 text-ink-secondary hover:text-ink md:min-w-0']"
             @click.stop="emit('redact', idx)"
           >
             Redact
@@ -125,7 +122,7 @@ function rotationClass(rotation: 0 | 90 | 180 | 270): string {
           <button
             type="button"
             :aria-label="`Rotate page ${idx + 1} 90 degrees`"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-1.5 text-xs text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:min-w-7"
+            :class="[CARD_BTN, 'px-1.5 text-ink-secondary hover:text-ink md:min-w-7']"
             @click.stop="emit('rotate', idx)"
           >
             ↻
@@ -133,7 +130,7 @@ function rotationClass(rotation: 0 | 90 | 180 | 270): string {
           <button
             type="button"
             :aria-label="`Delete page ${idx + 1}`"
-            class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-1.5 text-xs text-danger hover:bg-surface-subtle cursor-pointer md:min-h-7 md:min-w-7"
+            :class="[CARD_BTN, 'px-1.5 text-danger md:min-w-7']"
             @click.stop="emit('delete', idx)"
           >
             ×

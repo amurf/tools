@@ -1,106 +1,52 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { formatByteSize, type GuardrailWarning } from '@tools/core';
-import {
-  ActionExportBar,
-  FileDropzone,
-  ProcessingGuardrailStrip,
-  UiButton,
-  UiInput,
-} from '@tools/ui';
-import type { ExportedFileArtifact } from './useLockWorkbench.ts';
+import { formatByteSize } from '@tools/core';
+import { ActionExportBar, FileDropzone, UiButton, UiInput } from '@tools/ui';
+import type { LockWorkbenchController } from './useLockWorkbench.ts';
 
-const {
-  mode,
-  selectedFile,
-  passphrase,
-  unlockPassphrase,
-  busy,
-  statusLabel,
-  guardrailWarnings,
-  guardrailAccepted,
-  blockedByGuardrail,
-  artifact,
-} = defineProps<{
-  mode: 'lock' | 'unlock';
-  selectedFile: File | null;
-  passphrase: string;
-  unlockPassphrase: string;
-  busy: boolean;
-  statusLabel: string;
-  guardrailWarnings: readonly GuardrailWarning[];
-  guardrailAccepted: boolean;
-  blockedByGuardrail: boolean;
-  artifact: ExportedFileArtifact | null;
-}>();
-
-const emit = defineEmits<{
-  'update:passphrase': [value: string];
-  'update:unlockPassphrase': [value: string];
-  filesPicked: [files: File[]];
-  generatePassphrase: [];
-  overrideGuardrail: [];
-  cancel: [];
-  submit: [];
-  clear: [];
-}>();
+const { wb } = defineProps<{ wb: LockWorkbenchController }>();
 
 const fileUnlockPassphraseRef = ref<InstanceType<typeof UiInput> | null>(null);
-
-function focusUnlockPassphrase(): void {
-  fileUnlockPassphraseRef.value?.focus();
-}
-
-defineExpose({ focusUnlockPassphrase });
+defineExpose({ focusUnlockPassphrase: () => fileUnlockPassphraseRef.value?.focus() });
 </script>
 
 <template>
-  <form class="space-y-4" @submit.prevent="emit('submit')">
+  <form class="space-y-4" @submit.prevent="wb.handleSubmitFile">
     <FileDropzone
       class="tabular-nums"
       :title="
-        selectedFile
-          ? `${selectedFile.name} (${formatByteSize(selectedFile.size)})`
-          : mode === 'unlock'
+        wb.selectedFile.value
+          ? `${wb.selectedFile.value.name} (${formatByteSize(wb.selectedFile.value.size)})`
+          : wb.mode.value === 'unlock'
             ? 'Drop an encrypted .enc file'
             : 'Drop any local file to encrypt'
       "
       :description="
-        selectedFile
+        wb.selectedFile.value
           ? 'Choose another file to replace the current selection.'
           : 'Dropping a .enc file switches directly to Unlock mode.'
       "
-      :button-label="selectedFile ? 'Replace file' : 'Choose file'"
-      :accept="mode === 'unlock' ? '.enc,application/octet-stream' : ''"
-      :compact="Boolean(selectedFile)"
+      :button-label="wb.selectedFile.value ? 'Replace file' : 'Choose file'"
+      :accept="wb.mode.value === 'unlock' ? '.enc,application/octet-stream' : ''"
+      :compact="Boolean(wb.selectedFile.value)"
       footnote=""
-      :disabled="busy"
-      @files="emit('filesPicked', $event)"
-    />
-
-    <ProcessingGuardrailStrip
-      :active="busy"
-      :status-label
-      :warnings="guardrailWarnings"
-      :override-accepted="guardrailAccepted"
-      @cancel="emit('cancel')"
-      @override="emit('overrideGuardrail')"
+      :disabled="wb.processing.value"
+      @files="wb.handleFilePicked"
     />
 
     <UiInput
-      v-if="mode === 'lock'"
-      :model-value="passphrase"
+      v-if="wb.mode.value === 'lock'"
+      v-model="wb.passphrase.value"
       label="Passphrase"
       type="password"
       placeholder="Enter a strong passphrase"
       monospace
-      @update:model-value="emit('update:passphrase', $event)"
     >
       <template #label-action>
         <button
           type="button"
           class="inline-flex min-h-11 items-center px-1 text-xs font-medium text-ink-secondary underline decoration-border-strong underline-offset-4 hover:text-ink cursor-pointer md:min-h-7"
-          @click="emit('generatePassphrase')"
+          @click="wb.handleGeneratePassphrase"
         >
           Generate passphrase
         </button>
@@ -110,38 +56,43 @@ defineExpose({ focusUnlockPassphrase });
     <UiInput
       v-else
       ref="fileUnlockPassphraseRef"
-      :model-value="unlockPassphrase"
+      v-model="wb.unlockPassphrase.value"
       label="Passphrase"
       type="password"
       placeholder="Enter passphrase to unlock file"
       monospace
-      @update:model-value="emit('update:unlockPassphrase', $event)"
     />
 
     <div class="flex flex-wrap items-center gap-2 pt-0.5">
       <UiButton
         type="submit"
         variant="primary"
-        :disabled="busy || !selectedFile || blockedByGuardrail"
+        :disabled="wb.processing.value || !wb.selectedFile.value || wb.guardrails.isBlocked.value"
       >
-        {{ busy ? 'Working…' : mode === 'lock' ? 'Lock file (.enc)' : 'Unlock file' }}
+        {{
+          wb.processing.value
+            ? 'Working…'
+            : wb.mode.value === 'lock'
+              ? 'Lock file (.enc)'
+              : 'Unlock file'
+        }}
       </UiButton>
       <ActionExportBar
-        v-if="artifact"
+        v-if="wb.fileArtifact.value"
         :framed="false"
-        :download-url="artifact.url"
-        :download-name="artifact.name"
-        :download-label="mode === 'lock' ? 'Download .enc' : 'Download file'"
+        :download-url="wb.fileArtifact.value.url"
+        :download-name="wb.fileArtifact.value.name"
+        :download-label="wb.mode.value === 'lock' ? 'Download .enc' : 'Download file'"
         download-variant="outline"
-        :share-file="artifact.shareFile"
+        :share-file="wb.fileArtifact.value.shareFile"
         :show-clear="false"
       />
       <UiButton
-        v-if="selectedFile || artifact"
+        v-if="wb.selectedFile.value || wb.fileArtifact.value"
         variant="ghost"
-        :disabled="busy"
+        :disabled="wb.processing.value"
         class="ml-auto"
-        @click="emit('clear')"
+        @click="wb.handleClearWipe"
       >
         Clear / Wipe
       </UiButton>

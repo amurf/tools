@@ -1,16 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import {
-  getRotatedDimensions,
-  type StitchImageDescriptor,
-  type StitchLayoutMode,
-} from './stitch-layout.ts';
+import { getRotatedDimensions, type StitchLayoutMode } from './stitch-layout.ts';
+import type { StitchLoadedItem } from './useStitchWorkbench.ts';
 
-export interface StitchLoadedItem extends StitchImageDescriptor {
-  readonly name: string;
-  readonly byteSize: number;
-  readonly thumbUrl: string;
-}
+export type { StitchLoadedItem };
 
 const {
   items,
@@ -34,18 +27,16 @@ const emit = defineEmits<{
 const dragIndex = ref<number | null>(null);
 const dropIndex = ref<number | null>(null);
 
-function itemBadge(index: number): string {
-  if (mode === 'id-sheet') {
-    if (index === 0) return 'Front';
-    if (index === 1) return 'Back';
-  }
-  return String(index + 1);
-}
+const itemBadge = (i: number): string =>
+  mode === 'id-sheet' && i < 2 ? (i === 0 ? 'Front' : 'Back') : String(i + 1);
 
-function itemDimensionsLabel(item: StitchLoadedItem): string {
-  const dims = getRotatedDimensions(item.naturalWidth, item.naturalHeight, item.rotation);
-  const rotSuffix = item.rotation > 0 ? ` · ${item.rotation}°` : '';
-  return `${dims.width}×${dims.height}${rotSuffix}`;
+function itemDims(item: StitchLoadedItem): string {
+  const { width, height } = getRotatedDimensions(
+    item.naturalWidth,
+    item.naturalHeight,
+    item.rotation,
+  );
+  return `${width}×${height}${item.rotation > 0 ? ` · ${item.rotation}°` : ''}`;
 }
 
 function onDragStart(index: number, event: DragEvent): void {
@@ -57,23 +48,15 @@ function onDragStart(index: number, event: DragEvent): void {
   }
 }
 
-function onDragOver(index: number): void {
-  if (dragIndex.value === null || dragIndex.value === index) return;
-  dropIndex.value = index;
-}
-
 function onDrop(index: number): void {
   const from = dragIndex.value;
   dragIndex.value = null;
   dropIndex.value = null;
-  if (from === null || from === index) return;
-  emit('move', from, index);
+  if (from !== null && from !== index) emit('move', from, index);
 }
 
-function onDragEnd(): void {
-  dragIndex.value = null;
-  dropIndex.value = null;
-}
+const ACTION_BTN_CLASS =
+  'ui-touch-target inline-flex items-center justify-center rounded-md border border-transparent text-xs font-medium text-ink-secondary hover:bg-surface-subtle cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 md:min-h-7 md:min-w-7';
 </script>
 
 <template>
@@ -97,9 +80,12 @@ function onDragEnd(): void {
             : 'border-border hover:border-border-strong'
         "
         @dragstart="onDragStart(index, $event)"
-        @dragover.prevent="onDragOver(index)"
+        @dragover.prevent="dragIndex !== null && dragIndex !== index && (dropIndex = index)"
         @drop.prevent="onDrop(index)"
-        @dragend="onDragEnd"
+        @dragend="
+          dragIndex = null;
+          dropIndex = null;
+        "
       >
         <div
           class="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded border border-border bg-surface-subtle"
@@ -113,11 +99,9 @@ function onDragEnd(): void {
         </div>
 
         <div class="min-w-0 flex-1">
-          <p class="truncate text-xs font-medium text-ink">
-            {{ item.name }}
-          </p>
+          <p class="truncate text-xs font-medium text-ink">{{ item.name }}</p>
           <p class="mt-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
-            {{ itemDimensionsLabel(item) }}
+            {{ itemDims(item) }}
           </p>
         </div>
 
@@ -128,7 +112,7 @@ function onDragEnd(): void {
             type="button"
             :disabled="disabled || index === 0"
             :aria-label="`Move ${item.name} earlier`"
-            class="ui-touch-target inline-flex items-center justify-center rounded-md border border-transparent text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 md:min-h-7 md:min-w-7"
+            :class="[ACTION_BTN_CLASS, 'hover:text-ink']"
             @click="emit('move', index, index - 1)"
           >
             ↑
@@ -137,7 +121,7 @@ function onDragEnd(): void {
             type="button"
             :disabled="disabled || index === items.length - 1"
             :aria-label="`Move ${item.name} later`"
-            class="ui-touch-target inline-flex items-center justify-center rounded-md border border-transparent text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 md:min-h-7 md:min-w-7"
+            :class="[ACTION_BTN_CLASS, 'hover:text-ink']"
             @click="emit('move', index, index + 1)"
           >
             ↓
@@ -146,7 +130,7 @@ function onDragEnd(): void {
             type="button"
             :disabled
             :aria-label="`Rotate ${item.name} 90 degrees`"
-            class="ui-touch-target inline-flex items-center justify-center rounded-md border border-transparent text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 md:min-h-7 md:min-w-7"
+            :class="[ACTION_BTN_CLASS, 'hover:text-ink']"
             @click="emit('rotate', item.id)"
           >
             ↻
@@ -155,7 +139,7 @@ function onDragEnd(): void {
             type="button"
             :disabled
             :aria-label="`Remove ${item.name}`"
-            class="ui-touch-target inline-flex items-center justify-center rounded-md border border-transparent text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-danger cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 md:min-h-7 md:min-w-7"
+            :class="[ACTION_BTN_CLASS, 'hover:text-danger']"
             @click="emit('remove', item.id)"
           >
             ×

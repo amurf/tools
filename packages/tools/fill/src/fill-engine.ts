@@ -1,4 +1,4 @@
-import type { NormalizedBox } from '@tools/core';
+import { clampNumber, type NormalizedBox } from '@tools/core';
 import type * as PdfEngineNs from '@tools/engine-pdf';
 import type {
   PdfPageGeometry,
@@ -9,20 +9,18 @@ import type {
 export type FillTextAlignment = 'left' | 'center' | 'right';
 export type FillFontWeight = 'regular' | 'bold';
 export type FillMarkSymbol = 'check' | 'cross' | 'bullet';
+export type FormFieldValues = Readonly<Record<string, string | boolean>>;
 
 export interface FormFieldWidget {
   readonly pageIndex: number;
   readonly rect: NormalizedBox;
-  /** For radio groups, the specific option string activated by this widget. */
   readonly optionValue?: string;
 }
-
 interface FormFieldBase {
   readonly name: string;
   readonly readOnly: boolean;
   readonly widgets: readonly FormFieldWidget[];
 }
-
 export interface TextFormField extends FormFieldBase {
   readonly kind: 'text';
   readonly value: string;
@@ -30,39 +28,32 @@ export interface TextFormField extends FormFieldBase {
   readonly maxLength: number | null;
   readonly alignment: FillTextAlignment;
 }
-
 export interface CheckboxFormField extends FormFieldBase {
   readonly kind: 'checkbox';
   readonly checked: boolean;
 }
-
 export interface RadioFormField extends FormFieldBase {
   readonly kind: 'radio';
   readonly value: string;
   readonly options: readonly string[];
 }
-
 export interface DropdownFormField extends FormFieldBase {
   readonly kind: 'dropdown';
   readonly value: string;
   readonly options: readonly string[];
   readonly editable: boolean;
 }
-
 export interface OptionListFormField extends FormFieldBase {
   readonly kind: 'option-list';
   readonly value: string;
   readonly options: readonly string[];
 }
-
 export type AcroFormFieldDescriptor =
   | TextFormField
   | CheckboxFormField
   | RadioFormField
   | DropdownFormField
   | OptionListFormField;
-
-export type FormFieldValues = Readonly<Record<string, string | boolean>>;
 
 export interface PdfFormInspection {
   readonly pageCount: number;
@@ -72,7 +63,6 @@ export interface PdfFormInspection {
   readonly hasXfa: boolean;
   readonly isXfaOnly: boolean;
 }
-
 export interface TextFillAnnotation {
   readonly id: string;
   readonly kind: 'text' | 'date';
@@ -83,7 +73,6 @@ export interface TextFillAnnotation {
   readonly inkColor: SignatureInkColor;
   readonly fontWeight: FillFontWeight;
 }
-
 export interface MarkFillAnnotation {
   readonly id: string;
   readonly kind: 'mark';
@@ -92,7 +81,6 @@ export interface MarkFillAnnotation {
   readonly rect: NormalizedBox;
   readonly inkColor: SignatureInkColor;
 }
-
 export interface SignatureFillAnnotation {
   readonly id: string;
   readonly kind: 'signature';
@@ -102,7 +90,6 @@ export interface SignatureFillAnnotation {
   readonly mime: 'image/png' | 'image/jpeg';
   readonly aspectRatio: number;
 }
-
 export type FillAnnotation = TextFillAnnotation | MarkFillAnnotation | SignatureFillAnnotation;
 
 export interface ExportFilledPdfOptions {
@@ -115,250 +102,147 @@ export interface ExportFilledPdfOptions {
   readonly signal?: AbortSignal;
 }
 
-async function loadPdfEngine(): Promise<typeof PdfEngineNs> {
-  return import('@tools/engine-pdf');
-}
+const ENCRYPTED_MSG =
+  'This PDF is password-protected or encrypted. Remove password protection before filling it locally.';
+const loadPdfEngine = (): Promise<typeof PdfEngineNs> => import('@tools/engine-pdf');
+const clampUnit = (v: number): number => (Number.isFinite(v) ? clampNumber(v, 0, 1) : 0);
+const mapAlignment = (raw: number | undefined): FillTextAlignment =>
+  raw === 1 ? 'center' : raw === 2 ? 'right' : 'left';
+const decodePdfName = (n: { decodeText?: () => string; asString?: () => string }): string =>
+  typeof n.decodeText === 'function'
+    ? n.decodeText()
+    : typeof n.asString === 'function'
+      ? n.asString().replace(/^\//, '')
+      : '';
+const checkCancel = (o: ExportFilledPdfOptions): void => {
+  if (o.shouldCancel?.() || o.signal?.aborted) throw new Error('PDF form export cancelled.');
+};
 
-function clampUnit(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(1, value));
-}
-
-function pdfRectToNormalizedVisual(
+function pdfRectToVisual(
   engine: typeof PdfEngineNs,
   geometry: PdfPageGeometry,
-  rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  r: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
 ): NormalizedBox {
-  const corners = [
-    engine.pdfPointToNormalizedVisual(geometry, { x: rect.x, y: rect.y }),
-    engine.pdfPointToNormalizedVisual(geometry, { x: rect.x + rect.width, y: rect.y }),
-    engine.pdfPointToNormalizedVisual(geometry, { x: rect.x, y: rect.y + rect.height }),
-    engine.pdfPointToNormalizedVisual(geometry, {
-      x: rect.x + rect.width,
-      y: rect.y + rect.height,
-    }),
-  ];
-
-  let minX = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-
-  for (const pt of corners) {
-    if (pt.x < minX) minX = pt.x;
-    if (pt.x > maxX) maxX = pt.x;
-    if (pt.y < minY) minY = pt.y;
-    if (pt.y > maxY) maxY = pt.y;
-  }
-
-  const x = clampUnit(minX);
-  const y = clampUnit(minY);
-  const x2 = clampUnit(maxX);
-  const y2 = clampUnit(maxY);
-
+  const pts = [
+    [r.x, r.y],
+    [r.x + r.width, r.y],
+    [r.x, r.y + r.height],
+    [r.x + r.width, r.y + r.height],
+  ].map(([x = 0, y = 0]) => engine.pdfPointToNormalizedVisual(geometry, { x, y }));
+  const x = clampUnit(Math.min(...pts.map((p) => p.x)));
+  const y = clampUnit(Math.min(...pts.map((p) => p.y)));
   return {
     x,
     y,
-    width: Math.max(0.005, x2 - x),
-    height: Math.max(0.005, y2 - y),
+    width: Math.max(0.005, clampUnit(Math.max(...pts.map((p) => p.x))) - x),
+    height: Math.max(0.005, clampUnit(Math.max(...pts.map((p) => p.y))) - y),
   };
 }
 
-function decodePdfNameText(nameObj: {
-  decodeText?: () => string;
-  asString?: () => string;
-}): string {
-  if (typeof nameObj.decodeText === 'function') {
-    return nameObj.decodeText();
-  }
-  if (typeof nameObj.asString === 'function') {
-    return nameObj.asString().replace(/^\//, '');
-  }
-  return '';
-}
-
-function mapTextAlignment(raw: number | undefined): FillTextAlignment {
-  if (raw === 1) return 'center';
-  if (raw === 2) return 'right';
-  return 'left';
-}
-
-/**
- * Inspects a local PDF for encryption, XFA dynamic forms, existing cryptographic signatures,
- * page geometries (`CropBox` + `/Rotate`), and interactive AcroForm fields with visual widget boxes.
- */
 export async function inspectPdfForm(bytes: Uint8Array): Promise<PdfFormInspection> {
   const engine = await loadPdfEngine();
-  const pdfLib = await engine.loadPdfLib();
-  const {
-    PDFArray,
-    PDFCheckBox,
-    PDFDict,
-    PDFDocument,
-    PDFDropdown,
-    PDFName,
-    PDFOptionList,
-    PDFRadioGroup,
-    PDFRef,
-    PDFTextField,
-  } = pdfLib;
+  const lib = await engine.loadPdfLib();
 
-  let doc: Awaited<ReturnType<typeof PDFDocument.load>>;
+  let doc: Awaited<ReturnType<typeof lib.PDFDocument.load>>;
   try {
-    doc = await PDFDocument.load(bytes, { ignoreEncryption: false, updateMetadata: false });
+    doc = await lib.PDFDocument.load(bytes, { ignoreEncryption: false, updateMetadata: false });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (/encrypt|password/i.test(message)) {
-      throw new engine.PdfEncryptedError(
-        'This PDF is password-protected or encrypted. Remove password protection before filling it locally.',
-      );
+    if (/encrypt|password/i.test(error instanceof Error ? error.message : String(error))) {
+      throw new engine.PdfEncryptedError(ENCRYPTED_MSG);
     }
     throw error;
   }
-
   if (doc.isEncrypted || doc.context.trailerInfo.Encrypt !== undefined) {
-    throw new engine.PdfEncryptedError(
-      'This PDF is password-protected or encrypted. Remove password protection before filling it locally.',
-    );
+    throw new engine.PdfEncryptedError(ENCRYPTED_MSG);
   }
 
   const pages = doc.getPages();
-  const pageGeometries = pages.map((page) => engine.getPageGeometryFromPdfLibPage(page));
+  const pageGeometries = pages.map((p) => engine.getPageGeometryFromPdfLibPage(p));
   const signatures = await engine.detectPdfSignatures(doc);
 
-  const pageRefToIndex = new Map<string, number>();
-  const annotRefToPageIndex = new Map<string, number>();
-
-  for (let i = 0; i < pages.length; i++) {
-    const page = pages[i];
-    if (!page) continue;
-    pageRefToIndex.set(page.ref.toString(), i);
+  const pageRefToIdx = new Map<string, number>();
+  const annotRefToIdx = new Map<string, number>();
+  pages.forEach((page, i) => {
+    pageRefToIdx.set(page.ref.toString(), i);
     const annots = page.node.Annots();
-    if (annots instanceof PDFArray) {
+    if (annots instanceof lib.PDFArray) {
       for (let a = 0; a < annots.size(); a++) {
         const entry = annots.get(a);
-        if (entry instanceof PDFRef) {
-          annotRefToPageIndex.set(entry.toString(), i);
-        }
+        if (entry instanceof lib.PDFRef) annotRefToIdx.set(entry.toString(), i);
       }
     }
-  }
+  });
 
-  let hasXfa = false;
-  let hasEmptyAcroFields = false;
-  const acroFormObj = doc.catalog.lookup(PDFName.of('AcroForm'));
-  if (acroFormObj instanceof PDFDict) {
-    if (acroFormObj.has(PDFName.of('XFA'))) {
-      hasXfa = true;
-    }
-    const rawFieldsArray = acroFormObj.lookup(PDFName.of('Fields'));
-    if (rawFieldsArray instanceof PDFArray && rawFieldsArray.size() === 0) {
-      hasEmptyAcroFields = true;
-    }
-  }
-
+  const acro = doc.catalog.lookup(lib.PDFName.of('AcroForm'));
+  const hasXfa = acro instanceof lib.PDFDict && acro.has(lib.PDFName.of('XFA'));
+  const rawArr = acro instanceof lib.PDFDict ? acro.lookup(lib.PDFName.of('Fields')) : undefined;
   const fields: AcroFormFieldDescriptor[] = [];
 
-  if (!(hasXfa && hasEmptyAcroFields)) {
+  if (!(hasXfa && rawArr instanceof lib.PDFArray && rawArr.size() === 0)) {
     try {
-      const form = doc.getForm();
-      const rawFields = form.getFields();
-
-      for (const rawField of rawFields) {
-        const name = rawField.getName();
-        const readOnly = rawField.isReadOnly();
-        const rawWidgets = rawField.acroField.getWidgets();
-        const radioOptions = rawField instanceof PDFRadioGroup ? rawField.getOptions() : [];
-
+      for (const raw of doc.getForm().getFields()) {
+        const radioOpts = raw instanceof lib.PDFRadioGroup ? raw.getOptions() : [];
         const widgets: FormFieldWidget[] = [];
-        for (let wIdx = 0; wIdx < rawWidgets.length; wIdx++) {
-          const widget = rawWidgets[wIdx];
-          if (!widget) continue;
-
-          let pageIndex: number | undefined;
+        raw.acroField.getWidgets().forEach((widget, wIdx) => {
           const pRef = widget.P();
-          if (pRef) {
-            pageIndex = pageRefToIndex.get(pRef.toString());
-          }
-          if (pageIndex === undefined) {
-            const widgetRef = doc.context.getObjectRef(widget.dict);
-            if (widgetRef) {
-              pageIndex = annotRefToPageIndex.get(widgetRef.toString());
-            }
-          }
-          const resolvedPageIndex = pageIndex ?? 0;
-          const geometry = pageGeometries[resolvedPageIndex];
-          if (!geometry) continue;
-
-          const rect = pdfRectToNormalizedVisual(engine, geometry, widget.getRectangle());
+          const wRef = pRef ? undefined : doc.context.getObjectRef(widget.dict);
+          const pageIndex =
+            (pRef ? pageRefToIdx.get(pRef.toString()) : undefined) ??
+            (wRef ? annotRefToIdx.get(wRef.toString()) : undefined) ??
+            0;
+          const geom = pageGeometries[pageIndex];
+          if (!geom) return;
           let optionValue: string | undefined;
-          if (rawField instanceof PDFRadioGroup) {
+          if (raw instanceof lib.PDFRadioGroup) {
             const onVal = widget.getOnValue();
-            const decoded = onVal ? decodePdfNameText(onVal) : '';
-            optionValue =
-              decoded && radioOptions.includes(decoded) ? decoded : (radioOptions[wIdx] ?? decoded);
+            const dec = onVal ? decodePdfName(onVal) : '';
+            optionValue = dec && radioOpts.includes(dec) ? dec : (radioOpts[wIdx] ?? dec);
           }
-
           widgets.push({
-            pageIndex: resolvedPageIndex,
-            rect,
+            pageIndex,
+            rect: pdfRectToVisual(engine, geom, widget.getRectangle()),
             ...(optionValue !== undefined ? { optionValue } : {}),
           });
-        }
+        });
 
-        if (rawField instanceof PDFTextField) {
+        const base = { name: raw.getName(), readOnly: raw.isReadOnly(), widgets };
+        if (raw instanceof lib.PDFTextField) {
           fields.push({
+            ...base,
             kind: 'text',
-            name,
-            readOnly,
-            widgets,
-            value: rawField.getText() ?? '',
-            multiline: rawField.isMultiline(),
-            maxLength: rawField.getMaxLength() ?? null,
-            alignment: mapTextAlignment(rawField.getAlignment()),
+            value: raw.getText() ?? '',
+            multiline: raw.isMultiline(),
+            maxLength: raw.getMaxLength() ?? null,
+            alignment: mapAlignment(raw.getAlignment()),
           });
-        } else if (rawField instanceof PDFCheckBox) {
+        } else if (raw instanceof lib.PDFCheckBox) {
+          fields.push({ ...base, kind: 'checkbox', checked: raw.isChecked() });
+        } else if (raw instanceof lib.PDFRadioGroup) {
           fields.push({
-            kind: 'checkbox',
-            name,
-            readOnly,
-            widgets,
-            checked: rawField.isChecked(),
-          });
-        } else if (rawField instanceof PDFRadioGroup) {
-          fields.push({
+            ...base,
             kind: 'radio',
-            name,
-            readOnly,
-            widgets,
-            value: rawField.getSelected() ?? '',
-            options: radioOptions,
+            value: raw.getSelected() ?? '',
+            options: radioOpts,
           });
-        } else if (rawField instanceof PDFDropdown) {
-          const selected = rawField.getSelected();
+        } else if (raw instanceof lib.PDFDropdown) {
           fields.push({
+            ...base,
             kind: 'dropdown',
-            name,
-            readOnly,
-            widgets,
-            value: selected[0] ?? '',
-            options: rawField.getOptions(),
-            editable: rawField.isEditable(),
+            value: raw.getSelected()[0] ?? '',
+            options: raw.getOptions(),
+            editable: raw.isEditable(),
           });
-        } else if (rawField instanceof PDFOptionList) {
-          const selected = rawField.getSelected();
+        } else if (raw instanceof lib.PDFOptionList) {
           fields.push({
+            ...base,
             kind: 'option-list',
-            name,
-            readOnly,
-            widgets,
-            value: selected[0] ?? '',
-            options: rawField.getOptions(),
+            value: raw.getSelected()[0] ?? '',
+            options: raw.getOptions(),
           });
         }
       }
     } catch {
-      // Malformed AcroForm dictionaries should still allow flat-PDF annotation overlay
+      // Malformed AcroForm dictionaries still allow flat-PDF annotation overlays
     }
   }
 
@@ -372,227 +256,141 @@ export async function inspectPdfForm(bytes: Uint8Array): Promise<PdfFormInspecti
   };
 }
 
-/**
- * Applies edited AcroForm field values, optionally flattens the form (`form.flatten()`),
- * stamps flat-PDF text, checkmark/cross/bullet marks, dates, and signature PNGs honoring
- * `CropBox` + `/Rotate`, and strips PDF Info + XMP metadata by default.
- */
 export async function exportFilledPdf(
   pdfBytes: Uint8Array,
   options: ExportFilledPdfOptions,
 ): Promise<Uint8Array> {
   const engine = await loadPdfEngine();
-  const pdfLib = await engine.loadPdfLib();
-  const {
-    degrees,
-    LineCapStyle,
-    PDFCheckBox,
-    PDFDropdown,
-    PDFName,
-    PDFOptionList,
-    PDFRadioGroup,
-    PDFTextField,
-    rgb,
-    StandardFonts,
-  } = pdfLib;
+  const lib = await engine.loadPdfLib();
 
-  if (options.shouldCancel?.() || options.signal?.aborted) {
-    throw new Error('PDF form export cancelled.');
-  }
-
+  checkCancel(options);
   const doc = await engine.loadUnencryptedPdfDocument(pdfBytes);
-
   options.onProgress?.(15);
 
-  const regularFont = await doc.embedFont(StandardFonts.Helvetica);
+  const regularFont = await doc.embedFont(lib.StandardFonts.Helvetica);
   let boldFont: Awaited<ReturnType<typeof doc.embedFont>> | null = null;
+  const getBoldFont = async () =>
+    (boldFont ??= await doc.embedFont(lib.StandardFonts.HelveticaBold));
 
-  const getBoldFont = async () => {
-    boldFont ??= await doc.embedFont(StandardFonts.HelveticaBold);
-    return boldFont;
-  };
-
-  // 1. Apply AcroForm values
   try {
     const form = doc.getForm();
     const fields = form.getFields();
     if (fields.length > 0) {
       for (const field of fields) {
-        if (options.shouldCancel?.() || options.signal?.aborted) {
-          throw new Error('PDF form export cancelled.');
-        }
+        checkCancel(options);
         const name = field.getName();
-        if (!Object.prototype.hasOwnProperty.call(options.fieldValues, name)) continue;
+        if (!Object.hasOwn(options.fieldValues, name)) continue;
         const val = options.fieldValues[name];
-
-        if (field instanceof PDFTextField && typeof val === 'string') {
-          let normalized = engine.normalizeWinAnsiText(val);
-          const maxLen = field.getMaxLength();
-          if (typeof maxLen === 'number' && maxLen > 0 && normalized.length > maxLen) {
-            normalized = normalized.slice(0, maxLen);
-          }
-          field.setText(normalized);
-        } else if (field instanceof PDFCheckBox && typeof val === 'boolean') {
-          if (val) {
-            field.check();
-          } else {
-            field.uncheck();
-          }
-        } else if (field instanceof PDFRadioGroup && typeof val === 'string') {
-          if (val && field.getOptions().includes(val)) {
-            field.select(val);
-          } else {
-            field.clear();
-          }
-        } else if (field instanceof PDFDropdown && typeof val === 'string') {
-          if (val && (field.getOptions().includes(val) || field.isEditable())) {
-            field.select(val);
-          } else {
-            field.clear();
-          }
-        } else if (field instanceof PDFOptionList && typeof val === 'string') {
-          if (val && field.getOptions().includes(val)) {
-            field.select(val);
-          } else {
-            field.clear();
-          }
+        if (field instanceof lib.PDFTextField && typeof val === 'string') {
+          const norm = engine.normalizeWinAnsiText(val);
+          const max = field.getMaxLength();
+          field.setText(typeof max === 'number' && max > 0 ? norm.slice(0, max) : norm);
+        } else if (field instanceof lib.PDFCheckBox && typeof val === 'boolean') {
+          if (val) field.check();
+          else field.uncheck();
+        } else if (
+          typeof val === 'string' &&
+          (field instanceof lib.PDFRadioGroup ||
+            field instanceof lib.PDFDropdown ||
+            field instanceof lib.PDFOptionList)
+        ) {
+          const ok =
+            val.length > 0 &&
+            (field.getOptions().includes(val) ||
+              (field instanceof lib.PDFDropdown && field.isEditable()));
+          if (ok) field.select(val);
+          else field.clear();
         }
       }
-
       form.updateFieldAppearances(regularFont);
-      if (options.flattenForm !== false) {
-        form.flatten();
-      }
+      if (options.flattenForm !== false) form.flatten();
     }
   } catch (error: unknown) {
-    if (error instanceof Error && /cancelled/i.test(error.message)) {
-      throw error;
-    }
-    // Continue stamping flat annotations even if PDF has no/malformed AcroForm
+    if (error instanceof Error && /cancelled/i.test(error.message)) throw error;
   }
 
   options.onProgress?.(45);
 
-  // 2. Stamp flat-PDF annotations (text, date, vector marks, signature PNGs)
   const pageCount = doc.getPageCount();
-  const totalAnnotations = Math.max(1, options.annotations.length);
+  const total = Math.max(1, options.annotations.length);
 
   for (let idx = 0; idx < options.annotations.length; idx++) {
-    if (options.shouldCancel?.() || options.signal?.aborted) {
-      throw new Error('PDF form export cancelled.');
-    }
-    const annotation = options.annotations[idx];
-    if (!annotation || annotation.pageIndex < 0 || annotation.pageIndex >= pageCount) continue;
+    checkCancel(options);
+    const ann = options.annotations[idx];
+    if (!ann || ann.pageIndex < 0 || ann.pageIndex >= pageCount) continue;
 
-    const page = doc.getPage(annotation.pageIndex);
-    const geometry = engine.getPageGeometryFromPdfLibPage(page);
-    const visualSize = engine.getVisualPageSize(geometry);
+    const page = doc.getPage(ann.pageIndex);
+    const geom = engine.getPageGeometryFromPdfLibPage(page);
+    const vis = engine.getVisualPageSize(geom);
 
-    if (annotation.kind === 'signature') {
+    if (ann.kind === 'signature') {
       await engine.stampImageOnPdfPage(doc, page, {
-        bytes: annotation.imageBytes,
-        mime: annotation.mime,
-        rect: annotation.rect,
+        bytes: ann.imageBytes,
+        mime: ann.mime,
+        rect: ann.rect,
       });
-    } else if (annotation.kind === 'mark') {
-      const colorTuple = engine.SIGNATURE_INK_STYLES[annotation.inkColor].rgb;
-      const strokeColor = rgb(colorTuple[0], colorTuple[1], colorTuple[2]);
-      const boxW = annotation.rect.width * visualSize.width;
-      const boxH = annotation.rect.height * visualSize.height;
-      const minDim = Math.max(6, Math.min(boxW, boxH));
+    } else if (ann.kind === 'mark') {
+      const [r, g, b] = engine.SIGNATURE_INK_STYLES[ann.inkColor].rgb;
+      const color = lib.rgb(r, g, b);
+      const minDim = Math.max(
+        6,
+        Math.min(ann.rect.width * vis.width, ann.rect.height * vis.height),
+      );
       const thickness = Math.max(1.4, minDim * 0.14);
-
       const toPdf = (fx: number, fy: number) =>
-        engine.normalizedVisualPointToPdf(geometry, {
-          x: annotation.rect.x + annotation.rect.width * fx,
-          y: annotation.rect.y + annotation.rect.height * fy,
+        engine.normalizedVisualPointToPdf(geom, {
+          x: ann.rect.x + ann.rect.width * fx,
+          y: ann.rect.y + ann.rect.height * fy,
         });
-
-      if (annotation.markSymbol === 'check') {
-        const p1 = toPdf(0.14, 0.54);
-        const p2 = toPdf(0.4, 0.82);
-        const p3 = toPdf(0.88, 0.18);
+      const seg = (a: [number, number], c: [number, number]) =>
         page.drawLine({
-          start: p1,
-          end: p2,
+          start: toPdf(a[0], a[1]),
+          end: toPdf(c[0], c[1]),
           thickness,
-          color: strokeColor,
-          lineCap: LineCapStyle.Round,
+          color,
+          lineCap: lib.LineCapStyle.Round,
         });
-        page.drawLine({
-          start: p2,
-          end: p3,
-          thickness,
-          color: strokeColor,
-          lineCap: LineCapStyle.Round,
-        });
-      } else if (annotation.markSymbol === 'cross') {
-        page.drawLine({
-          start: toPdf(0.18, 0.18),
-          end: toPdf(0.82, 0.82),
-          thickness,
-          color: strokeColor,
-          lineCap: LineCapStyle.Round,
-        });
-        page.drawLine({
-          start: toPdf(0.82, 0.18),
-          end: toPdf(0.18, 0.82),
-          thickness,
-          color: strokeColor,
-          lineCap: LineCapStyle.Round,
-        });
+      if (ann.markSymbol === 'check') {
+        seg([0.14, 0.54], [0.4, 0.82]);
+        seg([0.4, 0.82], [0.88, 0.18]);
+      } else if (ann.markSymbol === 'cross') {
+        seg([0.18, 0.18], [0.82, 0.82]);
+        seg([0.82, 0.18], [0.18, 0.82]);
       } else {
-        const center = toPdf(0.5, 0.5);
-        page.drawCircle({
-          x: center.x,
-          y: center.y,
-          size: Math.max(2, minDim * 0.28),
-          color: strokeColor,
-        });
+        const c = toPdf(0.5, 0.5);
+        page.drawCircle({ x: c.x, y: c.y, size: Math.max(2, minDim * 0.28), color });
       }
     } else {
-      const normalized = engine.normalizeWinAnsiText(annotation.text);
-      const lines = normalized.split(/\r?\n/);
-      const font = annotation.fontWeight === 'bold' ? await getBoldFont() : regularFont;
-      const fontSize = Math.max(8, Math.min(24, annotation.fontSize));
-      const colorTuple = engine.SIGNATURE_INK_STYLES[annotation.inkColor].rgb;
-      const fillColor = rgb(colorTuple[0], colorTuple[1], colorTuple[2]);
-      const lineStepNorm = (fontSize * 1.24) / Math.max(1, visualSize.height);
-      const firstLineOffsetNorm =
-        lines.length === 1
-          ? Math.min(
-              annotation.rect.height * 0.82,
-              (fontSize * 0.96) / Math.max(1, visualSize.height),
-            )
-          : (fontSize * 0.96) / Math.max(1, visualSize.height);
+      const lines = engine.normalizeWinAnsiText(ann.text).split(/\r?\n/);
+      const font = ann.fontWeight === 'bold' ? await getBoldFont() : regularFont;
+      const size = clampNumber(ann.fontSize, 8, 24);
+      const [r, g, b] = engine.SIGNATURE_INK_STYLES[ann.inkColor].rgb;
+      const color = lib.rgb(r, g, b);
+      const visH = Math.max(1, vis.height);
+      const step = (size * 1.24) / visH;
+      const baseOff = (size * 0.96) / visH;
+      const firstOff = lines.length === 1 ? Math.min(ann.rect.height * 0.82, baseOff) : baseOff;
 
-      for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-        const lineText = lines[lineIdx] ?? '';
-        if (lineText.length === 0) continue;
-        const baselineY = annotation.rect.y + firstLineOffsetNorm + lineIdx * lineStepNorm;
-        const anchor = engine.normalizedVisualPointToPdf(geometry, {
-          x: annotation.rect.x,
-          y: Math.min(0.995, baselineY),
+      lines.forEach((line, i) => {
+        if (!line) return;
+        const pt = engine.normalizedVisualPointToPdf(geom, {
+          x: ann.rect.x,
+          y: Math.min(0.995, ann.rect.y + firstOff + i * step),
         });
-        page.drawText(lineText, {
-          x: anchor.x,
-          y: anchor.y,
-          size: fontSize,
+        page.drawText(line, {
+          x: pt.x,
+          y: pt.y,
+          size,
           font,
-          color: fillColor,
-          rotate: degrees(geometry.rotation),
+          color,
+          rotate: lib.degrees(geom.rotation),
         });
-      }
+      });
     }
-
-    options.onProgress?.(45 + Math.round(((idx + 1) / totalAnnotations) * 45));
+    options.onProgress?.(45 + Math.round(((idx + 1) / total) * 45));
   }
 
-  // 3. Strip Info + XMP metadata by default
-  if (options.stripMetadata !== false) {
-    engine.stripPdfMetadata(doc, PDFName);
-  }
-
+  if (options.stripMetadata !== false) engine.stripPdfMetadata(doc, lib.PDFName);
   options.onProgress?.(100);
   return doc.save({ updateFieldAppearances: false });
 }

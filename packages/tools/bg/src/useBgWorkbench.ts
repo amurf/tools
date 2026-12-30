@@ -1,23 +1,22 @@
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import {
+  clampNumber,
   createImageMegapixelGuardrailRule,
   createImageSizeGuardrailRule,
   formatByteSize,
-  getToolById,
-  triggerBrowserDownload,
   type DeviceProfile,
   type GuardrailPolicy,
   type HeavyAssetDescriptor,
 } from '@tools/core';
 import {
-  isPrimaryModifier,
-  useGuardrails,
+  cmdKeyShortcut,
+  escapeKeyShortcut,
+  plainKeyShortcut,
   useHeavyAssets,
   useKeyboardShortcuts,
-  useToast,
-  useToolSession,
-  useWindowFileIntake,
+  useWorkbenchBase,
   type ShortcutDisplayItem,
+  type WorkbenchBaseController,
 } from '@tools/ui';
 import type { DecodedRgbaImage } from '@tools/engine-image';
 import { getBgHeavyAssetDescriptors } from './bg-assets.ts';
@@ -41,18 +40,38 @@ import {
 } from './matte-math.ts';
 
 export type DecodedBgImage = DecodedRgbaImage;
-
 export interface RenderCutoutOptions {
   readonly format: BgOutputFormat;
   readonly quality: number;
 }
-
 export interface ExportedCutoutBlob {
   readonly blob: Blob;
   readonly bytes: Uint8Array;
   readonly mime: string;
   readonly width: number;
   readonly height: number;
+}
+export interface BgWorkbenchOptions {
+  readonly heavyAssets?: readonly HeavyAssetDescriptor[];
+  readonly isOfflineFn?: () => boolean;
+  readonly inferenceRunner?: BgInferenceRunner | null;
+  readonly decodeImageFn?: (source: Blob, device: DeviceProfile) => Promise<DecodedBgImage>;
+  readonly renderCutoutFn?: (
+    cutout: CompositedCutout,
+    options: RenderCutoutOptions,
+  ) => Promise<ExportedCutoutBlob>;
+}
+interface BgSource {
+  readonly file: File;
+  readonly url: string;
+  readonly decoded: DecodedBgImage;
+}
+interface BgPreview {
+  readonly url: string;
+  readonly width: number;
+  readonly height: number;
+  readonly bytes: number;
+  readonly blob: Blob;
 }
 
 async function defaultDecodeBgImage(source: Blob, device: DeviceProfile): Promise<DecodedBgImage> {
@@ -66,23 +85,10 @@ async function defaultRenderCutout(
 ): Promise<ExportedCutoutBlob> {
   const { encodeCleanImage } = await import('@tools/engine-image');
   return encodeCleanImage({
-    rgba: cutout.rgba,
-    width: cutout.width,
-    height: cutout.height,
+    ...cutout,
     format: options.format,
-    quality: Math.max(20, Math.min(100, Math.round(options.quality))),
+    quality: clampNumber(Math.round(options.quality), 20, 100),
   });
-}
-
-export interface BgWorkbenchOptions {
-  readonly heavyAssets?: readonly HeavyAssetDescriptor[];
-  readonly isOfflineFn?: () => boolean;
-  readonly inferenceRunner?: BgInferenceRunner | null;
-  readonly decodeImageFn?: (source: Blob, device: DeviceProfile) => Promise<DecodedBgImage>;
-  readonly renderCutoutFn?: (
-    cutout: CompositedCutout,
-    options: RenderCutoutOptions,
-  ) => Promise<ExportedCutoutBlob>;
 }
 
 export const BG_SHORTCUTS: readonly ShortcutDisplayItem[] = [
@@ -108,39 +114,35 @@ export const BG_GUARDRAIL_POLICY: GuardrailPolicy = {
 };
 
 export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
-  const heavyAssets = options.heavyAssets ?? getBgHeavyAssetDescriptors();
-  const isOfflineFn =
-    options.isOfflineFn ?? (() => typeof navigator !== 'undefined' && !navigator.onLine);
   const decodeImageFn = options.decodeImageFn ?? defaultDecodeBgImage;
   const renderCutoutFn = options.renderCutoutFn ?? defaultRenderCutout;
 
-  const tool = getToolById('bg');
-  const guardrails = useGuardrails(BG_GUARDRAIL_POLICY);
-  const { device } = guardrails;
-  const session = useToolSession();
-  const runner = session.manageWorker(options.inferenceRunner ?? createBgInferenceRunner());
+  const base: WorkbenchBaseController = useWorkbenchBase({
+    toolId: 'bg',
+    guardrailPolicy: BG_GUARDRAIL_POLICY,
+    defaultStatus: 'Removing background locally…',
+    intake: {
+      multiple: false,
+      canDropFiles: () => !busy.value,
+      onDropFiles: (files) => void handleFilesPicked(files),
+      canPaste: () => !busy.value,
+      pasteMimePrefix: 'image/',
+      onPasteFiles: (files) => void handleFilesPicked(files),
+    },
+  });
 
-  const heavyAssetCtrl = useHeavyAssets(heavyAssets, {
-    isOffline: isOfflineFn,
+  const runner = base.session.manageWorker(options.inferenceRunner ?? createBgInferenceRunner());
+  const heavyAssets = useHeavyAssets(options.heavyAssets ?? getBgHeavyAssetDescriptors(), {
+    isOffline: options.isOfflineFn ?? (() => typeof navigator !== 'undefined' && !navigator.onLine),
     fallbackErrorMessage: 'Could not download background removal model. Connect and retry.',
   });
-  const assetLoadState = heavyAssetCtrl.state;
-  const assetDownloadProgress = heavyAssetCtrl.progress;
-  const assetErrorMessage = heavyAssetCtrl.errorMessage;
-  const heavyAssetTotalBytes = heavyAssetCtrl.totalBytes;
 
-  const sourceFile = shallowRef<File | null>(null);
-  const originalUrl = ref('');
-  const decodedImage = shallowRef<DecodedBgImage | null>(null);
+  const source = shallowRef<BgSource | null>(null);
+  const preview = shallowRef<BgPreview | null>(null);
   const upscaledMask = shallowRef<Uint8ClampedArray | null>(null);
-
-  const processedUrl = ref('');
-  const previewWidth = ref(0);
-  const previewHeight = ref(0);
-  const previewBytes = ref(0);
-  const previewBlob = shallowRef<Blob | null>(null);
   const shareFile = shallowRef<File | null>(null);
   const trimWasEmpty = ref(false);
+  const exporting = ref(false);
 
   const backdrop = ref<BgBackdropPreset>('transparent');
   const customHex = ref('#3b82f6');
@@ -151,67 +153,50 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
   const trimPadding = ref(8);
   const exportQuality = ref(92);
 
-  const processing = ref(false);
-  const exporting = ref(false);
-  const statusLabel = ref('Removing background locally…');
-  const progressPct = ref<number | null>(null);
-  const guardrailWarnings = guardrails.warnings;
-  const guardrailAccepted = guardrails.overrideAccepted;
-  const errorMessage = ref('');
-  const errorCode = ref('');
-  const showDiagnostics = ref(false);
-  const mobileInspectorOpen = ref(false);
-  const showShortcuts = ref(false);
-  const toast = useToast();
-
   let previewSeq = 0;
   let pickSeq = 0;
-  let lastDownloadUrl = '';
+  let segSeq = 0;
   let previewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const hasImage = computed(() => sourceFile.value !== null && decodedImage.value !== null);
+  const BG_ERROR_MESSAGES: Readonly<Record<'INFERENCE_FAILED' | 'INVALID_IMAGE', string>> = {
+    INFERENCE_FAILED: 'Could not remove background locally. Please try again.',
+    INVALID_IMAGE: 'Could not decode this image for background removal.',
+  };
+
   const hasMask = computed(() => upscaledMask.value !== null);
   const busy = computed(
-    () => processing.value || exporting.value || assetLoadState.value === 'downloading',
+    () => base.processing.value || exporting.value || heavyAssets.state.value === 'downloading',
   );
-  const blockedByGuardrail = guardrails.isBlocked;
-
   const resolvedBackdrop = computed<BackdropConfig>(() => {
-    if (backdrop.value === 'transparent') {
-      return { kind: 'transparent' };
-    }
-    if (backdrop.value === 'custom') {
-      const parsed = parseHexColor(customHex.value);
-      return { kind: 'solid', color: parsed ?? PRESET_BACKDROP_COLORS.white };
-    }
-    return { kind: 'solid', color: PRESET_BACKDROP_COLORS[backdrop.value] };
+    if (backdrop.value === 'transparent') return { kind: 'transparent' };
+    return {
+      kind: 'solid',
+      color:
+        backdrop.value === 'custom'
+          ? (parseHexColor(customHex.value) ?? PRESET_BACKDROP_COLORS.white)
+          : PRESET_BACKDROP_COLORS[backdrop.value],
+    };
   });
+  const exportButtonLabel = computed(() =>
+    exporting.value ? 'Exporting…' : `Download ${format.value.toUpperCase()}`,
+  );
 
-  const exportButtonLabel = computed(() => {
-    if (exporting.value) return 'Exporting…';
-    return `Download ${format.value.toUpperCase()}`;
-  });
-
-  function cancelAssetDownload(): void {
-    heavyAssetCtrl.cancel();
-  }
-
-  async function handleDownloadAssets(): Promise<void> {
-    const ready = await heavyAssetCtrl.download();
-    if (ready && hasImage.value && !hasMask.value && !blockedByGuardrail.value) {
-      await runSegmentationForCurrentImage();
+  const clearDebounce = (): void => {
+    if (previewDebounceTimer !== null) {
+      clearTimeout(previewDebounceTimer);
+      previewDebounceTimer = null;
     }
-  }
+  };
 
-  async function handleRetryAssets(): Promise<void> {
-    const ready = await heavyAssetCtrl.download({ forceRefresh: true });
-    if (ready && hasImage.value && !hasMask.value && !blockedByGuardrail.value) {
+  async function downloadAssets(forceRefresh = false): Promise<void> {
+    const ready = await heavyAssets.download(forceRefresh ? { forceRefresh: true } : undefined);
+    if (ready && source.value && !hasMask.value && !base.guardrails.isBlocked.value) {
       await runSegmentationForCurrentImage();
     }
   }
 
   function computeCurrentCutout(): CompositedCutout | null {
-    const img = decodedImage.value;
+    const img = source.value?.decoded;
     const mask = upscaledMask.value;
     if (!img || !mask) return null;
 
@@ -219,18 +204,13 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
       threshold: threshold.value,
       feather: feather.value,
     });
-
-    let trim = null;
-    if (autoTrim.value) {
-      trim = computeAutoTrimBounds(refined, img.width, img.height, {
-        alphaCutoff: 16,
-        paddingPx: trimPadding.value,
-      });
-      trimWasEmpty.value = trim.isEmpty;
-    } else {
-      trimWasEmpty.value = false;
-    }
-
+    const trim = autoTrim.value
+      ? computeAutoTrimBounds(refined, img.width, img.height, {
+          alphaCutoff: 16,
+          paddingPx: trimPadding.value,
+        })
+      : null;
+    trimWasEmpty.value = trim?.isEmpty ?? false;
     return compositeCutoutRgba(img.rgba, refined, img.width, img.height, {
       backdrop: resolvedBackdrop.value,
       trim,
@@ -240,90 +220,83 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
   async function recomputePreview(): Promise<void> {
     const cutout = computeCurrentCutout();
     if (!cutout) return;
-
     const mySeq = ++previewSeq;
     try {
-      const rendered = await renderCutoutFn(cutout, {
-        format: 'png',
-        quality: 92,
-      });
+      const r = await renderCutoutFn(cutout, { format: 'png', quality: 92 });
       if (mySeq !== previewSeq) return;
-
-      if (processedUrl.value) {
-        session.urls.revoke(processedUrl.value);
+      if (preview.value) base.session.urls.revoke(preview.value.url);
+      preview.value = {
+        url: base.session.urls.create(r.blob),
+        width: r.width,
+        height: r.height,
+        bytes: r.bytes.byteLength,
+        blob: r.blob,
+      };
+      shareFile.value = new File(
+        [r.blob],
+        buildCutoutFilename(source.value?.file.name ?? 'image', 'png'),
+        { type: r.mime },
+      );
+    } catch (err: unknown) {
+      if (mySeq === previewSeq) {
+        base.setError(
+          err instanceof Error ? err.message : 'Failed to render cutout preview.',
+          'PREVIEW_RENDER_FAILED',
+        );
       }
-      processedUrl.value = session.urls.create(rendered.blob);
-      previewWidth.value = rendered.width;
-      previewHeight.value = rendered.height;
-      previewBytes.value = rendered.bytes.byteLength;
-      previewBlob.value = rendered.blob;
-
-      const outputName = buildCutoutFilename(sourceFile.value?.name ?? 'image', 'png');
-      shareFile.value = new File([rendered.blob], outputName, { type: rendered.mime });
-    } catch (error: unknown) {
-      if (mySeq !== previewSeq) return;
-      errorMessage.value =
-        error instanceof Error ? error.message : 'Failed to render cutout preview.';
-      errorCode.value = 'PREVIEW_RENDER_FAILED';
     }
   }
 
   async function runSegmentationForCurrentImage(): Promise<void> {
-    const img = decodedImage.value;
-    if (!img || blockedByGuardrail.value) return;
+    const img = source.value?.decoded;
+    if (!img || base.guardrails.isBlocked.value) return;
+    const myPickSeq = pickSeq;
+    const mySegSeq = ++segSeq;
+    if (heavyAssets.state.value !== 'ready' && !(await heavyAssets.download())) return;
+    if (myPickSeq !== pickSeq || mySegSeq !== segSeq || source.value?.decoded !== img) return;
 
-    if (assetLoadState.value !== 'ready') {
-      const ready = await heavyAssetCtrl.download();
-      if (!ready) return;
-    }
-
-    processing.value = true;
-    progressPct.value = 10;
-    statusLabel.value = 'Removing background locally…';
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
+    base.processing.value = true;
+    base.processingProgress.value = 10;
+    base.statusLabel.value = 'Removing background locally…';
+    base.clearError();
 
     try {
-      const maskResult = await runner.segment({
+      const res = await runner.segment({
         rgba: img.rgba,
         width: img.width,
         height: img.height,
         onProgress: (p) => {
-          progressPct.value = Math.max(10, Math.min(98, Math.round(p * 100)));
+          if (mySegSeq === segSeq) {
+            base.processingProgress.value = clampNumber(Math.round(p * 100), 10, 98);
+          }
         },
       });
-
+      if (myPickSeq !== pickSeq || mySegSeq !== segSeq) return;
       upscaledMask.value = upscaleMaskBilinear(
-        maskResult.mask,
-        maskResult.width,
-        maskResult.height,
+        res.mask,
+        res.width,
+        res.height,
         img.width,
         img.height,
       );
       await recomputePreview();
-      session.markDirty();
-    } catch (error: unknown) {
-      if (error instanceof BgInferenceError) {
-        if (error.code === 'CANCELLED') {
-          toast.show('Background removal cancelled.');
-          return;
-        }
-        if (error.code === 'OFFLINE_UNCACHED') {
-          heavyAssetCtrl.markOfflineUncached();
-          return;
-        }
-        errorMessage.value = error.message;
-        errorCode.value = error.code;
-        showDiagnostics.value = true;
+      if (myPickSeq === pickSeq && mySegSeq === segSeq) base.session.markDirty();
+    } catch (err: unknown) {
+      if (mySegSeq !== segSeq && !(err instanceof BgInferenceError && err.code === 'CANCELLED')) {
+        return;
+      }
+      if (err instanceof BgInferenceError) {
+        if (err.code === 'CANCELLED') base.toast.show('Background removal cancelled.', 'default');
+        else if (err.code === 'OFFLINE_UNCACHED') heavyAssets.markOfflineUncached();
+        else base.setError(BG_ERROR_MESSAGES[err.code], err.code, true);
       } else {
-        errorMessage.value = 'Unexpected error removing background locally.';
-        errorCode.value = 'BG_SEGMENT_FAILED';
-        showDiagnostics.value = true;
+        base.setError('Unexpected error removing background locally.', 'BG_SEGMENT_FAILED', true);
       }
     } finally {
-      processing.value = false;
-      progressPct.value = null;
+      if (mySegSeq === segSeq) {
+        base.processing.value = false;
+        base.processingProgress.value = null;
+      }
     }
   }
 
@@ -332,70 +305,58 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     if (!file) return;
 
     const myPickSeq = ++pickSeq;
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
-
+    base.clearError();
     let decoded: DecodedBgImage;
     try {
-      decoded = await decodeImageFn(file, device);
-    } catch (error: unknown) {
-      if (myPickSeq !== pickSeq) return;
-      errorMessage.value =
-        error instanceof Error ? error.message : 'Could not decode image. Use PNG, JPEG, or WebP.';
-      errorCode.value = 'DECODE_FAILED';
+      decoded = await decodeImageFn(file, base.guardrails.device);
+    } catch (err: unknown) {
+      if (myPickSeq === pickSeq) {
+        base.setError(
+          err instanceof Error ? err.message : 'Could not decode image. Use PNG, JPEG, or WebP.',
+          'DECODE_FAILED',
+        );
+      }
       return;
     }
-
     if (myPickSeq !== pickSeq) return;
 
-    // Decode succeeded — now cancel previous inference and atomically swap active Stage 2 state.
+    // Decode succeeded — cancel previous inference and atomically swap Stage 2 state.
     runner.cancel();
     trimWasEmpty.value = false;
     upscaledMask.value = null;
 
-    const prevOriginalUrl = originalUrl.value;
-    const prevProcessedUrl = processedUrl.value;
-    const nextOriginalUrl = session.urls.create(file);
-
-    sourceFile.value = file;
-    decodedImage.value = decoded;
-    originalUrl.value = nextOriginalUrl;
-    processedUrl.value = '';
-    previewBlob.value = null;
+    const prevSourceUrl = source.value?.url;
+    const prevPreviewUrl = preview.value?.url;
+    source.value = { file, url: base.session.urls.create(file), decoded };
+    preview.value = null;
     shareFile.value = null;
+    if (prevSourceUrl) base.session.urls.revoke(prevSourceUrl);
+    if (prevPreviewUrl) base.session.urls.revoke(prevPreviewUrl);
 
-    if (prevOriginalUrl) session.urls.revoke(prevOriginalUrl);
-    if (prevProcessedUrl) session.urls.revoke(prevProcessedUrl);
-
-    guardrails.evaluate({
+    base.guardrails.evaluate({
       totalBytes: file.size,
       imageWidth: decoded.naturalWidth,
       imageHeight: decoded.naturalHeight,
     });
-
-    if (!blockedByGuardrail.value) {
-      await runSegmentationForCurrentImage();
-    }
+    if (!base.guardrails.isBlocked.value) await runSegmentationForCurrentImage();
   }
 
   function handleCancelProcessing(): void {
+    segSeq++;
     runner.cancel();
-    heavyAssetCtrl.cancel();
-    processing.value = false;
-    progressPct.value = null;
+    heavyAssets.cancel();
+    base.processing.value = false;
+    base.processingProgress.value = null;
   }
 
   function handleAcceptGuardrail(): void {
-    guardrails.acceptOverride();
+    base.guardrails.acceptOverride();
     void runSegmentationForCurrentImage();
   }
 
   function handleBackdropUpdate(next: BgBackdropPreset): void {
     backdrop.value = next;
-    if (next === 'transparent' && format.value === 'jpeg') {
-      format.value = 'png';
-    }
+    if (next === 'transparent' && format.value === 'jpeg') format.value = 'png';
   }
 
   async function handleDownloadCutout(): Promise<void> {
@@ -404,34 +365,28 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     if (!cutout) return;
 
     exporting.value = true;
-    errorMessage.value = '';
+    base.errorMessage.value = '';
     try {
-      const targetFormat: BgOutputFormat =
+      const target: BgOutputFormat =
         backdrop.value === 'transparent' && format.value === 'jpeg' ? 'png' : format.value;
       const exported = await renderCutoutFn(cutout, {
-        format: targetFormat,
+        format: target,
         quality: exportQuality.value,
       });
-      const fileName = buildCutoutFilename(sourceFile.value?.name ?? 'image', targetFormat);
-      if (lastDownloadUrl) {
-        session.urls.revoke(lastDownloadUrl);
-      }
-      const url = session.urls.create(exported.blob);
-      lastDownloadUrl = url;
-
-      triggerBrowserDownload(url, fileName);
-
-      shareFile.value = new File([exported.blob], fileName, { type: exported.mime });
-      session.markClean();
-      toast.show(
+      const fileName = buildCutoutFilename(source.value?.file.name ?? 'image', target);
+      base.setExport(exported.blob, fileName);
+      shareFile.value = base.exportedFile.value;
+      base.session.markClean();
+      base.toast.show(
         `Downloaded ${fileName} (${formatByteSize(exported.bytes.byteLength)}).`,
         'success',
       );
-    } catch (error: unknown) {
-      errorMessage.value =
-        error instanceof Error ? error.message : 'Could not export cutout image.';
-      errorCode.value = 'EXPORT_FAILED';
-      showDiagnostics.value = true;
+    } catch (err: unknown) {
+      base.setError(
+        err instanceof Error ? err.message : 'Could not export cutout image.',
+        'EXPORT_FAILED',
+        true,
+      );
     } finally {
       exporting.value = false;
     }
@@ -444,182 +399,96 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
       typeof navigator.clipboard.write !== 'function' ||
       typeof ClipboardItem === 'undefined'
     ) {
-      toast.show('Image clipboard copy is not supported in this browser.', 'warning');
+      base.toast.show('Image clipboard copy is not supported in this browser.', 'warning');
       return;
     }
 
-    // Pass Promise<Blob> synchronously inside the user gesture so Safari allows ClipboardItem write.
-    const existingBlob = previewBlob.value;
-    const blobPromise: Promise<Blob> = existingBlob
-      ? Promise.resolve(existingBlob)
+    // Pass Promise<Blob> synchronously inside user gesture so Safari allows ClipboardItem write.
+    const existing = preview.value?.blob;
+    const blobPromise: Promise<Blob> = existing
+      ? Promise.resolve(existing)
       : (async () => {
           const cutout = computeCurrentCutout();
-          if (!cutout) {
-            throw new Error('Cutout unavailable for copy.');
-          }
-          const rendered = await renderCutoutFn(cutout, { format: 'png', quality: 92 });
-          return rendered.blob;
+          if (!cutout) throw new Error('Cutout unavailable for copy.');
+          return (await renderCutoutFn(cutout, { format: 'png', quality: 92 })).blob;
         })();
 
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
-      session.markClean();
-      toast.show('Cutout copied to clipboard.', 'success');
+      base.session.markClean();
+      base.toast.show('Cutout copied to clipboard.', 'success');
     } catch {
-      toast.show('Could not copy image to clipboard.', 'danger');
+      base.toast.show('Could not copy image to clipboard.', 'danger');
     }
   }
 
   function handleWipe(): void {
-    if (previewDebounceTimer !== null) {
-      clearTimeout(previewDebounceTimer);
-      previewDebounceTimer = null;
-    }
+    clearDebounce();
     pickSeq++;
+    segSeq++;
     previewSeq++;
-    lastDownloadUrl = '';
-    heavyAssetCtrl.cancel();
-    processing.value = false;
+    heavyAssets.cancel();
     exporting.value = false;
-    progressPct.value = null;
-
-    sourceFile.value = null;
-    decodedImage.value = null;
+    source.value = null;
+    preview.value = null;
     upscaledMask.value = null;
-    originalUrl.value = '';
-    processedUrl.value = '';
-    previewWidth.value = 0;
-    previewHeight.value = 0;
-    previewBytes.value = 0;
-    previewBlob.value = null;
     shareFile.value = null;
     trimWasEmpty.value = false;
-    guardrails.reset();
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
-    mobileInspectorOpen.value = false;
-
-    session.reset();
+    base.resetBase();
   }
 
   watch([backdrop, customHex, threshold, feather, autoTrim, trimPadding], () => {
     if (!hasMask.value) return;
-    if (previewDebounceTimer !== null) clearTimeout(previewDebounceTimer);
-    previewDebounceTimer = setTimeout(() => {
-      void recomputePreview();
-    }, 30);
+    clearDebounce();
+    previewDebounceTimer = setTimeout(() => void recomputePreview(), 30);
   });
 
-  const { isWindowDragOver } = useWindowFileIntake({
-    multiple: false,
-    canDropFiles: () => !busy.value,
-    onDropFiles: (files) => {
-      void handleFilesPicked(files);
-    },
-    canPaste: () => !busy.value,
-    pasteMimePrefix: 'image/',
-    onPasteFiles: (files) => {
-      void handleFilesPicked(files);
-    },
-  });
-
-  session.onDispose(() => {
-    if (previewDebounceTimer !== null) {
-      clearTimeout(previewDebounceTimer);
-      previewDebounceTimer = null;
-    }
-    heavyAssetCtrl.cancel();
-  });
-
-  onBeforeUnmount(() => {
+  base.session.onDispose(() => {
     pickSeq++;
-    if (previewDebounceTimer !== null) {
-      clearTimeout(previewDebounceTimer);
-    }
+    segSeq++;
+    clearDebounce();
+    heavyAssets.cancel();
   });
 
   useKeyboardShortcuts(() => [
+    plainKeyShortcut('backdrop-transparent', 't', 'Transparent backdrop', () => {
+      if (hasMask.value) handleBackdropUpdate('transparent');
+    }),
+    plainKeyShortcut('backdrop-white', 'w', 'White backdrop', () => {
+      if (hasMask.value) handleBackdropUpdate('white');
+    }),
     {
-      id: 'backdrop-transparent',
-      keys: 'T',
-      label: 'Transparent backdrop',
-      match: (e) => e.key.toLowerCase() === 't' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        if (hasMask.value) handleBackdropUpdate('transparent');
-      },
-    },
-    {
-      id: 'backdrop-white',
-      keys: 'W',
-      label: 'White backdrop',
-      match: (e) => e.key.toLowerCase() === 'w' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        if (hasMask.value) handleBackdropUpdate('white');
-      },
-    },
-    {
-      id: 'copy-cutout',
-      keys: '⌘/Ctrl + C',
-      label: 'Copy cutout PNG',
-      requireEmptySelection: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 'c',
-      handler: () => {
+      ...cmdKeyShortcut('copy-cutout', 'c', 'Copy cutout PNG', () => {
         if (hasMask.value && !busy.value) void handleCopyImage();
-      },
+      }),
+      requireEmptySelection: true,
     },
-    {
-      id: 'download-cutout',
-      keys: '⌘/Ctrl + S',
-      label: 'Download cutout',
-      allowInInput: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
-      handler: () => {
-        if (hasMask.value && !busy.value) void handleDownloadCutout();
+    cmdKeyShortcut('download-cutout', 's', 'Download cutout', () => {
+      if (hasMask.value && !busy.value) void handleDownloadCutout();
+    }),
+    escapeKeyShortcut(() => {
+      if (base.processing.value || heavyAssets.state.value === 'downloading') {
+        handleCancelProcessing();
+      } else if (base.showShortcuts.value) base.showShortcuts.value = false;
+      else if (base.mobileInspectorOpen.value) base.mobileInspectorOpen.value = false;
+    }, 'Cancel / close sheet'),
+    plainKeyShortcut(
+      'toggle-shortcuts',
+      '?',
+      'Toggle shortcuts',
+      () => {
+        if (source.value) base.showShortcuts.value = !base.showShortcuts.value;
       },
-    },
-    {
-      id: 'escape',
-      keys: 'Esc',
-      label: 'Cancel / close sheet',
-      allowInInput: true,
-      match: (e) => e.key === 'Escape',
-      handler: () => {
-        if (processing.value || assetLoadState.value === 'downloading') {
-          handleCancelProcessing();
-        } else if (showShortcuts.value) {
-          showShortcuts.value = false;
-        } else if (mobileInspectorOpen.value) {
-          mobileInspectorOpen.value = false;
-        }
-      },
-    },
-    {
-      id: 'toggle-shortcuts',
-      keys: '?',
-      label: 'Toggle shortcuts',
-      match: (e) => e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        if (hasImage.value) showShortcuts.value = !showShortcuts.value;
-      },
-    },
+      { keys: '?' },
+    ),
   ]);
 
   return {
-    tool,
-    session,
+    ...base,
     shortcutsList: BG_SHORTCUTS,
-    assetLoadState,
-    assetDownloadProgress,
-    assetErrorMessage,
-    heavyAssetTotalBytes,
-    sourceFile,
-    originalUrl,
-    decodedImage,
-    processedUrl,
-    previewWidth,
-    previewHeight,
-    previewBytes,
+    heavyAssets,
+    source,
+    preview,
     shareFile,
     trimWasEmpty,
     backdrop,
@@ -630,26 +499,10 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     autoTrim,
     trimPadding,
     exportQuality,
-    processing,
-    statusLabel,
-    progressPct,
-    guardrailWarnings,
-    guardrailAccepted,
-    errorMessage,
-    errorCode,
-    showDiagnostics,
-    mobileInspectorOpen,
-    showShortcuts,
-    isWindowDragOver,
-    toast,
-    hasImage,
     hasMask,
     busy,
-    blockedByGuardrail,
     exportButtonLabel,
-    cancelAssetDownload,
-    handleDownloadAssets,
-    handleRetryAssets,
+    downloadAssets,
     runSegmentationForCurrentImage,
     handleFilesPicked,
     handleCancelProcessing,
@@ -660,3 +513,5 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     handleWipe,
   };
 }
+
+export type BgWorkbenchController = ReturnType<typeof useBgWorkbench>;

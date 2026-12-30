@@ -1,9 +1,10 @@
+import { isRecord } from '@tools/core';
+
 export interface MetadataEntry {
   readonly label: string;
   readonly value: string;
   readonly sensitive?: boolean;
 }
-
 export interface InspectedMetadata {
   readonly hasMetadata: boolean;
   readonly hasGps: boolean;
@@ -18,42 +19,40 @@ export const EMPTY_INSPECTED_METADATA: InspectedMetadata = {
   entries: [],
 };
 
-function formatTagValue(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  if (value instanceof Date) return value.toISOString().slice(0, 19).replace('T', ' ');
-  if (typeof value === 'number') return Number.isInteger(value) ? String(value) : value.toFixed(4);
-  if (typeof value === 'string') return value.trim().slice(0, 120);
-  if (Array.isArray(value)) return value.slice(0, 4).join(', ');
-  return '';
-}
-
-const DISPLAY_FIELDS: readonly {
-  readonly key: string;
-  readonly label: string;
-  readonly sensitive?: boolean;
-}[] = [
-  { key: 'Make', label: 'Camera Make' },
-  { key: 'Model', label: 'Camera Model' },
-  { key: 'Software', label: 'Software' },
-  { key: 'DateTimeOriginal', label: 'Captured' },
-  { key: 'CreateDate', label: 'Created' },
-  { key: 'Artist', label: 'Author', sensitive: true },
-  { key: 'Copyright', label: 'Copyright' },
-  { key: 'LensModel', label: 'Lens' },
-  { key: 'ISO', label: 'ISO' },
-  { key: 'ExposureTime', label: 'Exposure' },
-  { key: 'FNumber', label: 'Aperture' },
+const DISPLAY_FIELDS: readonly (readonly [string, string, boolean?])[] = [
+  ['Make', 'Camera Make'],
+  ['Model', 'Camera Model'],
+  ['Software', 'Software'],
+  ['DateTimeOriginal', 'Captured'],
+  ['CreateDate', 'Created'],
+  ['Artist', 'Author', true],
+  ['Copyright', 'Copyright'],
+  ['LensModel', 'Lens'],
+  ['ISO', 'ISO'],
+  ['ExposureTime', 'Exposure'],
+  ['FNumber', 'Aperture'],
 ];
+const IGNORED_EXTRA = new Set(['Orientation', 'ImageWidth', 'ImageHeight']);
 
-/**
- * Lazily loads `exifr` (~14 KB gz) on demand to inspect EXIF/GPS/XMP metadata locally.
- */
+const formatTagValue = (v: unknown): string =>
+  v instanceof Date
+    ? v.toISOString().slice(0, 19).replace('T', ' ')
+    : typeof v === 'number'
+      ? Number.isInteger(v)
+        ? String(v)
+        : v.toFixed(4)
+      : typeof v === 'string'
+        ? v.trim().slice(0, 120)
+        : Array.isArray(v)
+          ? v.slice(0, 4).join(', ')
+          : '';
+
 export async function inspectImageMetadata(file: Blob): Promise<InspectedMetadata> {
   const exifr = await import('exifr');
   let parsed: unknown;
   let orientation: number | null = null;
   try {
-    const rawOrientationPromise = exifr.orientation(file).catch(() => undefined);
+    const orientP = exifr.orientation(file).catch(() => undefined);
     parsed = await exifr.parse(file, {
       tiff: true,
       exif: true,
@@ -62,40 +61,24 @@ export async function inspectImageMetadata(file: Blob): Promise<InspectedMetadat
       icc: false,
       iptc: true,
     });
-    const rawOrientation = await rawOrientationPromise;
-    if (typeof rawOrientation === 'number' && Number.isFinite(rawOrientation)) {
-      orientation = rawOrientation;
-    }
+    const rawOrient = await orientP;
+    if (typeof rawOrient === 'number' && Number.isFinite(rawOrient)) orientation = rawOrient;
   } catch {
-    return { hasMetadata: false, hasGps: false, orientation: null, entries: [] };
+    return EMPTY_INSPECTED_METADATA;
   }
 
-  if (typeof parsed !== 'object' || parsed === null) {
-    return {
-      hasMetadata: orientation !== null,
-      hasGps: false,
-      orientation,
-      entries: [],
-    };
-  }
-
-  const record: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(parsed)) {
-    record[k] = v;
+  if (!isRecord(parsed)) {
+    return { hasMetadata: orientation !== null, hasGps: false, orientation, entries: [] };
   }
 
   const entries: MetadataEntry[] = [];
-  let hasGps = false;
-
-  const lat = record.latitude;
-  const lon = record.longitude;
-  if (
+  const { latitude: lat, longitude: lon } = parsed;
+  const hasGps =
     typeof lat === 'number' &&
     typeof lon === 'number' &&
     Number.isFinite(lat) &&
-    Number.isFinite(lon)
-  ) {
-    hasGps = true;
+    Number.isFinite(lon);
+  if (hasGps) {
     entries.push({
       label: 'GPS Coordinates',
       value: `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
@@ -103,33 +86,25 @@ export async function inspectImageMetadata(file: Blob): Promise<InspectedMetadat
     });
   }
 
-  for (const field of DISPLAY_FIELDS) {
-    const formatted = formatTagValue(record[field.key]);
-    if (formatted) {
-      entries.push({
-        label: field.label,
-        value: formatted,
-        sensitive: field.sensitive,
-      });
-    }
+  for (const [key, label, sensitive] of DISPLAY_FIELDS) {
+    const value = formatTagValue(parsed[key]);
+    if (value) entries.push({ label, value, sensitive });
   }
 
-  // Also capture any PNG text/other string keys if none of the standard EXIF tags matched
   if (entries.length === 0) {
-    let extraCount = 0;
-    for (const [k, v] of Object.entries(record)) {
-      if (k === 'Orientation' || k === 'ImageWidth' || k === 'ImageHeight') continue;
-      const formatted = formatTagValue(v);
-      if (formatted) {
-        entries.push({ label: k, value: formatted });
-        extraCount += 1;
-        if (extraCount >= 8) break;
+    let extra = 0;
+    for (const [k, v] of Object.entries(parsed)) {
+      if (IGNORED_EXTRA.has(k)) continue;
+      const value = formatTagValue(v);
+      if (value) {
+        entries.push({ label: k, value });
+        if (++extra >= 8) break;
       }
     }
   }
 
   return {
-    hasMetadata: entries.length > 0 || Object.keys(record).length > 0 || orientation !== null,
+    hasMetadata: entries.length > 0 || Object.keys(parsed).length > 0 || orientation !== null,
     hasGps,
     orientation,
     entries,

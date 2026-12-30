@@ -1,9 +1,3 @@
-/*
- * Shell-only CSS loaded on /, /about, and empty Tool routes (contributes to <= 45 KB gz budget).
- * Keep @source restricted strictly to Shell components; Tool workbench styles belong in
- * packages/ui/src/styles/workbench.css, and font.css is imported directly in apps/web/src/main.ts
- * because @tools/ui declares "sideEffects": false.
- */
 @layer properties, base, components, utilities, bp-sm, bp-md, bp-lg, bp-xl, bp-2xl;
 @import 'tailwindcss/theme';
 @import 'tailwindcss/utilities' layer(utilities) source(none);

@@ -9,6 +9,7 @@ import {
   UiSwitch,
   type SegmentedOption,
 } from '@tools/ui';
+import type { VideoExportSettings } from './useVideoWorkbench.ts';
 import type {
   BitratePlan,
   OutputDimensions,
@@ -18,28 +19,20 @@ import type {
 
 const {
   mobileOpen,
-  sizePreset,
-  customTargetMb,
-  resolutionPreset,
-  muteAudio,
+  settings,
+  effectiveMute,
   hasAudio,
   audioEncodeSupported,
-  loopTrimRange,
-  customBitrateKbpsText,
   bitratePlan,
   outputDimensions,
   metadataTagCount,
   disabled = false,
 } = defineProps<{
   mobileOpen: boolean;
-  sizePreset: VideoSizePreset;
-  customTargetMb: string;
-  resolutionPreset: VideoResolutionPreset;
-  muteAudio: boolean;
+  settings: VideoExportSettings;
+  effectiveMute: boolean;
   hasAudio: boolean;
   audioEncodeSupported: boolean;
-  loopTrimRange: boolean;
-  customBitrateKbpsText: string;
   bitratePlan: BitratePlan;
   outputDimensions: OutputDimensions;
   metadataTagCount: number;
@@ -48,92 +41,73 @@ const {
 
 const emit = defineEmits<{
   'update:mobileOpen': [open: boolean];
-  'update:sizePreset': [preset: VideoSizePreset];
-  'update:customTargetMb': [value: string];
-  'update:resolutionPreset': [preset: VideoResolutionPreset];
-  'update:muteAudio': [muted: boolean];
-  'update:loopTrimRange': [loop: boolean];
-  'update:customBitrateKbpsText': [value: string];
+  patch: [value: Partial<VideoExportSettings>];
 }>();
 
-const sizeOptions: readonly SegmentedOption[] = [
+const SIZE_VALUES: readonly VideoSizePreset[] = ['balanced', 'discord', 'email', 'custom'];
+const RES_VALUES: readonly VideoResolutionPreset[] = ['original', '1080p', '720p', '480p'];
+const SIZE_OPTS: readonly SegmentedOption[] = [
   { value: 'balanced', label: 'Balanced' },
   { value: 'discord', label: '8 MB' },
   { value: 'email', label: '25 MB' },
   { value: 'custom', label: 'Custom' },
 ];
-
-const resolutionOptions: readonly SegmentedOption[] = [
+const RES_OPTS: readonly SegmentedOption[] = [
   { value: 'original', label: 'Original' },
   { value: '1080p', label: '1080p' },
   { value: '720p', label: '720p' },
   { value: '480p', label: '480p' },
 ];
-
-const formattedVideoMbps = computed(() => {
-  const mbps = bitratePlan.videoBitrateBps / 1_000_000;
-  return mbps >= 1
-    ? `${mbps.toFixed(2)} Mbps`
-    : `${Math.round(bitratePlan.videoBitrateBps / 1000)} kbps`;
-});
+const HINT_PREFIX: Record<VideoSizePreset, string> = {
+  balanced: 'Auto quality',
+  discord: 'Target 8 MB (Chat/Discord)',
+  email: 'Email / GitHub cap',
+  custom: 'Custom target',
+};
 
 const presetHint = computed(() => {
-  const est = formatByteSize(bitratePlan.estimatedBytes);
-  if (sizePreset === 'discord') {
-    return `Target 8 MB (Chat/Discord) · ~${est} (${formattedVideoMbps.value})`;
-  }
-  if (sizePreset === 'email') {
-    return `Email / GitHub cap · ~${est} (${formattedVideoMbps.value})`;
-  }
-  if (sizePreset === 'custom') {
-    return `Custom target · ~${est} (${formattedVideoMbps.value})`;
-  }
-  return `Auto quality · ~${est} (${formattedVideoMbps.value})`;
+  const mbps = bitratePlan.videoBitrateBps / 1_000_000;
+  const rate =
+    mbps >= 1
+      ? `${mbps.toFixed(2)} Mbps`
+      : `${Math.round(bitratePlan.videoBitrateBps / 1000)} kbps`;
+  return `${HINT_PREFIX[settings.sizePreset]} · ~${formatByteSize(bitratePlan.estimatedBytes)} (${rate})`;
 });
 
-const muteSwitchDisabled = computed(() => disabled || !hasAudio || !audioEncodeSupported);
-
 const muteDescription = computed(() => {
-  if (!hasAudio) {
-    return 'Source video has no audio track.';
-  }
+  if (!hasAudio) return 'Source video has no audio track.';
   if (!audioEncodeSupported) {
     return 'Audio encoding is unavailable in this browser — export will be muted.';
   }
   return 'Drops audio track to save bytes and remove background sound.';
 });
 
-function handleSizeChange(value: string): void {
-  if (value === 'balanced' || value === 'discord' || value === 'email' || value === 'custom') {
-    emit('update:sizePreset', value);
-  }
-}
-
-function handleResolutionChange(value: string): void {
-  if (value === 'original' || value === '1080p' || value === '720p' || value === '480p') {
-    emit('update:resolutionPreset', value);
-  }
+function patchPick<K extends 'sizePreset' | 'resolutionPreset'>(
+  key: K,
+  allowed: readonly VideoExportSettings[K][],
+  value: string,
+): void {
+  const match = allowed.find((item) => item === value);
+  if (match !== undefined) emit('patch', { [key]: match });
 }
 </script>
 
 <template>
   <InspectorPanel
+    :mobile-open
     title="Export settings"
     collapsible
-    :mobile-open
     @update:mobile-open="emit('update:mobileOpen', $event)"
   >
     <div class="space-y-1.5">
       <p class="text-[11px] font-medium text-ink-secondary">Target size</p>
       <SegmentedControl
-        :model-value="sizePreset"
-        :options="sizeOptions"
+        :model-value="settings.sizePreset"
+        :options="SIZE_OPTS"
         label="Target size preset"
-        @update:model-value="handleSizeChange"
+        @update:model-value="patchPick('sizePreset', SIZE_VALUES, $event)"
       />
-      <p class="font-mono text-[11px] text-ink-muted tabular-nums">
-        {{ presetHint }}
-      </p>
+      <p class="font-mono text-[11px] text-ink-muted tabular-nums">{{ presetHint }}</p>
       <p v-if="bitratePlan.hitMinimumFloor" class="text-[11px] text-warning">
         Clip is long for this cap; using minimum safe bitrate. Trim or choose 480p to shrink
         further.
@@ -141,14 +115,14 @@ function handleResolutionChange(value: string): void {
     </div>
 
     <UiInput
-      v-if="sizePreset === 'custom'"
-      :model-value="customTargetMb"
+      v-if="settings.sizePreset === 'custom'"
+      :model-value="settings.customTargetMb"
       label="Custom target size (MB)"
       type="number"
       placeholder="8"
       hint="Video & audio bitrates adjust automatically for trimmed duration."
       :disabled
-      @update:model-value="emit('update:customTargetMb', $event)"
+      @update:model-value="emit('patch', { customTargetMb: $event })"
     />
 
     <div class="space-y-1.5">
@@ -159,40 +133,40 @@ function handleResolutionChange(value: string): void {
         </span>
       </div>
       <SegmentedControl
-        :model-value="resolutionPreset"
-        :options="resolutionOptions"
+        :model-value="settings.resolutionPreset"
+        :options="RES_OPTS"
         label="Resolution preset"
-        @update:model-value="handleResolutionChange"
+        @update:model-value="patchPick('resolutionPreset', RES_VALUES, $event)"
       />
     </div>
 
     <div class="border-t border-border pt-3">
       <UiSwitch
-        :model-value="muteAudio"
+        :model-value="effectiveMute"
         label="Remove audio (mute)"
         :description="muteDescription"
-        :disabled="muteSwitchDisabled"
-        @update:model-value="emit('update:muteAudio', $event)"
+        :disabled="disabled || !hasAudio || !audioEncodeSupported"
+        @update:model-value="emit('patch', { muteAudio: $event })"
       />
     </div>
 
     <InspectorDisclosure label="Advanced" summary="Bitrate · Loop · Metadata">
       <UiSwitch
-        :model-value="loopTrimRange"
+        :model-value="settings.loopTrimRange"
         label="Loop trimmed range"
         description="Keep preview playback inside Start and End markers."
         :disabled
-        @update:model-value="emit('update:loopTrimRange', $event)"
+        @update:model-value="emit('patch', { loopTrimRange: $event })"
       />
 
       <UiInput
-        :model-value="customBitrateKbpsText"
+        :model-value="settings.customBitrateKbpsText"
         label="Custom video bitrate (kbps)"
         type="number"
         placeholder="Auto from preset"
         hint="Leave blank to compute automatically from preset."
         :disabled
-        @update:model-value="emit('update:customBitrateKbpsText', $event)"
+        @update:model-value="emit('patch', { customBitrateKbpsText: $event })"
       />
 
       <p

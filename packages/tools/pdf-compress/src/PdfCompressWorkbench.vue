@@ -4,10 +4,9 @@ import { shallowRef } from 'vue';
 import { formatByteSize } from '@tools/core';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
-  FileDropzone,
-  ProcessingGuardrailStrip,
   StagePreviewFrame,
+  ToolFeedbackRegion,
+  ToolIntakeStage,
   UiButton,
   UiToast,
   WindowDropVeil,
@@ -17,109 +16,34 @@ import PdfCompressInspector from './PdfCompressInspector.vue';
 import { usePdfCompressWorkbench } from './usePdfCompressWorkbench.ts';
 
 const addInputRef = shallowRef<HTMLInputElement | null>(null);
-
-const {
-  tool,
-  isWindowDragOver,
-  shortcutsList,
-  items,
-  activeIndex,
-  mode,
-  dpi,
-  jpegQuality,
-  grayscale,
-  stripMetadata,
-  targetPreset,
-  mobileInspectorOpen,
-  showShortcuts,
-  processing,
-  processingProgress,
-  statusLabel,
-  zipBuilding,
-  guardrailWarnings,
-  guardrailAccepted,
-  intakeErrorMessage,
-  errorMessage,
-  errorCode,
-  wasmUnavailableOffline,
-  showDiagnostics,
-  toast,
-  activeItem,
-  completedItems,
-  totalOriginalBytes,
-  signedItems,
-  blockedByGuardrail,
-  headerSummary,
-  compressAllItems,
-  onModeChange,
-  onTargetPresetChange,
-  onDpiChange,
-  onQualityChange,
-  onGrayscaleChange,
-  onStripMetadataChange,
-  handleFilesPicked,
-  onAddInputChange,
-  selectItem,
-  removeItem,
-  cancelActiveProcessing,
-  acceptGuardrailOverride,
-  downloadBatchZip,
-  markExportDownloaded,
-  markExportShared,
-  resetAll,
-} = usePdfCompressWorkbench();
+const wb = usePdfCompressWorkbench();
 </script>
 
 <template>
-  <!-- Stage 1: Idle Intake -->
-  <section
-    v-if="items.length === 0"
-    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
-  >
-    <header class="mb-6 text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">
-        {{ tool.name }}
-      </h1>
-      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Shrink PDFs with lossless structural compaction, image downsampling, and portal size caps.
-      </p>
-    </header>
+  <ToolIntakeStage
+    v-if="wb.items.value.length === 0"
+    :title="wb.tool.name"
+    description="Shrink PDFs with lossless structural compaction, image downsampling, and portal size caps."
+    drop-title="Drop PDF files here"
+    formats="PDF"
+    accept=".pdf,application/pdf"
+    button-label="Choose PDFs"
+    multiple
+    :processing="wb.processing.value"
+    :status-label="wb.statusLabel.value"
+    :progress="wb.processingProgress.value"
+    :error-message="wb.errorMessage.value"
+    @files="wb.handleFilesPicked"
+    @cancel="wb.cancelActiveProcessing"
+  />
 
-    <FileDropzone
-      title="Drop PDF files here"
-      formats="PDF"
-      accept=".pdf,application/pdf"
-      button-label="Choose PDFs"
-      multiple
-      :disabled="processing"
-      @files="handleFilesPicked"
-    />
-
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress="processingProgress"
-      class="mt-4 w-full"
-      @cancel="cancelActiveProcessing"
-    />
-
-    <div
-      v-if="errorMessage"
-      role="alert"
-      class="mt-4 w-full rounded-lg border border-danger/30 bg-surface p-3 text-xs text-danger"
-    >
-      {{ errorMessage }}
-    </div>
-  </section>
-
-  <!-- Stage 2: Active Compression Workbench -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
     <WorkbenchHeader
-      v-model:shortcuts-open="showShortcuts"
-      :title="tool.name"
-      :meta="headerSummary"
-      :shortcuts="shortcutsList"
-      @open-settings="mobileInspectorOpen = true"
+      v-model:shortcuts-open="wb.showShortcuts.value"
+      :title="wb.tool.name"
+      :meta="wb.headerSummary.value"
+      :shortcuts="wb.shortcutsList"
+      @open-settings="wb.mobileInspectorOpen.value = true"
     >
       <template #actions>
         <input
@@ -129,33 +53,51 @@ const {
           multiple
           class="sr-only"
           aria-label="Add more PDFs"
-          @change="onAddInputChange"
+          @change="wb.onAddInputChange"
         />
-        <UiButton variant="ghost" compact :disabled="processing" @click="addInputRef?.click()">
+        <UiButton
+          variant="ghost"
+          compact
+          :disabled="wb.processing.value"
+          @click="addInputRef?.click()"
+        >
           Add PDFs
         </UiButton>
       </template>
     </WorkbenchHeader>
 
-    <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress="processingProgress"
-      :warnings="guardrailWarnings"
-      :override-accepted="guardrailAccepted"
-      @cancel="cancelActiveProcessing"
-      @override="acceptGuardrailOverride"
-    />
+    <ToolFeedbackRegion
+      tool-id="pdf-compress"
+      :processing="wb.processing.value"
+      :status-label="wb.statusLabel.value"
+      :progress="wb.processingProgress.value"
+      :warnings="wb.guardrails.warnings.value"
+      :override-accepted="wb.guardrails.overrideAccepted.value"
+      :error-message="wb.wasmUnavailableOffline.value ? '' : wb.errorMessage.value"
+      :error-code="wb.errorCode.value || 'PROCESSING_FAILED'"
+      :show-diagnostics="!wb.wasmUnavailableOffline.value && wb.showDiagnostics.value"
+      fallback-error="Local PDF compression failed to complete."
+      file-mime="application/pdf"
+      :file-size-bytes="wb.totalOriginalBytes.value"
+      @cancel="wb.cancelActiveProcessing"
+      @override="wb.acceptGuardrailOverride"
+      @dismiss-error="wb.clearError"
+    >
+      <template #error-actions>
+        <UiButton variant="ghost" compact @click="wb.showDiagnostics.value = true"
+          >Diagnostics</UiButton
+        >
+      </template>
+    </ToolFeedbackRegion>
 
-    <!-- Digital Signature Warning -->
     <div
-      v-if="signedItems.length > 0"
+      v-if="wb.signedItems.value.length > 0"
       role="alert"
       class="rounded-lg border border-warning/35 bg-surface px-3 py-2.5 text-xs text-warning"
     >
       <p class="font-medium tabular-nums">
-        Digital signature detected ({{ signedItems.length }}
-        {{ signedItems.length === 1 ? 'file' : 'files' }}).
+        Digital signature detected ({{ wb.signedItems.value.length }}
+        {{ wb.signedItems.value.length === 1 ? 'file' : 'files' }}).
       </p>
       <p class="mt-0.5 text-ink-secondary">
         Compressing, re-encoding images, or stripping metadata will invalidate cryptographic digital
@@ -163,19 +105,17 @@ const {
       </p>
     </div>
 
-    <!-- Batch Intake Rejection Notice (preserved across compression passes) -->
     <div
-      v-if="intakeErrorMessage"
+      v-if="wb.intakeErrorMessage.value"
       role="alert"
       class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/35 bg-surface px-3 py-2 text-xs text-warning"
     >
-      <span>{{ intakeErrorMessage }}</span>
-      <UiButton variant="ghost" compact @click="intakeErrorMessage = ''">Dismiss</UiButton>
+      <span>{{ wb.intakeErrorMessage.value }}</span>
+      <UiButton variant="ghost" compact @click="wb.intakeErrorMessage.value = ''">Dismiss</UiButton>
     </div>
 
-    <!-- Offline Uncached WASM Recovery Banner -->
     <div
-      v-if="wasmUnavailableOffline"
+      v-if="wb.wasmUnavailableOffline.value"
       role="alert"
       class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/35 bg-surface px-3 py-2.5 text-xs"
     >
@@ -185,57 +125,27 @@ const {
           Reconnect once (or download tools for offline use in About) and click Retry.
         </p>
       </div>
-      <UiButton variant="outline" compact @click="compressAllItems()">Retry</UiButton>
+      <UiButton variant="outline" compact @click="wb.compressAllItems()">Retry</UiButton>
     </div>
 
-    <!-- Inline Error + Scrubbed Diagnostics Trigger -->
-    <DiagnosticsBanner
-      v-else-if="showDiagnostics"
-      :description="errorMessage || 'Local PDF compression failed to complete.'"
-      :input="{
-        toolId: 'pdf-compress',
-        errorCode: errorCode || undefined,
-        fileMime: 'application/pdf',
-        fileSizeBytes: totalOriginalBytes,
-      }"
-      variant="error"
-      @dismiss="
-        showDiagnostics = false;
-        errorMessage = '';
-      "
-    />
-
-    <div
-      v-else-if="errorMessage"
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/30 bg-surface px-3 py-2.5 text-xs text-danger"
-    >
-      <span>{{ errorMessage }}</span>
-      <UiButton variant="ghost" compact @click="showDiagnostics = true"> Diagnostics </UiButton>
-    </div>
-
-    <!-- Main Stage + Collapsible Inspector -->
     <div class="flex flex-1 flex-col gap-4 md:flex-row md:items-start">
       <div class="flex min-w-0 flex-1 flex-col gap-3">
-        <!-- Queue / Per-File Savings List -->
         <ul
           aria-label="PDF compression queue"
           class="divide-y divide-border rounded-lg border border-border bg-surface"
         >
           <li
-            v-for="(item, idx) in items"
+            v-for="(item, idx) in wb.items.value"
             :key="item.id"
             class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
-            :class="idx === activeIndex ? 'bg-surface-subtle/70' : ''"
+            :class="idx === wb.activeIndex.value ? 'bg-surface-subtle/70' : ''"
           >
             <button
               type="button"
               class="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center text-left cursor-pointer md:min-h-0"
-              @click="selectItem(idx)"
+              @click="wb.selectItem(idx)"
             >
-              <span class="truncate font-medium text-ink max-w-full">
-                {{ item.file.name }}
-              </span>
+              <span class="truncate font-medium text-ink max-w-full">{{ item.file.name }}</span>
               <span class="mt-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
                 {{ item.inspection.pageCount }}
                 {{ item.inspection.pageCount === 1 ? 'page' : 'pages' }}
@@ -266,35 +176,32 @@ const {
                 >
                   {{ item.telemetry.percentLabel }}
                 </span>
-                <span v-if="item.telemetry.meetsTarget === false" class="text-[11px] text-warning">
-                  Above target
-                </span>
+                <span v-if="item.telemetry.meetsTarget === false" class="text-[11px] text-warning"
+                  >Above target</span
+                >
               </template>
-              <span v-else-if="item.status === 'processing'" class="text-ink-muted">
-                Working…
-              </span>
-              <span v-else-if="item.status === 'error'" class="text-danger"> Failed </span>
-              <span v-else class="text-ink-muted">
-                {{ formatByteSize(item.inputBytes.byteLength) }}
-              </span>
+              <span v-else-if="item.status === 'processing'" class="text-ink-muted">Working…</span>
+              <span v-else-if="item.status === 'error'" class="text-danger">Failed</span>
+              <span v-else class="text-ink-muted">{{
+                formatByteSize(item.inputBytes.byteLength)
+              }}</span>
 
               <a
-                v-if="items.length > 1 && item.outputUrl"
+                v-if="wb.items.value.length > 1 && item.outputUrl"
                 :href="item.outputUrl"
                 :download="item.outputName"
                 class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2.5 text-xs text-ink-secondary hover:border-border-strong hover:text-ink md:min-h-7 md:min-w-0 md:px-2 md:text-[11px]"
                 :aria-label="`Download ${item.outputName}`"
-                @click="markExportDownloaded"
+                @click="wb.markExported('downloaded')"
               >
                 Save
               </a>
-
               <button
-                v-if="items.length > 1"
+                v-if="wb.items.value.length > 1"
                 type="button"
                 class="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-xs text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:min-w-7 md:text-[11px]"
                 :aria-label="`Remove ${item.file.name}`"
-                @click="removeItem(idx)"
+                @click="wb.removeItem(idx)"
               >
                 ×
               </button>
@@ -302,76 +209,80 @@ const {
           </li>
         </ul>
 
-        <!-- Page 1 Legibility Preview -->
         <StagePreviewFrame
-          v-if="activeItem"
-          :original-url="activeItem.originalPreviewUrl"
-          :processed-url="activeItem.compressedPreviewUrl"
+          v-if="wb.activeItem.value"
+          :original-url="wb.activeItem.value.originalPreviewUrl"
+          :processed-url="wb.activeItem.value.compressedPreviewUrl"
           original-label="Original (p. 1)"
           processed-label="Compressed (p. 1)"
-          :alt="`Page 1 legibility preview for ${activeItem.file.name}`"
+          :alt="`Page 1 legibility preview for ${wb.activeItem.value.file.name}`"
         >
           <p class="text-xs text-ink-muted">
             {{
-              processing
+              wb.processing.value
                 ? 'Compressing PDF locally…'
                 : 'Page 1 legibility preview will appear here once rendered.'
             }}
           </p>
         </StagePreviewFrame>
 
-        <!-- Pinned Export Bar inside desktop main stage column -->
         <ActionExportBar
-          :download-url="items.length === 1 ? (activeItem?.outputUrl ?? '') : ''"
-          :download-name="items.length === 1 ? (activeItem?.outputName ?? '') : ''"
+          :download-url="wb.items.value.length === 1 ? (wb.activeItem.value?.outputUrl ?? '') : ''"
+          :download-name="
+            wb.items.value.length === 1 ? (wb.activeItem.value?.outputName ?? '') : ''
+          "
           download-label="Download PDF"
-          :share-file="items.length === 1 ? (activeItem?.outputFile ?? null) : null"
+          :share-file="
+            wb.items.value.length === 1 ? (wb.activeItem.value?.outputFile ?? null) : null
+          "
           clear-label="Reset"
-          :disabled="processing || blockedByGuardrail"
-          @downloaded="markExportDownloaded"
-          @shared="markExportShared"
-          @clear="resetAll"
+          :disabled="wb.processing.value || wb.guardrails.isBlocked.value"
+          @downloaded="wb.markExported('downloaded')"
+          @shared="wb.markExported('shared')"
+          @clear="wb.resetAll"
         >
           <UiButton
-            v-if="items.length > 1"
+            v-if="wb.items.value.length > 1"
             variant="primary"
             :disabled="
-              processing || zipBuilding || completedItems.length === 0 || blockedByGuardrail
+              wb.processing.value ||
+              wb.zipBuilding.value ||
+              wb.completedItems.value.length === 0 ||
+              wb.guardrails.isBlocked.value
             "
-            @click="downloadBatchZip"
+            @click="wb.downloadBatchZip"
           >
-            {{ zipBuilding ? 'Building ZIP…' : `Download All (${completedItems.length}) (.zip)` }}
+            {{
+              wb.zipBuilding.value
+                ? 'Building ZIP…'
+                : `Download All (${wb.completedItems.value.length}) (.zip)`
+            }}
           </UiButton>
         </ActionExportBar>
       </div>
 
       <PdfCompressInspector
-        :mode
-        :dpi
-        :jpeg-quality
-        :grayscale
-        :strip-metadata
-        :target-preset
-        :disabled="processing"
-        :mobile-open="mobileInspectorOpen"
-        :embedded-image-count="activeItem?.inspection.embeddedImageCount ?? 0"
-        @update:mode="onModeChange"
-        @update:dpi="onDpiChange"
-        @update:jpeg-quality="onQualityChange"
-        @update:grayscale="onGrayscaleChange"
-        @update:strip-metadata="onStripMetadataChange"
-        @update:target-preset="onTargetPresetChange"
-        @update:mobile-open="mobileInspectorOpen = $event"
+        :mode="wb.settings.value.mode"
+        :dpi="wb.settings.value.dpi"
+        :jpeg-quality="wb.settings.value.jpegQuality"
+        :grayscale="wb.settings.value.grayscale"
+        :strip-metadata="wb.settings.value.stripMetadata"
+        :target-preset="wb.settings.value.targetPreset"
+        :disabled="wb.processing.value"
+        :mobile-open="wb.mobileInspectorOpen.value"
+        :embedded-image-count="wb.activeItem.value?.inspection.embeddedImageCount ?? 0"
+        @update:mode="wb.onModeChange"
+        @update:dpi="wb.patchSettings({ dpi: $event }, true)"
+        @update:jpeg-quality="wb.patchSettings({ jpegQuality: $event }, true)"
+        @update:grayscale="wb.patchSettings({ grayscale: $event })"
+        @update:strip-metadata="wb.patchSettings({ stripMetadata: $event })"
+        @update:target-preset="wb.onTargetPresetChange"
+        @update:mobile-open="wb.mobileInspectorOpen.value = $event"
       />
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 
-  <WindowDropVeil :visible="isWindowDragOver" />
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

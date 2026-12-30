@@ -1,21 +1,3 @@
-<script lang="ts">
-import type { ToolMeta } from '@tools/core';
-import { TOOL_COPY } from '../index-copy.ts';
-
-interface IndexSection {
-  readonly key: string;
-  readonly heading?: string;
-  readonly tools: readonly ToolMeta[];
-}
-
-function matchesSearchTerm(searchText: string, term: string): boolean {
-  return (
-    searchText.includes(term) ||
-    (term.length > 2 && term.endsWith('s') && searchText.includes(term.slice(0, -1)))
-  );
-}
-</script>
-
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 import { RouterLink } from 'vue-router';
@@ -26,142 +8,111 @@ import {
   isComposingEvent,
   isEditableTarget,
   isPrimaryModifier,
+  type ToolMeta,
 } from '@tools/core';
+import { TOOL_COPY } from '../index-copy.ts';
 import { prefetchToolRoute } from '../routes.ts';
+
+type IndexSection = Readonly<{ key: string; heading?: string; tools: readonly ToolMeta[] }>;
 
 const idPrefix = useId();
 const searchRef = ref<HTMLInputElement | null>(null);
 const navRef = ref<HTMLElement | null>(null);
-const query = ref<string>('');
-const activeIndex = ref<number>(0);
-const searchFocused = ref<boolean>(false);
-const primaryModifierHeld = ref<boolean>(false);
+const query = ref('');
+const activeIndex = ref(0);
+const searchFocused = ref(false);
+const primaryModifierHeld = ref(false);
 
-const defaultSections = groupToolsByCategory().map((group) => ({
-  key: group.category.id,
-  heading: group.category.label,
-  tools: group.tools,
+const defaultSections = groupToolsByCategory().map(({ category, tools }) => ({
+  key: category.id,
+  heading: category.label,
+  tools,
 }));
-const allTools = defaultSections.flatMap((section) => section.tools);
+const allTools = defaultSections.flatMap((s) => s.tools);
 
-const view = computed(() => {
-  const normalizedQuery = query.value.trim().toLowerCase();
-  if (!normalizedQuery) {
-    return { flat: allTools, sections: defaultSections as readonly IndexSection[] };
-  }
-
-  const terms = normalizedQuery.split(/\s+/);
-  const matchedTools: ToolMeta[] = [];
-
-  for (const section of defaultSections) {
-    const categoryLabel = section.heading.toLowerCase();
-    for (const tool of section.tools) {
-      const copy = TOOL_COPY[tool.id];
-      const searchText =
-        `${tool.route} ${tool.name} ${copy.label ?? ''} ${categoryLabel} ${copy.summary}`.toLowerCase();
-      if (terms.every((term) => matchesSearchTerm(searchText, term))) {
-        matchedTools.push(tool);
-      }
-    }
-  }
-
-  const exactRoute = normalizedQuery.startsWith('/') ? normalizedQuery : `/${normalizedQuery}`;
-  matchedTools.sort((a, b) => Number(b.route === exactRoute) - Number(a.route === exactRoute));
-
-  return {
-    flat: matchedTools,
-    sections: [{ key: 'search-results', tools: matchedTools }] as readonly IndexSection[],
-  };
+const view = computed<{
+  readonly flat: readonly ToolMeta[];
+  readonly sections: readonly IndexSection[];
+}>(() => {
+  const q = query.value.trim().toLowerCase();
+  if (!q) return { flat: allTools, sections: defaultSections };
+  const terms = q.split(/\s+/);
+  const matched = defaultSections.flatMap((sec) => {
+    const cat = sec.heading.toLowerCase();
+    return sec.tools.filter((tool) => {
+      const c = TOOL_COPY[tool.id];
+      const text = `${tool.route} ${tool.name} ${c.label ?? ''} ${cat} ${c.summary}`.toLowerCase();
+      return terms.every(
+        (t) =>
+          text.includes(t) || (t.length > 2 && t.endsWith('s') && text.includes(t.slice(0, -1))),
+      );
+    });
+  });
+  const exact = q.startsWith('/') ? q : `/${q}`;
+  matched.sort((a, b) => Number(b.route === exact) - Number(a.route === exact));
+  return { flat: matched, sections: [{ key: 'search-results', tools: matched }] };
 });
 
-function setQuery(next: string): void {
+const setQuery = (next: string): void => {
   query.value = next;
   activeIndex.value = 0;
-}
-
-function clearAndFocusSearch(): void {
+};
+const clearAndFocusSearch = (): void => {
   setQuery('');
   searchRef.value?.focus();
-}
-
-function activate(tool: ToolMeta): void {
+};
+const activate = (tool: ToolMeta): void => {
   const idx = view.value.flat.indexOf(tool);
-  if (idx >= 0) {
-    activeIndex.value = idx;
-  }
+  if (idx >= 0) activeIndex.value = idx;
   prefetchToolRoute(tool.id);
-}
-
-function clearModifierHint(): void {
+};
+const clearModifierHint = (): void => {
   primaryModifierHeld.value = false;
-}
+};
 
-function onKeydown(event: KeyboardEvent): void {
+function onKeydown(e: KeyboardEvent): void {
   const input = searchRef.value;
-  const target = event.target;
-  const editable = isEditableTarget(target);
-
-  if (isComposingEvent(event) || (editable && target !== input)) {
+  const editable = isEditableTarget(e.target);
+  if (isComposingEvent(e) || (editable && e.target !== input)) {
     primaryModifierHeld.value = false;
     return;
   }
-
-  const key = event.key;
-  const hasPrimaryMod = isPrimaryModifier(event) && !event.shiftKey;
-
-  if (hasPrimaryMod && (key === 'Meta' || key === 'Control')) {
+  const primary = isPrimaryModifier(e) && !e.shiftKey;
+  if (primary && (e.key === 'Meta' || e.key === 'Control')) {
     primaryModifierHeld.value = true;
     return;
   }
-
   primaryModifierHeld.value = false;
-
-  const hasAnyMod = event.metaKey || event.ctrlKey || event.altKey;
-  if ((hasPrimaryMod && key.toLowerCase() === 'k') || (key === '/' && !editable && !hasAnyMod)) {
-    event.preventDefault();
+  const mod = e.metaKey || e.ctrlKey || e.altKey;
+  if ((primary && e.key.toLowerCase() === 'k') || (e.key === '/' && !editable && !mod)) {
+    e.preventDefault();
     input?.focus();
     input?.select();
     return;
   }
-
-  if (hasAnyMod || event.shiftKey) {
-    return;
-  }
+  if (mod || e.shiftKey) return;
 
   const focused = document.activeElement;
-
-  if (key === 'Escape') {
+  if (e.key === 'Escape') {
     if (query.value) {
-      event.preventDefault();
+      e.preventDefault();
       clearAndFocusSearch();
-    } else if (focused === input) {
-      input?.blur();
-    }
+    } else if (focused === input) input?.blur();
     return;
   }
-
   const total = view.value.flat.length;
   const links = navRef.value?.getElementsByTagName('a');
-  if (!total || !links) {
-    return;
-  }
+  if (!total || !links) return;
 
-  const step = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0;
+  const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
   if (step) {
-    event.preventDefault();
+    e.preventDefault();
     activeIndex.value = (activeIndex.value + step + total) % total;
     const nextLink = links[activeIndex.value];
-    if (nextLink) {
-      if (focused !== input) {
-        nextLink.focus({ preventScroll: true });
-      }
-      nextLink.scrollIntoView({ block: 'nearest' });
-    }
-    return;
-  }
-
-  if (key === 'Enter' && (focused === input || !focused || focused === document.body)) {
-    event.preventDefault();
+    if (nextLink && focused !== input) nextLink.focus({ preventScroll: true });
+    nextLink?.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && (focused === input || !focused || focused === document.body)) {
+    e.preventDefault();
     links[activeIndex.value]?.click();
   }
 }
@@ -251,15 +202,14 @@ onBeforeUnmount(() => {
             {{ section.heading }}
           </h2>
         </header>
-
         <ul class="divide-y divide-border">
           <li v-for="tool in section.tools" :key="tool.id" class="group">
             <RouterLink
               :to="tool.route"
               class="flex min-h-11 scroll-mt-24 items-center gap-3 px-3 py-1.5 hover:bg-surface-subtle focus-visible:relative group-last:rounded-b-[7px] md:min-h-8 md:py-0"
               :class="[
-                tool === view.flat[activeIndex] ? 'bg-surface-subtle' : undefined,
-                section.heading ? undefined : 'group-first:rounded-t-[7px]',
+                tool === view.flat[activeIndex] && 'bg-surface-subtle',
+                !section.heading && 'group-first:rounded-t-[7px]',
               ]"
               @pointerenter="activate(tool)"
               @pointerdown="activate(tool)"
@@ -273,16 +223,13 @@ onBeforeUnmount(() => {
                   {{ TOOL_COPY[tool.id].summary }}
                 </span>
               </div>
-              <span class="shrink-0 font-mono text-xs text-ink-muted">
-                {{ tool.route }}
-              </span>
+              <span class="shrink-0 font-mono text-xs text-ink-muted">{{ tool.route }}</span>
               <span
                 v-if="tool === view.flat[activeIndex]"
                 aria-hidden="true"
                 class="hidden shrink-0 font-mono text-xs text-ink-muted sm:inline"
+                >↵</span
               >
-                ↵
-              </span>
             </RouterLink>
           </li>
         </ul>

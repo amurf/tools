@@ -6,186 +6,128 @@ import {
   UiSlider,
   type SegmentedOption,
 } from '@tools/ui';
-import type {
-  ScanExportFormat,
-  ScanFilterMode,
-  ScanPagePreset,
-  ScanPdfPageSize,
-} from './homography.ts';
+import type { ScanFilterMode, ScanPagePreset } from './homography.ts';
+import type { ScanWorkbench } from './useScanWorkbench.ts';
 
-const {
-  mobileOpen,
-  filterMode,
-  pagePreset,
-  exportFormat,
-  pdfPageSize,
-  contrast,
-  jpegQuality,
-  disabled = false,
-} = defineProps<{
-  mobileOpen: boolean;
-  filterMode: ScanFilterMode;
-  pagePreset: ScanPagePreset;
-  exportFormat: ScanExportFormat;
-  pdfPageSize: ScanPdfPageSize;
-  contrast: number;
-  jpegQuality: number;
-  disabled?: boolean;
-}>();
+const { wb } = defineProps<{ wb: ScanWorkbench }>();
 
-const emit = defineEmits<{
-  'update:mobileOpen': [open: boolean];
-  'update:filterMode': [mode: ScanFilterMode];
-  'update:pagePreset': [preset: ScanPagePreset];
-  'update:exportFormat': [format: ScanExportFormat];
-  'update:pdfPageSize': [size: ScanPdfPageSize];
-  'update:contrast': [value: number];
-  'update:jpegQuality': [value: number];
-}>();
+const toOpts = (...pairs: [string, string][]): readonly SegmentedOption[] =>
+  pairs.map(([value, label]) => ({ value, label }));
 
-const filterOptions: readonly { readonly value: ScanFilterMode; readonly label: string }[] = [
-  { value: 'bw', label: 'Document B&W' },
-  { value: 'grayscale', label: 'Clean Grayscale' },
-  { value: 'color', label: 'Enhanced Color' },
-  { value: 'original', label: 'Original' },
+const FILTER_OPTIONS: readonly (readonly [ScanFilterMode, string])[] = [
+  ['bw', 'Document B&W'],
+  ['grayscale', 'Clean Grayscale'],
+  ['color', 'Enhanced Color'],
+  ['original', 'Original'],
 ];
-
-const exportFormatOptions: readonly SegmentedOption[] = [
-  { value: 'pdf', label: 'PDF' },
-  { value: 'jpeg', label: 'JPEG' },
-  { value: 'png', label: 'PNG' },
+const ASPECT_PRESETS: readonly (readonly [ScanPagePreset, string])[] = [
+  ['auto', 'Auto'],
+  ['a4', 'A4'],
+  ['letter', 'US Letter'],
+  ['receipt', 'Receipt'],
+  ['id-card', 'ID Card'],
 ];
+const EXPORT_FORMAT_OPTIONS = toOpts(['pdf', 'PDF'], ['jpeg', 'JPEG'], ['png', 'PNG']);
+const PDF_SIZE_OPTIONS = toOpts(['a4', 'A4'], ['letter', 'Letter'], ['fit', 'Fit']);
 
-const pdfPageSizeOptions: readonly SegmentedOption[] = [
-  { value: 'a4', label: 'A4' },
-  { value: 'letter', label: 'Letter' },
-  { value: 'fit', label: 'Fit' },
-];
-
-const aspectPresetOptions: readonly { readonly value: ScanPagePreset; readonly label: string }[] = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'a4', label: 'A4' },
-  { value: 'letter', label: 'US Letter' },
-  { value: 'receipt', label: 'Receipt' },
-  { value: 'id-card', label: 'ID Card' },
-];
-
-function onSelectFormat(value: string): void {
-  if (value === 'pdf' || value === 'jpeg' || value === 'png') {
-    emit('update:exportFormat', value);
-  }
-}
-
-function onSelectPdfSize(value: string): void {
-  if (value === 'a4' || value === 'letter' || value === 'fit') {
-    emit('update:pdfPageSize', value);
-  }
-}
+const radioCls = (active: boolean): string =>
+  active
+    ? 'border-accent bg-accent text-accent-ink'
+    : 'border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink';
 </script>
 
 <template>
   <InspectorPanel
     title="Scan settings"
-    :mobile-open
+    :mobile-open="wb.mobileInspectorOpen.value"
     collapsible
-    @update:mobile-open="emit('update:mobileOpen', $event)"
+    @update:mobile-open="wb.mobileInspectorOpen.value = $event"
   >
-    <!-- Primary 1: Scan cleanup filter preset -->
     <div>
       <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Scan filter</p>
       <div role="radiogroup" aria-label="Scan filter" class="grid grid-cols-2 gap-1.5">
         <button
-          v-for="opt in filterOptions"
-          :key="opt.value"
+          v-for="[value, label] in FILTER_OPTIONS"
+          :key="value"
           type="button"
           role="radio"
-          :aria-checked="filterMode === opt.value"
-          :disabled
+          :aria-checked="wb.filterMode.value === value"
+          :disabled="wb.processing.value"
           class="min-h-11 rounded-md border px-2 py-1.5 text-center text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 md:min-h-8"
-          :class="
-            filterMode === opt.value
-              ? 'border-accent bg-accent text-accent-ink'
-              : 'border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink'
-          "
-          @click="emit('update:filterMode', opt.value)"
+          :class="radioCls(wb.filterMode.value === value)"
+          @click="wb.filterMode.value = value"
         >
-          {{ opt.label }}
+          {{ label }}
         </button>
       </div>
     </div>
 
-    <!-- Primary 2: Output format -->
     <div>
       <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Export format</p>
       <SegmentedControl
-        :model-value="exportFormat"
-        :options="exportFormatOptions"
+        :model-value="wb.exportFormat.value"
+        :options="EXPORT_FORMAT_OPTIONS"
         label="Export format"
-        @update:model-value="onSelectFormat"
+        @update:model-value="
+          (v) => (v === 'pdf' || v === 'jpeg' || v === 'png') && (wb.exportFormat.value = v)
+        "
       />
     </div>
 
-    <!-- Progressive disclosure: Advanced settings (collapsed by default per DESIGN.md) -->
     <InspectorDisclosure label="Advanced" summary="Page ratio, contrast">
-      <!-- Page aspect preset -->
       <div>
         <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Page ratio</p>
         <div role="radiogroup" aria-label="Page ratio preset" class="grid grid-cols-2 gap-1.5">
           <button
-            v-for="preset in aspectPresetOptions"
-            :key="preset.value"
+            v-for="[value, label] in ASPECT_PRESETS"
+            :key="value"
             type="button"
             role="radio"
-            :aria-checked="pagePreset === preset.value"
-            :disabled
+            :aria-checked="wb.pagePreset.value === value"
+            :disabled="wb.processing.value"
             class="min-h-11 rounded-md border px-2 py-1.5 text-center text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 md:min-h-8"
-            :class="
-              pagePreset === preset.value
-                ? 'border-accent bg-accent text-accent-ink'
-                : 'border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink'
-            "
-            @click="emit('update:pagePreset', preset.value)"
+            :class="radioCls(wb.pagePreset.value === value)"
+            @click="wb.pagePreset.value = value"
           >
-            {{ preset.label }}
+            {{ label }}
           </button>
         </div>
       </div>
 
-      <!-- PDF paper size -->
-      <div v-if="exportFormat === 'pdf'">
+      <div v-if="wb.exportFormat.value === 'pdf'">
         <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">PDF page size</p>
         <SegmentedControl
-          :model-value="pdfPageSize"
-          :options="pdfPageSizeOptions"
+          :model-value="wb.pdfPageSize.value"
+          :options="PDF_SIZE_OPTIONS"
           label="PDF page size"
-          @update:model-value="onSelectPdfSize"
+          @update:model-value="
+            (v) => (v === 'a4' || v === 'letter' || v === 'fit') && (wb.pdfPageSize.value = v)
+          "
         />
       </div>
 
-      <!-- Filter strength / contrast -->
       <UiSlider
-        v-if="filterMode !== 'original'"
-        :model-value="contrast"
+        v-if="wb.filterMode.value !== 'original'"
+        :model-value="wb.contrast.value"
         label="Filter strength"
         :min="10"
         :max="90"
         :step="5"
-        :value-label="`${contrast}%`"
-        :disabled
-        @update:model-value="emit('update:contrast', $event)"
+        :value-label="`${wb.contrast.value}%`"
+        :disabled="wb.processing.value"
+        @update:model-value="wb.contrast.value = $event"
       />
 
-      <!-- JPEG quality (applies to PDF and JPEG exports) -->
       <UiSlider
-        v-if="exportFormat !== 'png'"
-        :model-value="jpegQuality"
+        v-if="wb.exportFormat.value !== 'png'"
+        :model-value="wb.jpegQuality.value"
         label="JPEG quality"
         :min="60"
         :max="96"
         :step="2"
-        :value-label="`${jpegQuality}%`"
-        :disabled
-        @update:model-value="emit('update:jpegQuality', $event)"
+        :value-label="`${wb.jpegQuality.value}%`"
+        :disabled="wb.processing.value"
+        @update:model-value="wb.jpegQuality.value = $event"
       />
     </InspectorDisclosure>
 

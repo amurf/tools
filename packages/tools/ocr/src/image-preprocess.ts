@@ -1,6 +1,7 @@
 import {
   IOS_MAX_CANVAS_PIXELS,
   MOBILE_EDIT_MAX_EDGE_PX,
+  clampNumber,
   releaseCanvas,
   type NormalizedBox,
   type QuarterTurnDegrees,
@@ -34,30 +35,18 @@ export interface RenderToOcrRgbaOptions {
   readonly isMobile: boolean;
 }
 
-function clamp01(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  if (value < 0) return 0;
-  if (value > 1) return 1;
-  return value;
-}
+const clamp01 = (v: number): number => (Number.isFinite(v) ? clampNumber(v, 0, 1) : 0);
+const round4 = (v: number): number => Math.round(v * 10_000) / 10_000;
 
 export function normalizeCropBox(box: NormalizedBox | null): NormalizedBox | null {
   if (!box) return null;
   const x0 = clamp01(box.x);
   const y0 = clamp01(box.y);
-  const x1 = clamp01(box.x + box.width);
-  const y1 = clamp01(box.y + box.height);
-  const width = Math.round((x1 - x0) * 10_000) / 10_000;
-  const height = Math.round((y1 - y0) * 10_000) / 10_000;
-  if (width < MIN_CROP_SPAN || height < MIN_CROP_SPAN) {
-    return null;
-  }
-  return {
-    x: Math.round(x0 * 10_000) / 10_000,
-    y: Math.round(y0 * 10_000) / 10_000,
-    width,
-    height,
-  };
+  const width = round4(clamp01(box.x + box.width) - x0);
+  const height = round4(clamp01(box.y + box.height) - y0);
+  return width < MIN_CROP_SPAN || height < MIN_CROP_SPAN
+    ? null
+    : { x: round4(x0), y: round4(y0), width, height };
 }
 
 export function computeOcrWorkingDimensions(
@@ -69,21 +58,14 @@ export function computeOcrWorkingDimensions(
   const safeH = Math.max(1, Math.round(naturalHeight));
   const maxEdge = isMobile ? MOBILE_EDIT_MAX_EDGE_PX : DESKTOP_OCR_MAX_EDGE_PX;
   const maxPixels = isMobile ? IOS_MAX_CANVAS_PIXELS : DESKTOP_OCR_MAX_PIXELS;
-
-  let scale = 1;
-  const longest = Math.max(safeW, safeH);
-  if (longest > maxEdge) {
-    scale = Math.min(scale, maxEdge / longest);
-  }
+  const edgeScale = Math.min(1, maxEdge / Math.max(safeW, safeH));
   const pixels = safeW * safeH;
-  if (pixels * scale * scale > maxPixels) {
-    scale = Math.min(scale, Math.sqrt(maxPixels / pixels));
-  }
+  const scale =
+    pixels * edgeScale * edgeScale > maxPixels
+      ? Math.min(edgeScale, Math.sqrt(maxPixels / pixels))
+      : edgeScale;
 
-  if (scale >= 1) {
-    return { width: safeW, height: safeH, scale: 1, wasClamped: false };
-  }
-
+  if (scale >= 1) return { width: safeW, height: safeH, scale: 1, wasClamped: false };
   return {
     width: Math.max(1, Math.floor(safeW * scale)),
     height: Math.max(1, Math.floor(safeH * scale)),
@@ -92,12 +74,9 @@ export function computeOcrWorkingDimensions(
   };
 }
 
-/**
- * Prepares RGBA pixels for Tesseract LSTM OCR:
- * - Always composites semi-transparent pixels onto pure white so transparent PNGs remain legible.
- * - When `grayscaleContrast` is enabled, converts to Rec.709 luminance and applies a robust
- *   2nd–98th percentile contrast stretch to boost dim phone photos and shadowed receipts.
- */
+const compositeWhite = (ch: number, a: number): number =>
+  a === 255 ? ch : Math.round((ch * a + 255 * (255 - a)) / 255);
+
 export function preprocessRgbaForOcr(
   rgba: Uint8ClampedArray,
   width: number,
@@ -111,89 +90,70 @@ export function preprocessRgbaForOcr(
     for (let i = 0; i < pixelCount; i++) {
       const o = i * 4;
       const a = rgba[o + 3] ?? 255;
-      if (a === 255) {
-        out[o] = rgba[o] ?? 255;
-        out[o + 1] = rgba[o + 1] ?? 255;
-        out[o + 2] = rgba[o + 2] ?? 255;
-        out[o + 3] = 255;
-      } else {
-        const inv = 255 - a;
-        out[o] = Math.round(((rgba[o] ?? 0) * a + 255 * inv) / 255);
-        out[o + 1] = Math.round(((rgba[o + 1] ?? 0) * a + 255 * inv) / 255);
-        out[o + 2] = Math.round(((rgba[o + 2] ?? 0) * a + 255 * inv) / 255);
-        out[o + 3] = 255;
-      }
+      out[o] = compositeWhite(rgba[o] ?? 255, a);
+      out[o + 1] = compositeWhite(rgba[o + 1] ?? 255, a);
+      out[o + 2] = compositeWhite(rgba[o + 2] ?? 255, a);
+      out[o + 3] = 255;
     }
     return out;
   }
 
   const luma = new Uint8Array(pixelCount);
   const hist = new Uint32Array(256);
-
   for (let i = 0; i < pixelCount; i++) {
     const o = i * 4;
     const a = rgba[o + 3] ?? 255;
-    let r = rgba[o] ?? 255;
-    let g = rgba[o + 1] ?? 255;
-    let b = rgba[o + 2] ?? 255;
-    if (a < 255) {
-      const inv = 255 - a;
-      r = Math.round((r * a + 255 * inv) / 255);
-      g = Math.round((g * a + 255 * inv) / 255);
-      b = Math.round((b * a + 255 * inv) / 255);
-    }
-    const y = Math.max(0, Math.min(255, Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)));
+    const r = compositeWhite(rgba[o] ?? 255, a);
+    const g = compositeWhite(rgba[o + 1] ?? 255, a);
+    const b = compositeWhite(rgba[o + 2] ?? 255, a);
+    const y = clampNumber(Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b), 0, 255);
     luma[i] = y;
     hist[y] = (hist[y] ?? 0) + 1;
   }
 
   const lowTarget = Math.floor(pixelCount * 0.02);
   const highTarget = Math.ceil(pixelCount * 0.98);
-
-  let low = 0;
+  let low = -1;
+  let high = 255;
   let acc = 0;
   for (let v = 0; v < 256; v++) {
     acc += hist[v] ?? 0;
-    if (acc > lowTarget) {
-      low = v;
-      break;
-    }
-  }
-
-  let high = 255;
-  acc = 0;
-  for (let v = 0; v < 256; v++) {
-    acc += hist[v] ?? 0;
+    if (low === -1 && acc > lowTarget) low = v;
     if (acc >= highTarget) {
       high = v;
       break;
     }
   }
+  if (low === -1) low = 0;
 
   const span = high - low;
-  const stretch = span >= 12;
-
   for (let i = 0; i < pixelCount; i++) {
     const rawY = luma[i] ?? 255;
-    let mapped = rawY;
-    if (stretch) {
-      const norm = Math.max(0, Math.min(1, (rawY - low) / span));
-      mapped = Math.round(norm * 255);
-    }
+    const mapped = span >= 12 ? Math.round(clampNumber((rawY - low) / span, 0, 1) * 255) : rawY;
     const o = i * 4;
     out[o] = mapped;
     out[o + 1] = mapped;
     out[o + 2] = mapped;
     out[o + 3] = 255;
   }
-
   return out;
 }
 
-/**
- * Draws an image/canvas with rotation + optional normalized region crop onto a clamped
- * temporary canvas, extracts RGBA, applies preprocessing, and immediately zeroes the canvas.
- */
+function acquireWhiteCtx(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  label: string,
+): CanvasRenderingContext2D {
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error(`Could not acquire 2D canvas context for ${label}.`);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  return ctx;
+}
+
 export function renderSourceToOcrRgba(
   source: HTMLImageElement | HTMLCanvasElement,
   options: RenderToOcrRgbaOptions,
@@ -201,22 +161,21 @@ export function renderSourceToOcrRgba(
   const srcW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
   const srcH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
   const quarterTurn = options.rotation === 90 || options.rotation === 270;
-  const rotW = quarterTurn ? srcH : srcW;
-  const rotH = quarterTurn ? srcW : srcH;
-
   const rotatedCanvas = document.createElement('canvas');
   const cropCanvas = document.createElement('canvas');
-  try {
-    const working = computeOcrWorkingDimensions(rotW, rotH, options.isMobile);
-    rotatedCanvas.width = working.width;
-    rotatedCanvas.height = working.height;
-    const rotCtx = rotatedCanvas.getContext('2d', { willReadFrequently: true });
-    if (!rotCtx) {
-      throw new Error('Could not acquire 2D canvas context for OCR preprocessing.');
-    }
 
-    rotCtx.fillStyle = '#ffffff';
-    rotCtx.fillRect(0, 0, working.width, working.height);
+  try {
+    const working = computeOcrWorkingDimensions(
+      quarterTurn ? srcH : srcW,
+      quarterTurn ? srcW : srcH,
+      options.isMobile,
+    );
+    const rotCtx = acquireWhiteCtx(
+      rotatedCanvas,
+      working.width,
+      working.height,
+      'OCR preprocessing',
+    );
     rotCtx.save();
     rotCtx.translate(working.width / 2, working.height / 2);
     rotCtx.rotate((options.rotation * Math.PI) / 180);
@@ -225,39 +184,24 @@ export function renderSourceToOcrRgba(
     rotCtx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
     rotCtx.restore();
 
-    const crop = normalizeCropBox(options.cropRect);
     let targetCtx = rotCtx;
     let outW = working.width;
     let outH = working.height;
-
+    const crop = normalizeCropBox(options.cropRect);
     if (crop) {
       const sx = Math.max(0, Math.floor(crop.x * working.width));
       const sy = Math.max(0, Math.floor(crop.y * working.height));
-      const sw = Math.max(1, Math.min(working.width - sx, Math.round(crop.width * working.width)));
-      const sh = Math.max(
-        1,
-        Math.min(working.height - sy, Math.round(crop.height * working.height)),
-      );
-      cropCanvas.width = sw;
-      cropCanvas.height = sh;
-      const cropCtx = cropCanvas.getContext('2d', { willReadFrequently: true });
-      if (!cropCtx) {
-        throw new Error('Could not acquire 2D canvas context for region crop.');
-      }
-      cropCtx.fillStyle = '#ffffff';
-      cropCtx.fillRect(0, 0, sw, sh);
-      cropCtx.drawImage(rotatedCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
-      targetCtx = cropCtx;
-      outW = sw;
-      outH = sh;
+      outW = clampNumber(Math.round(crop.width * working.width), 1, working.width - sx);
+      outH = clampNumber(Math.round(crop.height * working.height), 1, working.height - sy);
+      targetCtx = acquireWhiteCtx(cropCanvas, outW, outH, 'region crop');
+      targetCtx.drawImage(rotatedCanvas, sx, sy, outW, outH, 0, 0, outW, outH);
     }
 
-    const imageData = targetCtx.getImageData(0, 0, outW, outH);
-    const processed = preprocessRgbaForOcr(imageData.data, outW, outH, {
-      grayscaleContrast: options.grayscaleContrast,
-    });
+    const { data } = targetCtx.getImageData(0, 0, outW, outH);
     return {
-      rgba: processed,
+      rgba: preprocessRgbaForOcr(data, outW, outH, {
+        grayscaleContrast: options.grayscaleContrast,
+      }),
       width: outW,
       height: outH,
     };

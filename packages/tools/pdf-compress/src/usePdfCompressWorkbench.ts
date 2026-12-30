@@ -1,21 +1,21 @@
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import {
   PDF_SIZE_GUARDRAIL_RULE,
+  createAbortableOp,
   createPdfPagesGuardrailRule,
   detectDeviceProfile,
   formatByteSize,
-  getToolById,
+  nextLocalId,
   toExactArrayBuffer,
   triggerBrowserDownload,
   type GuardrailPolicy,
 } from '@tools/core';
 import {
-  isPrimaryModifier,
-  useGuardrails,
+  cmdKeyShortcut,
+  escapeKeyShortcut,
+  plainKeyShortcut,
   useKeyboardShortcuts,
-  useToast,
-  useToolSession,
-  useWindowFileIntake,
+  useWorkbenchBase,
   type ShortcutDisplayItem,
 } from '@tools/ui';
 import {
@@ -35,13 +35,9 @@ import {
   type CompressionTelemetry,
   type TargetSizePreset,
 } from './pdf-compress-utils.ts';
-import {
-  createQpdfCompactorRunner,
-  PdfCompressError,
-  type PdfCompressErrorCode,
-} from './qpdf-adapter.ts';
+import { createQpdfCompactorRunner, PdfCompressError } from './qpdf-adapter.ts';
 
-export interface PdfQueueItem {
+export type PdfQueueItem = {
   readonly id: string;
   readonly file: File;
   readonly inputBytes: Uint8Array;
@@ -56,7 +52,7 @@ export interface PdfQueueItem {
   imagesOptimized: number;
   status: 'pending' | 'processing' | 'done' | 'error';
   errorMessage: string;
-}
+};
 
 export const PDF_COMPRESS_SHORTCUTS: readonly ShortcutDisplayItem[] = [
   { keys: '1 / 2 / 3', label: 'Lossless / Balanced / Smallest' },
@@ -81,347 +77,227 @@ export const PDF_COMPRESS_GUARDRAIL_POLICY: GuardrailPolicy = {
   ],
 };
 
-function isAborted(signal: AbortSignal): boolean {
-  return signal.aborted;
-}
-
 export function usePdfCompressWorkbench() {
-  const tool = getToolById('pdf-compress');
-  const session = useToolSession();
-  const qpdfRunner = session.manageWorker(createQpdfCompactorRunner());
-
-  const defaults = getDefaultModeSettings('lossless');
-
   const items = ref<PdfQueueItem[]>([]);
-  const activeIndex = ref<number>(0);
+  const activeIndex = ref(0);
+  const settings = shallowRef<CompressionSettings>(getDefaultModeSettings('lossless'));
+  const zipBuilding = ref(false);
+  const intakeErrorMessage = ref('');
+  const wasmUnavailableOffline = ref(false);
 
-  const mode = ref<CompressionMode>(defaults.mode);
-  const dpi = ref<number>(defaults.dpi);
-  const jpegQuality = ref<number>(defaults.jpegQuality);
-  const grayscale = ref<boolean>(defaults.grayscale);
-  const stripMetadata = ref<boolean>(defaults.stripMetadata);
-  const targetPreset = ref<TargetSizePreset>(defaults.targetPreset);
-
-  const mobileInspectorOpen = ref<boolean>(false);
-  const showShortcuts = ref<boolean>(false);
-  const processing = ref<boolean>(false);
-  const processingProgress = ref<number | null>(null);
-  const statusLabel = ref<string>('Compacting PDF locally…');
-  const zipBuilding = ref<boolean>(false);
-
-  const guardrails = useGuardrails(PDF_COMPRESS_GUARDRAIL_POLICY);
-  const guardrailWarnings = guardrails.warnings;
-  const guardrailAccepted = guardrails.overrideAccepted;
-  const intakeErrorMessage = ref<string>('');
-  const errorMessage = ref<string>('');
-  const errorCode = ref<PdfCompressErrorCode | ''>('');
-  const wasmUnavailableOffline = ref<boolean>(false);
-  const showDiagnostics = ref<boolean>(false);
-  const toast = useToast('success');
-
-  let itemSeq = 0;
-  let activeAbort: AbortController | null = null;
-  let previewAbort: AbortController | null = null;
-  let sliderDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-  function cleanupWorkersAndTimers(): void {
-    if (sliderDebounceTimer) {
-      clearTimeout(sliderDebounceTimer);
-      sliderDebounceTimer = null;
-    }
-    activeAbort?.abort();
-    activeAbort = null;
-    previewAbort?.abort();
-    previewAbort = null;
-    qpdfRunner.cancel();
-  }
-
-  session.onDispose(() => {
-    cleanupWorkersAndTimers();
+  const base = useWorkbenchBase({
+    toolId: 'pdf-compress',
+    guardrailPolicy: PDF_COMPRESS_GUARDRAIL_POLICY,
+    defaultStatus: 'Compacting PDF locally…',
+    intake: {
+      canDropFiles: () => items.value.length === 0 && !base.processing.value,
+      onDropFiles: (files) => void handleFilesPicked(files),
+    },
   });
 
-  const currentSettings = computed<CompressionSettings>(() => ({
-    mode: mode.value,
-    dpi: dpi.value,
-    jpegQuality: jpegQuality.value,
-    grayscale: grayscale.value,
-    stripMetadata: stripMetadata.value,
-    targetPreset: targetPreset.value,
-  }));
+  const qpdf = base.session.manageWorker(createQpdfCompactorRunner());
+  const previewOp = createAbortableOp();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const clearTimer = (): void => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+  const stopWork = (): void => {
+    clearTimer();
+    base.requestCancel();
+    previewOp.abort();
+    qpdf.cancel();
+  };
+  base.session.onDispose(stopWork);
 
-  const activeItem = computed<PdfQueueItem | null>(() => items.value[activeIndex.value] ?? null);
-  const completedItems = computed<readonly PdfQueueItem[]>(() =>
+  const activeItem = computed(() => items.value[activeIndex.value] ?? null);
+  const completedItems = computed(() =>
     items.value.filter((it) => it.status === 'done' && it.outputBytes !== null),
   );
+  const totalPages = computed(() => items.value.reduce((s, it) => s + it.inspection.pageCount, 0));
+  const totalOriginalBytes = computed(() =>
+    items.value.reduce((s, it) => s + it.inputBytes.byteLength, 0),
+  );
+  const signedItems = computed(() => items.value.filter((it) => it.inspection.hasSignatures));
 
-  const totalPages = computed<number>(() =>
-    items.value.reduce((sum, it) => sum + it.inspection.pageCount, 0),
-  );
-  const totalOriginalBytes = computed<number>(() =>
-    items.value.reduce((sum, it) => sum + it.inputBytes.byteLength, 0),
-  );
-  const totalOutputBytes = computed<number>(() =>
-    completedItems.value.reduce((sum, it) => sum + (it.telemetry?.finalBytes ?? 0), 0),
-  );
-
-  const totalTelemetry = computed<CompressionTelemetry | null>(() => {
-    if (items.value.length === 0 || completedItems.value.length !== items.value.length) return null;
-    return computeCompressionTelemetry(totalOriginalBytes.value, totalOutputBytes.value, {
-      targetBytes: getTargetSizeBytes(targetPreset.value),
+  const headerSummary = computed(() => {
+    const n = items.value.length;
+    if (n === 0) return '';
+    const head = `${n === 1 ? '1 PDF' : `${n} PDFs`} · ${totalPages.value === 1 ? '1 page' : `${totalPages.value} pages`}`;
+    if (completedItems.value.length !== n)
+      return `${head} · ${formatByteSize(totalOriginalBytes.value)}`;
+    const out = completedItems.value.reduce((s, it) => s + (it.telemetry?.finalBytes ?? 0), 0);
+    const t = computeCompressionTelemetry(totalOriginalBytes.value, out, {
+      targetBytes: getTargetSizeBytes(settings.value.targetPreset),
     });
+    return `${head} · ${formatByteSize(t.originalBytes)} → ${formatByteSize(t.finalBytes)} (${t.percentLabel})`;
   });
 
-  const signedItems = computed<readonly PdfQueueItem[]>(() =>
-    items.value.filter((it) => it.inspection.hasSignatures),
-  );
-
-  const blockedByGuardrail = guardrails.isBlocked;
-
-  const headerSummary = computed<string>(() => {
-    const count = items.value.length;
-    if (count === 0) return '';
-    const filesPart = count === 1 ? '1 PDF' : `${count} PDFs`;
-    const pagesPart = totalPages.value === 1 ? '1 page' : `${totalPages.value} pages`;
-    const total = totalTelemetry.value;
-    if (total) {
-      return `${filesPart} · ${pagesPart} · ${formatByteSize(total.originalBytes)} → ${formatByteSize(total.finalBytes)} (${total.percentLabel})`;
-    }
-    return `${filesPart} · ${pagesPart} · ${formatByteSize(totalOriginalBytes.value)}`;
-  });
-
-  function revokeItemOutput(item: PdfQueueItem): void {
-    if (item.outputUrl) {
-      session.urls.revoke(item.outputUrl);
-      item.outputUrl = '';
-    }
-    if (item.compressedPreviewUrl) {
-      session.urls.revoke(item.compressedPreviewUrl);
-      item.compressedPreviewUrl = '';
-    }
-    item.outputBytes = null;
-    item.outputFile = null;
-    item.telemetry = null;
-    item.imagesOptimized = 0;
+  function revokeOutput(it: PdfQueueItem): void {
+    if (it.outputUrl) base.session.urls.revoke(it.outputUrl);
+    if (it.compressedPreviewUrl) base.session.urls.revoke(it.compressedPreviewUrl);
+    Object.assign(it, {
+      outputUrl: '',
+      compressedPreviewUrl: '',
+      outputBytes: null,
+      outputFile: null,
+      telemetry: null,
+      imagesOptimized: 0,
+    });
   }
 
-  function revokeAllItems(): void {
-    for (const item of items.value) {
-      if (item.originalPreviewUrl) {
-        session.urls.revoke(item.originalPreviewUrl);
-      }
-      revokeItemOutput(item);
-    }
-    items.value = [];
-    activeIndex.value = 0;
-  }
-
-  function evaluateCurrentGuardrails(): void {
-    const maxFileBytes = items.value.reduce(
-      (max, it) => Math.max(max, it.inputBytes.byteLength),
-      0,
-    );
-    const maxPages = items.value.reduce((max, it) => Math.max(max, it.inspection.pageCount), 0);
-    guardrails.evaluate({
-      totalBytes: maxFileBytes,
-      pageCount: Math.max(maxPages, totalPages.value),
+  function evaluateGuardrails(): void {
+    base.guardrails.evaluate({
+      totalBytes: items.value.reduce((m, it) => Math.max(m, it.inputBytes.byteLength), 0),
+      pageCount: Math.max(
+        items.value.reduce((m, it) => Math.max(m, it.inspection.pageCount), 0),
+        totalPages.value,
+      ),
       fileCount: items.value.length,
     });
   }
 
-  async function renderPreviewsForActiveItem(): Promise<void> {
-    const item = activeItem.value;
-    if (!item) return;
-
-    previewAbort?.abort();
-    previewAbort = new AbortController();
-    const signal = previewAbort.signal;
+  async function renderActivePreviews(): Promise<void> {
+    const it = activeItem.value;
+    if (!it) return;
+    const signal = previewOp.begin();
     const isMobile = detectDeviceProfile().isMobile;
-
+    const stale = (): boolean => previewOp.signal() !== signal || signal.aborted;
     try {
-      if (!item.originalPreviewUrl) {
-        const origBlob = await renderPdfFirstPagePreview(item.inputBytes, { isMobile, signal });
-        if (origBlob && !signal.aborted) {
-          item.originalPreviewUrl = session.urls.create(origBlob);
-        }
+      if (!it.originalPreviewUrl) {
+        const b = await renderPdfFirstPagePreview(it.inputBytes, { isMobile, signal });
+        if (b && !stale()) it.originalPreviewUrl = base.session.urls.create(b);
       }
-      if (item.outputBytes && !item.compressedPreviewUrl && !isAborted(signal)) {
-        const compBlob = await renderPdfFirstPagePreview(item.outputBytes, { isMobile, signal });
-        if (compBlob && !isAborted(signal)) {
-          item.compressedPreviewUrl = session.urls.create(compBlob);
-        }
+      if (it.outputBytes && !it.compressedPreviewUrl && !stale()) {
+        const b = await renderPdfFirstPagePreview(it.outputBytes, { isMobile, signal });
+        if (b && !stale()) it.compressedPreviewUrl = base.session.urls.create(b);
       }
     } catch {
-      // Preview rendering is best-effort and never blocks compression/export
+      // best-effort preview
     }
   }
 
   async function compressAllItems(): Promise<void> {
-    if (items.value.length === 0 || blockedByGuardrail.value) return;
-
-    if (sliderDebounceTimer) {
-      clearTimeout(sliderDebounceTimer);
-      sliderDebounceTimer = null;
-    }
-
-    activeAbort?.abort();
-    qpdfRunner.cancel();
-    const controller = new AbortController();
-    activeAbort = controller;
-
-    processing.value = true;
-    processingProgress.value = 0;
-    errorMessage.value = '';
-    errorCode.value = '';
+    if (items.value.length === 0 || base.guardrails.isBlocked.value) return;
+    clearTimer();
+    qpdf.cancel();
+    const signal = base.beginOp();
+    base.processing.value = true;
+    base.processingProgress.value = 0;
+    base.clearError();
     wasmUnavailableOffline.value = false;
 
-    const settings = currentSettings.value;
+    const activeSettings = settings.value;
     const device = detectDeviceProfile();
     const total = items.value.length;
 
     try {
-      for (let i = 0; i < total; i += 1) {
-        if (controller.signal.aborted) break;
-        const item = items.value[i];
-        if (!item) continue;
-
-        revokeItemOutput(item);
-        item.status = 'processing';
-        item.errorMessage = '';
-        statusLabel.value =
+      for (const [i, it] of items.value.entries()) {
+        if (base.isAborted(signal)) break;
+        revokeOutput(it);
+        it.status = 'processing';
+        it.errorMessage = '';
+        base.statusLabel.value =
           total === 1
-            ? `Compressing (${settings.mode}) locally…`
+            ? `Compressing (${activeSettings.mode}) locally…`
             : `Compressing PDF ${i + 1} of ${total}…`;
-
         try {
-          const result = await compressPdfDocument(item.inputBytes, settings, {
-            compactPdf: (bytes, opts) => qpdfRunner.compact(bytes, opts),
+          const res = await compressPdfDocument(it.inputBytes, activeSettings, {
+            compactPdf: (bytes, opts) => qpdf.compact(bytes, opts),
             device,
-            signal: controller.signal,
-            onProgress: (pct) => {
-              const overall = Math.round(((i + pct / 100) / total) * 100);
-              processingProgress.value = Math.min(99, overall);
+            signal,
+            onProgress: (p) => {
+              base.processingProgress.value = Math.min(
+                99,
+                Math.round(((i + p / 100) / total) * 100),
+              );
             },
           });
-
-          if (isAborted(controller.signal)) break;
-
-          const blob = new Blob([toExactArrayBuffer(result.outputBytes)], {
-            type: 'application/pdf',
+          if (base.isAborted(signal)) break;
+          const blob = new Blob([toExactArrayBuffer(res.outputBytes)], { type: 'application/pdf' });
+          Object.assign(it, {
+            outputBytes: res.outputBytes,
+            outputUrl: base.session.urls.create(blob),
+            outputFile: new File([blob], it.outputName, { type: 'application/pdf' }),
+            telemetry: res.telemetry,
+            imagesOptimized: res.imagesOptimized,
+            status: 'done' as const,
           });
-          item.outputBytes = result.outputBytes;
-          item.outputUrl = session.urls.create(blob);
-          item.outputFile = new File([blob], item.outputName, { type: 'application/pdf' });
-          item.telemetry = result.telemetry;
-          item.imagesOptimized = result.imagesOptimized;
-          item.status = 'done';
-        } catch (error: unknown) {
-          if (isAborted(controller.signal)) break;
-          if (error instanceof PdfCompressError && error.code === 'CANCELLED') {
-            item.status = 'pending';
+        } catch (err: unknown) {
+          if (base.isAborted(signal)) break;
+          if (err instanceof PdfCompressError && err.code === 'CANCELLED') {
+            it.status = 'pending';
             break;
           }
-          if (error instanceof PdfCompressError && error.code === 'WASM_UNAVAILABLE') {
-            item.status = 'error';
-            item.errorMessage = error.message;
+          if (err instanceof PdfCompressError && err.code === 'WASM_UNAVAILABLE') {
+            Object.assign(it, { status: 'error' as const, errorMessage: err.message });
             wasmUnavailableOffline.value = true;
-            errorCode.value = error.code;
+            base.errorCode.value = err.code;
             break;
           }
-
-          const message =
-            error instanceof Error ? error.message : 'Could not compress this PDF locally.';
-          item.status = 'error';
-          item.errorMessage = message;
-          errorMessage.value = message;
-          errorCode.value = error instanceof PdfCompressError ? error.code : 'PROCESSING_FAILED';
+          const msg = err instanceof Error ? err.message : 'Could not compress this PDF locally.';
+          Object.assign(it, { status: 'error' as const, errorMessage: msg });
+          base.setError(msg, err instanceof PdfCompressError ? err.code : 'PROCESSING_FAILED');
         }
       }
     } finally {
-      if (activeAbort === controller) {
-        activeAbort = null;
-        processing.value = false;
-        processingProgress.value = null;
+      if (!signal.aborted) {
+        base.processing.value = false;
+        base.processingProgress.value = null;
       }
     }
-
-    if (!controller.signal.aborted && activeItem.value?.status === 'done') {
-      void renderPreviewsForActiveItem();
-    }
+    if (!base.isAborted(signal) && activeItem.value?.status === 'done') void renderActivePreviews();
   }
 
-  function scheduleRecompress(): void {
-    if (items.value.length === 0) return;
-    if (sliderDebounceTimer) {
-      clearTimeout(sliderDebounceTimer);
+  function patchSettings(patch: Partial<CompressionSettings>, debounce = false): void {
+    settings.value = { ...settings.value, ...patch };
+    if (!debounce) {
+      void compressAllItems();
+      return;
     }
-    sliderDebounceTimer = setTimeout(() => {
-      sliderDebounceTimer = null;
+    if (items.value.length === 0) return;
+    clearTimer();
+    timer = setTimeout(() => {
+      timer = null;
       void compressAllItems();
     }, 180);
   }
 
   function onModeChange(next: CompressionMode): void {
-    mode.value = next;
-    const preset = getDefaultModeSettings(next);
-    dpi.value = preset.dpi;
-    jpegQuality.value = preset.jpegQuality;
-    if (next === 'lossless') {
-      grayscale.value = false;
-    }
-    void compressAllItems();
+    const p = getDefaultModeSettings(next);
+    patchSettings({
+      mode: next,
+      dpi: p.dpi,
+      jpegQuality: p.jpegQuality,
+      grayscale: next === 'lossless' ? false : settings.value.grayscale,
+    });
   }
 
   function onTargetPresetChange(next: TargetSizePreset): void {
-    targetPreset.value = next;
-    if (next !== 'none' && mode.value === 'lossless') {
-      mode.value = 'balanced';
-      const balanced = getDefaultModeSettings('balanced');
-      dpi.value = balanced.dpi;
-      jpegQuality.value = balanced.jpegQuality;
-    }
-    void compressAllItems();
-  }
-
-  function onDpiChange(next: number): void {
-    dpi.value = next;
-    scheduleRecompress();
-  }
-
-  function onQualityChange(next: number): void {
-    jpegQuality.value = next;
-    scheduleRecompress();
-  }
-
-  function onGrayscaleChange(next: boolean): void {
-    grayscale.value = next;
-    void compressAllItems();
-  }
-
-  function onStripMetadataChange(next: boolean): void {
-    stripMetadata.value = next;
-    void compressAllItems();
+    const b = getDefaultModeSettings('balanced');
+    patchSettings(
+      next !== 'none' && settings.value.mode === 'lossless'
+        ? { targetPreset: next, mode: 'balanced', dpi: b.dpi, jpegQuality: b.jpegQuality }
+        : { targetPreset: next },
+    );
   }
 
   async function handleFilesPicked(files: File[]): Promise<void> {
     if (files.length === 0) return;
-
     intakeErrorMessage.value = '';
-    errorMessage.value = '';
-    errorCode.value = '';
+    base.clearError();
     wasmUnavailableOffline.value = false;
 
     const added: PdfQueueItem[] = [];
-    const rejectedMessages: string[] = [];
+    const rejected: string[] = [];
     for (const file of files) {
       const raw = new Uint8Array(await file.arrayBuffer());
       try {
-        const inspection = await inspectPdfForCompression(raw);
-        itemSeq += 1;
         added.push({
-          id: `pdf-${itemSeq}`,
+          id: nextLocalId('pdf'),
           file,
           inputBytes: raw,
-          inspection,
+          inspection: await inspectPdfForCompression(raw),
           outputName: buildCompressedPdfName(file.name),
           originalPreviewUrl: '',
           compressedPreviewUrl: '',
@@ -433,278 +309,162 @@ export function usePdfCompressWorkbench() {
           status: 'pending',
           errorMessage: '',
         });
-      } catch (error: unknown) {
-        if (error instanceof PdfCompressError) {
-          errorCode.value = error.code;
-          rejectedMessages.push(`${file.name}: ${error.message}`);
-        } else {
-          errorCode.value = 'INVALID_PDF';
-          rejectedMessages.push(`${file.name}: Could not read this PDF file.`);
-        }
+      } catch (err: unknown) {
+        base.errorCode.value = err instanceof PdfCompressError ? err.code : 'INVALID_PDF';
+        rejected.push(
+          `${file.name}: ${err instanceof PdfCompressError ? err.message : 'Could not read this PDF file.'}`,
+        );
       }
     }
-
-    if (rejectedMessages.length > 0) {
-      intakeErrorMessage.value = rejectedMessages[0] ?? 'Some dropped files were skipped.';
-      if (added.length === 0) {
-        errorMessage.value = intakeErrorMessage.value;
-      }
+    if (rejected.length > 0) {
+      intakeErrorMessage.value = rejected[0] ?? 'Some dropped files were skipped.';
+      if (added.length === 0) base.errorMessage.value = intakeErrorMessage.value;
     }
-
     if (added.length === 0) return;
-
-    const hadItems = items.value.length > 0;
+    const wasEmpty = items.value.length === 0;
     items.value = [...items.value, ...added];
-    if (!hadItems) {
-      activeIndex.value = 0;
-    }
-    session.markDirty();
-    evaluateCurrentGuardrails();
-
-    if (!blockedByGuardrail.value) {
-      await compressAllItems();
-    }
+    if (wasEmpty) activeIndex.value = 0;
+    base.session.markDirty();
+    evaluateGuardrails();
+    if (!base.guardrails.isBlocked.value) await compressAllItems();
   }
 
   function onAddInputChange(event: Event): void {
-    const input = event.target;
-    if (!(input instanceof HTMLInputElement) || !input.files) return;
-    const picked = Array.from(input.files);
-    input.value = '';
+    const inp = event.target;
+    if (!(inp instanceof HTMLInputElement) || !inp.files) return;
+    const picked = Array.from(inp.files);
+    inp.value = '';
     void handleFilesPicked(picked);
   }
 
-  function selectItem(index: number): void {
-    if (index < 0 || index >= items.value.length) return;
-    activeIndex.value = index;
-    void renderPreviewsForActiveItem();
+  function selectItem(idx: number): void {
+    if (idx < 0 || idx >= items.value.length) return;
+    activeIndex.value = idx;
+    void renderActivePreviews();
   }
 
-  function removeItem(index: number): void {
-    const target = items.value[index];
+  function removeItem(idx: number): void {
+    const target = items.value[idx];
     if (!target) return;
-    if (target.originalPreviewUrl) {
-      session.urls.revoke(target.originalPreviewUrl);
-    }
-    revokeItemOutput(target);
-    items.value = items.value.filter((_, i) => i !== index);
+    if (target.originalPreviewUrl) base.session.urls.revoke(target.originalPreviewUrl);
+    revokeOutput(target);
+    items.value = items.value.filter((_, i) => i !== idx);
     if (items.value.length === 0) {
       resetAll();
       return;
     }
-    if (activeIndex.value >= items.value.length) {
-      activeIndex.value = items.value.length - 1;
-    }
-    evaluateCurrentGuardrails();
-    void renderPreviewsForActiveItem();
+    activeIndex.value = Math.min(activeIndex.value, items.value.length - 1);
+    evaluateGuardrails();
+    void renderActivePreviews();
   }
 
   function cancelActiveProcessing(): void {
-    cleanupWorkersAndTimers();
-    processing.value = false;
-    processingProgress.value = null;
-    toast.show('Compression cancelled', 'default');
+    stopWork();
+    base.processing.value = false;
+    base.processingProgress.value = null;
+    base.toast.show('Compression cancelled', 'default');
   }
 
-  function acceptGuardrailOverride(): void {
-    guardrails.acceptOverride();
-    void compressAllItems();
+  function markExported(verb: 'downloaded' | 'shared'): void {
+    base.session.markClean();
+    base.toast.show(`Compressed PDF ${verb}`, 'success');
   }
 
   async function downloadBatchZip(): Promise<void> {
     const ready = completedItems.value;
     if (ready.length === 0 || zipBuilding.value) return;
-
     zipBuilding.value = true;
     try {
       const entries = ready
         .filter((it): it is PdfQueueItem & { outputBytes: Uint8Array } => it.outputBytes !== null)
         .map((it) => ({ name: it.outputName, bytes: it.outputBytes }));
-      const zipBlob = await buildCompressedBatchZip(entries);
-      const url = session.urls.create(zipBlob);
-      triggerBrowserDownload(url, 'compressed-pdfs.zip');
-      session.markClean();
-      toast.show(`Downloaded ${entries.length} PDFs (.zip)`, 'success');
+      triggerBrowserDownload(
+        base.session.urls.create(await buildCompressedBatchZip(entries)),
+        'compressed-pdfs.zip',
+      );
+      base.session.markClean();
+      base.toast.show(`Downloaded ${entries.length} PDFs (.zip)`, 'success');
     } catch {
-      errorCode.value = 'PROCESSING_FAILED';
-      errorMessage.value = 'Could not package compressed PDFs into a ZIP archive.';
+      base.setError('Could not package compressed PDFs into a ZIP archive.', 'PROCESSING_FAILED');
     } finally {
       zipBuilding.value = false;
     }
   }
 
-  function markExportDownloaded(): void {
-    session.markClean();
-    toast.show('Compressed PDF downloaded', 'success');
-  }
-
-  function markExportShared(): void {
-    session.markClean();
-    toast.show('Compressed PDF shared', 'success');
-  }
-
-  function triggerPrimaryExport(): void {
-    if (completedItems.value.length > 1) {
-      void downloadBatchZip();
-      return;
-    }
-    const item = activeItem.value;
-    if (item?.outputUrl) {
-      triggerBrowserDownload(item.outputUrl, item.outputName);
-      markExportDownloaded();
-    }
-  }
-
   function resetAll(): void {
-    cleanupWorkersAndTimers();
-    revokeAllItems();
-    processing.value = false;
-    processingProgress.value = null;
-    guardrails.reset();
+    stopWork();
+    for (const it of items.value) {
+      if (it.originalPreviewUrl) base.session.urls.revoke(it.originalPreviewUrl);
+      revokeOutput(it);
+    }
+    items.value = [];
+    activeIndex.value = 0;
     intakeErrorMessage.value = '';
-    errorMessage.value = '';
-    errorCode.value = '';
     wasmUnavailableOffline.value = false;
-    showDiagnostics.value = false;
-    mobileInspectorOpen.value = false;
-    session.reset();
+    base.resetBase();
   }
 
   useKeyboardShortcuts(() => [
-    {
-      id: 'mode-lossless',
-      keys: '1',
-      label: 'Lossless mode',
-      match: (event) =>
-        items.value.length > 0 &&
-        !processing.value &&
-        event.key === '1' &&
-        !isPrimaryModifier(event) &&
-        !event.altKey,
-      handler: () => onModeChange('lossless'),
-    },
-    {
-      id: 'mode-balanced',
-      keys: '2',
-      label: 'Balanced mode',
-      match: (event) =>
-        items.value.length > 0 &&
-        !processing.value &&
-        event.key === '2' &&
-        !isPrimaryModifier(event) &&
-        !event.altKey,
-      handler: () => onModeChange('balanced'),
-    },
-    {
-      id: 'mode-smallest',
-      keys: '3',
-      label: 'Smallest mode',
-      match: (event) =>
-        items.value.length > 0 &&
-        !processing.value &&
-        event.key === '3' &&
-        !isPrimaryModifier(event) &&
-        !event.altKey,
-      handler: () => onModeChange('smallest'),
-    },
-    {
-      id: 'export',
-      keys: '⌘/Ctrl + S',
-      label: 'Download compressed PDF or ZIP',
-      allowInInput: true,
-      match: (event) =>
-        completedItems.value.length > 0 &&
-        isPrimaryModifier(event) &&
-        event.key.toLowerCase() === 's',
-      handler: () => triggerPrimaryExport(),
-    },
-    {
-      id: 'escape',
-      keys: 'Esc',
-      label: 'Cancel / close sheet',
-      allowInInput: true,
-      match: (event) =>
-        event.key === 'Escape' &&
-        (processing.value || mobileInspectorOpen.value || showShortcuts.value),
-      handler: () => {
-        if (processing.value) {
-          cancelActiveProcessing();
-        } else {
-          mobileInspectorOpen.value = false;
-          showShortcuts.value = false;
-        }
-      },
-    },
-    {
-      id: 'shortcuts',
-      keys: '?',
-      label: 'Toggle shortcuts',
-      match: (event) => event.key === '?',
-      handler: () => {
-        showShortcuts.value = !showShortcuts.value;
-      },
-    },
+    ...(items.value.length > 0 && !base.processing.value
+      ? (
+          [
+            ['1', 'lossless', 'Lossless mode'],
+            ['2', 'balanced', 'Balanced mode'],
+            ['3', 'smallest', 'Smallest mode'],
+          ] as const
+        ).map(([k, m, l]) => plainKeyShortcut(`mode-${m}`, k, l, () => onModeChange(m)))
+      : []),
+    ...(completedItems.value.length > 0
+      ? [
+          cmdKeyShortcut('export', 's', 'Download compressed PDF or ZIP', () => {
+            if (completedItems.value.length > 1) void downloadBatchZip();
+            else if (activeItem.value?.outputUrl) {
+              triggerBrowserDownload(activeItem.value.outputUrl, activeItem.value.outputName);
+              markExported('downloaded');
+            }
+          }),
+        ]
+      : []),
+    ...(base.processing.value || base.mobileInspectorOpen.value || base.showShortcuts.value
+      ? [
+          escapeKeyShortcut(() => {
+            if (base.processing.value) cancelActiveProcessing();
+            else [base.mobileInspectorOpen.value, base.showShortcuts.value] = [false, false];
+          }, 'Cancel / close sheet'),
+        ]
+      : []),
+    base.shortcutsToggleDef(() => items.value.length > 0),
   ]);
 
-  const { isWindowDragOver } = useWindowFileIntake({
-    canDropFiles: () => items.value.length === 0 && !processing.value,
-    onDropFiles: (files) => {
-      void handleFilesPicked(files);
-    },
-  });
-
-  onBeforeUnmount(() => {
-    cleanupWorkersAndTimers();
-  });
-
   return {
-    tool,
-    isWindowDragOver,
+    ...base,
     shortcutsList: PDF_COMPRESS_SHORTCUTS,
     items,
     activeIndex,
-    mode,
-    dpi,
-    jpegQuality,
-    grayscale,
-    stripMetadata,
-    targetPreset,
-    mobileInspectorOpen,
-    showShortcuts,
-    processing,
-    processingProgress,
-    statusLabel,
+    settings,
     zipBuilding,
-    guardrailWarnings,
-    guardrailAccepted,
     intakeErrorMessage,
-    errorMessage,
-    errorCode,
     wasmUnavailableOffline,
-    showDiagnostics,
-    toast,
     activeItem,
     completedItems,
     totalOriginalBytes,
     signedItems,
-    blockedByGuardrail,
     headerSummary,
     compressAllItems,
+    patchSettings,
     onModeChange,
     onTargetPresetChange,
-    onDpiChange,
-    onQualityChange,
-    onGrayscaleChange,
-    onStripMetadataChange,
     handleFilesPicked,
     onAddInputChange,
     selectItem,
     removeItem,
     cancelActiveProcessing,
-    acceptGuardrailOverride,
+    acceptGuardrailOverride: () => {
+      base.guardrails.acceptOverride();
+      void compressAllItems();
+    },
     downloadBatchZip,
-    markExportDownloaded,
-    markExportShared,
+    markExported,
     resetAll,
   };
 }

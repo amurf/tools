@@ -29,20 +29,14 @@ export interface UseHeavyAssetsController {
   readonly markError: (message: string) => void;
 }
 
-function defaultIsOffline(): boolean {
-  return typeof navigator !== 'undefined' && !navigator.onLine;
-}
+const defaultIsOffline = (): boolean => typeof navigator !== 'undefined' && !navigator.onLine;
 
-/**
- * Shared reactive controller for Heavy Asset cache status, download progress,
- * cancellation, and consistent offline recovery across Heavy Asset Tools (`/bg`, `/ocr`).
- */
 export function useHeavyAssets(
   descriptors: readonly HeavyAssetDescriptor[],
   options: UseHeavyAssetsOptions = {},
 ): UseHeavyAssetsController {
   const isOffline = options.isOffline ?? defaultIsOffline;
-  const fallbackErrorMessage =
+  const fallbackMsg =
     options.fallbackErrorMessage ?? 'Could not download offline assets. Connect and retry.';
 
   const state = ref<HeavyAssetLoadState>('idle');
@@ -52,9 +46,7 @@ export function useHeavyAssets(
   let abortCtrl: AbortController | null = null;
   let opSeq = 0;
 
-  function idleOrOfflineState(): HeavyAssetLoadState {
-    return isOffline() ? 'offline-uncached' : 'idle';
-  }
+  const idleState = (): HeavyAssetLoadState => (isOffline() ? 'offline-uncached' : 'idle');
 
   async function checkCache(): Promise<boolean> {
     if (state.value === 'downloading') return false;
@@ -64,16 +56,11 @@ export function useHeavyAssets(
         cacheStorage: options.cacheStorage,
       });
       if (seq !== opSeq) return cached;
-      if (cached) {
-        state.value = 'ready';
-        errorMessage.value = '';
-        return true;
-      }
-      state.value = idleOrOfflineState();
-      return false;
+      state.value = cached ? 'ready' : idleState();
+      if (cached) errorMessage.value = '';
+      return cached;
     } catch {
-      if (seq !== opSeq) return false;
-      state.value = idleOrOfflineState();
+      if (seq === opSeq) state.value = idleState();
       return false;
     }
   }
@@ -98,9 +85,7 @@ export function useHeavyAssets(
         signal: ctrl.signal,
         forceRefresh: opts.forceRefresh,
         onProgress: (p) => {
-          if (abortCtrl === ctrl) {
-            progress.value = Math.round(p.ratio * 100);
-          }
+          if (abortCtrl === ctrl) progress.value = Math.round(p.ratio * 100);
         },
       });
       if (abortCtrl !== ctrl) return false;
@@ -110,24 +95,17 @@ export function useHeavyAssets(
     } catch (error: unknown) {
       if (abortCtrl !== ctrl) return false;
       progress.value = null;
-      if (error instanceof HeavyAssetLoadError) {
-        if (error.code === 'ABORTED') {
-          state.value = idleOrOfflineState();
-        } else if (error.code === 'OFFLINE_UNCACHED') {
-          state.value = 'offline-uncached';
-        } else {
-          state.value = 'error';
-          errorMessage.value = error.message;
-        }
+      if (error instanceof HeavyAssetLoadError && error.code === 'ABORTED') {
+        state.value = idleState();
+      } else if (error instanceof HeavyAssetLoadError && error.code === 'OFFLINE_UNCACHED') {
+        state.value = 'offline-uncached';
       } else {
         state.value = 'error';
-        errorMessage.value = fallbackErrorMessage;
+        errorMessage.value = error instanceof HeavyAssetLoadError ? error.message : fallbackMsg;
       }
       return false;
     } finally {
-      if (abortCtrl === ctrl) {
-        abortCtrl = null;
-      }
+      if (abortCtrl === ctrl) abortCtrl = null;
     }
   }
 
@@ -136,41 +114,24 @@ export function useHeavyAssets(
     abortCtrl?.abort();
     abortCtrl = null;
     if (state.value === 'downloading') {
-      state.value = idleOrOfflineState();
+      state.value = idleState();
       progress.value = null;
     }
   }
 
-  function markOfflineUncached(message?: string): void {
-    state.value = 'offline-uncached';
-    if (message !== undefined) {
-      errorMessage.value = message;
-    }
-  }
-
-  function markError(message: string): void {
-    state.value = 'error';
-    errorMessage.value = message;
-  }
-
-  let unsubscribeCacheChanges: (() => void) | null = null;
-  const descriptorUrls = new Set(descriptors.map((item) => item.url));
+  let unsub: (() => void) | null = null;
+  const urls = new Set(descriptors.map((d) => d.url));
 
   onMounted(() => {
-    unsubscribeCacheChanges = subscribeAssetCacheChanges((url) => {
-      if (state.value === 'downloading') return;
-      if (url === undefined || descriptorUrls.has(url)) {
-        void checkCache();
-      }
+    unsub = subscribeAssetCacheChanges((url) => {
+      if (state.value !== 'downloading' && (url === undefined || urls.has(url))) void checkCache();
     });
-    if (options.checkOnMount !== false) {
-      void checkCache();
-    }
+    if (options.checkOnMount !== false) void checkCache();
   });
 
   onBeforeUnmount(() => {
-    unsubscribeCacheChanges?.();
-    unsubscribeCacheChanges = null;
+    unsub?.();
+    unsub = null;
     cancel();
   });
 
@@ -182,7 +143,13 @@ export function useHeavyAssets(
     checkCache,
     download,
     cancel,
-    markOfflineUncached,
-    markError,
+    markOfflineUncached(msg) {
+      state.value = 'offline-uncached';
+      if (msg !== undefined) errorMessage.value = msg;
+    },
+    markError(msg) {
+      state.value = 'error';
+      errorMessage.value = msg;
+    },
   };
 }

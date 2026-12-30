@@ -10,7 +10,7 @@ Linear Focus visual language, unified Tool workbench anatomy, progressive disclo
 
 ### Coding standards & verification
 
-Judgement-call conventions, Testing Library / Vue 3.5+ practices, and dependency-pin invariants live in `CODING_STANDARDS.md` (read when reviewing code, adding tests, or upgrading dependencies). Run `pnpm verify:fast` while iterating; run `pnpm verify` (or `pnpm build` plus targeted Playwright specs when modifying `e2e/` or UI copy) before pushing to `main`.
+Vue 3.5+ conventions, judgement-call standards, runtime invariants, and dependency-pin invariants live in `CODING_STANDARDS.md` (read when writing or reviewing code, adding tests, or upgrading dependencies). Run `pnpm verify:fast` while iterating; run `pnpm verify` (or `pnpm build` plus targeted Playwright specs when modifying `e2e/` or UI copy) before pushing to `main`.
 
 ### Issue tracker
 

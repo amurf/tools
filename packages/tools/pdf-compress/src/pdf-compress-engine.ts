@@ -4,7 +4,6 @@ import {
   toExactArrayBuffer,
   type DeviceProfile,
 } from '@tools/core';
-import type { ImageCodecRunner } from '@tools/engine-image';
 import type { PdfLibModule } from '@tools/engine-pdf';
 import {
   buildTargetCompressionLadder,
@@ -18,16 +17,15 @@ import {
 } from './pdf-compress-utils.ts';
 import { PdfCompressError } from './qpdf-adapter.ts';
 
-export interface PdfCompressionInspection {
+export type PdfCompressionInspection = {
   readonly pageCount: number;
   readonly embeddedImageCount: number;
   readonly hasSignatures: boolean;
   readonly signatureCount: number;
   readonly signatureFieldNames: readonly string[];
   readonly hasMetadata: boolean;
-}
-
-export interface EmbeddedImageInput {
+};
+export type EmbeddedImageInput = {
   readonly kind: 'jpeg' | 'rgba';
   readonly bytes: Uint8Array;
   readonly width: number;
@@ -37,89 +35,68 @@ export interface EmbeddedImageInput {
   readonly jpegQuality: number;
   readonly grayscale: boolean;
   readonly device: DeviceProfile;
-}
-
-export interface ReencodedEmbeddedImage {
+};
+export type ReencodedEmbeddedImage = {
   readonly bytes: Uint8Array;
   readonly width: number;
   readonly height: number;
   readonly grayscaleApplied?: boolean;
-}
-
+};
 export type EmbeddedImageReencoder = (
   input: EmbeddedImageInput,
 ) => Promise<ReencodedEmbeddedImage | null>;
-
 export type PdfStructuralCompactor = (
   bytes: Uint8Array,
   options?: { readonly signal?: AbortSignal },
 ) => Promise<Uint8Array>;
-
-export interface CompressPdfOptions {
+export type CompressPdfOptions = {
   readonly compactPdf: PdfStructuralCompactor;
   readonly reencodeImage?: EmbeddedImageReencoder;
   readonly device?: DeviceProfile;
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: number) => void;
-}
-
-export interface CompressPdfResult {
+};
+export type CompressPdfResult = {
   readonly outputBytes: Uint8Array;
   readonly telemetry: CompressionTelemetry;
   readonly imagesOptimized: number;
   readonly imagesInspected: number;
   readonly passesRun: number;
   readonly finalPass: ImagePassConfig | null;
-}
+};
+export type BatchZipEntry = { readonly name: string; readonly bytes: Uint8Array };
 
-export interface BatchZipEntry {
-  readonly name: string;
-  readonly bytes: Uint8Array;
-}
+type LoadedPdfDoc = Awaited<ReturnType<PdfLibModule['PDFDocument']['load']>>;
+type PdfCtx = LoadedPdfDoc['context'];
+type PdfLookup = Parameters<PdfCtx['lookup']>[0];
 
-function hasPdfSignature(bytes: Uint8Array): boolean {
-  return (
-    bytes.byteLength >= 5 &&
-    bytes[0] === 0x25 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x44 &&
-    bytes[3] === 0x46 &&
-    bytes[4] === 0x2d
-  );
-}
+const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d] as const;
+const MAX_FLATE_BYTES = 256 * 1024 * 1024;
+const throwIfAborted = (signal?: AbortSignal): void => {
+  if (signal?.aborted) throw new PdfCompressError('CANCELLED', 'PDF compression cancelled.');
+};
 
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    throw new PdfCompressError('CANCELLED', 'PDF compression cancelled.');
-  }
-}
-
-function classifyPdfLoadError(error: unknown): PdfCompressError {
-  if (error instanceof PdfCompressError) {
-    return error;
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  if (/encrypt|password/i.test(message)) {
-    return new PdfCompressError(
-      'ENCRYPTED_PDF',
-      'This PDF is password-protected or encrypted. Unlock it before compressing.',
+async function loadValidatedPdf(
+  bytes: Uint8Array,
+): Promise<{ lib: PdfLibModule; doc: LoadedPdfDoc }> {
+  if (bytes.byteLength < 5 || !PDF_MAGIC.every((b, i) => bytes[i] === b))
+    throw new PdfCompressError(
+      'INVALID_PDF',
+      'This file does not appear to be a valid PDF document.',
     );
-  }
-  return new PdfCompressError(
-    'INVALID_PDF',
-    'This file could not be read as a valid PDF document.',
-  );
-}
-
-function toGrayscaleRgbaInPlace(rgba: Uint8ClampedArray): void {
-  for (let i = 0; i < rgba.length; i += 4) {
-    const r = rgba[i] ?? 0;
-    const g = rgba[i + 1] ?? 0;
-    const b = rgba[i + 2] ?? 0;
-    const y = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
-    rgba[i] = y;
-    rgba[i + 1] = y;
-    rgba[i + 2] = y;
+  const { loadPdfLib, loadUnencryptedPdfDocument } = await import('@tools/engine-pdf');
+  const lib = await loadPdfLib();
+  try {
+    return { lib, doc: await loadUnencryptedPdfDocument(bytes) };
+  } catch (err: unknown) {
+    if (err instanceof PdfCompressError) throw err;
+    const msg = err instanceof Error ? err.message : String(err);
+    throw /encrypt|password/i.test(msg)
+      ? new PdfCompressError(
+          'ENCRYPTED_PDF',
+          'This PDF is password-protected or encrypted. Unlock it before compressing.',
+        )
+      : new PdfCompressError('INVALID_PDF', 'This file could not be read as a valid PDF document.');
   }
 }
 
@@ -127,751 +104,477 @@ export async function inflateFlateStream(
   compressed: Uint8Array,
   maxOutputBytes?: number,
 ): Promise<Uint8Array | null> {
-  if (typeof DecompressionStream === 'undefined') {
-    return null;
-  }
+  if (typeof DecompressionStream === 'undefined') return null;
   for (const format of ['deflate', 'deflate-raw'] as const) {
-    let exceededLimit = false;
     try {
       const stream = new DecompressionStream(format);
       const writer = stream.writable.getWriter();
-      const writePromise = writer.write(toExactArrayBuffer(compressed)).then(() => writer.close());
-      void writePromise.catch(() => undefined);
+      let writeErr: unknown = null;
+      const writeDone = writer
+        .write(toExactArrayBuffer(compressed))
+        .then(() => writer.close())
+        .catch((e: unknown) => {
+          writeErr = e;
+        });
       const reader = stream.readable.getReader();
       const chunks: Uint8Array[] = [];
       let total = 0;
-
-      let readResult = await reader.read();
-      while (!readResult.done) {
-        total += readResult.value.byteLength;
+      for (let res = await reader.read(); !res.done; res = await reader.read()) {
+        chunks.push(res.value);
+        total += res.value.byteLength;
         if (maxOutputBytes !== undefined && total > maxOutputBytes) {
-          exceededLimit = true;
           await reader.cancel().catch(() => undefined);
-          await writePromise.catch(() => undefined);
+          await writer.abort().catch(() => undefined);
+          await writeDone;
           return null;
         }
-        chunks.push(readResult.value);
-        readResult = await reader.read();
       }
-      await writePromise;
-
+      await writeDone;
+      if (writeErr !== null) throw writeErr;
       const merged = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) {
-        merged.set(chunk, offset);
-        offset += chunk.byteLength;
+      let off = 0;
+      for (const c of chunks) {
+        merged.set(c, off);
+        off += c.byteLength;
       }
       return merged;
     } catch {
-      if (exceededLimit) {
-        return null;
-      }
-      // Try fallback format
+      // try fallback
     }
   }
   return null;
 }
 
-function unpackRawPixelsToRgba(
-  raw: Uint8Array,
-  width: number,
-  height: number,
-  channels: 1 | 3,
-): Uint8ClampedArray | null {
-  const pixelCount = width * height;
-  const expectedBytes = pixelCount * channels;
-  if (raw.byteLength < expectedBytes) {
-    return null;
-  }
-
-  const rgba = new Uint8ClampedArray(pixelCount * 4);
-  if (channels === 3) {
-    for (let p = 0; p < pixelCount; p += 1) {
-      const src = p * 3;
-      const dst = p * 4;
-      rgba[dst] = raw[src] ?? 0;
-      rgba[dst + 1] = raw[src + 1] ?? 0;
-      rgba[dst + 2] = raw[src + 2] ?? 0;
-      rgba[dst + 3] = 255;
+function unpackToRgba(raw: Uint8Array, w: number, h: number, ch: 1 | 3): Uint8ClampedArray | null {
+  const n = w * h;
+  if (raw.byteLength < n * ch) return null;
+  const rgba = new Uint8ClampedArray(n * 4);
+  for (let p = 0; p < n; p += 1) {
+    const d = p * 4;
+    if (ch === 3) {
+      rgba[d] = raw[p * 3] ?? 0;
+      rgba[d + 1] = raw[p * 3 + 1] ?? 0;
+      rgba[d + 2] = raw[p * 3 + 2] ?? 0;
+    } else {
+      rgba[d] = rgba[d + 1] = rgba[d + 2] = raw[p] ?? 0;
     }
-  } else {
-    for (let p = 0; p < pixelCount; p += 1) {
-      const gray = raw[p] ?? 0;
-      const dst = p * 4;
-      rgba[dst] = gray;
-      rgba[dst + 1] = gray;
-      rgba[dst + 2] = gray;
-      rgba[dst + 3] = 255;
-    }
+    rgba[d + 3] = 255;
   }
   return rgba;
 }
 
-async function resizeRgbaViaCanvas(
+async function resizeRgba(
   rgba: Uint8ClampedArray,
-  srcWidth: number,
-  srcHeight: number,
-  targetWidth: number,
-  targetHeight: number,
+  sw: number,
+  sh: number,
+  tw: number,
+  th: number,
   device: DeviceProfile,
-): Promise<{
-  readonly rgba: Uint8ClampedArray;
-  readonly width: number;
-  readonly height: number;
-} | null> {
-  if (typeof document === 'undefined') {
-    return null;
-  }
+): Promise<{ rgba: Uint8ClampedArray; width: number; height: number } | null> {
+  if (typeof document === 'undefined') return null;
   const { clampCanvasDimensions, releaseCanvas } = await import('@tools/engine-image');
-  const clampedTarget = clampCanvasDimensions(targetWidth, targetHeight, {
-    isMobile: device.isMobile,
-    isIosSafari: device.isIosSafari,
-  });
-
-  if (clampedTarget.width === srcWidth && clampedTarget.height === srcHeight) {
-    return { rgba, width: srcWidth, height: srcHeight };
-  }
-
-  const srcCanvas = document.createElement('canvas');
-  const dstCanvas = document.createElement('canvas');
+  const { width, height } = clampCanvasDimensions(tw, th, device);
+  if (width === sw && height === sh) return { rgba, width: sw, height: sh };
+  const [src, dst] = [document.createElement('canvas'), document.createElement('canvas')];
   try {
-    srcCanvas.width = srcWidth;
-    srcCanvas.height = srcHeight;
-    const srcCtx = srcCanvas.getContext('2d');
-    if (!srcCtx) return null;
-    const copy = new Uint8ClampedArray(rgba.byteLength);
-    copy.set(rgba);
-    srcCtx.putImageData(new ImageData(copy, srcWidth, srcHeight), 0, 0);
-
-    dstCanvas.width = clampedTarget.width;
-    dstCanvas.height = clampedTarget.height;
-    const dstCtx = dstCanvas.getContext('2d');
-    if (!dstCtx) return null;
-    dstCtx.imageSmoothingEnabled = true;
-    dstCtx.imageSmoothingQuality = 'high';
-    dstCtx.drawImage(srcCanvas, 0, 0, clampedTarget.width, clampedTarget.height);
-    const resized = dstCtx.getImageData(0, 0, clampedTarget.width, clampedTarget.height);
-    return {
-      rgba: resized.data,
-      width: clampedTarget.width,
-      height: clampedTarget.height,
-    };
+    [src.width, src.height, dst.width, dst.height] = [sw, sh, width, height];
+    const [sCtx, dCtx] = [src.getContext('2d'), dst.getContext('2d')];
+    if (!sCtx || !dCtx) return null;
+    sCtx.putImageData(new ImageData(new Uint8ClampedArray(rgba), sw, sh), 0, 0);
+    dCtx.imageSmoothingEnabled = true;
+    dCtx.imageSmoothingQuality = 'high';
+    dCtx.drawImage(src, 0, 0, width, height);
+    return { rgba: dCtx.getImageData(0, 0, width, height).data, width, height };
   } finally {
-    releaseCanvas(srcCanvas);
-    releaseCanvas(dstCanvas);
+    releaseCanvas(src);
+    releaseCanvas(dst);
   }
 }
 
-async function createDefaultBrowserReencoder(): Promise<{
-  readonly reencode: EmbeddedImageReencoder;
-  readonly dispose: () => void;
-}> {
+async function createBrowserReencoder() {
   const { createImageCodecRunner, decodeImageToRgba } = await import('@tools/engine-image');
-  const runner: ImageCodecRunner = createImageCodecRunner();
-
-  const reencode: EmbeddedImageReencoder = async (input) => {
-    let rgba: Uint8ClampedArray;
-    let outW: number;
-    let outH: number;
-
-    if (input.kind === 'jpeg') {
-      const blob = new Blob([toExactArrayBuffer(input.bytes)], { type: 'image/jpeg' });
-      const decoded = await decodeImageToRgba(blob, {
-        maxWidth: input.targetWidth,
-        maxHeight: input.targetHeight,
-        device: input.device,
-        autoClampMobile: true,
-      });
-      rgba = decoded.rgba;
-      outW = decoded.width;
-      outH = decoded.height;
-    } else {
-      const clamped = new Uint8ClampedArray(input.bytes.byteLength);
-      clamped.set(input.bytes);
-      const resized = await resizeRgbaViaCanvas(
-        clamped,
-        input.width,
-        input.height,
-        input.targetWidth,
-        input.targetHeight,
-        input.device,
-      );
-      if (!resized) return null;
-      rgba = resized.rgba;
-      outW = resized.width;
-      outH = resized.height;
-    }
-
-    if (input.grayscale) {
-      toGrayscaleRgbaInPlace(rgba);
-    }
-
-    const encoded = await runner.encode({
-      rgba,
-      width: outW,
-      height: outH,
-      format: 'jpeg',
-      quality: input.jpegQuality,
-      allowNativeFallback: true,
-    });
-
-    return {
-      bytes: encoded.bytes,
-      width: encoded.width,
-      height: encoded.height,
-      grayscaleApplied: input.grayscale,
-    };
-  };
-
-  return {
-    reencode,
-    dispose: () => runner.dispose(),
-  };
-}
-
-type PdfContextLike = Awaited<ReturnType<PdfLibModule['PDFDocument']['load']>>['context'];
-type PdfLookupInput = Parameters<PdfContextLike['lookup']>[0];
-
-function resolveColorSpaceChannels(
-  pdfLib: PdfLibModule,
-  context: PdfContextLike,
-  rawColorSpace: PdfLookupInput,
-): 1 | 3 | null {
-  const { PDFArray, PDFName, PDFNumber, PDFRawStream } = pdfLib;
-  const resolved = context.lookup(rawColorSpace);
-  if (resolved === PDFName.of('DeviceRGB')) return 3;
-  if (resolved === PDFName.of('DeviceGray')) return 1;
-
-  if (resolved instanceof PDFArray && resolved.size() >= 2) {
-    const family = context.lookup(resolved.get(0));
-    if (family === PDFName.of('ICCBased')) {
-      const profile = context.lookup(resolved.get(1));
-      if (profile instanceof PDFRawStream) {
-        const nVal = profile.dict.lookup(PDFName.of('N'));
-        if (nVal instanceof PDFNumber) {
-          const n = nVal.asNumber();
-          if (n === 3 || n === 1) return n;
-        }
+  const runner = createImageCodecRunner();
+  const reencode: EmbeddedImageReencoder = async (inp) => {
+    const dec =
+      inp.kind === 'jpeg'
+        ? await decodeImageToRgba(
+            new Blob([toExactArrayBuffer(inp.bytes)], { type: 'image/jpeg' }),
+            {
+              maxWidth: inp.targetWidth,
+              maxHeight: inp.targetHeight,
+              device: inp.device,
+              autoClampMobile: true,
+            },
+          )
+        : await resizeRgba(
+            new Uint8ClampedArray(inp.bytes),
+            inp.width,
+            inp.height,
+            inp.targetWidth,
+            inp.targetHeight,
+            inp.device,
+          );
+    if (!dec) return null;
+    if (inp.grayscale) {
+      for (let i = 0; i < dec.rgba.length; i += 4) {
+        const y = Math.round(
+          0.299 * (dec.rgba[i] ?? 0) +
+            0.587 * (dec.rgba[i + 1] ?? 0) +
+            0.114 * (dec.rgba[i + 2] ?? 0),
+        );
+        dec.rgba[i] = dec.rgba[i + 1] = dec.rgba[i + 2] = y;
       }
     }
+    const enc = await runner.encode({
+      rgba: dec.rgba,
+      width: dec.width,
+      height: dec.height,
+      format: 'jpeg',
+      quality: inp.jpegQuality,
+      allowNativeFallback: true,
+    });
+    return {
+      bytes: enc.bytes,
+      width: enc.width,
+      height: enc.height,
+      grayscaleApplied: inp.grayscale,
+    };
+  };
+  return { reencode, dispose: () => runner.dispose() };
+}
+
+function resolveChannels(lib: PdfLibModule, ctx: PdfCtx, raw: PdfLookup): 1 | 3 | null {
+  const res = ctx.lookup(raw);
+  if (res === lib.PDFName.of('DeviceRGB')) return 3;
+  if (res === lib.PDFName.of('DeviceGray')) return 1;
+  if (
+    res instanceof lib.PDFArray &&
+    res.size() >= 2 &&
+    ctx.lookup(res.get(0)) === lib.PDFName.of('ICCBased')
+  ) {
+    const p = ctx.lookup(res.get(1));
+    const n = p instanceof lib.PDFRawStream ? p.dict.lookup(lib.PDFName.of('N')) : null;
+    if (n instanceof lib.PDFNumber && (n.asNumber() === 1 || n.asNumber() === 3))
+      return n.asNumber() === 1 ? 1 : 3;
   }
   return null;
 }
 
-function resolveImageFilter(
-  pdfLib: PdfLibModule,
-  context: PdfContextLike,
-  rawFilter: PdfLookupInput,
+function resolveFilter(
+  lib: PdfLibModule,
+  ctx: PdfCtx,
+  raw: PdfLookup,
 ): 'none' | 'dct' | 'flate' | 'unsupported' {
-  const { PDFArray, PDFName } = pdfLib;
-  if (!rawFilter) return 'none';
-  const resolved = context.lookup(rawFilter);
-  if (resolved === PDFName.of('DCTDecode')) return 'dct';
-  if (resolved === PDFName.of('FlateDecode')) return 'flate';
-  if (resolved instanceof PDFArray) {
-    if (resolved.size() === 0) return 'none';
-    if (resolved.size() === 1) {
-      const single = context.lookup(resolved.get(0));
-      if (single === PDFName.of('DCTDecode')) return 'dct';
-      if (single === PDFName.of('FlateDecode')) return 'flate';
+  if (!raw) return 'none';
+  let res = ctx.lookup(raw);
+  if (res instanceof lib.PDFArray) {
+    if (res.size() === 0) return 'none';
+    if (res.size() !== 1) return 'unsupported';
+    res = ctx.lookup(res.get(0));
+  }
+  if (res === lib.PDFName.of('DCTDecode')) return 'dct';
+  return res === lib.PDFName.of('FlateDecode') ? 'flate' : 'unsupported';
+}
+
+function hasBadDecodeOrPredictor(
+  lib: PdfLibModule,
+  ctx: PdfCtx,
+  rawDecode: PdfLookup,
+  ch: 1 | 3,
+  rawParms?: PdfLookup,
+): boolean {
+  if (rawDecode) {
+    const dec = ctx.lookup(rawDecode);
+    if (!(dec instanceof lib.PDFArray) || dec.size() !== ch * 2) return true;
+    for (let c = 0; c < ch; c += 1) {
+      const [lo, hi] = [ctx.lookup(dec.get(c * 2)), ctx.lookup(dec.get(c * 2 + 1))];
+      if (
+        !(lo instanceof lib.PDFNumber) ||
+        !(hi instanceof lib.PDFNumber) ||
+        lo.asNumber() !== 0 ||
+        hi.asNumber() !== 1
+      )
+        return true;
     }
-    return 'unsupported';
   }
-  return 'unsupported';
-}
-
-function hasNonIdentityDecodeArray(
-  pdfLib: PdfLibModule,
-  context: PdfContextLike,
-  rawDecode: PdfLookupInput,
-  channels: 1 | 3,
-): boolean {
-  if (!rawDecode) return false;
-  const { PDFArray, PDFNumber } = pdfLib;
-  const resolved = context.lookup(rawDecode);
-  if (!(resolved instanceof PDFArray)) return true;
-  if (resolved.size() !== channels * 2) return true;
-  for (let c = 0; c < channels; c += 1) {
-    const dMin = context.lookup(resolved.get(c * 2));
-    const dMax = context.lookup(resolved.get(c * 2 + 1));
-    if (!(dMin instanceof PDFNumber) || !(dMax instanceof PDFNumber)) return true;
-    if (dMin.asNumber() !== 0 || dMax.asNumber() !== 1) return true;
-  }
-  return false;
-}
-
-function hasUnsupportedPredictor(
-  pdfLib: PdfLibModule,
-  context: PdfContextLike,
-  rawParms: PdfLookupInput,
-): boolean {
   if (!rawParms) return false;
-  const { PDFArray, PDFDict, PDFName, PDFNumber } = pdfLib;
-  const resolved = context.lookup(rawParms);
-  const checkDict = (dict: unknown): boolean => {
-    if (!(dict instanceof PDFDict)) return false;
-    const predictor = dict.lookup(PDFName.of('Predictor'));
-    return predictor instanceof PDFNumber && predictor.asNumber() > 1;
+  const check = (d: unknown): boolean => {
+    const p = d instanceof lib.PDFDict ? d.lookup(lib.PDFName.of('Predictor')) : null;
+    return p instanceof lib.PDFNumber && p.asNumber() > 1;
   };
-  if (resolved instanceof PDFDict) return checkDict(resolved);
-  if (resolved instanceof PDFArray) {
-    for (let i = 0; i < resolved.size(); i += 1) {
-      if (checkDict(context.lookup(resolved.get(i)))) return true;
-    }
+  const parms = ctx.lookup(rawParms);
+  if (parms instanceof lib.PDFDict) return check(parms);
+  if (parms instanceof lib.PDFArray) {
+    for (let i = 0; i < parms.size(); i += 1) if (check(ctx.lookup(parms.get(i)))) return true;
   }
   return false;
 }
 
-function countEmbeddedImages(
-  pdfLib: PdfLibModule,
-  pdfDoc: Awaited<ReturnType<PdfLibModule['PDFDocument']['load']>>,
-): number {
-  const { PDFName, PDFRawStream } = pdfLib;
-  const subtypeKey = PDFName.of('Subtype');
-  const imageName = PDFName.of('Image');
-  let count = 0;
+const hasMetadata = (lib: PdfLibModule, doc: LoadedPdfDoc): boolean =>
+  doc.catalog.has(lib.PDFName.of('Metadata')) ||
+  Boolean(doc.context.trailerInfo.Info) ||
+  [
+    doc.getTitle(),
+    doc.getAuthor(),
+    doc.getSubject(),
+    doc.getCreator(),
+    doc.getProducer(),
+    doc.getKeywords(),
+  ].some((v) => typeof v === 'string' && v.length > 0);
 
-  for (const [, obj] of pdfDoc.context.enumerateIndirectObjects()) {
-    if (obj instanceof PDFRawStream && obj.dict.get(subtypeKey) === imageName) {
-      count += 1;
-    }
-  }
-  return count;
-}
-
-function hasPdfMetadataPresent(
-  pdfLib: PdfLibModule,
-  pdfDoc: Awaited<ReturnType<PdfLibModule['PDFDocument']['load']>>,
-): boolean {
-  const { PDFName } = pdfLib;
-  if (pdfDoc.catalog.has(PDFName.of('Metadata'))) {
-    return true;
-  }
-  if (pdfDoc.context.trailerInfo.Info) {
-    return true;
-  }
-  const fields = [
-    pdfDoc.getTitle(),
-    pdfDoc.getAuthor(),
-    pdfDoc.getSubject(),
-    pdfDoc.getCreator(),
-    pdfDoc.getProducer(),
-    pdfDoc.getKeywords(),
-  ];
-  return fields.some((value) => typeof value === 'string' && value.length > 0);
-}
-
-/**
- * Inspects a PDF file upfront to validate structure, reject encrypted PDFs cleanly,
- * count pages & embedded images, and detect `/Sig` digital signatures.
- */
 export async function inspectPdfForCompression(
   bytes: Uint8Array,
 ): Promise<PdfCompressionInspection> {
-  if (!hasPdfSignature(bytes)) {
-    throw new PdfCompressError(
-      'INVALID_PDF',
-      'This file does not appear to be a valid PDF document.',
-    );
-  }
-
-  const { detectPdfSignatures, loadPdfLib } = await import('@tools/engine-pdf');
-  const pdfLib = await loadPdfLib();
-
-  let pdfDoc: Awaited<ReturnType<PdfLibModule['PDFDocument']['load']>>;
-  try {
-    pdfDoc = await pdfLib.PDFDocument.load(bytes, { updateMetadata: false });
-  } catch (error: unknown) {
-    throw classifyPdfLoadError(error);
-  }
-
-  const signatures = await detectPdfSignatures(pdfDoc);
+  const { lib, doc } = await loadValidatedPdf(bytes);
+  const { detectPdfSignatures } = await import('@tools/engine-pdf');
+  const [sub, img] = [lib.PDFName.of('Subtype'), lib.PDFName.of('Image')];
+  let embeddedImageCount = 0;
+  for (const [, obj] of doc.context.enumerateIndirectObjects())
+    if (obj instanceof lib.PDFRawStream && obj.dict.get(sub) === img) embeddedImageCount += 1;
+  const sig = await detectPdfSignatures(doc);
   return {
-    pageCount: pdfDoc.getPageCount(),
-    embeddedImageCount: countEmbeddedImages(pdfLib, pdfDoc),
-    hasSignatures: signatures.hasSignatures,
-    signatureCount: signatures.signatureCount,
-    signatureFieldNames: signatures.fieldNames,
-    hasMetadata: hasPdfMetadataPresent(pdfLib, pdfDoc),
+    pageCount: doc.getPageCount(),
+    embeddedImageCount,
+    hasSignatures: sig.hasSignatures,
+    signatureCount: sig.signatureCount,
+    signatureFieldNames: sig.fieldNames,
+    hasMetadata: hasMetadata(lib, doc),
   };
 }
 
-async function optimizeEmbeddedImagesInPdf(
-  pdfLib: PdfLibModule,
-  pdfDoc: Awaited<ReturnType<PdfLibModule['PDFDocument']['load']>>,
+async function optimizeImages(
+  lib: PdfLibModule,
+  doc: LoadedPdfDoc,
   pass: ImagePassConfig,
   reencode: EmbeddedImageReencoder,
   device: DeviceProfile,
   signal?: AbortSignal,
-): Promise<{ readonly optimized: number; readonly inspected: number }> {
-  const { PDFBool, PDFDict, PDFName, PDFNumber, PDFRawStream, PDFRef } = pdfLib;
-
-  const subtypeKey = PDFName.of('Subtype');
-  const imageName = PDFName.of('Image');
-  const widthKey = PDFName.of('Width');
-  const heightKey = PDFName.of('Height');
-  const filterKey = PDFName.of('Filter');
-  const colorSpaceKey = PDFName.of('ColorSpace');
-  const bpcKey = PDFName.of('BitsPerComponent');
-  const imageMaskKey = PDFName.of('ImageMask');
-  const maskKey = PDFName.of('Mask');
-  const smaskKey = PDFName.of('SMask');
-  const decodeKey = PDFName.of('Decode');
-  const decodeParmsKey = PDFName.of('DecodeParms');
-
-  // Map indirect image refs to the largest page size where they appear
-  const pageDimsByRef = new Map<string, { readonly width: number; readonly height: number }>();
-  let fallbackPageW = 612;
-  let fallbackPageH = 792;
-
-  for (const page of pdfDoc.getPages()) {
-    const { width, height } = page.getSize();
-    if (width * height > fallbackPageW * fallbackPageH) {
-      fallbackPageW = width;
-      fallbackPageH = height;
-    }
-    const resources = page.node.Resources();
-    const xObjectDict = resources?.lookup(PDFName.of('XObject'));
-    if (xObjectDict instanceof PDFDict) {
-      for (const [, val] of xObjectDict.entries()) {
-        if (val instanceof PDFRef) {
-          const tag = val.toString();
-          const prev = pageDimsByRef.get(tag);
-          if (!prev || width * height > prev.width * prev.height) {
-            pageDimsByRef.set(tag, { width, height });
-          }
-        }
+): Promise<{ optimized: number; inspected: number }> {
+  const { PDFBool, PDFDict, PDFName, PDFNumber, PDFRawStream, PDFRef } = lib;
+  const k = (n: string) => PDFName.of(n);
+  const pageDims = new Map<string, { width: number; height: number }>();
+  let fallback = { width: 612, height: 792 };
+  for (const p of doc.getPages()) {
+    const d = p.getSize();
+    if (d.width * d.height > fallback.width * fallback.height) fallback = d;
+    const xObj = p.node.Resources()?.lookup(k('XObject'));
+    if (xObj instanceof PDFDict) {
+      for (const [, v] of xObj.entries()) {
+        if (!(v instanceof PDFRef)) continue;
+        const prev = pageDims.get(v.toString());
+        if (!prev || d.width * d.height > prev.width * prev.height) pageDims.set(v.toString(), d);
       }
     }
   }
 
-  let optimized = 0;
-  let inspected = 0;
-
-  const candidates = pdfDoc.context
+  let [optimized, inspected] = [0, 0];
+  const candidates = doc.context
     .enumerateIndirectObjects()
     .filter(
-      (entry): entry is [typeof PDFRef.prototype, typeof PDFRawStream.prototype] =>
-        entry[1] instanceof PDFRawStream && entry[1].dict.get(subtypeKey) === imageName,
+      (e): e is [typeof PDFRef.prototype, typeof PDFRawStream.prototype] =>
+        e[1] instanceof PDFRawStream && e[1].dict.get(k('Subtype')) === k('Image'),
     );
 
   for (const [ref, stream] of candidates) {
     throwIfAborted(signal);
     inspected += 1;
+    const d = stream.dict;
+    const mask = d.lookup(k('ImageMask'));
+    if ((mask instanceof PDFBool && mask.asBoolean()) || d.has(k('Mask')) || d.has(k('SMask')))
+      continue;
+    const [wO, hO] = [d.lookup(k('Width')), d.lookup(k('Height'))];
+    if (!(wO instanceof PDFNumber) || !(hO instanceof PDFNumber)) continue;
+    const [w, h] = [Math.round(wO.asNumber()), Math.round(hO.asNumber())];
+    if (w <= 16 || h <= 16) continue;
 
-    const dict = stream.dict;
-    const imageMask = dict.lookup(imageMaskKey);
-    if (imageMask instanceof PDFBool && imageMask.asBoolean()) continue;
-    if (dict.has(maskKey) || dict.has(smaskKey)) continue;
-
-    const wObj = dict.lookup(widthKey);
-    const hObj = dict.lookup(heightKey);
-    if (!(wObj instanceof PDFNumber) || !(hObj instanceof PDFNumber)) continue;
-
-    const naturalWidth = Math.round(wObj.asNumber());
-    const naturalHeight = Math.round(hObj.asNumber());
-    if (naturalWidth <= 16 || naturalHeight <= 16) continue;
-
-    const filter = resolveImageFilter(pdfLib, pdfDoc.context, dict.get(filterKey));
+    const filter = resolveFilter(lib, doc.context, d.get(k('Filter')));
     if (filter === 'unsupported') continue;
+    const ch = resolveChannels(lib, doc.context, d.get(k('ColorSpace')));
+    if (!ch || hasBadDecodeOrPredictor(lib, doc.context, d.get(k('Decode')), ch)) continue;
+    const pd = pageDims.get(ref.toString()) ?? fallback;
+    const tgt = computeDownsampledImageDimensions(w, h, pd.width, pd.height, pass.dpi);
 
-    const pageDims = pageDimsByRef.get(ref.toString()) ?? {
-      width: fallbackPageW,
-      height: fallbackPageH,
-    };
-    const target = computeDownsampledImageDimensions(
-      naturalWidth,
-      naturalHeight,
-      pageDims.width,
-      pageDims.height,
-      pass.dpi,
-    );
-
-    const channels = resolveColorSpaceChannels(pdfLib, pdfDoc.context, dict.get(colorSpaceKey));
-    if (!channels) continue;
-    if (hasNonIdentityDecodeArray(pdfLib, pdfDoc.context, dict.get(decodeKey), channels)) continue;
-
-    let reencoded: ReencodedEmbeddedImage | null = null;
+    let reenc: ReencodedEmbeddedImage | null = null;
     try {
-      if (filter === 'dct') {
-        reencoded = await reencode({
-          kind: 'jpeg',
-          bytes: stream.contents,
-          width: naturalWidth,
-          height: naturalHeight,
-          targetWidth: target.width,
-          targetHeight: target.height,
-          jpegQuality: pass.jpegQuality,
-          grayscale: pass.grayscale,
-          device,
-        });
-      } else {
-        const bpcObj = dict.lookup(bpcKey);
-        const bpc = bpcObj instanceof PDFNumber ? bpcObj.asNumber() : 8;
-        if (bpc !== 8) continue;
-        if (hasUnsupportedPredictor(pdfLib, pdfDoc.context, dict.get(decodeParmsKey))) continue;
-
-        const maxFlateOutputBytes = Math.min(
-          Math.max(
-            naturalWidth * naturalHeight * 4 + naturalHeight * 2 + 4096,
-            stream.contents.byteLength * 4,
-          ),
-          256 * 1024 * 1024,
+      let kind: 'jpeg' | 'rgba' = 'jpeg';
+      let payload: Uint8Array = stream.contents;
+      if (filter !== 'dct') {
+        const bpc = d.lookup(k('BitsPerComponent'));
+        if ((bpc instanceof PDFNumber ? bpc.asNumber() : 8) !== 8) continue;
+        if (hasBadDecodeOrPredictor(lib, doc.context, undefined, ch, d.get(k('DecodeParms'))))
+          continue;
+        const maxOut = Math.min(
+          Math.max(w * h * 4 + h * 2 + 4096, stream.contents.byteLength * 4),
+          MAX_FLATE_BYTES,
         );
-        const rawPixels =
-          filter === 'flate'
-            ? await inflateFlateStream(stream.contents, maxFlateOutputBytes)
-            : stream.contents;
-        if (!rawPixels) continue;
-
-        const rgba = unpackRawPixelsToRgba(rawPixels, naturalWidth, naturalHeight, channels);
+        const raw =
+          filter === 'flate' ? await inflateFlateStream(stream.contents, maxOut) : stream.contents;
+        const rgba = raw ? unpackToRgba(raw, w, h, ch) : null;
         if (!rgba) continue;
-
-        reencoded = await reencode({
-          kind: 'rgba',
-          bytes: new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength),
-          width: naturalWidth,
-          height: naturalHeight,
-          targetWidth: target.width,
-          targetHeight: target.height,
-          jpegQuality: pass.jpegQuality,
-          grayscale: pass.grayscale,
-          device,
-        });
+        kind = 'rgba';
+        payload = new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength);
       }
+      reenc = await reencode({
+        kind,
+        bytes: payload,
+        width: w,
+        height: h,
+        targetWidth: tgt.width,
+        targetHeight: tgt.height,
+        jpegQuality: pass.jpegQuality,
+        grayscale: pass.grayscale,
+        device,
+      });
     } catch {
-      // Skip any exotic or malformed image stream rather than failing the whole PDF
       continue;
     }
 
-    if (!reencoded || reencoded.bytes.byteLength === 0) continue;
-
-    // Strictly smaller guard per embedded image
-    if (reencoded.bytes.byteLength >= stream.contents.byteLength) continue;
-
-    const replacementDict = pdfDoc.context.obj({
-      Type: 'XObject',
-      Subtype: 'Image',
-      Width: reencoded.width,
-      Height: reencoded.height,
-      ColorSpace: 'DeviceRGB',
-      BitsPerComponent: 8,
-      Filter: 'DCTDecode',
-      Length: reencoded.bytes.byteLength,
-    });
-    const replacementStream = PDFRawStream.of(replacementDict, reencoded.bytes);
-    pdfDoc.context.assign(ref, replacementStream);
+    if (
+      !reenc ||
+      reenc.bytes.byteLength === 0 ||
+      reenc.bytes.byteLength >= stream.contents.byteLength
+    )
+      continue;
+    doc.context.assign(
+      ref,
+      PDFRawStream.of(
+        doc.context.obj({
+          Type: 'XObject',
+          Subtype: 'Image',
+          Width: reenc.width,
+          Height: reenc.height,
+          ColorSpace: 'DeviceRGB',
+          BitsPerComponent: 8,
+          Filter: 'DCTDecode',
+          Length: reenc.bytes.byteLength,
+        }),
+        reenc.bytes,
+      ),
+    );
     optimized += 1;
   }
-
   return { optimized, inspected };
 }
 
-/**
- * Compresses a single PDF locally using Lossless Structural compaction (`qpdf-wasm`),
- * optional embedded-image downsampling (Balanced / Smallest) while preserving selectable
- * vector text, optional Info/XMP metadata stripping, and target-size preset adaptation.
- */
 export async function compressPdfDocument(
   inputBytes: Uint8Array,
   settings: CompressionSettings,
   options: CompressPdfOptions,
 ): Promise<CompressPdfResult> {
   throwIfAborted(options.signal);
-  if (!hasPdfSignature(inputBytes)) {
-    throw new PdfCompressError(
-      'INVALID_PDF',
-      'This file does not appear to be a valid PDF document.',
-    );
-  }
-
+  const { lib, doc: initialDoc } = await loadValidatedPdf(inputBytes);
+  const { stripPdfMetadata } = await import('@tools/engine-pdf');
   const device = options.device ?? detectDeviceProfile();
   const targetBytes = getTargetSizeBytes(settings.targetPreset);
+  const mustUseStripped = settings.stripMetadata && hasMetadata(lib, initialDoc);
+  const stripAndSave = async (doc: LoadedPdfDoc): Promise<Uint8Array> => {
+    stripPdfMetadata(doc, lib.PDFName);
+    return doc.save({ useObjectStreams: true });
+  };
+  const finish = (
+    cand: Uint8Array,
+    imagesOptimized: number,
+    imagesInspected: number,
+    passesRun: number,
+    finalPass: ImagePassConfig | null,
+  ): CompressPdfResult => {
+    options.onProgress?.(100);
+    const telemetry = computeCompressionTelemetry(inputBytes.byteLength, cand.byteLength, {
+      targetBytes,
+      mustUseCandidate: mustUseStripped,
+    });
+    return {
+      outputBytes: telemetry.keptOriginal ? inputBytes : cand,
+      telemetry,
+      imagesOptimized: telemetry.keptOriginal ? 0 : imagesOptimized,
+      imagesInspected,
+      passesRun,
+      finalPass,
+    };
+  };
 
-  const { loadPdfLib, loadUnencryptedPdfDocument, stripPdfMetadata } =
-    await import('@tools/engine-pdf');
-  const pdfLib = await loadPdfLib();
-
-  // Validate readability and reject encrypted PDFs before invoking QPDF WASM
-  let initialDoc: Awaited<ReturnType<PdfLibModule['PDFDocument']['load']>>;
-  try {
-    initialDoc = await loadUnencryptedPdfDocument(inputBytes);
-  } catch (error: unknown) {
-    throw classifyPdfLoadError(error);
-  }
-
-  const hasInitialMetadata = hasPdfMetadataPresent(pdfLib, initialDoc);
   options.onProgress?.(10);
-
   if (settings.mode === 'lossless') {
-    let preCompactBytes = inputBytes;
-    if (settings.stripMetadata) {
-      stripPdfMetadata(initialDoc, pdfLib.PDFName);
-      preCompactBytes = await initialDoc.save({ useObjectStreams: true });
-    }
+    const pre = settings.stripMetadata ? await stripAndSave(initialDoc) : inputBytes;
     throwIfAborted(options.signal);
     options.onProgress?.(45);
-
-    const compacted = await options.compactPdf(preCompactBytes, { signal: options.signal });
-    options.onProgress?.(100);
-
-    const mustUseStripped = settings.stripMetadata && hasInitialMetadata;
-    const bestCleanCandidate =
-      mustUseStripped && preCompactBytes.byteLength < compacted.byteLength
-        ? preCompactBytes
-        : compacted;
-
-    const telemetry = computeCompressionTelemetry(
-      inputBytes.byteLength,
-      bestCleanCandidate.byteLength,
-      {
-        targetBytes,
-        mustUseCandidate: mustUseStripped,
-      },
-    );
-
-    return {
-      outputBytes: telemetry.keptOriginal ? inputBytes : bestCleanCandidate,
-      telemetry,
-      imagesOptimized: 0,
-      imagesInspected: 0,
-      passesRun: 1,
-      finalPass: null,
-    };
+    const comp = await options.compactPdf(pre, { signal: options.signal });
+    return finish(mustUseStripped && pre.byteLength < comp.byteLength ? pre : comp, 0, 0, 1, null);
   }
 
-  // Balanced / Smallest mode: embedded image downsampling + structural compaction
   const ladder = buildTargetCompressionLadder(settings);
-  const reencoderBox: {
-    current: {
-      readonly reencode: EmbeddedImageReencoder;
-      readonly dispose: () => void;
-    } | null;
-  } = { current: null };
-
-  // Lazily load `@tools/engine-image` only when an embedded raster image is actually present
-  const reencodeFn: EmbeddedImageReencoder = async (imageInput) => {
-    if (options.reencodeImage) {
-      return options.reencodeImage(imageInput);
-    }
-    reencoderBox.current ??= await createDefaultBrowserReencoder();
-    return reencoderBox.current.reencode(imageInput);
+  const reencBox: { current: Awaited<ReturnType<typeof createBrowserReencoder>> | null } = {
+    current: null,
+  };
+  const reencodeFn: EmbeddedImageReencoder = async (inp) => {
+    if (options.reencodeImage) return options.reencodeImage(inp);
+    reencBox.current ??= await createBrowserReencoder();
+    return reencBox.current.reencode(inp);
   };
 
   let bestBytes: Uint8Array | null = null;
-  let bestOptimized = 0;
-  let bestInspected = 0;
+  let [bestOpt, bestInsp, passesRun] = [0, 0, 0];
   let bestPass: ImagePassConfig | null = null;
-  let passesRun = 0;
 
   try {
-    for (let i = 0; i < ladder.length; i += 1) {
+    for (const [i, pass] of ladder.entries()) {
       throwIfAborted(options.signal);
-      const pass = ladder[i];
-      if (!pass) continue;
       passesRun += 1;
-
-      const passDoc =
-        i === 0 ? initialDoc : await pdfLib.PDFDocument.load(inputBytes, { updateMetadata: false });
-
-      const { optimized, inspected } = await optimizeEmbeddedImagesInPdf(
-        pdfLib,
-        passDoc,
+      const doc =
+        i === 0 ? initialDoc : await lib.PDFDocument.load(inputBytes, { updateMetadata: false });
+      const { optimized, inspected } = await optimizeImages(
+        lib,
+        doc,
         pass,
         reencodeFn,
         device,
         options.signal,
       );
-
-      if (settings.stripMetadata) {
-        stripPdfMetadata(passDoc, pdfLib.PDFName);
-      }
-
-      const intermediate = await passDoc.save({ useObjectStreams: true });
+      if (settings.stripMetadata) stripPdfMetadata(doc, lib.PDFName);
+      const mid = await doc.save({ useObjectStreams: true });
       throwIfAborted(options.signal);
-
-      const compacted = await options.compactPdf(intermediate, { signal: options.signal });
-      const progressPct = Math.min(98, Math.round(((i + 1) / ladder.length) * 90) + 8);
-      options.onProgress?.(progressPct);
-
-      if (!bestBytes || compacted.byteLength < bestBytes.byteLength) {
-        bestBytes = compacted;
-        bestOptimized = optimized;
-        bestInspected = inspected;
-        bestPass = pass;
+      const comp = await options.compactPdf(mid, { signal: options.signal });
+      options.onProgress?.(Math.min(98, Math.round(((i + 1) / ladder.length) * 90) + 8));
+      if (!bestBytes || comp.byteLength < bestBytes.byteLength) {
+        [bestBytes, bestOpt, bestInsp, bestPass] = [comp, optimized, inspected, pass];
       }
-
-      // Stop early once we hit the requested target size, or if there are no embedded images to downsample further
-      if ((targetBytes !== null && compacted.byteLength <= targetBytes) || inspected === 0) {
-        break;
-      }
+      if ((targetBytes !== null && comp.byteLength <= targetBytes) || inspected === 0) break;
     }
   } finally {
-    reencoderBox.current?.dispose();
+    reencBox.current?.dispose();
   }
 
-  const mustUseStripped = settings.stripMetadata && hasInitialMetadata;
-  let candidate = bestBytes ?? inputBytes;
-
-  if (mustUseStripped && candidate.byteLength >= inputBytes.byteLength) {
-    // Never fall back to raw inputBytes when stripMetadata is enabled and input carried Info/XMP.
-    const cleanDoc = await pdfLib.PDFDocument.load(inputBytes, { updateMetadata: false });
-    stripPdfMetadata(cleanDoc, pdfLib.PDFName);
-    const strippedOnly = await cleanDoc.save({ useObjectStreams: true });
-    if (strippedOnly.byteLength < candidate.byteLength) {
-      candidate = strippedOnly;
-      bestOptimized = 0;
-    }
+  let cand = bestBytes ?? inputBytes;
+  if (mustUseStripped && cand.byteLength >= inputBytes.byteLength) {
+    const stripped = await stripAndSave(
+      await lib.PDFDocument.load(inputBytes, { updateMetadata: false }),
+    );
+    if (stripped.byteLength < cand.byteLength) [cand, bestOpt] = [stripped, 0];
   }
-
-  options.onProgress?.(100);
-
-  const telemetry = computeCompressionTelemetry(inputBytes.byteLength, candidate.byteLength, {
-    targetBytes,
-    mustUseCandidate: mustUseStripped,
-  });
-
-  return {
-    outputBytes: telemetry.keptOriginal ? inputBytes : candidate,
-    telemetry,
-    imagesOptimized: telemetry.keptOriginal ? 0 : bestOptimized,
-    imagesInspected: bestInspected,
-    passesRun,
-    finalPass: bestPass,
-  };
+  return finish(cand, bestOpt, bestInsp, passesRun, bestPass);
 }
 
-/**
- * Renders page 1 of a PDF to a local preview Blob using an ephemeral `pdfjs-dist` worker
- * with mobile canvas clamping (<= 16 MP) and immediate canvas zeroing.
- */
 export async function renderPdfFirstPagePreview(
   bytes: Uint8Array,
-  options: { readonly isMobile?: boolean; readonly signal?: AbortSignal } = {},
+  opts: { readonly isMobile?: boolean; readonly signal?: AbortSignal } = {},
 ): Promise<Blob | null> {
   if (typeof document === 'undefined') return null;
-  throwIfAborted(options.signal);
-
+  throwIfAborted(opts.signal);
   const { renderPdfPageToBlob } = await import('@tools/engine-pdf');
-  const rendered = await renderPdfPageToBlob(bytes, 1, {
+  const res = await renderPdfPageToBlob(bytes, 1, {
     dpi: 120,
-    isMobile: options.isMobile ?? false,
+    isMobile: opts.isMobile ?? false,
     background: '#ffffff',
     mime: 'image/jpeg',
     quality: 0.88,
-    signal: options.signal,
+    signal: opts.signal,
   });
-  return rendered?.blob ?? null;
+  return res?.blob ?? null;
 }
 
-/**
- * Packages multiple compressed PDFs into a single local `.zip` archive with sanitized entry names.
- */
 export async function buildCompressedBatchZip(entries: readonly BatchZipEntry[]): Promise<Blob> {
-  const uniqueNames = makeUniquePdfZipNames(entries.map((entry) => entry.name));
-  const files = entries.map((entry, idx) => ({
-    name: uniqueNames[idx] ?? entry.name,
-    input: toExactArrayBuffer(entry.bytes),
-  }));
-  return buildSafeZipBlob(files);
+  const uniqueNames = makeUniquePdfZipNames(entries.map((e) => e.name));
+  return buildSafeZipBlob(
+    entries.map((e, i) => ({ name: uniqueNames[i] ?? e.name, input: toExactArrayBuffer(e.bytes) })),
+  );
 }
