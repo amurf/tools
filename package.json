@@ -39,6 +39,11 @@
     "vue": "^3.5.48",
     "vue-tsc": "^3.4.4"
   },
+  "browserslist": [
+    "chrome >= 120",
+    "firefox >= 120",
+    "safari >= 17"
+  ],
   "engines": {
     "node": ">=22"
   },

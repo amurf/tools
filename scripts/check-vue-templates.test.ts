@@ -372,13 +372,15 @@ describe('Vue template CSP/XSS guardrail', () => {
     expect(checkVueTemplateSource(violating, 'apps/web/src/pages/AboutPage.vue')).toEqual([]);
   });
 
-  it('verifies every apps/web/src/pages/*.vue is covered by @source in apps/web/src/styles/app.css', () => {
+  it('verifies Shell app.css @source page coverage and workbench.css web components coverage', () => {
     expect(checkShellCssSources()).toEqual([]);
 
     const tempRoot = mkdtempSync(path.join(tmpdir(), 'tools-shell-css-'));
     try {
       mkdirSync(path.join(tempRoot, 'apps', 'web', 'src', 'styles'), { recursive: true });
       mkdirSync(path.join(tempRoot, 'apps', 'web', 'src', 'pages'), { recursive: true });
+      mkdirSync(path.join(tempRoot, 'apps', 'web', 'src', 'components'), { recursive: true });
+      mkdirSync(path.join(tempRoot, 'packages', 'ui', 'src', 'styles'), { recursive: true });
       writeFileSync(
         path.join(tempRoot, 'apps', 'web', 'src', 'pages', 'IndexPage.vue'),
         '<template><div /></template>',
@@ -391,10 +393,16 @@ describe('Vue template CSP/XSS guardrail', () => {
         path.join(tempRoot, 'apps', 'web', 'src', 'styles', 'app.css'),
         '@source "../pages/IndexPage.vue";\n@source "../pages/GhostPage.vue";\n',
       );
+      writeFileSync(
+        path.join(tempRoot, 'packages', 'ui', 'src', 'styles', 'workbench.css'),
+        '@source "../../../tools";\n',
+      );
       const violations = checkShellCssSources(tempRoot);
-      expect(violations).toHaveLength(2);
+      expect(violations).toHaveLength(4);
       expect(violations[0]).toContain('GhostPage.vue');
       expect(violations[1]).toContain('MissingPage.vue');
+      expect(violations[2]).toContain('../../../tools');
+      expect(violations[3]).toContain('apps/web/src/components');
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }

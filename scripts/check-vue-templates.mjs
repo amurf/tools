@@ -479,6 +479,28 @@ export function checkShellCssSources(rootDir = repoRoot) {
     }
   }
 
+  const workbenchCssPath = path.join(rootDir, 'packages', 'ui', 'src', 'styles', 'workbench.css');
+  const webComponentsDir = path.join(rootDir, 'apps', 'web', 'src', 'components');
+  if (existsSync(workbenchCssPath) && existsSync(webComponentsDir)) {
+    const wbCss = readFileSync(workbenchCssPath, 'utf8');
+    const wbDir = path.dirname(workbenchCssPath);
+    const wbSources = new Set();
+    for (const match of wbCss.matchAll(/@source\s+["']([^"']+)["']\s*;/g)) {
+      const resolved = path.resolve(wbDir, match[1]);
+      wbSources.add(resolved);
+      if (!existsSync(resolved)) {
+        violations.push(
+          `packages/ui/src/styles/workbench.css: @source "${match[1]}" points to a missing path.`,
+        );
+      }
+    }
+    if (!wbSources.has(webComponentsDir)) {
+      violations.push(
+        'packages/ui/src/styles/workbench.css: missing @source "../../../../apps/web/src/components"; — Tailwind utilities in lazy Shell secondary components will be omitted.',
+      );
+    }
+  }
+
   return violations;
 }
 
