@@ -1,9 +1,17 @@
 import { definePlugin, defineRule } from 'vite-plus/lint/plugins';
+import { ENGINE_PACKAGE_SPECIFIER_RE, TOOL_PACKAGE_SPECIFIER_RE } from './workspace-packages.mjs';
 
-const TOOL_SPECIFIER_REGEX =
-  /^(?:@tools\/(?!(?:core|ui|web|engine-)(?:\/|$))[a-z0-9-]+(?:\/|$)|(?:\.\.\/)+(?:packages\/)?tools(?:\/|$))/;
-const ENGINE_SPECIFIER_REGEX =
-  /^(?:@tools\/engine-|(?:\.\.\/)+(?:packages\/)?engines(?:\/|$)|(?:\.\.\/)+engine-[^/]+\/)/;
+const TOOL_RELATIVE_SPECIFIER_RE = /^(?:\.\.\/)+(?:packages\/)?tools(?:\/|$)/;
+const ENGINE_RELATIVE_SPECIFIER_RE =
+  /^(?:(?:\.\.\/)+(?:packages\/)?engines(?:\/|$)|(?:\.\.\/)+engine-[^/]+\/)/;
+
+function isToolSpecifier(value) {
+  return TOOL_PACKAGE_SPECIFIER_RE.test(value) || TOOL_RELATIVE_SPECIFIER_RE.test(value);
+}
+
+function isEngineSpecifier(value) {
+  return ENGINE_PACKAGE_SPECIFIER_RE.test(value) || ENGINE_RELATIVE_SPECIFIER_RE.test(value);
+}
 
 function isInsideFunction(node) {
   let cursor = node.parent;
@@ -51,7 +59,7 @@ const noStaticToolImport = defineRule({
   create(context) {
     function checkStaticSource(node) {
       const value = node.source?.value;
-      if (typeof value === 'string' && TOOL_SPECIFIER_REGEX.test(value)) {
+      if (typeof value === 'string' && isToolSpecifier(value)) {
         context.report({ node: node.source, messageId: 'staticToolImport' });
       }
     }
@@ -61,11 +69,7 @@ const noStaticToolImport = defineRule({
       ExportAllDeclaration: checkStaticSource,
       ImportExpression(node) {
         const value = node.source?.value;
-        if (
-          typeof value === 'string' &&
-          TOOL_SPECIFIER_REGEX.test(value) &&
-          !isInsideFunction(node)
-        ) {
+        if (typeof value === 'string' && isToolSpecifier(value) && !isInsideFunction(node)) {
           context.report({ node: node.source, messageId: 'eagerDynamicToolImport' });
         }
       },
@@ -171,41 +175,25 @@ const noStaticEngineImport = defineRule({
     return {
       ImportDeclaration(node) {
         const value = node.source?.value;
-        if (
-          typeof value === 'string' &&
-          ENGINE_SPECIFIER_REGEX.test(value) &&
-          !isTypeOnlyImport(node)
-        ) {
+        if (typeof value === 'string' && isEngineSpecifier(value) && !isTypeOnlyImport(node)) {
           context.report({ node: node.source, messageId: 'staticEngineImport' });
         }
       },
       ExportNamedDeclaration(node) {
         const value = node.source?.value;
-        if (
-          typeof value === 'string' &&
-          ENGINE_SPECIFIER_REGEX.test(value) &&
-          !isTypeOnlyExport(node)
-        ) {
+        if (typeof value === 'string' && isEngineSpecifier(value) && !isTypeOnlyExport(node)) {
           context.report({ node: node.source, messageId: 'staticEngineImport' });
         }
       },
       ExportAllDeclaration(node) {
         const value = node.source?.value;
-        if (
-          typeof value === 'string' &&
-          ENGINE_SPECIFIER_REGEX.test(value) &&
-          node.exportKind !== 'type'
-        ) {
+        if (typeof value === 'string' && isEngineSpecifier(value) && node.exportKind !== 'type') {
           context.report({ node: node.source, messageId: 'staticEngineImport' });
         }
       },
       ImportExpression(node) {
         const value = node.source?.value;
-        if (
-          typeof value === 'string' &&
-          ENGINE_SPECIFIER_REGEX.test(value) &&
-          !isInsideFunction(node)
-        ) {
+        if (typeof value === 'string' && isEngineSpecifier(value) && !isInsideFunction(node)) {
           context.report({ node: node.source, messageId: 'eagerDynamicEngineImport' });
         }
       },

@@ -1,6 +1,7 @@
 export const HEAVY_ASSET_THRESHOLD_BYTES = 2 * 1024 * 1024;
 export const HEAVY_ASSET_MAX_SINGLE_BYTES = 15 * 1024 * 1024;
 export const HEAVY_ASSET_CACHE_NAME = 'tools-lazy-assets';
+export const TOOL_PAGES_CACHE_NAME = 'tools-pages';
 
 export interface HeavyAssetDescriptor {
   readonly url: string;

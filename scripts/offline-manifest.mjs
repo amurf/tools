@@ -15,8 +15,14 @@ import {
   getSharedToolHelperChunksFromGraph,
   getToolEntryChunksFromGraph,
 } from './dist-graph.mjs';
+import { isToolPackageSlug, toToolChunkName } from './workspace-packages.mjs';
 
-export { BINARY_MODEL_ASSET_RE, HEAVY_ASSET_THRESHOLD_BYTES, OFFLINE_CACHEABLE_ASSET_RE };
+export {
+  BINARY_MODEL_ASSET_RE,
+  HEAVY_ASSET_THRESHOLD_BYTES,
+  OFFLINE_CACHEABLE_ASSET_RE,
+  toToolChunkName,
+};
 export const MAX_SINGLE_ASSET_RAW_BYTES = HEAVY_ASSET_MAX_SINGLE_BYTES;
 
 export function routeToHtmlFile(route) {
@@ -48,21 +54,6 @@ function listDistCacheableAssets(distDir) {
     assetSizes.set(fileName, statSync(full).size);
   }
   return assetSizes;
-}
-
-const NON_TOOL_SCOPED_PACKAGES = new Set(['core', 'ui', 'web']);
-
-function isToolPackageSlug(slug) {
-  return Boolean(slug) && !NON_TOOL_SCOPED_PACKAGES.has(slug) && !slug.startsWith('engine-');
-}
-
-/**
- * Maps a Tool package slug (e.g. `pdf` or legacy `tool-pdf`) to its emitted chunk prefix (`tool-pdf`).
- * @param {string} pkgName
- * @returns {string}
- */
-export function toToolChunkName(pkgName) {
-  return pkgName.startsWith('tool-') ? pkgName : `tool-${pkgName}`;
 }
 
 /**

@@ -252,12 +252,11 @@ function checkShellOnlyAssets(assetsDir, distGraph, errors) {
   }
 }
 
-function deriveExpectedToolPrefixFromGraph(distGraph, tools = TOOLS) {
+function deriveExpectedToolPackageByPageFromGraph(distGraph, tools = TOOLS) {
   const map = {};
   for (const tool of tools) {
     const htmlFile = routeToHtmlFile(tool.route);
-    const pkgName = distGraph?.toolPackagesByRoute?.[tool.route] ?? tool.id;
-    map[htmlFile] = `${toToolChunkName(pkgName)}-`;
+    map[htmlFile] = distGraph?.toolPackagesByRoute?.[tool.route] ?? tool.id;
   }
   return map;
 }
@@ -269,10 +268,8 @@ function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
   };
 
   const shellOnlyPages = new Set(['index.html', 'about.html']);
-  const expectedToolPrefixByPage = deriveExpectedToolPrefixFromGraph(distGraph, TOOLS);
-  const allToolPkgNames = Object.values(expectedToolPrefixByPage).map((prefix) =>
-    prefix.replace(/-$/, ''),
-  );
+  const expectedToolPackageByPage = deriveExpectedToolPackageByPageFromGraph(distGraph, TOOLS);
+  const allToolPkgNames = Object.values(expectedToolPackageByPage);
   const shellEntryChunkNames = new Set();
   const checkedAppChunks = new Set();
 
@@ -283,7 +280,7 @@ function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
     if (!existsSync(full)) continue;
 
     const isShellOnlyPage = shellOnlyPages.has(page);
-    const allowedToolPrefix = expectedToolPrefixByPage[page];
+    const allowedPkg = expectedToolPackageByPage[page];
     const jsFiles = new Set();
     const cssFiles = new Set();
     const fontFiles = new Set();
@@ -309,8 +306,7 @@ function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
       if (/^tool-.*\.(?:js|css)$/i.test(baseName)) {
         if (isShellOnlyPage) {
           errors.push(`Shell page ${page} eagerly references Tool chunk: ${assetPath}`);
-        } else if (allowedToolPrefix) {
-          const allowedPkg = allowedToolPrefix.replace(/-$/, '');
+        } else if (allowedPkg) {
           if (!matchesToolChunkForPackage(baseName, allowedPkg, allToolPkgNames)) {
             errors.push(`Tool page ${page} references sibling Tool chunk: ${assetPath}`);
           }

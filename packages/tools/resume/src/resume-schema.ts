@@ -641,7 +641,11 @@ export function parseResumeJson(rawText: string, byteLength?: number): ResumeDoc
   }));
 
   const metaObj = isRecord(parsed.meta) ? parsed.meta : {};
-  const toolsMeta = isRecord(metaObj.toolsResume) ? metaObj.toolsResume : {};
+  const toolsMeta = isRecord(metaObj.toolsResume)
+    ? metaObj.toolsResume
+    : isRecord(metaObj.suiteResume)
+      ? metaObj.suiteResume
+      : {};
 
   return {
     schemaVersion: RESUME_SCHEMA_VERSION,

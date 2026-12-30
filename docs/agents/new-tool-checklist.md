@@ -20,7 +20,7 @@ When scaffolding a **Tool**, wire all of these without breaking unidirectional b
 2. `@tools/core` (`TOOLS_ROUTES`, `TOOLS` with **Tool Category** assignment — keeping index-only copy out of `app.js`).
 3. `apps/web` (`TOOL_LOADERS` lazy entry in `apps/web/src/toolLoaders.ts`, `TOOL_PACKAGE_BY_ID` entry in `apps/web/src/tool-packages.ts`, 1-line `summary` + optional grouped `label` in `TOOL_COPY` inside `apps/web/src/index-copy.ts`, and `scripts/heavy-assets.manifest.json` if shipping external model weights).
 4. `e2e/<tool>.spec.ts` (happy-path + Airplane Mode offline test; do not append new tools to `e2e/offline-warmup.spec.ts`, which tests warm-up mechanics across a representative subset).
-5. [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md) if introducing a `> 200 KB` raw lazy runtime (`scripts/check-bundle-budget.mjs` derives `expectedToolPrefixByPage` automatically from `apps/web/src/toolLoaders.ts` and `TOOLS`).
+5. [docs/HEAVY_RUNTIMES.md](../HEAVY_RUNTIMES.md) if introducing a `> 200 KB` raw lazy runtime (`scripts/check-bundle-budget.mjs` derives Tool chunk prefixes automatically from Rolldown's `dist-graph.json` and `TOOL_PACKAGE_BY_ID`, per [ADR-0007](../adr/0007-rolldown-dist-graph-seam.md)).
 
 ## GitHub Issue Template (Tool Proposals)
 

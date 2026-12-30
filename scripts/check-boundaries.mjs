@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TOOL_PACKAGE_NAME_RE } from './workspace-packages.mjs';
 
 const defaultRepoRoot = path.resolve(import.meta.dirname, '..');
 
@@ -86,8 +87,6 @@ export function verifyTokensCssScope(rootDir = defaultRepoRoot) {
   return errors;
 }
 
-const TOOL_PACKAGE_RX = /^@tools\/(?!(?:core|ui|web|engine-))[a-z0-9-]+$/;
-
 /**
  * @param {string} [rootDir]
  * @returns {string[]}
@@ -99,13 +98,13 @@ export function verifyWorkspaceBoundaries(rootDir = defaultRepoRoot) {
   checkManifest(
     rootDir,
     'packages/core/package.json',
-    [/^@tools\/ui$/, /^@tools\/web$/, /^@tools\/engine-/, TOOL_PACKAGE_RX],
+    [/^@tools\/ui$/, /^@tools\/web$/, /^@tools\/engine-/, TOOL_PACKAGE_NAME_RE],
     errors,
   );
   checkManifest(
     rootDir,
     'packages/ui/package.json',
-    [/^@tools\/web$/, /^@tools\/engine-/, TOOL_PACKAGE_RX],
+    [/^@tools\/web$/, /^@tools\/engine-/, TOOL_PACKAGE_NAME_RE],
     errors,
   );
   checkManifest(rootDir, 'apps/web/package.json', [/^@tools\/engine-/], errors);
@@ -115,14 +114,14 @@ export function verifyWorkspaceBoundaries(rootDir = defaultRepoRoot) {
     checkManifest(
       rootDir,
       relPath,
-      [/^@tools\/ui$/, /^@tools\/web$/, TOOL_PACKAGE_RX, /^@tools\/engine-/],
+      [/^@tools\/ui$/, /^@tools\/web$/, TOOL_PACKAGE_NAME_RE, /^@tools\/engine-/],
       errors,
     );
   }
 
   for (const toolDir of listPackageDirsUnder(rootDir, 'packages', 'tools')) {
     const relPath = path.relative(rootDir, path.join(toolDir, 'package.json'));
-    checkManifest(rootDir, relPath, [/^@tools\/web$/, TOOL_PACKAGE_RX], errors);
+    checkManifest(rootDir, relPath, [/^@tools\/web$/, TOOL_PACKAGE_NAME_RE], errors);
   }
 
   errors.push(...verifyTokensCssScope(rootDir));

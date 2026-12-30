@@ -145,6 +145,7 @@ export {
   HEAVY_ASSET_MAX_SINGLE_BYTES,
   HEAVY_ASSET_THRESHOLD_BYTES,
   HeavyAssetLoadError,
+  TOOL_PAGES_CACHE_NAME,
   cacheValidatedAsset,
   ensureHeavyAssetsCached,
   getHeavyAssetsTotalBytes,

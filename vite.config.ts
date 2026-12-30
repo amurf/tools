@@ -31,7 +31,7 @@ const TOOL_DIR_ALTERNATION = TOOL_DIR_NAMES.map((name) =>
   name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
 ).join('|');
 const SIBLING_TOOL_RELATIVE_REGEX = TOOL_DIR_ALTERNATION
-  ? `^(\\.\\./)+(?:packages/)?(?:tools|apps)(?:/|$)|^(\\.\\./)+(?:${TOOL_DIR_ALTERNATION})/`
+  ? `^(\\.\\./)+(?:packages/)?(?:tools|apps)(?:/|$)|^(\\.\\./){2,}(?:${TOOL_DIR_ALTERNATION})(?:/|$)`
   : '^(\\.\\./)+(?:packages/)?(?:tools|apps)(?:/|$)';
 
 const DOM_PACKAGE_TEST_GLOBS = [

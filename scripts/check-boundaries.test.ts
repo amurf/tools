@@ -66,6 +66,26 @@ describe('verifyWorkspaceBoundaries', () => {
     expect(errors.some((e) => e.includes('packages/tools/pdf/package.json'))).toBe(false);
   });
 
+  it('catches future Tool slugs prefixed with core/ui/web (e.g. @tools/webp, @tools/core-diff, @tools/ui-inspect)', () => {
+    const root = createFixtureRepo({
+      'packages/core/package.json': { dependencies: { '@tools/webp': 'workspace:*' } },
+      'packages/ui/package.json': { dependencies: { '@tools/core-diff': 'workspace:*' } },
+      'packages/tools/pdf/package.json': {
+        dependencies: {
+          '@tools/core': 'workspace:*',
+          '@tools/ui': 'workspace:*',
+          '@tools/ui-inspect': 'workspace:*',
+        },
+      },
+    });
+
+    const errors = verifyWorkspaceBoundaries(root);
+    expect(errors).toHaveLength(3);
+    expect(errors.some((e) => e.includes('@tools/webp'))).toBe(true);
+    expect(errors.some((e) => e.includes('@tools/core-diff'))).toBe(true);
+    expect(errors.some((e) => e.includes('@tools/ui-inspect'))).toBe(true);
+  });
+
   it('rejects non-.ui-* class selectors added to packages/ui/src/styles/tokens.css', () => {
     expect(verifyTokensCssScope()).toEqual([]);
 
