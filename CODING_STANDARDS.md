@@ -12,9 +12,9 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 
 - Scope global `window` `paste` and `keydown` listeners using `isEditableTarget` and `isComposingEvent` from `@tools/core` (or `useKeyboardShortcuts` from `@tools/ui`). When arrow-navigating a list outside an input, keep DOM focus synced with the active highlight so `Enter` always activates the highlighted item, and restore focus to a sensible anchor whenever a triggered button unmounts via `v-if`.
 - Register ephemeral Web Workers with `session.manageWorker(runner)` and call `session.reset()` on Wipe/Reset (canceling without disposing) while reserving `session.dispose()` / `session.onDispose()` for terminal unmount/route-leave.
-- Guard multi-step async workflows that `await` before calling `WorkerRunner.run()` with a monotonic sequence token (or `AbortSignal`) checked after every `await` so early Cancel never spawns a stale worker.
+- Guard multi-step async workflows with a monotonic sequence token or `AbortSignal` (`isCurrentOp(signal)`): check after every `await` (before spawning a worker or committing state) AND inside `catch`/`finally` so an aborted op never clobbers a newer op's `processing` flag or resources; give background previews their own abort slot separate from load/export.
 - Map caught errors to fixed, actionable user-facing messages before passing them to `DiagnosticsBanner` (keep raw `err.message`, filenames, and user content out of diagnostics).
-- Keep media and Cache Storage lifecycles cross-browser safe: resolve `<video>` metadata on `loadedmetadata` with a timeout, verify WebCodecs `canDecode()` before transcoding, and strip `Content-Encoding` + validate content-type/magic bytes before `cache.put()`.
+- Keep media, bfcache, and Cache Storage lifecycles cross-browser safe: resolve `<video>` metadata on `loadedmetadata` with a timeout, verify WebCodecs `canDecode()` before transcoding, restore any `pagehide`-disposed state on `pageshow`, and strip `Content-Encoding` + validate content-type/magic bytes before `cache.put()`.
 
 ## Single Source of Truth
 

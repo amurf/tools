@@ -197,6 +197,23 @@ ruleTester.run('no-shell-hoisted-vue-imports', plugin.rules['no-shell-hoisted-vu
       code: "import { defineAsyncComponent } from 'vue';",
       errors: [{ messageId: 'shellHoistedVueImport' }],
     },
+    {
+      code: "import { shallowReadonly } from 'vue';",
+      errors: [{ messageId: 'shellHoistedVueImport' }],
+    },
+    {
+      code: "import { readonly, TransitionGroup, useModel } from 'vue';",
+      errors: [
+        { messageId: 'shellHoistedVueImport' },
+        { messageId: 'shellHoistedVueImport' },
+        { messageId: 'shellHoistedVueImport' },
+      ],
+    },
+    {
+      code: "const value = defineModel<string>('value');",
+      filename: 'Inspector.ts',
+      errors: [{ messageId: 'shellHoistedVueMacro' }],
+    },
   ],
 });
 

@@ -181,6 +181,7 @@ export function detectHeavyShellVueExports(appCode) {
   if (appCode.includes('Async component timed out')) heavyHits.push('defineAsyncComponent');
   if (appCode.includes('transition-group')) heavyHits.push('TransitionGroup');
   if (/\bcreateSlots\b/.test(appCode)) heavyHits.push('createSlots');
+  if (/onUpdate:\$\{/.test(appCode)) heavyHits.push('useModel (defineModel)');
   return heavyHits;
 }
 
