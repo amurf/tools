@@ -84,6 +84,19 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
 
     await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page).toHaveTitle(getRouteTitle('/'));
+    const fontPreload = await page.evaluate(() => {
+      const link = document.querySelector<HTMLLinkElement>('link[rel="preload"][as="font"]');
+      return link
+        ? {
+            href: link.getAttribute('href'),
+            type: link.getAttribute('type'),
+            hasCrossorigin: link.hasAttribute('crossorigin'),
+          }
+        : null;
+    });
+    expect(fontPreload?.href).toMatch(/^\/assets\/geist-.*\.woff2$/);
+    expect(fontPreload?.type).toBe('font/woff2');
+    expect(fontPreload?.hasCrossorigin).toBe(true);
     const metaDescription = await page.evaluate(
       () => document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content ?? null,
     );
@@ -292,12 +305,19 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const offlinePill = page.getByRole('status');
     await expect(offlinePill).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
+    const mainTopBeforeOffline = await page
+      .getByRole('main')
+      .evaluate((el) => el.getBoundingClientRect().top);
 
     // Switch to Airplane Mode (offline)
     await setOfflineMode(context, page, true);
 
     await expect(offlinePill).toBeVisible();
     await expect(offlinePill).toContainText('Offline ready');
+    const mainTopAfterOffline = await page
+      .getByRole('main')
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(mainTopAfterOffline).toBe(mainTopBeforeOffline);
     const pillBox = await offlinePill.boundingBox();
     expect(pillBox).not.toBeNull();
     expect(pillBox?.height).toBeLessThanOrEqual(32);
