@@ -2,12 +2,8 @@ import { cleanup, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import OfflineWarmupPanel from './OfflineWarmupPanel.vue';
-import type { OfflineAssetsManifest } from '../offline-warmup.ts';
-
-function requestKey(req: RequestInfo | URL): string {
-  if (typeof req === 'string') return req;
-  return req instanceof URL ? req.href : req.url;
-}
+import { serializeOfflineAssetsManifest, type OfflineAssetsManifest } from '../offline-store.ts';
+import { requestKey, stubOfflineBrowserEnv } from '../test-utils/memory-cache.ts';
 
 function stubBrowserCacheAndFetch(
   manifest: OfflineAssetsManifest,
@@ -16,57 +12,7 @@ function stubBrowserCacheAndFetch(
 ): {
   readonly fetchedUrls: string[];
 } {
-  const stores = new Map<string, Map<string, Response>>();
-  if (Object.keys(initialAssets).length > 0) {
-    stores.set('suite-lazy-assets', new Map(Object.entries(initialAssets)));
-  }
-  if (Object.keys(initialPages).length > 0) {
-    stores.set('suite-tool-pages', new Map(Object.entries(initialPages)));
-  }
-  const fetchedUrls: string[] = [];
-
-  const cacheStorage: CacheStorage = {
-    open: async (name: string) => {
-      let store = stores.get(name);
-      if (!store) {
-        store = new Map();
-        stores.set(name, store);
-      }
-      return {
-        match: async (req: RequestInfo | URL) => store.get(requestKey(req))?.clone(),
-        put: async (req: RequestInfo | URL, res: Response) => {
-          store.set(requestKey(req), res.clone());
-        },
-        add: async () => {},
-        addAll: async () => {},
-        delete: async () => true,
-        keys: async () => [...store.keys()].map((url) => new Request(`http://localhost${url}`)),
-        matchAll: async () => [],
-      };
-    },
-    has: async () => true,
-    delete: async () => true,
-    keys: async () => [...stores.keys()],
-    match: async () => undefined,
-  };
-
-  vi.stubGlobal('caches', cacheStorage);
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<typeof fetch>(async (input) => {
-      const url = requestKey(input);
-      fetchedUrls.push(url);
-      if (url === '/offline-assets.json') {
-        return new Response(JSON.stringify(manifest), { status: 200 });
-      }
-      const body = url.endsWith('.wasm')
-        ? new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])
-        : new Uint8Array([1, 2, 3]);
-      return new Response(body, { status: 200 });
-    }),
-  );
-
-  return { fetchedUrls };
+  return stubOfflineBrowserEnv(manifest, initialAssets, initialPages);
 }
 
 afterEach(() => {
@@ -77,7 +23,7 @@ afterEach(() => {
 describe('OfflineWarmupPanel', () => {
   it('warms standard tools cleanly and omits the Heavy Assets section when no heavy tools exist', async () => {
     const manifest: OfflineAssetsManifest = {
-      version: 2,
+      version: 3,
       heavyThresholdBytes: 2 * 1024 * 1024,
       standard: {
         routes: ['/pdf', '/compress', '/edit', '/lock'],
@@ -100,7 +46,7 @@ describe('OfflineWarmupPanel', () => {
   it('caches only Standard Tools by default and offers explicit opt-in Heavy Asset warm-up with exact MB totals', async () => {
     const user = userEvent.setup();
     const manifest: OfflineAssetsManifest = {
-      version: 2,
+      version: 3,
       heavyThresholdBytes: 2 * 1024 * 1024,
       standard: {
         routes: ['/pdf', '/compress', '/edit', '/lock'],
@@ -177,7 +123,7 @@ describe('OfflineWarmupPanel', () => {
   it('detects already-cached heavy tools on mount and reports bulk progress in Download all heavy', async () => {
     const user = userEvent.setup();
     const manifest: OfflineAssetsManifest = {
-      version: 2,
+      version: 3,
       heavyThresholdBytes: 2 * 1024 * 1024,
       standard: {
         routes: ['/pdf'],
@@ -265,7 +211,7 @@ describe('OfflineWarmupPanel', () => {
   it('shows cancelled state instead of error when standard warm-up is aborted mid-asset', async () => {
     const user = userEvent.setup();
     const manifest: OfflineAssetsManifest = {
-      version: 2,
+      version: 3,
       heavyThresholdBytes: 2 * 1024 * 1024,
       standard: {
         routes: ['/pdf'],
@@ -283,7 +229,9 @@ describe('OfflineWarmupPanel', () => {
       vi.fn<typeof fetch>(async (input, init) => {
         const url = requestKey(input);
         if (url === '/offline-assets.json') {
-          return new Response(JSON.stringify(manifest), { status: 200 });
+          return new Response(JSON.stringify(serializeOfflineAssetsManifest(manifest)), {
+            status: 200,
+          });
         }
         return new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => {
@@ -312,7 +260,7 @@ describe('OfflineWarmupPanel', () => {
   it('supports picking and downloading individual standard tools when autoStart is false', async () => {
     const user = userEvent.setup();
     const manifest: OfflineAssetsManifest = {
-      version: 2,
+      version: 3,
       heavyThresholdBytes: 2 * 1024 * 1024,
       standard: {
         routes: ['/pdf', '/lock'],
@@ -377,7 +325,7 @@ describe('OfflineWarmupPanel', () => {
   it('gives the individual-tools disclosure button a >= 44px mobile touch target and crisp desktop height', async () => {
     const user = userEvent.setup();
     const manifest: OfflineAssetsManifest = {
-      version: 2,
+      version: 3,
       heavyThresholdBytes: 2 * 1024 * 1024,
       standard: {
         routes: ['/lock'],

@@ -338,6 +338,37 @@ async function readValidCachedEntry(cache: Cache | null, url: string): Promise<U
   }
 }
 
+type AssetCacheListener = (url: string) => void;
+const assetCacheListeners = new Set<AssetCacheListener>();
+
+/**
+ * Subscribes to same-tab `suite-lazy-assets` cache writes so `OfflineStore` and `useHeavyAssets`
+ * stay synchronized without global browser events or cross-tab side effects.
+ */
+export function subscribeAssetCacheChanges(listener: AssetCacheListener): () => void {
+  assetCacheListeners.add(listener);
+  return () => {
+    assetCacheListeners.delete(listener);
+  };
+}
+
+function notifyAssetCached(url: string): void {
+  for (const listener of assetCacheListeners) {
+    try {
+      listener(url);
+    } catch {
+      // Isolate subscriber errors from cache writes.
+    }
+  }
+}
+
+/**
+ * Single canonical validity check for a cached non-HTML asset `Response` in `suite-lazy-assets`.
+ */
+export function isValidCachedAssetResponse(response: Response | undefined): boolean {
+  return Boolean(response && response.ok && !isHtmlContentType(response.headers));
+}
+
 export function getHeavyAssetsTotalBytes(assets: readonly HeavyAssetDescriptor[]): number {
   let total = 0;
   for (const asset of assets) {
@@ -364,7 +395,7 @@ export async function isHeavyAssetSetCached(
 
   for (const asset of assets) {
     const hit = await safeCacheMatch(cache, asset.url);
-    if (!hit || !hit.ok || isHtmlContentType(hit.headers)) return false;
+    if (!isValidCachedAssetResponse(hit)) return false;
   }
   return true;
 }
@@ -405,6 +436,7 @@ export async function cacheValidatedAsset(
 
   if (cache) {
     await safeCachePut(cache, url, createCacheableAssetResponse(bytes, response));
+    notifyAssetCached(url);
   }
 
   return { fetched: true, byteLength: bytes.byteLength };
@@ -440,6 +472,7 @@ export async function loadCachedAssetBytes(
 
   if (cache && url.startsWith('/assets/')) {
     await safeCachePut(cache, url, createCacheableAssetResponse(bytes, response));
+    notifyAssetCached(url);
   }
 
   return bytes;

@@ -149,7 +149,9 @@ export {
   ensureHeavyAssetsCached,
   getHeavyAssetsTotalBytes,
   isHeavyAssetSetCached,
+  isValidCachedAssetResponse,
   loadCachedAssetBytes,
+  subscribeAssetCacheChanges,
   type CacheValidatedAssetOptions,
   type CacheValidatedAssetResult,
   type EnsureHeavyAssetsOptions,
@@ -161,3 +163,16 @@ export {
   type HeavyAssetProgress,
   type LoadCachedAssetBytesOptions,
 } from './heavy-assets.ts';
+
+export {
+  OFFLINE_MANIFEST_VERSION,
+  parseOfflineAssetsManifest,
+  serializeOfflineAssetsManifest,
+  type HeavyToolOfflineEntry,
+  type OfflineAssetEntry,
+  type OfflineAssetsManifest,
+  type SerializedOfflineAssetsManifestV3,
+  type SerializedOfflineToolEntryV3,
+  type StandardOfflineTier,
+  type ToolOfflineEntry,
+} from './offline-manifest-schema.ts';
