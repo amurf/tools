@@ -7,8 +7,8 @@ import {
   rotateClockwise90,
   rotateNormalizedBox90,
   toExactArrayBuffer,
-  triggerBrowserDownload,
 } from './bytes.ts';
+import { sanitizeDownloadFilename, triggerBrowserDownload } from './filename.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -46,6 +46,28 @@ describe('bytes and browser helpers', () => {
     expect(clickedHref).toBe('blob:mock-download');
     expect(clickedDownload).toBe('report.pdf');
     expect(document.body.children.length).toBe(beforeCount);
+
+    triggerBrowserDownload('blob:mock-unsafe', '../../CON\u202e.pdf');
+    expect(clickedDownload).toBe('_CON.pdf');
+  });
+
+  it('sanitizes download filenames against traversal, bidi/control chars, Windows device names, and excessive length while preserving Unicode', () => {
+    expect(sanitizeDownloadFilename('../../etc/passwd')).toBe('passwd');
+    expect(sanitizeDownloadFilename('folder\\sub\\invoice:2026*?.pdf')).toBe('invoice_2026__.pdf');
+    expect(sanitizeDownloadFilename('report\u0000\u001f\u007f\u202efdp.exe')).toBe('reportfdp.exe');
+    expect(sanitizeDownloadFilename('..hidden.txt.. ')).toBe('hidden.txt');
+    expect(sanitizeDownloadFilename('CON.png')).toBe('_CON.png');
+    expect(sanitizeDownloadFilename('nul')).toBe('_nul');
+    expect(sanitizeDownloadFilename('lpt9.pdf')).toBe('_lpt9.pdf');
+    expect(sanitizeDownloadFilename('console.png')).toBe('console.png');
+    expect(sanitizeDownloadFilename('résumé 日本語 2026.pdf')).toBe('résumé 日本語 2026.pdf');
+    expect(sanitizeDownloadFilename('../../../', 'fallback.pdf')).toBe('fallback.pdf');
+    expect(sanitizeDownloadFilename('...', '../..')).toBe('download');
+
+    const longName = `${'a'.repeat(220)}.pdf`;
+    const capped = sanitizeDownloadFilename(longName);
+    expect(capped.length).toBeLessThanOrEqual(180);
+    expect(capped.endsWith('.pdf')).toBe(true);
   });
 
   it('zeroes canvas dimensions via releaseCanvas', () => {

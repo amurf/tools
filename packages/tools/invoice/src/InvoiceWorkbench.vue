@@ -133,7 +133,6 @@ const {
       :input="{
         toolId: 'invoice',
         errorCode,
-        message: 'Local invoice PDF export failed.',
       }"
       variant="error"
       @dismiss="

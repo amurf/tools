@@ -270,7 +270,6 @@ const {
       :input="{
         toolId: 'edit',
         errorCode: 'EDIT_FAILED',
-        message: errorMessage,
         fileMime: sourceFile.type,
         fileSizeBytes: sourceFile.size,
       }"

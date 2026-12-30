@@ -97,10 +97,10 @@ const {
         v-if="showDiagnostics && errorMessage"
         class="mt-4"
         variant="error"
+        :description="errorMessage"
         :input="{
           toolId: 'passport',
           errorCode: 'PASSPORT_LOAD_FAILED',
-          message: errorMessage,
           fileMime: sourceFile?.type,
           fileSizeBytes: sourceFile?.size,
         }"
@@ -141,10 +141,10 @@ const {
       <DiagnosticsBanner
         v-if="showDiagnostics && errorMessage"
         variant="error"
+        :description="errorMessage"
         :input="{
           toolId: 'passport',
           errorCode: 'PASSPORT_EXPORT_FAILED',
-          message: errorMessage,
           fileMime: sourceFile?.type,
           fileSizeBytes: sourceFile?.size,
         }"

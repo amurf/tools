@@ -1,4 +1,9 @@
-import { canvasToBlob, IOS_MAX_CANVAS_PIXELS, toExactArrayBuffer } from '@tools/core';
+import {
+  buildSafeZipBlob,
+  canvasToBlob,
+  IOS_MAX_CANVAS_PIXELS,
+  toExactArrayBuffer,
+} from '@tools/core';
 import { buildFrameFilename, type StillFrameFormat } from './gif-schedule.ts';
 
 export interface VideoSourceLike {
@@ -498,18 +503,17 @@ export async function extractMultiStillFrames(
 }
 
 /**
- * Bundles extracted still frames into an uncompressed/deflated ZIP via lazy `client-zip`.
+ * Bundles extracted still frames into a sanitized local ZIP archive.
  */
 export async function buildStillFramesZip(
   frames: readonly { readonly filename: string; readonly bytes: Uint8Array }[],
 ): Promise<Blob> {
-  const { downloadZip } = await import('client-zip');
-  const response = downloadZip(
+  const zipBlob = await buildSafeZipBlob(
     frames.map((frame) => ({
       name: frame.filename,
       input: toExactArrayBuffer(frame.bytes),
     })),
   );
-  const buffer = await response.arrayBuffer();
+  const buffer = await zipBlob.arrayBuffer();
   return new Blob([buffer], { type: 'application/zip' });
 }

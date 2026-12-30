@@ -199,7 +199,6 @@ const {
       :input="{
         toolId: 'ocr',
         errorCode: errorCode || 'PROCESSING_FAILED',
-        message: 'Local OCR failed to complete.',
         fileMime: sourceMime || undefined,
         fileSizeBytes: sourceSize,
       }"

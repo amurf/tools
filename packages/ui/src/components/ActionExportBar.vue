@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { copyTextToClipboard } from '@tools/core';
+import { copyTextToClipboard, sanitizeDownloadFilename } from '@tools/core';
 import UiButton from './UiButton.vue';
 
 const {
@@ -39,12 +39,17 @@ const emit = defineEmits<{
 
 const copied = ref(false);
 let resetTimer: ReturnType<typeof setTimeout> | null = null;
+const safeDownloadName = computed(() =>
+  downloadName ? sanitizeDownloadFilename(downloadName) : '',
+);
 
 const canShareFile = computed(() => {
-  if (!shareFile || typeof navigator === 'undefined') {
-    return false;
-  }
-  if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+  if (
+    !shareFile ||
+    typeof navigator === 'undefined' ||
+    typeof navigator.share !== 'function' ||
+    typeof navigator.canShare !== 'function'
+  ) {
     return false;
   }
   try {
@@ -56,8 +61,7 @@ const canShareFile = computed(() => {
 
 async function handleCopy(): Promise<void> {
   if (!copyText) return;
-  const ok = await copyTextToClipboard(copyText);
-  if (ok) {
+  if (await copyTextToClipboard(copyText)) {
     copied.value = true;
     emit('copied');
     if (resetTimer !== null) clearTimeout(resetTimer);
@@ -75,7 +79,7 @@ async function handleShare(): Promise<void> {
     await navigator.share({ files: [shareFile] });
     emit('shared');
   } catch {
-    // User dismissed native share sheet; do nothing.
+    // User dismissed native share sheet.
   }
 }
 
@@ -94,15 +98,13 @@ onBeforeUnmount(() => {
     "
   >
     <UiButton v-if="copyText" variant="primary" :disabled shortcut="⌘C" @click="handleCopy">
-      <span :class="copied ? 'text-success' : ''">
-        {{ copied ? 'Copied ✓' : copyLabel }}
-      </span>
+      <span :class="copied ? 'text-success' : ''">{{ copied ? 'Copied ✓' : copyLabel }}</span>
     </UiButton>
 
     <a
-      v-if="downloadUrl && downloadName && downloadVariant === 'primary'"
+      v-if="downloadUrl && safeDownloadName && downloadVariant === 'primary'"
       :href="downloadUrl"
-      :download="downloadName"
+      :download="safeDownloadName"
       :aria-disabled="disabled ? 'true' : undefined"
       :tabindex="disabled ? -1 : undefined"
       class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-transparent bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-ink md:min-h-8"
@@ -115,9 +117,9 @@ onBeforeUnmount(() => {
     <slot />
 
     <a
-      v-if="downloadUrl && downloadName && downloadVariant === 'outline'"
+      v-if="downloadUrl && safeDownloadName && downloadVariant === 'outline'"
       :href="downloadUrl"
-      :download="downloadName"
+      :download="safeDownloadName"
       :aria-disabled="disabled ? 'true' : undefined"
       :tabindex="disabled ? -1 : undefined"
       class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-ink md:min-h-8"
@@ -131,10 +133,7 @@ onBeforeUnmount(() => {
       {{ downloadLabel }}
     </a>
 
-    <UiButton v-if="canShareFile" variant="outline" :disabled @click="handleShare">
-      Share
-    </UiButton>
-
+    <UiButton v-if="canShareFile" variant="outline" :disabled @click="handleShare">Share</UiButton>
     <UiButton v-if="showClear" variant="ghost" :disabled class="ml-auto" @click="emit('clear')">
       {{ clearLabel }}
     </UiButton>

@@ -1,5 +1,11 @@
-import { computed, onMounted, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue';
-import { BYTES_PER_MB, formatByteSize, getToolById, type GuardrailPolicy } from '@tools/core';
+import { computed, onMounted, ref, shallowRef, watch, type Ref } from 'vue';
+import {
+  BYTES_PER_MB,
+  formatByteSize,
+  getToolById,
+  triggerBrowserDownload,
+  type GuardrailPolicy,
+} from '@tools/core';
 import {
   isPrimaryModifier,
   useGuardrails,
@@ -59,7 +65,6 @@ export interface VideoWorkbenchOptions {
   readonly detectCapabilities?: () => Promise<WebCodecsCapabilities>;
   readonly createEngine?: () => VideoEngine;
   readonly stageRef?: Ref<VideoStageHandle | null>;
-  readonly downloadAnchorRef?: ShallowRef<HTMLAnchorElement | null>;
 }
 
 export const VIDEO_GUARDRAIL_POLICY: GuardrailPolicy = {
@@ -87,7 +92,6 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   const detectCapabilities = options.detectCapabilities ?? detectWebCodecsCapabilities;
   const createEngine = options.createEngine ?? createVideoEngine;
   const stageRef = options.stageRef ?? ref<VideoStageHandle | null>(null);
-  const downloadAnchorRef = options.downloadAnchorRef ?? shallowRef<HTMLAnchorElement | null>(null);
 
   const tool = getToolById('video');
   const session = useToolSession();
@@ -322,14 +326,6 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     }
   }
 
-  function triggerImmediateDownload(url: string, filename: string): void {
-    const anchor = downloadAnchorRef.value;
-    if (!anchor) return;
-    anchor.href = url;
-    anchor.download = filename;
-    anchor.click();
-  }
-
   async function handleExport(): Promise<void> {
     const file = sourceFile.value;
     const meta = metadata.value;
@@ -370,7 +366,7 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
       exportedFile.value = new File([result.blob], filename, { type: result.mime });
       previewSource.value = 'output';
       session.markClean();
-      triggerImmediateDownload(url, filename);
+      triggerBrowserDownload(url, filename);
       if (!effectiveMute.value && !result.audioIncluded) {
         toast.show(
           `Exported ${formatByteSize(result.bytes.byteLength)} MP4 without audio — this browser could not encode the audio track.`,

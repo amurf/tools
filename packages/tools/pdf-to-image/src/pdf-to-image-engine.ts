@@ -1,4 +1,4 @@
-import { toExactArrayBuffer, type QuarterTurnDegrees } from '@tools/core';
+import { buildSafeZipBlob, toExactArrayBuffer, type QuarterTurnDegrees } from '@tools/core';
 import type { ImageCodecRunner } from '@tools/engine-image';
 import type { EphemeralPdfSession } from '@tools/engine-pdf';
 
@@ -456,8 +456,7 @@ export async function exportPdfPagesToImages(
       };
     }
 
-    const { downloadZip } = await import('client-zip');
-    const zipBlob = await downloadZip(entries).blob();
+    const zipBlob = await buildSafeZipBlob(entries);
     const zipBytes = new Uint8Array(await zipBlob.arrayBuffer());
     const zipFilename = formatZipFilename(sourceFileName);
 

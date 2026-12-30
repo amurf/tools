@@ -215,6 +215,7 @@ Both **"Copy debug info"** and pre-filled **"Report on GitHub"** issue URLs emit
 - fileSizeBucket: 10-25 MB
 ```
 
+- **Closed static message catalogue**: `message` resolves strictly from a closed `errorCode → static message` catalogue in `@tools/core` ([ADR-0008](adr/0008-closed-catalogue-diagnostics.md)); free-form caller strings and runtime `Error.message` values are never accepted into exported diagnostics.
 - **Strictly excluded by construction**: Raw `error.stack`, filenames, file contents, URL `#fragments`, EXIF metadata, passphrases, and arbitrary user strings.
 
 ### 4.5 Cloudflare Pages Hosting & Security Headers (`apps/web/public/_headers`)
@@ -225,6 +226,7 @@ Both **"Copy debug info"** and pre-filled **"Report on GitHub"** issue URLs emit
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin
   Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()
   X-Content-Type-Options: nosniff
   Cache-Control: no-cache
 

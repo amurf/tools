@@ -195,7 +195,6 @@ const {
       :input="{
         toolId: 'pdf-compress',
         errorCode: errorCode || undefined,
-        message: 'Local PDF compression failed to complete.',
         fileMime: 'application/pdf',
         fileSizeBytes: totalOriginalBytes,
       }"
