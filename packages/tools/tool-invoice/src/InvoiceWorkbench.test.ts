@@ -237,8 +237,6 @@ describe('INVOICE_GUARDRAIL_POLICY', () => {
     exceedsIosCanvasLimit: false,
     shouldClampCanvasEdge: false,
     clampMaxEdgePx: null,
-    useArmoredTextBlock: false,
-    exceedsLosslessBypassLimit: false,
   };
 
   it('evaluates exact line-item count and logo-size thresholds identically on mobile and desktop with no fatal flags', () => {

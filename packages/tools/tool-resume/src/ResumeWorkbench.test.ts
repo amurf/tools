@@ -202,8 +202,6 @@ describe('RESUME_GUARDRAIL_POLICY', () => {
     exceedsIosCanvasLimit: false,
     shouldClampCanvasEdge: false,
     clampMaxEdgePx: null,
-    useArmoredTextBlock: false,
-    exceedsLosslessBypassLimit: false,
   };
 
   it('evaluates exact ATS 3-page threshold identically on mobile and desktop with no fatal flags', () => {

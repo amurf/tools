@@ -5,7 +5,6 @@ import {
   detectDeviceProfile,
   evaluateGuardrails,
   getToolById,
-  LOCK_FRAGMENT_MAX_BYTES,
   SUITE_ORIGIN,
   toExactArrayBuffer,
   triggerBrowserDownload,
@@ -28,6 +27,7 @@ import {
   encryptFileSecret,
   encryptTextSecret,
   extractEncodedPayload,
+  LOCK_FRAGMENT_MAX_BYTES,
   SecretLockerError,
 } from './envelope.ts';
 import { createArgon2KeyRunner } from './kdf.ts';
@@ -44,7 +44,6 @@ export const LOCK_GUARDRAIL_POLICY: GuardrailPolicy = {
         `Large encrypted file (> ${isMobile ? '50 MB' : '200 MB'}) may require substantial memory on this device.`,
     },
   ],
-  armoredFragmentLimitBytes: LOCK_FRAGMENT_MAX_BYTES,
 };
 
 export const LOCK_TARGET_OPTIONS: readonly SegmentedOption[] = [

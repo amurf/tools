@@ -248,8 +248,6 @@ describe('PDF_COMPRESS_GUARDRAIL_POLICY', () => {
     exceedsIosCanvasLimit: false,
     shouldClampCanvasEdge: false,
     clampMaxEdgePx: null,
-    useArmoredTextBlock: false,
-    exceedsLosslessBypassLimit: false,
   };
 
   it('evaluates exact mobile and desktop size, page, and batch-count thresholds with no fatal flags', () => {

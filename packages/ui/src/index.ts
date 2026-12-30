@@ -40,6 +40,12 @@ export {
   type ShortcutDefinition,
 } from './composables/useKeyboardShortcuts.ts';
 export {
+  useGuardrails,
+  type GuardrailMetricsInput,
+  type GuardrailsController,
+  type UseGuardrailsOptions,
+} from './composables/useGuardrails.ts';
+export {
   useHeavyAssets,
   type UseHeavyAssetsController,
   type UseHeavyAssetsOptions,
