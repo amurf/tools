@@ -1,70 +1,12 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import type { OfflineAssetsManifest } from '../offline-warmup.ts';
+import type { OfflineAssetsManifest } from '../offline-store.ts';
+import { stubOfflineBrowserEnv } from '../test-utils/memory-cache.ts';
 import ToolOfflineCue from './ToolOfflineCue.vue';
 
-function requestKey(req: RequestInfo | URL): string {
-  if (typeof req === 'string') return req;
-  return req instanceof URL ? req.href : req.url;
-}
-
-function stubBrowserCacheAndFetch(
-  manifest: OfflineAssetsManifest,
-  initialPages: Readonly<Record<string, Response>> = {},
-  initialAssets: Readonly<Record<string, Response>> = {},
-): {
-  readonly fetchedUrls: string[];
-} {
-  const stores = new Map<string, Map<string, Response>>([
-    ['suite-tool-pages', new Map(Object.entries(initialPages))],
-    ['suite-lazy-assets', new Map(Object.entries(initialAssets))],
-  ]);
-  const fetchedUrls: string[] = [];
-
-  const cacheStorage: CacheStorage = {
-    open: async (name: string) => {
-      let store = stores.get(name);
-      if (!store) {
-        store = new Map();
-        stores.set(name, store);
-      }
-      return {
-        match: async (req: RequestInfo | URL) => store.get(requestKey(req))?.clone(),
-        put: async (req: RequestInfo | URL, res: Response) => {
-          store.set(requestKey(req), res.clone());
-        },
-        add: async () => {},
-        addAll: async () => {},
-        delete: async () => true,
-        keys: async () => [...store.keys()].map((url) => new Request(`http://localhost${url}`)),
-        matchAll: async () => [],
-      };
-    },
-    has: async () => true,
-    delete: async () => true,
-    keys: async () => [...stores.keys()],
-    match: async () => undefined,
-  };
-
-  vi.stubGlobal('caches', cacheStorage);
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<typeof fetch>(async (input) => {
-      const url = requestKey(input);
-      fetchedUrls.push(url);
-      if (url === '/offline-assets.json') {
-        return new Response(JSON.stringify(manifest), { status: 200 });
-      }
-      return new Response(new Uint8Array([1, 2, 3]), { status: 200 });
-    }),
-  );
-
-  return { fetchedUrls };
-}
-
 const MANIFEST: OfflineAssetsManifest = {
-  version: 2,
+  version: 3,
   heavyThresholdBytes: 2 * 1024 * 1024,
   standard: {
     routes: ['/pdf', '/lock'],
@@ -103,7 +45,7 @@ afterEach(() => {
 describe('ToolOfflineCue', () => {
   it('saves only the active Tool offline when clicked and updates to Offline ready', async () => {
     const user = userEvent.setup();
-    const { fetchedUrls } = stubBrowserCacheAndFetch(MANIFEST);
+    const { fetchedUrls } = stubOfflineBrowserEnv(MANIFEST);
 
     render(ToolOfflineCue, { props: { toolId: 'pdf' } });
 
@@ -123,10 +65,10 @@ describe('ToolOfflineCue', () => {
   });
 
   it('shows Offline ready immediately when the Tool is already cached', async () => {
-    stubBrowserCacheAndFetch(
+    stubOfflineBrowserEnv(
       MANIFEST,
-      { '/lock': new Response('<html>lock</html>', { status: 200 }) },
       { '/assets/tool-lock-1.js': new Response('console.log(1)', { status: 200 }) },
+      { '/lock': new Response('<html>lock</html>', { status: 200 }) },
     );
 
     render(ToolOfflineCue, { props: { toolId: 'lock' } });
