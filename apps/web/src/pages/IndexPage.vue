@@ -35,28 +35,27 @@ const navRef = ref<HTMLElement | null>(null);
 const query = ref<string>('');
 const activeIndex = ref<number>(0);
 const searchFocused = ref<boolean>(false);
+const primaryModifierHeld = ref<boolean>(false);
 
-const categoryGroups = groupToolsByCategory();
-const allTools = categoryGroups.flatMap((group) => group.tools);
-const defaultSections: readonly IndexSection[] = categoryGroups.map((group) => ({
+const defaultSections = groupToolsByCategory().map((group) => ({
   key: group.category.id,
   heading: group.category.label,
   tools: group.tools,
 }));
+const allTools = defaultSections.flatMap((section) => section.tools);
 
 const view = computed(() => {
-  const trimmedQuery = query.value.trim();
-  if (!trimmedQuery) {
-    return { trimmedQuery, flat: allTools, sections: defaultSections };
+  const normalizedQuery = query.value.trim().toLowerCase();
+  if (!normalizedQuery) {
+    return { flat: allTools, sections: defaultSections as readonly IndexSection[] };
   }
 
-  const normalizedQuery = trimmedQuery.toLowerCase();
   const terms = normalizedQuery.split(/\s+/);
   const matchedTools: ToolMeta[] = [];
 
-  for (const group of categoryGroups) {
-    const categoryLabel = group.category.label.toLowerCase();
-    for (const tool of group.tools) {
+  for (const section of defaultSections) {
+    const categoryLabel = section.heading.toLowerCase();
+    for (const tool of section.tools) {
       const copy = TOOL_COPY[tool.id];
       const searchText =
         `${tool.route} ${tool.name} ${copy.label ?? ''} ${categoryLabel} ${copy.summary}`.toLowerCase();
@@ -69,10 +68,10 @@ const view = computed(() => {
   const exactRoute = normalizedQuery.startsWith('/') ? normalizedQuery : `/${normalizedQuery}`;
   matchedTools.sort((a, b) => Number(b.route === exactRoute) - Number(a.route === exactRoute));
 
-  const sections: readonly IndexSection[] =
-    matchedTools.length > 0 ? [{ key: 'search-results', tools: matchedTools }] : [];
-
-  return { trimmedQuery, flat: matchedTools, sections };
+  return {
+    flat: matchedTools,
+    sections: [{ key: 'search-results', tools: matchedTools }] as readonly IndexSection[],
+  };
 });
 
 function setQuery(next: string): void {
@@ -85,12 +84,6 @@ function clearAndFocusSearch(): void {
   searchRef.value?.focus();
 }
 
-function onInput(event: Event): void {
-  if (event.target instanceof HTMLInputElement) {
-    setQuery(event.target.value);
-  }
-}
-
 function activate(tool: ToolMeta): void {
   const idx = view.value.flat.indexOf(tool);
   if (idx >= 0) {
@@ -99,37 +92,43 @@ function activate(tool: ToolMeta): void {
   prefetchToolRoute(tool.id);
 }
 
+function clearModifierHint(): void {
+  primaryModifierHeld.value = false;
+}
+
 function onKeydown(event: KeyboardEvent): void {
-  if (isComposingEvent(event)) {
-    return;
-  }
-
   const input = searchRef.value;
-  const key = event.key;
   const target = event.target;
-  const focused = document.activeElement;
   const editable = isEditableTarget(target);
-  const inOtherEditable = editable && target !== input;
 
-  if (inOtherEditable) {
+  if (isComposingEvent(event) || (editable && target !== input)) {
+    primaryModifierHeld.value = false;
     return;
   }
 
-  const isPrimarySearchShortcut =
-    isPrimaryModifier(event) && !event.shiftKey && key.toLowerCase() === 'k';
-  const isSlashShortcut =
-    key === '/' && !editable && !event.metaKey && !event.ctrlKey && !event.altKey;
+  const key = event.key;
+  const hasPrimaryMod = isPrimaryModifier(event) && !event.shiftKey;
 
-  if (isPrimarySearchShortcut || isSlashShortcut) {
+  if (hasPrimaryMod && (key === 'Meta' || key === 'Control')) {
+    primaryModifierHeld.value = true;
+    return;
+  }
+
+  primaryModifierHeld.value = false;
+
+  const hasAnyMod = event.metaKey || event.ctrlKey || event.altKey;
+  if ((hasPrimaryMod && key.toLowerCase() === 'k') || (key === '/' && !editable && !hasAnyMod)) {
     event.preventDefault();
     input?.focus();
     input?.select();
     return;
   }
 
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+  if (hasAnyMod || event.shiftKey) {
     return;
   }
+
+  const focused = document.activeElement;
 
   if (key === 'Escape') {
     if (query.value) {
@@ -167,8 +166,16 @@ function onKeydown(event: KeyboardEvent): void {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown));
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown);
+  window.addEventListener('keyup', clearModifierHint);
+  window.addEventListener('blur', clearModifierHint);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('keyup', clearModifierHint);
+  window.removeEventListener('blur', clearModifierHint);
+});
 </script>
 
 <template>
@@ -191,7 +198,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
           placeholder="Search tools…"
           autocomplete="off"
           class="min-h-11 min-w-0 flex-1 text-sm text-ink focus-visible:outline-none md:min-h-8"
-          @input="onInput"
+          @input="setQuery(searchRef?.value ?? '')"
           @focus="searchFocused = true"
           @blur="searchFocused = false"
         />
@@ -213,14 +220,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
           Press
           <kbd
             class="rounded-md border border-border-strong bg-surface-subtle px-1.5 font-mono text-ink-secondary"
-            >/</kbd
+            >{{ primaryModifierHeld ? 'K' : '/' }}</kbd
           >
         </label>
       </div>
     </div>
 
     <p
-      v-if="view.trimmedQuery && !view.flat.length"
+      v-if="!view.flat.length"
       class="rounded-lg border border-border bg-surface p-4 text-center text-sm text-ink-secondary"
     >
       No matching tools.
