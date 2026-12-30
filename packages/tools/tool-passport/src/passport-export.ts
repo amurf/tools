@@ -301,24 +301,16 @@ export async function exportPrintSheetPdf(
   sheetJpegBytes: Uint8Array,
   sheet: PrintSheetSpec,
 ): Promise<Uint8Array> {
-  const { loadPdfLib, stripPdfMetadata } = await import('@suite/engine-pdf');
-  const { PDFDocument, PDFName } = await loadPdfLib();
-
-  const pdfDoc = await PDFDocument.create();
-  const pageWidthPt = sheet.widthIn * 72;
-  const pageHeightPt = sheet.heightIn * 72;
-  const page = pdfDoc.addPage([pageWidthPt, pageHeightPt]);
-
-  const embedded = await pdfDoc.embedJpg(sheetJpegBytes);
-  page.drawImage(embedded, {
-    x: 0,
-    y: 0,
-    width: pageWidthPt,
-    height: pageHeightPt,
-  });
-
-  stripPdfMetadata(pdfDoc, PDFName);
-  return pdfDoc.save();
+  const { buildPdfFromImages } = await import('@suite/engine-pdf');
+  return buildPdfFromImages([
+    {
+      bytes: sheetJpegBytes,
+      mime: 'image/jpeg',
+      pageWidthPt: sheet.widthIn * 72,
+      pageHeightPt: sheet.heightIn * 72,
+      fillPage: true,
+    },
+  ]);
 }
 
 /**

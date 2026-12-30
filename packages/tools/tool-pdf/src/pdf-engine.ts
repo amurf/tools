@@ -1,7 +1,6 @@
 import {
   canvasToBlob,
   loadHtmlImage,
-  releaseCanvas,
   rotateClockwise90,
   rotateNormalizedBox90,
   stripPngMetadata,
@@ -286,61 +285,45 @@ async function createBrowserPdfRasterizer(signal?: AbortSignal): Promise<{
   readonly rasterize: PageRasterizer;
   readonly cleanup: () => Promise<void>;
 }> {
-  const { computePdfRasterScale, createEphemeralPdfSession } = await import('@suite/engine-pdf');
-  const pdfSession = await createEphemeralPdfSession(signal);
-  type OpenedPdf = Awaited<ReturnType<typeof pdfSession.openDocument>['promise']>;
-  const openedDocs = new Map<string, OpenedPdf>();
+  const { createMultiDocPdfRasterizer } = await import('@suite/engine-pdf');
+  const multiDoc = await createMultiDocPdfRasterizer(signal);
 
   const rasterize: PageRasterizer = async (asset, pageItem, opts) => {
     if (asset.kind !== 'pdf') {
       return rasterizeImageAsset(asset, pageItem, opts.isMobile);
     }
 
-    let doc = openedDocs.get(asset.id);
-    if (!doc) {
-      doc = await pdfSession.openDocument(asset.bytes).promise;
-      openedDocs.set(asset.id, doc);
-    }
-
-    const page = await doc.getPage(pageItem.sourcePageIndex + 1);
-    const totalRotation = (page.rotate + pageItem.rotation) % 360;
-    const baseVp = page.getViewport({ scale: 1, rotation: totalRotation });
-    const scale = computePdfRasterScale(baseVp.width, baseVp.height, opts.isMobile, opts.dpi);
-    const viewport = page.getViewport({ scale, rotation: totalRotation });
-
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(viewport.width));
-    canvas.height = Math.max(1, Math.round(viewport.height));
-    try {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D unavailable for PDF rasterization.');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvas, canvasContext: ctx, viewport, background: '#ffffff' }).promise;
-      paintRedactionsOnContext(ctx, pageItem.redactions, canvas.width, canvas.height);
-
-      const pngBlob = await canvasToBlob(canvas, 'image/png');
-      if (!pngBlob) {
-        throw new Error('Failed to encode flattened page.');
-      }
-      return {
-        bytes: stripPngMetadata(new Uint8Array(await pngBlob.arrayBuffer())),
-        mime: 'image/png',
-        widthPt: baseVp.width,
-        heightPt: baseVp.height,
-      };
-    } finally {
-      releaseCanvas(canvas);
-      page.cleanup();
-    }
+    return multiDoc.withRasterizedPage(
+      asset.id,
+      asset.bytes,
+      pageItem.sourcePageIndex + 1,
+      {
+        extraRotation: pageItem.rotation,
+        isMobile: opts.isMobile,
+        dpi: opts.dpi,
+        background: '#ffffff',
+        signal,
+      },
+      async ({ canvas, ctx, width, height, baseWidthPt, baseHeightPt }) => {
+        paintRedactionsOnContext(ctx, pageItem.redactions, width, height);
+        const pngBlob = await canvasToBlob(canvas, 'image/png');
+        if (!pngBlob) {
+          throw new Error('Failed to encode flattened page.');
+        }
+        return {
+          bytes: stripPngMetadata(new Uint8Array(await pngBlob.arrayBuffer())),
+          mime: 'image/png',
+          widthPt: baseWidthPt,
+          heightPt: baseHeightPt,
+        };
+      },
+    );
   };
 
-  async function cleanup(): Promise<void> {
-    openedDocs.clear();
-    await pdfSession.destroy();
-  }
-
-  return { rasterize, cleanup };
+  return {
+    rasterize,
+    cleanup: () => multiDoc.cleanup(),
+  };
 }
 
 /**
