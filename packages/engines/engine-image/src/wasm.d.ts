@@ -4,31 +4,23 @@ declare module '*.wasm?url' {
 }
 
 declare module '@jsquash/jpeg/codec/enc/mozjpeg_enc.js' {
-  interface MozJpegModule {
-    encode(
-      data: Uint8ClampedArray,
-      width: number,
-      height: number,
-      options: Record<string, unknown>,
-    ): Uint8Array | null;
-  }
-  export default function mozjpegEnc(options?: {
-    noInitialRun?: boolean;
-    locateFile?: (path: string) => string;
-  }): Promise<MozJpegModule>;
+  type EncOpts = { noInitialRun?: boolean; locateFile?: (path: string) => string };
+  type EncFn = (
+    d: Uint8ClampedArray,
+    w: number,
+    h: number,
+    o: Record<string, unknown>,
+  ) => Uint8Array | null;
+  export default function mozjpegEnc(options?: EncOpts): Promise<{ encode: EncFn }>;
 }
 
 declare module '@jsquash/webp/codec/enc/webp_enc.js' {
-  interface WebpEncModule {
-    encode(
-      data: Uint8ClampedArray,
-      width: number,
-      height: number,
-      options: Record<string, unknown>,
-    ): Uint8Array | null;
-  }
-  export default function webpEnc(options?: {
-    noInitialRun?: boolean;
-    locateFile?: (path: string) => string;
-  }): Promise<WebpEncModule>;
+  type EncOpts = { noInitialRun?: boolean; locateFile?: (path: string) => string };
+  type EncFn = (
+    d: Uint8ClampedArray,
+    w: number,
+    h: number,
+    o: Record<string, unknown>,
+  ) => Uint8Array | null;
+  export default function webpEnc(options?: EncOpts): Promise<{ encode: EncFn }>;
 }

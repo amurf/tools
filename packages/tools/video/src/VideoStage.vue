@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { clampNumber } from '@tools/core';
 import { UiButton, UiSlider } from '@tools/ui';
 import { formatTimecode } from './video-math.ts';
 
@@ -40,63 +41,59 @@ const outputDuration = ref<number | null>(null);
 const activeSrc = computed(() =>
   previewSource === 'output' && exportedUrl ? exportedUrl : sourceUrl,
 );
-
 const trimmedDuration = computed(() => Math.max(0, trimEnd - trimStart));
-const activeDuration = computed(() => {
-  if (previewSource === 'output') {
-    return outputDuration.value !== null && outputDuration.value > 0
+const activeDuration = computed(() =>
+  previewSource === 'output'
+    ? outputDuration.value && outputDuration.value > 0
       ? outputDuration.value
-      : trimmedDuration.value;
-  }
-  return duration;
-});
+      : trimmedDuration.value
+    : duration,
+);
 const sliderMax = computed(() => Math.max(0.1, Math.round(duration * 10) / 10));
 const playheadMax = computed(() => Math.max(0.1, Math.round(activeDuration.value * 100) / 100));
 
-const trimStartX = computed(() => {
-  if (previewSource !== 'source' || sliderMax.value <= 0) return 0;
-  return Math.max(0, Math.min(1000, (trimStart / sliderMax.value) * 1000));
+const timeline = computed(() => {
+  const isSrc = previewSource === 'source' && sliderMax.value > 0;
+  const startX = isSrc ? clampNumber((trimStart / sliderMax.value) * 1000, 0, 1000) : 0;
+  const endX = isSrc ? clampNumber((trimEnd / sliderMax.value) * 1000, 0, 1000) : 1000;
+  return {
+    startX,
+    spanW: isSrc ? Math.max(4, endX - startX) : 1000,
+    playheadX:
+      playheadMax.value > 0
+        ? clampNumber((currentTime.value / playheadMax.value) * 1000 - 2, 0, 996)
+        : 0,
+  };
 });
 
-const trimSpanWidth = computed(() => {
-  if (previewSource !== 'source' || sliderMax.value <= 0) return 1000;
-  const endX = Math.max(0, Math.min(1000, (trimEnd / sliderMax.value) * 1000));
-  return Math.max(4, endX - trimStartX.value);
-});
-
-const playheadX = computed(() => {
-  if (playheadMax.value <= 0) return 0;
-  return Math.max(0, Math.min(996, (currentTime.value / playheadMax.value) * 1000 - 2));
-});
+function syncTime(value: number): void {
+  currentTime.value = value;
+  if (videoRef.value) videoRef.value.currentTime = value;
+}
 
 function togglePlayback(): void {
   const el = videoRef.value;
   if (!el) return;
-  if (el.paused) {
-    if (previewSource === 'source' && (el.currentTime < trimStart || el.currentTime >= trimEnd)) {
-      el.currentTime = trimStart;
-      currentTime.value = trimStart;
-    }
-    void el.play().catch(() => {
-      // Ignore autoplay rejections cleanly.
-    });
-  } else {
+  if (!el.paused) {
     el.pause();
+    return;
   }
+  if (previewSource === 'source' && (el.currentTime < trimStart || el.currentTime >= trimEnd)) {
+    syncTime(trimStart);
+  }
+  void el.play().catch(() => {});
 }
 
 function getCurrentPlayhead(): number {
   const el = videoRef.value;
-  if (el && el.readyState > 0 && Number.isFinite(el.currentTime)) {
-    return el.currentTime;
-  }
-  return currentTime.value;
+  return el && el.readyState > 0 && Number.isFinite(el.currentTime)
+    ? el.currentTime
+    : currentTime.value;
 }
 
 function handleLoadedMetadata(): void {
   const el = videoRef.value;
-  if (!el) return;
-  if (previewSource === 'output' && Number.isFinite(el.duration) && el.duration > 0) {
+  if (el && previewSource === 'output' && Number.isFinite(el.duration) && el.duration > 0) {
     outputDuration.value = el.duration;
   }
 }
@@ -106,43 +103,34 @@ function handleTimeUpdate(): void {
   if (!el) return;
   currentTime.value = el.currentTime;
   if (previewSource === 'source' && !el.paused && el.currentTime >= trimEnd) {
-    if (loopTrimRange) {
-      el.currentTime = trimStart;
-      currentTime.value = trimStart;
-    } else {
+    if (loopTrimRange) syncTime(trimStart);
+    else {
       el.pause();
-      el.currentTime = trimEnd;
-      currentTime.value = trimEnd;
+      syncTime(trimEnd);
     }
   }
 }
 
-function handlePlayheadScrub(val: number): void {
-  const clamped = Math.max(0, Math.min(activeDuration.value, val));
-  currentTime.value = clamped;
-  const el = videoRef.value;
-  if (el) {
-    el.currentTime = clamped;
-  }
-}
-
-function handleStartSlider(val: number): void {
-  emit('update:trimStart', val);
-  const el = videoRef.value;
-  if (el && previewSource === 'source') {
-    el.currentTime = val;
-    currentTime.value = val;
-  }
-}
-
-function handleEndSlider(val: number): void {
-  emit('update:trimEnd', val);
-  const el = videoRef.value;
-  if (el && previewSource === 'source' && el.currentTime > val) {
-    el.currentTime = val;
-    currentTime.value = val;
-  }
-}
+const trimSliders = computed(() => [
+  {
+    label: 'Trim start',
+    value: trimStart,
+    onUpdate: (val: number) => {
+      emit('update:trimStart', val);
+      if (previewSource === 'source') syncTime(val);
+    },
+  },
+  {
+    label: 'Trim end',
+    value: trimEnd,
+    onUpdate: (val: number) => {
+      emit('update:trimEnd', val);
+      if (videoRef.value && previewSource === 'source' && videoRef.value.currentTime > val) {
+        syncTime(val);
+      }
+    },
+  },
+]);
 
 function releaseMediaElement(): void {
   const el = videoRef.value;
@@ -155,24 +143,14 @@ function releaseMediaElement(): void {
   outputDuration.value = null;
 }
 
-watch(
-  () => activeSrc.value,
-  () => {
-    isPlaying.value = false;
-    currentTime.value = 0;
-    outputDuration.value = null;
-  },
-);
-
-onBeforeUnmount(() => {
-  releaseMediaElement();
+watch(activeSrc, () => {
+  isPlaying.value = false;
+  currentTime.value = 0;
+  outputDuration.value = null;
 });
 
-defineExpose({
-  togglePlayback,
-  getCurrentPlayhead,
-  releaseMediaElement,
-});
+onBeforeUnmount(releaseMediaElement);
+defineExpose({ togglePlayback, getCurrentPlayhead, releaseMediaElement });
 </script>
 
 <template>
@@ -206,26 +184,26 @@ defineExpose({
           <UiButton variant="outline" compact shortcut="Space" :disabled @click="togglePlayback">
             {{ isPlaying ? 'Pause' : 'Play' }}
           </UiButton>
-          <UiButton
-            v-if="previewSource === 'source'"
-            variant="ghost"
-            compact
-            shortcut="I"
-            :disabled
-            @click="emit('setIn', getCurrentPlayhead())"
-          >
-            Set In
-          </UiButton>
-          <UiButton
-            v-if="previewSource === 'source'"
-            variant="ghost"
-            compact
-            shortcut="O"
-            :disabled
-            @click="emit('setOut', getCurrentPlayhead())"
-          >
-            Set Out
-          </UiButton>
+          <template v-if="previewSource === 'source'">
+            <UiButton
+              variant="ghost"
+              compact
+              shortcut="I"
+              :disabled
+              @click="emit('setIn', getCurrentPlayhead())"
+            >
+              Set In
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              compact
+              shortcut="O"
+              :disabled
+              @click="emit('setOut', getCurrentPlayhead())"
+            >
+              Set Out
+            </UiButton>
+          </template>
         </div>
 
         <p class="font-mono text-xs text-ink-secondary tabular-nums">
@@ -247,8 +225,14 @@ defineExpose({
           class="h-1.5 w-full overflow-hidden rounded-full bg-surface-subtle"
           aria-hidden="true"
         >
-          <rect :x="trimStartX" :width="trimSpanWidth" y="0" height="8" class="fill-accent/30" />
-          <rect :x="playheadX" y="0" width="4" height="8" class="fill-accent" />
+          <rect
+            :x="timeline.startX"
+            :width="timeline.spanW"
+            y="0"
+            height="8"
+            class="fill-accent/30"
+          />
+          <rect :x="timeline.playheadX" y="0" width="4" height="8" class="fill-accent" />
         </svg>
 
         <UiSlider
@@ -259,7 +243,7 @@ defineExpose({
           :step="0.05"
           :value-label="`${formatTimecode(currentTime)} / ${formatTimecode(activeDuration)}`"
           :disabled
-          @update:model-value="handlePlayheadScrub"
+          @update:model-value="syncTime(clampNumber($event, 0, activeDuration))"
         />
       </div>
 
@@ -268,24 +252,16 @@ defineExpose({
         class="grid gap-3 border-t border-border pt-3 sm:grid-cols-2"
       >
         <UiSlider
-          :model-value="trimStart"
-          label="Trim start"
+          v-for="slider in trimSliders"
+          :key="slider.label"
+          :model-value="slider.value"
+          :label="slider.label"
           :min="0"
           :max="sliderMax"
           :step="0.1"
-          :value-label="formatTimecode(trimStart)"
+          :value-label="formatTimecode(slider.value)"
           :disabled
-          @update:model-value="handleStartSlider"
-        />
-        <UiSlider
-          :model-value="trimEnd"
-          label="Trim end"
-          :min="0"
-          :max="sliderMax"
-          :step="0.1"
-          :value-label="formatTimecode(trimEnd)"
-          :disabled
-          @update:model-value="handleEndSlider"
+          @update:model-value="slider.onUpdate"
         />
       </div>
     </div>

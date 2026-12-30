@@ -4,10 +4,10 @@ import { ref } from 'vue';
 import {
   ActionExportBar,
   DiagnosticsBanner,
-  FileDropzone,
   InspectorPanel,
-  ProcessingGuardrailStrip,
   SegmentedControl,
+  ToolFeedbackRegion,
+  ToolIntakeStage,
   UiButton,
   UiToast,
   WindowDropVeil,
@@ -15,179 +15,104 @@ import {
 } from '@tools/ui';
 import PassportInspectorControls from './PassportInspectorControls.vue';
 import PassportStageCanvas from './PassportStageCanvas.vue';
-import { usePassportWorkbench } from './usePassportWorkbench.ts';
+import {
+  PASSPORT_MODE_OPTIONS,
+  PASSPORT_SHORTCUTS,
+  usePassportWorkbench,
+} from './usePassportWorkbench.ts';
 
 const stageRef = ref<InstanceType<typeof PassportStageCanvas> | null>(null);
-
-const {
-  tool,
-  isWindowDragOver,
-  modeOptions,
-  shortcutsList,
-  sourceFile,
-  workingSource,
-  scaledForMobile,
-  mode,
-  presetId,
-  customSpec,
-  framing,
-  lighting,
-  showOverlay,
-  comparingOriginal,
-  portalTargetKb,
-  sheetId,
-  sheetFormat,
-  showCropMarks,
-  includeGap,
-  exporting,
-  lastExportFile,
-  mobileInspectorOpen,
-  showShortcuts,
-  guardrailWarnings,
-  guardrailAccepted,
-  acceptGuardrailOverride,
-  errorMessage,
-  showDiagnostics,
-  toast,
-  activePreset,
-  activeDims,
-  sheetLayout,
-  dpiStatus,
-  blockedByGuardrail,
-  headerMeta,
-  exportButtonLabel,
-  handleFiles,
-  handlePresetChange,
-  handleModeChange,
-  handleRotate90,
-  handleResetFraming,
-  handleResetLighting,
-  handleExport,
-  handleWipe,
-} = usePassportWorkbench({ stageRef });
+const wb = usePassportWorkbench({ stageRef });
 </script>
 
 <template>
   <section class="flex w-full flex-1 flex-col">
-    <!-- Stage 1: Idle centered intake -->
-    <div
-      v-if="!workingSource"
-      class="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-8"
+    <ToolIntakeStage
+      v-if="!wb.workingSource.value"
+      :title="wb.tool.name"
+      description="Shoot against a plain light wall in even light."
+      drop-title="Drop a portrait photo here"
+      drop-description="Frame official biometric dimensions, hit portal KB targets, and tile 300 DPI print sheets."
+      formats="JPEG · PNG · WEBP · CAMERA"
+      accept="image/*"
+      button-label="Choose photo"
+      footnote="Stays on your device · Zero uploads · Zero EXIF"
+      @files="wb.handleFiles"
     >
-      <header class="mb-6 text-center">
-        <h1 class="text-xl font-medium tracking-tight text-ink">
-          {{ tool.name }}
-        </h1>
-        <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-          Shoot against a plain light wall in even light.
-        </p>
-      </header>
+      <template #error>
+        <DiagnosticsBanner
+          v-if="wb.showDiagnostics.value && wb.errorMessage.value"
+          class="mt-4 w-full"
+          variant="error"
+          :description="wb.errorMessage.value"
+          :input="{
+            toolId: 'passport',
+            errorCode: 'PASSPORT_LOAD_FAILED',
+            fileMime: wb.sourceFile.value?.type,
+            fileSizeBytes: wb.sourceFile.value?.size,
+          }"
+          @dismiss="wb.clearError"
+        />
+      </template>
+    </ToolIntakeStage>
 
-      <FileDropzone
-        title="Drop a portrait photo here"
-        description="Frame official biometric dimensions, hit portal KB targets, and tile 300 DPI print sheets."
-        formats="JPEG · PNG · WEBP · CAMERA"
-        accept="image/*"
-        button-label="Choose photo"
-        footnote="Stays on your device · Zero uploads · Zero EXIF"
-        @files="handleFiles"
-      />
-
-      <DiagnosticsBanner
-        v-if="showDiagnostics && errorMessage"
-        class="mt-4"
-        variant="error"
-        :input="{
-          toolId: 'passport',
-          errorCode: 'PASSPORT_LOAD_FAILED',
-          message: errorMessage,
-          fileMime: sourceFile?.type,
-          fileSizeBytes: sourceFile?.size,
-        }"
-        @dismiss="showDiagnostics = false"
-      />
-    </div>
-
-    <!-- Stage 2: Active Biometric Framing & Print-Sheet Workbench -->
     <div v-else class="flex flex-1 flex-col gap-3">
       <WorkbenchHeader
-        :title="tool.name"
-        :meta="headerMeta"
-        :shortcuts="shortcutsList"
-        :shortcuts-open="showShortcuts"
-        @open-settings="mobileInspectorOpen = true"
-        @update:shortcuts-open="showShortcuts = $event"
+        :title="wb.tool.name"
+        :meta="wb.headerMeta.value"
+        :shortcuts="PASSPORT_SHORTCUTS"
+        :shortcuts-open="wb.showShortcuts.value"
+        @open-settings="wb.mobileInspectorOpen.value = true"
+        @update:shortcuts-open="wb.showShortcuts.value = $event"
       >
         <template #actions>
           <SegmentedControl
-            :model-value="mode"
-            :options="modeOptions"
+            :model-value="wb.mode.value"
+            :options="PASSPORT_MODE_OPTIONS"
             label="Workspace view"
             compact
-            @update:model-value="handleModeChange"
+            @update:model-value="(v) => (wb.mode.value = v === 'sheet' ? 'sheet' : 'single')"
           />
         </template>
       </WorkbenchHeader>
 
-      <ProcessingGuardrailStrip
-        :active="exporting"
+      <ToolFeedbackRegion
+        tool-id="passport"
+        :processing="wb.processing.value"
         status-label="Rendering 300 DPI passport output locally…"
         :cancellable="false"
-        :warnings="guardrailWarnings"
-        :override-accepted="guardrailAccepted"
-        @override="acceptGuardrailOverride"
+        :warnings="wb.guardrails.warnings.value"
+        :override-accepted="wb.guardrails.overrideAccepted.value"
+        :error-message="wb.errorMessage.value"
+        error-code="PASSPORT_EXPORT_FAILED"
+        :show-diagnostics="wb.showDiagnostics.value && Boolean(wb.errorMessage.value)"
+        :file-mime="wb.sourceFile.value?.type"
+        :file-size-bytes="wb.sourceFile.value?.size"
+        @override="wb.guardrails.acceptOverride"
+        @dismiss-error="wb.clearError"
       />
 
-      <DiagnosticsBanner
-        v-if="showDiagnostics && errorMessage"
-        variant="error"
-        :input="{
-          toolId: 'passport',
-          errorCode: 'PASSPORT_EXPORT_FAILED',
-          message: errorMessage,
-          fileMime: sourceFile?.type,
-          fileSizeBytes: sourceFile?.size,
-        }"
-        @dismiss="showDiagnostics = false"
-      />
-
-      <!-- Stage + Collapsible Desktop Inspector / Mobile Sheet -->
       <div class="flex flex-1 flex-col gap-3 md:flex-row md:items-start">
         <div class="flex min-w-0 flex-1 flex-col gap-3">
-          <PassportStageCanvas
-            ref="stageRef"
-            :source="workingSource"
-            :dims="activeDims"
-            :biometrics="activePreset.biometrics"
-            :framing
-            :lighting
-            :mode
-            :sheet-layout
-            :show-overlay
-            :show-crop-marks
-            :comparing-original
-            :effective-dpi="dpiStatus.effectiveDpi"
-            :is-low-resolution="dpiStatus.isLowResolution"
-            :scaled-for-mobile
-            @update:framing="(next) => (framing = next)"
-            @update:comparing-original="(val) => (comparingOriginal = val)"
-          />
+          <PassportStageCanvas ref="stageRef" :wb />
 
           <ActionExportBar
-            :share-file="lastExportFile"
+            :share-file="wb.exportedFile.value"
             clear-label="Reset"
-            :disabled="exporting"
-            @clear="handleWipe"
+            :disabled="wb.processing.value"
+            @clear="wb.handleWipe"
           >
             <UiButton
               variant="primary"
               shortcut="⌘S"
               :disabled="
-                exporting || blockedByGuardrail || (mode === 'sheet' && sheetLayout.count === 0)
+                wb.processing.value ||
+                wb.guardrails.isBlocked.value ||
+                (wb.mode.value === 'sheet' && wb.sheetLayout.value.count === 0)
               "
-              @click="handleExport"
+              @click="wb.handleExport"
             >
-              {{ exportButtonLabel }}
+              {{ wb.exportButtonLabel.value }}
             </UiButton>
           </ActionExportBar>
         </div>
@@ -195,48 +120,16 @@ const {
         <InspectorPanel
           title="Passport settings"
           collapsible
-          :mobile-open="mobileInspectorOpen"
-          @update:mobile-open="(open) => (mobileInspectorOpen = open)"
+          :mobile-open="wb.mobileInspectorOpen.value"
+          @update:mobile-open="wb.mobileInspectorOpen.value = $event"
         >
-          <PassportInspectorControls
-            :preset-id
-            :custom-spec
-            :framing
-            :lighting
-            :mode
-            :portal-target-kb
-            :sheet-id
-            :sheet-format
-            :show-overlay
-            :show-crop-marks
-            :include-gap
-            :sheet-tile-count="sheetLayout.count"
-            :disabled="exporting"
-            @update:preset-id="handlePresetChange"
-            @update:custom-spec="(spec) => (customSpec = spec)"
-            @update:framing="(next) => (framing = next)"
-            @update:lighting="(next) => (lighting = next)"
-            @update:portal-target-kb="(kb) => (portalTargetKb = kb)"
-            @update:sheet-id="(id) => (sheetId = id)"
-            @update:sheet-format="(fmt) => (sheetFormat = fmt)"
-            @update:show-overlay="(val) => (showOverlay = val)"
-            @update:show-crop-marks="(val) => (showCropMarks = val)"
-            @update:include-gap="(val) => (includeGap = val)"
-            @rotate90="handleRotate90"
-            @reset-framing="handleResetFraming"
-            @reset-lighting="handleResetLighting"
-          />
+          <PassportInspectorControls :wb />
         </InspectorPanel>
       </div>
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 
-  <WindowDropVeil :visible="isWindowDragOver" />
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

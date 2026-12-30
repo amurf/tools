@@ -1,27 +1,27 @@
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import {
   PDF_SIZE_GUARDRAIL_RULE,
   copyTextToClipboard,
   createPdfPagesGuardrailRule,
-  getToolById,
+  isPdfFile,
   parsePageRange,
   triggerBrowserDownload,
   type GuardrailPolicy,
 } from '@tools/core';
 import {
-  hasNonEmptySelection,
-  isPrimaryModifier,
-  useGuardrails,
+  cmdKeyShortcut,
+  escapeKeyShortcut,
+  plainKeyShortcut,
   useKeyboardShortcuts,
-  useToast,
-  useToolSession,
-  useWindowFileIntake,
+  useWorkbenchBase,
   type SegmentedOption,
   type ShortcutDisplayItem,
+  type WorkbenchBaseController,
 } from '@tools/ui';
 import {
   reconstructMarkdown,
   type ExtractedPdfPage,
+  type InlineRunKind,
   type MarkdownInlineRun,
   type MarkdownPreviewBlock,
   type ReconstructStats,
@@ -31,7 +31,6 @@ import {
   extractPdfPages,
   inspectPdfPageCount,
   PdfToMdError,
-  type PdfToMdErrorCode,
 } from './pdf-to-md-engine.ts';
 
 export const PDF_TO_MD_SHORTCUTS: readonly ShortcutDisplayItem[] = [
@@ -51,157 +50,140 @@ export const PDF_TO_MD_GUARDRAIL_POLICY: GuardrailPolicy = {
   rules: [PDF_SIZE_GUARDRAIL_RULE, createPdfPagesGuardrailRule(60, 250)],
 };
 
-function parseInlineMarkdownRuns(line: string): MarkdownInlineRun[] {
+const EMPTY_STATS: ReconstructStats = {
+  pagesProcessed: 0,
+  headingCount: 0,
+  tableCount: 0,
+  codeBlockCount: 0,
+  listItemCount: 0,
+  strippedHeaderFooterLines: 0,
+  characters: 0,
+  words: 0,
+  estimatedTokens: 0,
+};
+
+const INLINE_DELIMS: readonly (readonly [string, InlineRunKind])[] = [
+  ['***', 'boldItalic'],
+  ['**', 'bold'],
+  ['*', 'italic'],
+  ['`', 'code'],
+];
+
+function parseInlineRuns(line: string): MarkdownInlineRun[] {
   const runs: MarkdownInlineRun[] = [];
-  const tokenRe = /(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
-  let lastIdx = 0;
-  let match = tokenRe.exec(line);
-  while (match !== null) {
-    if (match.index > lastIdx) {
-      runs.push({ kind: 'text', text: line.slice(lastIdx, match.index) });
-    }
-    const token = match[0];
-    if (token.startsWith('***') && token.endsWith('***')) {
-      runs.push({ kind: 'boldItalic', text: token.slice(3, -3) });
-    } else if (token.startsWith('**') && token.endsWith('**')) {
-      runs.push({ kind: 'bold', text: token.slice(2, -2) });
-    } else if (token.startsWith('*') && token.endsWith('*')) {
-      runs.push({ kind: 'italic', text: token.slice(1, -1) });
-    } else if (token.startsWith('`') && token.endsWith('`')) {
-      runs.push({ kind: 'code', text: token.slice(1, -1) });
-    }
-    lastIdx = match.index + token.length;
-    match = tokenRe.exec(line);
+  let last = 0;
+  for (const m of line.matchAll(/(\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g)) {
+    const token = m[0];
+    if (m.index > last) runs.push({ kind: 'text', text: line.slice(last, m.index) });
+    const hit = INLINE_DELIMS.find(([d]) => token.startsWith(d) && token.endsWith(d));
+    if (hit) runs.push({ kind: hit[1], text: token.slice(hit[0].length, -hit[0].length) });
+    last = m.index + token.length;
   }
-  if (lastIdx < line.length) {
-    runs.push({ kind: 'text', text: line.slice(lastIdx) });
-  }
+  if (last < line.length) runs.push({ kind: 'text', text: line.slice(last) });
   return runs.length > 0 ? runs : [{ kind: 'text', text: line }];
 }
 
-function parseTableCells(rowLine: string): string[] {
-  return rowLine
+const splitRow = (line: string): string[] =>
+  line
     .trim()
     .replace(/^\|/, '')
     .replace(/\|$/, '')
     .split('|')
-    .map((cell) => cell.trim());
-}
+    .map((c) => c.trim());
 
-function parseMarkdownToPreviewBlocks(markdown: string): MarkdownPreviewBlock[] {
+function parseMarkdownPreview(markdown: string): MarkdownPreviewBlock[] {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   const blocks: MarkdownPreviewBlock[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
+  for (let i = 0; i < lines.length;) {
     const raw = lines[i] ?? '';
     const trimmed = raw.trim();
     if (!trimmed) {
       i += 1;
       continue;
     }
-
     if (trimmed.startsWith('```')) {
-      const codeLines: string[] = [];
-      i += 1;
-      while (i < lines.length && !(lines[i] ?? '').trim().startsWith('```')) {
-        codeLines.push(lines[i] ?? '');
-        i += 1;
+      const code: string[] = [];
+      for (i += 1; i < lines.length && !(lines[i] ?? '').trim().startsWith('```'); i++) {
+        code.push(lines[i] ?? '');
       }
       if (i < lines.length) i += 1;
-      blocks.push({ kind: 'code', content: codeLines.join('\n') });
-      continue;
-    }
-
-    if (/^---+$/.test(trimmed)) {
+      blocks.push({ kind: 'code', content: code.join('\n') });
+    } else if (/^---+$/.test(trimmed)) {
       blocks.push({ kind: 'hr' });
       i += 1;
-      continue;
-    }
-
-    const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
-    if (headingMatch) {
-      const hashes = (headingMatch[1] ?? '#').length;
-      const level: 1 | 2 | 3 = hashes <= 1 ? 1 : hashes === 2 ? 2 : 3;
-      blocks.push({ kind: 'heading', level, text: (headingMatch[2] ?? '').trim() });
+    } else if (/^(#{1,3})\s+(.+)$/.test(trimmed)) {
+      const m = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+      const n = (m?.[1] ?? '#').length;
+      blocks.push({
+        kind: 'heading',
+        level: n <= 1 ? 1 : n === 2 ? 2 : 3,
+        text: (m?.[2] ?? '').trim(),
+      });
       i += 1;
-      continue;
-    }
-
-    // GFM table
-    const nextTrimmed = (lines[i + 1] ?? '').trim();
-    if (trimmed.includes('|') && /^\|?[\s:-]+\|[\s|:-]*$/.test(nextTrimmed)) {
-      const headers = parseTableCells(trimmed);
+    } else if (
+      trimmed.includes('|') &&
+      /^\|?[\s:-]+\|[\s|:-]*$/.test((lines[i + 1] ?? '').trim())
+    ) {
       const rows: string[][] = [];
-      i += 2;
-      while (i < lines.length) {
-        const rowLine = (lines[i] ?? '').trim();
-        if (!rowLine || !rowLine.includes('|')) break;
-        rows.push(parseTableCells(rowLine));
-        i += 1;
+      for (i += 2; i < lines.length; i++) {
+        const row = (lines[i] ?? '').trim();
+        if (!row || !row.includes('|')) break;
+        rows.push(splitRow(row));
       }
-      blocks.push({ kind: 'table', headers, rows });
-      continue;
-    }
-
-    // Ordered or unordered list
-    const unorderedMatch = /^(\s*)[-*+]\s+(.+)$/.exec(raw);
-    const orderedMatch = /^(\s*)\d+\.\s+(.+)$/.exec(raw);
-    if (unorderedMatch || orderedMatch) {
-      const ordered = Boolean(orderedMatch);
-      const items: { readonly indent: number; readonly runs: readonly MarkdownInlineRun[] }[] = [];
-      while (i < lines.length) {
-        const line = lines[i] ?? '';
-        const m = ordered ? /^(\s*)\d+\.\s+(.+)$/.exec(line) : /^(\s*)[-*+]\s+(.+)$/.exec(line);
+      blocks.push({ kind: 'table', headers: splitRow(trimmed), rows });
+    } else if (/^(\s*)(?:\d+\.|[-*+])\s+(.+)$/.test(raw)) {
+      const ordered = /^(\s*)\d+\.\s+/.test(raw);
+      const re = ordered ? /^(\s*)\d+\.\s+(.+)$/ : /^(\s*)[-*+]\s+(.+)$/;
+      const items: { indent: number; runs: MarkdownInlineRun[] }[] = [];
+      for (; i < lines.length; i++) {
+        const m = re.exec(lines[i] ?? '');
         if (!m) break;
-        const spaces = (m[1] ?? '').length;
-        const indent = Math.min(2, Math.floor(spaces / 2));
-        items.push({ indent, runs: parseInlineMarkdownRuns((m[2] ?? '').trim()) });
-        i += 1;
+        items.push({
+          indent: Math.min(2, Math.floor((m[1] ?? '').length / 2)),
+          runs: parseInlineRuns((m[2] ?? '').trim()),
+        });
       }
       blocks.push({ kind: 'list', ordered, items });
-      continue;
-    }
-
-    // Paragraph (join contiguous plain lines)
-    const paraLines: string[] = [trimmed];
-    i += 1;
-    while (i < lines.length) {
-      const look = lines[i] ?? '';
-      const lookTrim = look.trim();
-      if (
-        !lookTrim ||
-        lookTrim.startsWith('```') ||
-        /^---+$/.test(lookTrim) ||
-        /^#{1,3}\s+/.test(lookTrim) ||
-        /^(\s*)[-*+]\s+/.test(look) ||
-        /^(\s*)\d+\.\s+/.test(look)
-      ) {
-        break;
+    } else {
+      const para = [trimmed];
+      for (i += 1; i < lines.length; i++) {
+        const look = lines[i] ?? '';
+        const lt = look.trim();
+        if (!lt || /^(?:```|---+$|#{1,3}\s+)/.test(lt) || /^(\s*)(?:[-*+]|\d+\.)\s+/.test(look))
+          break;
+        para.push(lt);
       }
-      paraLines.push(lookTrim);
-      i += 1;
+      blocks.push({ kind: 'paragraph', runs: parseInlineRuns(para.join(' ')) });
     }
-    blocks.push({ kind: 'paragraph', runs: parseInlineMarkdownRuns(paraLines.join(' ')) });
   }
-
   return blocks;
 }
 
+interface LoadedPdfDoc {
+  readonly bytes: Uint8Array;
+  readonly name: string;
+  readonly size: number;
+  readonly totalPages: number;
+  readonly pages: readonly ExtractedPdfPage[];
+  readonly isScannedOrEmpty: boolean;
+  readonly hasExtracted: boolean;
+}
+
 export function usePdfToMdWorkbench() {
-  const tool = getToolById('pdf-to-md');
-  const session = useToolSession();
+  const doc = shallowRef<LoadedPdfDoc | null>(null);
+  const base: WorkbenchBaseController = useWorkbenchBase({
+    toolId: 'pdf-to-md',
+    guardrailPolicy: PDF_TO_MD_GUARDRAIL_POLICY,
+    defaultStatus: 'Extracting text locally…',
+    intake: {
+      multiple: false,
+      canDropFiles: () => !doc.value && !base.processing.value,
+      onDropFiles: (files) => {
+        void handleFilesPicked(files);
+      },
+    },
+  });
 
-  // Intake & extraction state
-  const sourceBytes = shallowRef<Uint8Array | null>(null);
-  const sourceName = ref('');
-  const sourceSize = ref(0);
-  const totalPages = ref(0);
-  const extractedPages = shallowRef<readonly ExtractedPdfPage[]>([]);
-  const isScannedOrEmpty = ref(false);
-  const hasExtracted = ref(false);
-
-  // Reconstruction controls
   const viewMode = ref<'markdown' | 'preview'>('markdown');
   const pageRangeInput = ref('');
   const stripHeadersFooters = ref(true);
@@ -209,392 +191,218 @@ export function usePdfToMdWorkbench() {
   const includePageSeparators = ref(false);
   const includeFrontmatter = ref(false);
   const showAdvanced = ref(false);
-  const mobileInspectorOpen = ref(false);
-  const showShortcuts = ref(false);
-
-  // Output & export state
   const markdownText = ref('');
   const previewBlocks = shallowRef<readonly MarkdownPreviewBlock[]>([]);
-  const reconstructStats = ref<ReconstructStats>({
-    pagesProcessed: 0,
-    headingCount: 0,
-    tableCount: 0,
-    codeBlockCount: 0,
-    listItemCount: 0,
-    strippedHeaderFooterLines: 0,
-    characters: 0,
-    words: 0,
-    estimatedTokens: 0,
+  const reconstructStats = ref<ReconstructStats>(EMPTY_STATS);
+
+  const pageRange = computed(() =>
+    parsePageRange(pageRangeInput.value, Math.max(0, doc.value?.totalPages ?? 0)),
+  );
+  const pageRangeError = computed(() => (pageRange.value.ok ? '' : pageRange.value.error));
+  const liveStats = computed(() => {
+    const t = markdownText.value.trim();
+    const words = t ? t.split(/\s+/).length : 0;
+    const chars = markdownText.value.length;
+    return { words, chars, tokens: words > 0 ? Math.max(1, Math.round(chars / 4)) : 0 };
   });
-  const downloadUrl = ref('');
-  const downloadName = ref('document.md');
-  const downloadFile = shallowRef<File | null>(null);
-
-  // Processing, guardrails & errors
-  const processing = ref(false);
-  const processingProgress = ref<number | null>(null);
-  const statusLabel = ref('Extracting text locally…');
-  const guardrails = useGuardrails(PDF_TO_MD_GUARDRAIL_POLICY);
-  const guardrailWarnings = guardrails.warnings;
-  const guardrailAccepted = guardrails.overrideAccepted;
-  const errorMessage = ref('');
-  const errorCode = ref<PdfToMdErrorCode | ''>('');
-  const showDiagnostics = ref(false);
-  const toast = useToast('success');
-
-  let cancelFlag = false;
-  let activeAbort: AbortController | null = null;
-
-  function beginAbortableOp(): AbortSignal {
-    activeAbort?.abort();
-    activeAbort = new AbortController();
-    return activeAbort.signal;
-  }
-
-  function isCancelled(): boolean {
-    return cancelFlag;
-  }
-
-  const hasActiveFile = computed(() => sourceBytes.value !== null);
-  const blockedByGuardrail = guardrails.isBlocked;
-
-  const pageRangeResult = computed(() =>
-    parsePageRange(pageRangeInput.value, Math.max(0, totalPages.value)),
+  const downloadName = computed(
+    () => base.exportedName.value || deriveMarkdownFilename(doc.value?.name ?? ''),
   );
-  const pageRangeError = computed(() =>
-    pageRangeResult.value.ok ? '' : pageRangeResult.value.error,
+  const isContentReady = computed(() =>
+    Boolean(doc.value?.hasExtracted && !doc.value.isScannedOrEmpty),
   );
 
-  const liveWordCount = computed(() => {
-    const trimmed = markdownText.value.trim();
-    return trimmed ? trimmed.split(/\s+/).length : 0;
-  });
-  const liveCharCount = computed(() => markdownText.value.length);
-  const liveEstimatedTokens = computed(() =>
-    liveWordCount.value > 0 ? Math.max(1, Math.round(liveCharCount.value / 4)) : 0,
-  );
-
-  function setViewMode(next: string): void {
-    viewMode.value = next === 'preview' ? 'preview' : 'markdown';
-  }
-
-  function revokeDownloadUrl(): void {
-    if (downloadUrl.value) {
-      session.urls.revoke(downloadUrl.value);
-      downloadUrl.value = '';
+  function refreshDownload(text: string): void {
+    if (!text) base.clearExport();
+    else {
+      base.setExport(
+        new Blob([text], { type: 'text/markdown;charset=utf-8' }),
+        deriveMarkdownFilename(doc.value?.name ?? ''),
+        false,
+      );
     }
-    downloadFile.value = null;
   }
 
-  function refreshDownloadArtifact(text: string): void {
-    revokeDownloadUrl();
-    if (!text) return;
-    const filename = deriveMarkdownFilename(sourceName.value);
-    downloadName.value = filename;
-    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
-    downloadUrl.value = session.urls.create(blob);
-    downloadFile.value = new File([blob], filename, { type: 'text/markdown;charset=utf-8' });
-  }
-
-  function rebuildMarkdownFromExtracted(): void {
-    if (!hasExtracted.value || isScannedOrEmpty.value) {
+  function rebuildMarkdown(): void {
+    const cur = doc.value;
+    if (!cur?.hasExtracted || cur.isScannedOrEmpty) {
       markdownText.value = '';
       previewBlocks.value = [];
-      revokeDownloadUrl();
+      base.clearExport();
       return;
     }
+    if (!pageRange.value.ok) return;
+    const selected = new Set(pageRange.value.pages);
+    const res = reconstructMarkdown(
+      cur.pages.filter((p) => selected.has(p.pageNumber)),
+      {
+        stripHeadersFooters: stripHeadersFooters.value,
+        detectTables: detectTables.value,
+        includePageSeparators: includePageSeparators.value,
+        includeFrontmatter: includeFrontmatter.value,
+        documentTitle: cur.name.replace(/\.pdf$/i, '').trim(),
+      },
+    );
+    markdownText.value = res.markdown;
+    previewBlocks.value = res.blocks;
+    reconstructStats.value = res.stats;
+    refreshDownload(res.markdown);
+  }
 
-    const range = pageRangeResult.value;
-    if (!range.ok) return;
-
-    const selectedSet = new Set(range.pages);
-    const filteredPages = extractedPages.value.filter((p) => selectedSet.has(p.pageNumber));
-    const titleBase = sourceName.value.replace(/\.pdf$/i, '').trim();
-
-    const result = reconstructMarkdown(filteredPages, {
-      stripHeadersFooters: stripHeadersFooters.value,
-      detectTables: detectTables.value,
-      includePageSeparators: includePageSeparators.value,
-      includeFrontmatter: includeFrontmatter.value,
-      documentTitle: titleBase,
-    });
-
-    markdownText.value = result.markdown;
-    previewBlocks.value = result.blocks;
-    reconstructStats.value = result.stats;
-    refreshDownloadArtifact(result.markdown);
+  function handlePdfError(err: unknown, signal: AbortSignal, fallback: string): void {
+    if (base.isAborted(signal) || (err instanceof PdfToMdError && err.code === 'CANCELLED')) return;
+    if (err instanceof PdfToMdError)
+      base.setError(err.message, err.code, err.code === 'LOAD_FAILED');
+    else base.setError(fallback, 'LOAD_FAILED', true);
   }
 
   async function runExtraction(): Promise<void> {
-    const bytes = sourceBytes.value;
-    if (!bytes || processing.value) return;
-
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
-    cancelFlag = false;
-    const signal = beginAbortableOp();
-    processing.value = true;
-    processingProgress.value = 0;
-    statusLabel.value = 'Extracting text locally…';
+    const cur = doc.value;
+    if (!cur || base.processing.value) return;
+    base.clearError();
+    const signal = base.beginOp();
+    base.processing.value = true;
+    base.processingProgress.value = 0;
+    base.statusLabel.value = 'Extracting text locally…';
 
     try {
-      const result = await extractPdfPages(bytes, {
+      const res = await extractPdfPages(cur.bytes, {
         signal,
-        shouldCancel: () => cancelFlag,
+        shouldCancel: () => base.isAborted(signal),
         onProgress: (pct, done, total) => {
-          processingProgress.value = pct;
-          statusLabel.value = `Extracting page ${done} of ${total}…`;
+          base.processingProgress.value = pct;
+          base.statusLabel.value = `Extracting page ${done} of ${total}…`;
         },
       });
-      if (isCancelled()) return;
-
-      totalPages.value = result.totalPages;
-      extractedPages.value = result.pages;
-      isScannedOrEmpty.value = result.isScannedOrEmpty;
-      hasExtracted.value = true;
-
-      if (result.isScannedOrEmpty) {
-        markdownText.value = '';
-        previewBlocks.value = [];
-        revokeDownloadUrl();
-      } else {
-        rebuildMarkdownFromExtracted();
-        session.markDirty();
-      }
-    } catch (error: unknown) {
-      if (isCancelled() || (error instanceof PdfToMdError && error.code === 'CANCELLED')) {
-        return;
-      }
-      if (error instanceof PdfToMdError) {
-        errorCode.value = error.code;
-        errorMessage.value = error.message;
-        showDiagnostics.value = error.code === 'LOAD_FAILED';
-      } else {
-        errorCode.value = 'LOAD_FAILED';
-        errorMessage.value = 'Could not convert PDF locally.';
-        showDiagnostics.value = true;
-      }
+      if (base.isAborted(signal)) return;
+      doc.value = {
+        ...cur,
+        totalPages: res.totalPages,
+        pages: res.pages,
+        isScannedOrEmpty: res.isScannedOrEmpty,
+        hasExtracted: true,
+      };
+      rebuildMarkdown();
+      if (!res.isScannedOrEmpty) base.session.markDirty();
+    } catch (err: unknown) {
+      handlePdfError(err, signal, 'Could not convert PDF locally.');
     } finally {
-      processing.value = false;
-      processingProgress.value = null;
+      base.processing.value = false;
+      base.processingProgress.value = null;
     }
   }
 
   async function handleFilesPicked(files: File[]): Promise<void> {
     const file = files[0];
     if (!file) return;
-
     handleWipe();
-
-    const lower = file.name.toLowerCase();
-    if (file.type && file.type !== 'application/pdf' && !lower.endsWith('.pdf')) {
-      errorCode.value = 'INVALID_PDF';
-      errorMessage.value = 'Please choose a PDF (.pdf) file.';
+    if (file.type && !isPdfFile(file)) {
+      base.setError('Please choose a PDF (.pdf) file.', 'INVALID_PDF');
       return;
     }
-
-    cancelFlag = false;
-    const signal = beginAbortableOp();
-    processing.value = true;
-    statusLabel.value = 'Inspecting PDF…';
-
+    const signal = base.beginOp();
+    base.processing.value = true;
+    base.statusLabel.value = 'Inspecting PDF…';
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const count = await inspectPdfPageCount(bytes, { signal });
-      if (isCancelled()) return;
-
-      sourceName.value = file.name;
-      sourceSize.value = file.size;
-      downloadName.value = deriveMarkdownFilename(file.name);
-      sourceBytes.value = bytes;
-      totalPages.value = count;
-
-      const check = guardrails.evaluate({
-        totalBytes: file.size,
-        pageCount: count,
-      });
-
-      processing.value = false;
-      if (!check.hasSoftWarning) {
-        await runExtraction();
-      }
-    } catch (error: unknown) {
-      processing.value = false;
-      if (isCancelled() || (error instanceof PdfToMdError && error.code === 'CANCELLED')) {
-        return;
-      }
-      if (error instanceof PdfToMdError) {
-        errorCode.value = error.code;
-        errorMessage.value = error.message;
-        showDiagnostics.value = error.code === 'LOAD_FAILED';
-      } else {
-        errorCode.value = 'LOAD_FAILED';
-        errorMessage.value =
-          'Could not open PDF locally (if offline, download all tools in About while online).';
-        showDiagnostics.value = true;
-      }
+      const totalPages = await inspectPdfPageCount(bytes, { signal });
+      if (base.isAborted(signal)) return;
+      doc.value = {
+        bytes,
+        name: file.name,
+        size: file.size,
+        totalPages,
+        pages: [],
+        isScannedOrEmpty: false,
+        hasExtracted: false,
+      };
+      const check = base.guardrails.evaluate({ totalBytes: file.size, pageCount: totalPages });
+      base.processing.value = false;
+      if (!check.hasSoftWarning) await runExtraction();
+    } catch (err: unknown) {
+      base.processing.value = false;
+      handlePdfError(
+        err,
+        signal,
+        'Could not open PDF locally (if offline, download all tools in About while online).',
+      );
     }
   }
 
   function handleOverrideGuardrail(): void {
-    guardrails.acceptOverride();
+    base.guardrails.acceptOverride();
     void runExtraction();
   }
 
   function handleCancel(): void {
-    cancelFlag = true;
-    activeAbort?.abort();
-    activeAbort = null;
-    processing.value = false;
-    processingProgress.value = null;
-    toast.show('PDF conversion cancelled.', 'default');
+    base.requestCancel();
+    base.processing.value = false;
+    base.processingProgress.value = null;
+    base.toast.show('PDF conversion cancelled.', 'default');
   }
 
   function handleMarkdownEdited(event: Event): void {
     if (!(event.target instanceof HTMLTextAreaElement)) return;
     markdownText.value = event.target.value;
-    previewBlocks.value = parseMarkdownToPreviewBlocks(markdownText.value);
-    refreshDownloadArtifact(markdownText.value);
-    session.markDirty();
+    previewBlocks.value = parseMarkdownPreview(markdownText.value);
+    refreshDownload(markdownText.value);
+    base.session.markDirty();
   }
 
-  function handleCopied(): void {
-    session.markClean();
-    toast.show('Markdown copied to clipboard.', 'success');
-  }
-
-  function handleCopyError(): void {
-    toast.show('Could not access clipboard. Select and copy manually.', 'warning');
-  }
-
-  function handleDownloaded(): void {
-    session.markClean();
-    toast.show(`Downloaded ${downloadName.value}.`, 'success');
-  }
-
-  function handleShared(): void {
-    session.markClean();
-  }
+  const notifyExport = (msg: string): void => {
+    base.session.markClean();
+    base.toast.show(msg, 'success');
+  };
+  const handleCopied = (): void => notifyExport('Markdown copied to clipboard.');
+  const handleCopyError = (): void =>
+    base.toast.show('Could not access clipboard. Select and copy manually.', 'warning');
+  const handleDownloaded = (): void => notifyExport(`Downloaded ${downloadName.value}.`);
 
   function handleWipe(): void {
-    cancelFlag = true;
-    activeAbort?.abort();
-    activeAbort = null;
-    processing.value = false;
-    processingProgress.value = null;
-    sourceBytes.value = null;
-    sourceName.value = '';
-    sourceSize.value = 0;
-    totalPages.value = 0;
-    extractedPages.value = [];
-    isScannedOrEmpty.value = false;
-    hasExtracted.value = false;
+    base.resetBase();
+    doc.value = null;
     pageRangeInput.value = '';
     markdownText.value = '';
     previewBlocks.value = [];
-    guardrails.reset();
-    errorMessage.value = '';
-    errorCode.value = '';
-    showDiagnostics.value = false;
-    mobileInspectorOpen.value = false;
-    revokeDownloadUrl();
-    session.urls.revokeAll();
-    session.markClean();
   }
 
   watch(
     [pageRangeInput, stripHeadersFooters, detectTables, includePageSeparators, includeFrontmatter],
     () => {
-      if (hasExtracted.value && !isScannedOrEmpty.value) {
-        rebuildMarkdownFromExtracted();
-      }
+      if (isContentReady.value) rebuildMarkdown();
     },
   );
 
-  const { isWindowDragOver } = useWindowFileIntake({
-    multiple: false,
-    canDropFiles: () => !hasActiveFile.value && !processing.value,
-    onDropFiles: (files) => {
-      void handleFilesPicked(files);
-    },
-  });
-
-  onBeforeUnmount(() => {
-    cancelFlag = true;
-    activeAbort?.abort();
-    activeAbort = null;
-    revokeDownloadUrl();
-  });
-
   useKeyboardShortcuts(() => [
+    base.shortcutsToggleDef(),
+    plainKeyShortcut('toggle-view', 'm', 'Switch Markdown / Preview view', () => {
+      if (isContentReady.value)
+        viewMode.value = viewMode.value === 'markdown' ? 'preview' : 'markdown';
+    }),
     {
-      id: 'toggle-shortcuts',
-      keys: '?',
-      label: 'Toggle shortcuts',
-      match: (e) => e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        showShortcuts.value = !showShortcuts.value;
-      },
-    },
-    {
-      id: 'toggle-view',
-      keys: 'M',
-      label: 'Switch Markdown / Preview view',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'm',
-      handler: () => {
-        if (hasExtracted.value && !isScannedOrEmpty.value) {
-          viewMode.value = viewMode.value === 'markdown' ? 'preview' : 'markdown';
-        }
-      },
-    },
-    {
-      id: 'copy-markdown',
-      keys: '⌘C',
-      label: 'Copy Markdown',
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 'c' && !hasNonEmptySelection(),
-      handler: () => {
+      ...cmdKeyShortcut('copy-markdown', 'c', 'Copy Markdown', () => {
         if (!markdownText.value) return;
-        void copyTextToClipboard(markdownText.value).then((ok) => {
-          if (ok) handleCopied();
-          else handleCopyError();
-        });
-      },
+        void copyTextToClipboard(markdownText.value).then((ok) =>
+          ok ? handleCopied() : handleCopyError(),
+        );
+      }),
+      requireEmptySelection: true,
     },
-    {
-      id: 'download-markdown',
-      keys: '⌘S',
-      label: 'Download .md file',
-      allowInInput: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
-      handler: () => {
-        if (downloadUrl.value && downloadName.value) {
-          triggerBrowserDownload(downloadUrl.value, downloadName.value);
-          handleDownloaded();
-        }
-      },
-    },
-    {
-      id: 'escape',
-      keys: 'Esc',
-      label: 'Cancel / close panel',
-      allowInInput: true,
-      match: (e) => e.key === 'Escape',
-      handler: () => {
-        if (processing.value) handleCancel();
-        else if (showShortcuts.value) showShortcuts.value = false;
-        else if (mobileInspectorOpen.value) mobileInspectorOpen.value = false;
-      },
-    },
+    cmdKeyShortcut('download-markdown', 's', 'Download .md file', () => {
+      if (!base.exportedUrl.value || !downloadName.value) return;
+      triggerBrowserDownload(base.exportedUrl.value, downloadName.value);
+      handleDownloaded();
+    }),
+    escapeKeyShortcut(() => {
+      if (base.processing.value) handleCancel();
+      else if (base.showShortcuts.value) base.showShortcuts.value = false;
+      else if (base.mobileInspectorOpen.value) base.mobileInspectorOpen.value = false;
+    }, 'Cancel / close panel'),
   ]);
 
   return {
-    tool,
-    isWindowDragOver,
-    sourceSize,
-    totalPages,
-    isScannedOrEmpty,
-    hasExtracted,
+    ...base,
+    doc,
     viewMode,
     pageRangeInput,
     stripHeadersFooters,
@@ -602,30 +410,13 @@ export function usePdfToMdWorkbench() {
     includePageSeparators,
     includeFrontmatter,
     showAdvanced,
-    mobileInspectorOpen,
-    showShortcuts,
     markdownText,
     previewBlocks,
     reconstructStats,
-    downloadUrl,
     downloadName,
-    downloadFile,
-    processing,
-    processingProgress,
-    statusLabel,
-    guardrailWarnings,
-    guardrailAccepted,
-    errorMessage,
-    errorCode,
-    showDiagnostics,
-    toast,
-    hasActiveFile,
-    blockedByGuardrail,
     pageRangeError,
-    liveWordCount,
-    liveCharCount,
-    liveEstimatedTokens,
-    setViewMode,
+    liveStats,
+    isContentReady,
     handleFilesPicked,
     handleOverrideGuardrail,
     handleCancel,
@@ -633,7 +424,6 @@ export function usePdfToMdWorkbench() {
     handleCopied,
     handleCopyError,
     handleDownloaded,
-    handleShared,
     handleWipe,
   };
 }

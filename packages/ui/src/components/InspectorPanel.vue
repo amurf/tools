@@ -11,66 +11,38 @@ const {
   collapsible?: boolean;
 }>();
 
-const emit = defineEmits<{
-  'update:mobileOpen': [open: boolean];
-}>();
-
-const SWIPE_IGNORE_SELECTOR = 'input, textarea, select, button, [role="slider"]';
+const emit = defineEmits<{ 'update:mobileOpen': [open: boolean] }>();
+const SWIPE_IGNORE_SEL = 'input, textarea, select, button, [role="slider"]';
 
 const sheetHeadingId = useId();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const collapsed = ref(false);
-// Default to desktop during SSR so SSR HTML renders the desktop inspector cleanly once.
 const isDesktop = ref(true);
 let mediaQuery: MediaQueryList | null = null;
 let touchStartY = 0;
 let trackSwipe = false;
 
-function closeMobileSheet(): void {
-  emit('update:mobileOpen', false);
-}
-
-function onDialogCancel(event: Event): void {
-  event.preventDefault();
-  closeMobileSheet();
-}
-
-function onDialogClick(event: MouseEvent): void {
-  if (event.target === dialogRef.value) {
-    closeMobileSheet();
-  }
-}
+const closeMobileSheet = (): void => emit('update:mobileOpen', false);
 
 function onTouchStart(event: TouchEvent): void {
-  const target = event.target;
   const dialog = dialogRef.value;
-  if (
-    (target instanceof Element && target.closest(SWIPE_IGNORE_SELECTOR) !== null) ||
+  trackSwipe = !(
+    (event.target instanceof Element && event.target.closest(SWIPE_IGNORE_SEL) !== null) ||
     (dialog && dialog.scrollTop > 0)
-  ) {
-    trackSwipe = false;
-    return;
-  }
-  trackSwipe = true;
-  touchStartY = event.touches[0]?.clientY ?? 0;
+  );
+  if (trackSwipe) touchStartY = event.touches[0]?.clientY ?? 0;
 }
 
 function onTouchEnd(event: TouchEvent): void {
   if (!trackSwipe) return;
   trackSwipe = false;
-  const dialog = dialogRef.value;
-  if (dialog && dialog.scrollTop > 0) return;
-  const endY = event.changedTouches[0]?.clientY ?? 0;
-  if (endY - touchStartY > 60) {
-    closeMobileSheet();
-  }
+  if ((dialogRef.value?.scrollTop ?? 0) > 0) return;
+  if ((event.changedTouches[0]?.clientY ?? 0) - touchStartY > 60) closeMobileSheet();
 }
 
 function onMediaChange(event: MediaQueryListEvent): void {
   isDesktop.value = event.matches;
-  if (event.matches && mobileOpen) {
-    closeMobileSheet();
-  }
+  if (event.matches && mobileOpen) closeMobileSheet();
 }
 
 watch(
@@ -80,9 +52,7 @@ watch(
     const dialog = dialogRef.value;
     if (!dialog) return;
     if (open && !desktop) {
-      if (!dialog.open && typeof dialog.showModal === 'function') {
-        dialog.showModal();
-      }
+      if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
     } else if (dialog.open && typeof dialog.close === 'function') {
       dialog.close();
     }
@@ -101,15 +71,11 @@ onMounted(() => {
 onBeforeUnmount(() => {
   mediaQuery?.removeEventListener('change', onMediaChange);
   mediaQuery = null;
-  const dialog = dialogRef.value;
-  if (dialog?.open && typeof dialog.close === 'function') {
-    dialog.close();
-  }
+  if (dialogRef.value?.open && typeof dialogRef.value.close === 'function') dialogRef.value.close();
 });
 </script>
 
 <template>
-  <!-- Desktop 268px hairline collapsible side inspector (single-mount slot; collapsed via CSS hidden) -->
   <aside
     v-if="isDesktop"
     :aria-label="title"
@@ -133,27 +99,23 @@ onBeforeUnmount(() => {
         {{ collapsed ? '‹' : '›' }}
       </button>
     </div>
-
     <div class="mt-3 flex-1 space-y-4 overflow-y-auto" :class="collapsed ? 'hidden' : ''">
       <slot />
     </div>
   </aside>
 
-  <!-- Mobile swipe-dismissible bottom sheet via native modal <dialog> (focus trap, inert backdrop, Esc) -->
   <dialog
     v-else-if="mobileOpen"
     ref="dialogRef"
     :aria-labelledby="sheetHeadingId"
     class="fixed inset-x-0 bottom-0 top-auto m-0 w-full max-w-none max-h-[82dvh] overflow-y-auto rounded-t-2xl border-t border-border-strong bg-surface p-0 text-ink backdrop:bg-canvas/70 md:hidden"
-    @cancel="onDialogCancel"
-    @click="onDialogClick"
+    @cancel.prevent="closeMobileSheet"
+    @click="$event.target === dialogRef && closeMobileSheet()"
   >
     <div class="p-5 pb-8" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd">
       <div class="mx-auto mb-3.5 h-1 w-9 rounded-full bg-border-strong" aria-hidden="true" />
       <div class="flex items-center justify-between gap-2 border-b border-border pb-3">
-        <h2 :id="sheetHeadingId" class="text-sm font-medium text-ink">
-          {{ title }}
-        </h2>
+        <h2 :id="sheetHeadingId" class="text-sm font-medium text-ink">{{ title }}</h2>
         <button
           type="button"
           class="ui-touch-target inline-flex items-center justify-center rounded-md px-2.5 text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer"
@@ -162,9 +124,7 @@ onBeforeUnmount(() => {
           Done
         </button>
       </div>
-      <div class="mt-3 space-y-4">
-        <slot />
-      </div>
+      <div class="mt-3 space-y-4"><slot /></div>
     </div>
   </dialog>
 </template>

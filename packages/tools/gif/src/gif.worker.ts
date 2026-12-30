@@ -1,25 +1,17 @@
-import { bindEphemeralWorkerHandler } from '@tools/core';
+import { bindEphemeralWorkerHandler, isRecord } from '@tools/core';
 import { encodeRgbaFramesToGif, type GifEncodeRequest } from './gif-encoder.ts';
 
 function isGifEncodeRequest(data: unknown): data is GifEncodeRequest {
-  if (typeof data !== 'object' || data === null) return false;
-  if (
-    !('width' in data) ||
-    typeof data.width !== 'number' ||
-    !('height' in data) ||
-    typeof data.height !== 'number' ||
-    !('delayMs' in data) ||
-    typeof data.delayMs !== 'number' ||
-    !('maxColors' in data) ||
-    typeof data.maxColors !== 'number' ||
-    !('loop' in data) ||
-    typeof data.loop !== 'boolean' ||
-    !('frames' in data) ||
-    !Array.isArray(data.frames)
-  ) {
-    return false;
-  }
-  return data.frames.every((frame) => frame instanceof Uint8ClampedArray);
+  return (
+    isRecord(data) &&
+    typeof data.width === 'number' &&
+    typeof data.height === 'number' &&
+    typeof data.delayMs === 'number' &&
+    typeof data.maxColors === 'number' &&
+    typeof data.loop === 'boolean' &&
+    Array.isArray(data.frames) &&
+    data.frames.every((frame) => frame instanceof Uint8ClampedArray)
+  );
 }
 
 bindEphemeralWorkerHandler<GifEncodeRequest, Uint8Array>({
@@ -27,7 +19,7 @@ bindEphemeralWorkerHandler<GifEncodeRequest, Uint8Array>({
   invalidRequestMessage: 'Invalid GIF encoder worker request.',
   defaultErrorMessage: 'GIF encoding failed in worker.',
   handle: async (req, ctx) => {
-    const output = await encodeRgbaFramesToGif(req, ctx.reportProgress);
-    return { data: output, transfer: [output.buffer] };
+    const data = await encodeRgbaFramesToGif(req, ctx.reportProgress);
+    return { data, transfer: [data.buffer] };
   },
 });

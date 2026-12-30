@@ -11,14 +11,7 @@ export const createApp = ViteSSG(
   ({ app }) => {
     const pwa = createPwaState();
     app.provide(PWA_STATE_KEY, pwa);
-    if (!import.meta.env.SSR) {
-      pwa.start();
-    }
+    if (!import.meta.env.SSR) pwa.start();
   },
-  {
-    // Strip window.__INITIAL_STATE__ inline <script> from pre-rendered static HTML.
-    transformState: () => '',
-    useHead: false,
-    registerComponents: false,
-  },
+  { transformState: () => '', useHead: false, registerComponents: false },
 );

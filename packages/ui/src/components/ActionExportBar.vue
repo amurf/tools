@@ -41,10 +41,12 @@ const copied = ref(false);
 let resetTimer: ReturnType<typeof setTimeout> | null = null;
 
 const canShareFile = computed(() => {
-  if (!shareFile || typeof navigator === 'undefined') {
-    return false;
-  }
-  if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+  if (
+    !shareFile ||
+    typeof navigator === 'undefined' ||
+    typeof navigator.share !== 'function' ||
+    typeof navigator.canShare !== 'function'
+  ) {
     return false;
   }
   try {
@@ -56,8 +58,7 @@ const canShareFile = computed(() => {
 
 async function handleCopy(): Promise<void> {
   if (!copyText) return;
-  const ok = await copyTextToClipboard(copyText);
-  if (ok) {
+  if (await copyTextToClipboard(copyText)) {
     copied.value = true;
     emit('copied');
     if (resetTimer !== null) clearTimeout(resetTimer);
@@ -75,7 +76,7 @@ async function handleShare(): Promise<void> {
     await navigator.share({ files: [shareFile] });
     emit('shared');
   } catch {
-    // User dismissed native share sheet; do nothing.
+    // User dismissed native share sheet.
   }
 }
 
@@ -94,9 +95,7 @@ onBeforeUnmount(() => {
     "
   >
     <UiButton v-if="copyText" variant="primary" :disabled shortcut="⌘C" @click="handleCopy">
-      <span :class="copied ? 'text-success' : ''">
-        {{ copied ? 'Copied ✓' : copyLabel }}
-      </span>
+      <span :class="copied ? 'text-success' : ''">{{ copied ? 'Copied ✓' : copyLabel }}</span>
     </UiButton>
 
     <a
@@ -131,10 +130,7 @@ onBeforeUnmount(() => {
       {{ downloadLabel }}
     </a>
 
-    <UiButton v-if="canShareFile" variant="outline" :disabled @click="handleShare">
-      Share
-    </UiButton>
-
+    <UiButton v-if="canShareFile" variant="outline" :disabled @click="handleShare">Share</UiButton>
     <UiButton v-if="showClear" variant="ghost" :disabled class="ml-auto" @click="emit('clear')">
       {{ clearLabel }}
     </UiButton>

@@ -1,5 +1,1 @@
-export function createHead() {
-  return {
-    install() {},
-  };
-}
+export const createHead = () => ({ install() {} });

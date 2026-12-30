@@ -1,17 +1,18 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { formatByteSize } from '@tools/core';
-import type { ToolOfflineEntry, ToolOfflineProgress } from '../offline-store.ts';
+import { useOfflineStore, type ToolOfflineEntry } from '../offline-store.ts';
 
-const { tool, progress, isOnline } = defineProps<{
-  tool: ToolOfflineEntry;
-  progress: ToolOfflineProgress;
-  isOnline: boolean;
-}>();
+const { tool } = defineProps<{ tool: ToolOfflineEntry }>();
+const store = useOfflineStore();
 
-const emit = defineEmits<{
-  download: [toolId: string];
-  cancel: [toolId: string];
-}>();
+const BTN =
+  'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong px-2.5 text-xs text-ink hover:bg-surface-subtle cursor-pointer md:min-h-7';
+const progress = computed(() => store.getToolState(tool.toolId));
+const isRetry = computed(
+  () => progress.value.state === 'error' || progress.value.state === 'cancelled',
+);
+const size = computed(() => formatByteSize(tool.totalBytes));
 </script>
 
 <template>
@@ -21,9 +22,7 @@ const emit = defineEmits<{
     <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
       <span class="font-medium text-ink">{{ tool.name }}</span>
       <span class="font-mono text-ink-muted">{{ tool.route }}</span>
-      <span class="font-mono tabular-nums text-ink-secondary">{{
-        formatByteSize(tool.totalBytes)
-      }}</span>
+      <span class="font-mono tabular-nums text-ink-secondary">{{ size }}</span>
     </div>
 
     <div class="flex items-center gap-2">
@@ -39,28 +38,16 @@ const emit = defineEmits<{
         <span class="font-mono tabular-nums text-ink-secondary">
           {{ progress.done }}/{{ progress.total || '…' }}
         </span>
-        <button
-          type="button"
-          class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong px-2.5 text-xs text-ink hover:bg-surface-subtle cursor-pointer md:min-h-7"
-          @click="emit('cancel', tool.toolId)"
-        >
-          Cancel
-        </button>
+        <button type="button" :class="BTN" @click="store.cancelTool(tool.toolId)">Cancel</button>
       </template>
       <button
-        v-else-if="isOnline"
+        v-else-if="store.isOnline.value"
         type="button"
-        :aria-label="
-          progress.state === 'error' || progress.state === 'cancelled'
-            ? `Retry ${tool.name}`
-            : `Save ${tool.name} offline (${formatByteSize(tool.totalBytes)})`
-        "
-        class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong px-2.5 text-xs font-medium text-ink hover:bg-surface-subtle cursor-pointer md:min-h-7"
-        @click="emit('download', tool.toolId)"
+        :aria-label="isRetry ? `Retry ${tool.name}` : `Save ${tool.name} offline (${size})`"
+        :class="[BTN, 'font-medium']"
+        @click="store.downloadTool(tool.toolId)"
       >
-        {{
-          progress.state === 'error' || progress.state === 'cancelled' ? 'Retry' : 'Save offline'
-        }}
+        {{ isRetry ? 'Retry' : 'Save offline' }}
       </button>
       <span v-else class="text-ink-muted">Online only</span>
     </div>

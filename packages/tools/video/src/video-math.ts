@@ -1,4 +1,4 @@
-import { BYTES_PER_MB } from '@tools/core';
+import { BYTES_PER_MB, clampNumber, stripFileExtension } from '@tools/core';
 
 export type VideoResolutionPreset = 'original' | '1080p' | '720p' | '480p';
 export type VideoSizePreset = 'balanced' | 'discord' | 'email' | 'custom';
@@ -54,245 +54,145 @@ export interface BitratePlan {
   readonly hitMinimumFloor: boolean;
 }
 
-function toEvenDimension(value: number): number {
-  const floored = Math.floor(Math.max(2, value));
-  return Math.max(2, floored & ~1);
-}
+const toEven = (value: number): number => Math.max(2, Math.floor(Math.max(2, value)) & ~1);
+const roundEven = (value: number, maxEven: number): number =>
+  Math.min(maxEven, Math.max(2, Math.round(value / 2) * 2));
+const roundTenth = (value: number): number => Math.round(value * 10) / 10;
 
-function roundToNearestEven(value: number, maxEven: number): number {
-  const rounded = Math.max(2, Math.round(value / 2) * 2);
-  return Math.min(maxEven, rounded);
-}
-
-/**
- * Computes aspect-locked, downscale-only output dimensions guaranteed to be even
- * for H.264/AVC encoder compatibility. Handles both landscape and portrait videos.
- */
 export function computeTargetDimensions(
   srcWidth: number,
   srcHeight: number,
   preset: VideoResolutionPreset,
 ): OutputDimensions {
-  const safeSrcW = Math.max(2, Math.round(srcWidth));
-  const safeSrcH = Math.max(2, Math.round(srcHeight));
-
+  const safeW = Math.max(2, Math.round(srcWidth));
+  const safeH = Math.max(2, Math.round(srcHeight));
   if (preset === 'original') {
-    const evenW = toEvenDimension(safeSrcW);
-    const evenH = toEvenDimension(safeSrcH);
-    return {
-      width: evenW,
-      height: evenH,
-      wasResized: evenW !== safeSrcW || evenH !== safeSrcH,
-    };
+    const width = toEven(safeW);
+    const height = toEven(safeH);
+    return { width, height, wasResized: width !== safeW || height !== safeH };
   }
 
   const bounds = RESOLUTION_BOUNDS[preset];
-  const isLandscape = safeSrcW >= safeSrcH;
-  const maxW = isLandscape ? bounds.long : bounds.short;
-  const maxH = isLandscape ? bounds.short : bounds.long;
-
-  const scale = Math.min(1, maxW / safeSrcW, maxH / safeSrcH);
-  const rawW = safeSrcW * scale;
-  const rawH = safeSrcH * scale;
-  const width = roundToNearestEven(rawW, toEvenDimension(Math.min(safeSrcW, maxW)));
-  const height = roundToNearestEven(rawH, toEvenDimension(Math.min(safeSrcH, maxH)));
-
-  return {
-    width,
-    height,
-    wasResized: width !== safeSrcW || height !== safeSrcH,
-  };
-}
-
-function pickAudioBitrateBps(totalAvailableBps: number): number {
-  if (totalAvailableBps < 450_000) {
-    return 64_000;
-  }
-  if (totalAvailableBps < 900_000) {
-    return 96_000;
-  }
-  return 128_000;
-}
-
-function computeBalancedVideoBitrateBps(width: number, height: number): number {
-  const pixels = Math.max(1, width * height);
-  // Reference: 1280x720 (921,600 px) -> ~2.5 Mbps; 1920x1080 -> ~5.6 Mbps; 854x480 -> ~1.1 Mbps
-  const scaled = Math.round((pixels / (1280 * 720)) * 2_500_000);
-  return Math.max(400_000, Math.min(12_000_000, scaled));
+  const [maxW, maxH] = safeW >= safeH ? [bounds.long, bounds.short] : [bounds.short, bounds.long];
+  const scale = Math.min(1, maxW / safeW, maxH / safeH);
+  const width = roundEven(safeW * scale, toEven(Math.min(safeW, maxW)));
+  const height = roundEven(safeH * scale, toEven(Math.min(safeH, maxH)));
+  return { width, height, wasResized: width !== safeW || height !== safeH };
 }
 
 function resolveTargetMb(preset: VideoSizePreset, customTargetMb?: number): number | null {
-  switch (preset) {
-    case 'balanced':
-      return null;
-    case 'discord':
-      return DISCORD_TARGET_MB;
-    case 'email':
-      return EMAIL_TARGET_MB;
-    case 'custom': {
-      const value = customTargetMb ?? DEFAULT_CUSTOM_TARGET_MB;
-      return Number.isFinite(value) && value > 0 ? Math.max(1, value) : DEFAULT_CUSTOM_TARGET_MB;
-    }
-    default:
-      return null;
-  }
+  if (preset === 'discord') return DISCORD_TARGET_MB;
+  if (preset === 'email') return EMAIL_TARGET_MB;
+  if (preset !== 'custom') return null;
+  const val = customTargetMb ?? DEFAULT_CUSTOM_TARGET_MB;
+  return Number.isFinite(val) && val > 0 ? Math.max(1, val) : DEFAULT_CUSTOM_TARGET_MB;
 }
 
-/**
- * Computes safe video & audio bitrates for target-size or balanced compression,
- * reserving container/VBR overhead so target-size exports fit below upload caps.
- */
 export function computeBitratePlan(input: BitratePlanInput): BitratePlan {
   const duration = Math.max(MIN_TRIM_DURATION_SEC, input.durationSeconds);
   const audioIncluded = input.hasAudio && !input.muteAudio;
+  const customKbps = input.customVideoBitrateKbps;
+
+  let videoBitrateBps: number;
+  let audioBitrateBps: number;
+  let targetBytes: number | null = null;
+  let hitMinimumFloor = false;
+  let overhead = CONTAINER_OVERHEAD_RATIO;
 
   if (
-    input.customVideoBitrateKbps !== undefined &&
-    input.customVideoBitrateKbps !== null &&
-    Number.isFinite(input.customVideoBitrateKbps) &&
-    input.customVideoBitrateKbps > 0
+    customKbps !== undefined &&
+    customKbps !== null &&
+    Number.isFinite(customKbps) &&
+    customKbps > 0
   ) {
-    const videoBitrateBps = Math.max(
+    videoBitrateBps = clampNumber(
+      Math.round(customKbps * 1000),
       MIN_VIDEO_BITRATE_BPS,
-      Math.min(MAX_VIDEO_BITRATE_BPS, Math.round(input.customVideoBitrateKbps * 1000)),
+      MAX_VIDEO_BITRATE_BPS,
     );
-    const audioBitrateBps = audioIncluded ? 128_000 : 0;
-    const totalBitrateBps = videoBitrateBps + audioBitrateBps;
-    const estimatedBytes = Math.round(
-      (totalBitrateBps / 8) * duration * (1 + CONTAINER_OVERHEAD_RATIO),
-    );
-    return {
-      totalBitrateBps,
-      videoBitrateBps,
-      audioBitrateBps,
-      estimatedBytes,
-      targetBytes: null,
-      audioIncluded,
-      hitMinimumFloor: videoBitrateBps === MIN_VIDEO_BITRATE_BPS,
-    };
+    audioBitrateBps = audioIncluded ? 128_000 : 0;
+    hitMinimumFloor = videoBitrateBps === MIN_VIDEO_BITRATE_BPS;
+  } else {
+    const targetMb = resolveTargetMb(input.preset, input.customTargetMb);
+    if (targetMb === null) {
+      const scaled = Math.round(
+        (Math.max(1, input.width * input.height) / (1280 * 720)) * 2_500_000,
+      );
+      videoBitrateBps = clampNumber(scaled, 400_000, 12_000_000);
+      audioBitrateBps = audioIncluded ? 128_000 : 0;
+    } else {
+      targetBytes = Math.round(targetMb * BYTES_PER_MB);
+      const totalBudgetBps = Math.floor(
+        (targetBytes * (1 - CONTAINER_OVERHEAD_RATIO) * 8) / duration,
+      );
+      audioBitrateBps = !audioIncluded
+        ? 0
+        : totalBudgetBps < 450_000
+          ? 64_000
+          : totalBudgetBps < 900_000
+            ? 96_000
+            : 128_000;
+      const rawVideoBps = totalBudgetBps - audioBitrateBps;
+      hitMinimumFloor = rawVideoBps < MIN_VIDEO_BITRATE_BPS;
+      videoBitrateBps = clampNumber(rawVideoBps, MIN_VIDEO_BITRATE_BPS, MAX_VIDEO_BITRATE_BPS);
+      overhead = CONTAINER_OVERHEAD_RATIO / 2;
+    }
   }
 
-  const targetMb = resolveTargetMb(input.preset, input.customTargetMb);
-  if (targetMb === null) {
-    const videoBitrateBps = computeBalancedVideoBitrateBps(input.width, input.height);
-    const audioBitrateBps = audioIncluded ? 128_000 : 0;
-    const totalBitrateBps = videoBitrateBps + audioBitrateBps;
-    const estimatedBytes = Math.round(
-      (totalBitrateBps / 8) * duration * (1 + CONTAINER_OVERHEAD_RATIO),
-    );
-    return {
-      totalBitrateBps,
-      videoBitrateBps,
-      audioBitrateBps,
-      estimatedBytes,
-      targetBytes: null,
-      audioIncluded,
-      hitMinimumFloor: false,
-    };
-  }
-
-  const targetBytes = Math.round(targetMb * BYTES_PER_MB);
-  const usableBytes = targetBytes * (1 - CONTAINER_OVERHEAD_RATIO);
-  const totalBudgetBps = Math.floor((usableBytes * 8) / duration);
-  const audioBitrateBps = audioIncluded ? pickAudioBitrateBps(totalBudgetBps) : 0;
-  const rawVideoBps = totalBudgetBps - audioBitrateBps;
-  const hitMinimumFloor = rawVideoBps < MIN_VIDEO_BITRATE_BPS;
-  const videoBitrateBps = Math.max(
-    MIN_VIDEO_BITRATE_BPS,
-    Math.min(MAX_VIDEO_BITRATE_BPS, rawVideoBps),
-  );
   const totalBitrateBps = videoBitrateBps + audioBitrateBps;
-  const estimatedBytes = Math.round(
-    (totalBitrateBps / 8) * duration * (1 + CONTAINER_OVERHEAD_RATIO / 2),
-  );
-
   return {
     totalBitrateBps,
     videoBitrateBps,
     audioBitrateBps,
-    estimatedBytes,
+    estimatedBytes: Math.round((totalBitrateBps / 8) * duration * (1 + overhead)),
     targetBytes,
     audioIncluded,
     hitMinimumFloor,
   };
 }
 
-function roundTenth(value: number): number {
-  return Math.round(value * 10) / 10;
-}
-
-/**
- * Clamps trim start/end to [0, duration] at 0.1s precision with a guaranteed minimum span.
- */
 export function clampTrimRange(
   start: number,
   end: number,
   duration: number,
   minGap = MIN_TRIM_DURATION_SEC,
 ): TrimRange {
-  if (!Number.isFinite(duration) || duration <= 0) {
-    return { start: 0, end: 0 };
-  }
-  if (duration <= minGap) {
-    return { start: 0, end: duration };
-  }
+  if (!Number.isFinite(duration) || duration <= 0) return { start: 0, end: 0 };
+  if (duration <= minGap) return { start: 0, end: duration };
 
-  const clampedEnd = Math.min(
-    duration,
-    Math.max(0, Number.isFinite(end) ? roundTenth(end) : duration),
-  );
-  let clampedStart = Math.min(
-    duration,
-    Math.max(0, Number.isFinite(start) ? roundTenth(start) : 0),
-  );
-
-  if (clampedEnd - clampedStart < minGap) {
-    if (clampedEnd >= minGap) {
-      clampedStart = roundTenth(Math.max(0, clampedEnd - minGap));
-      return { start: clampedStart, end: clampedEnd };
-    }
-    return { start: 0, end: roundTenth(Math.min(duration, minGap)) };
-  }
-
-  return { start: clampedStart, end: clampedEnd };
+  const clampedEnd = clampNumber(Number.isFinite(end) ? roundTenth(end) : duration, 0, duration);
+  const clampedStart = clampNumber(Number.isFinite(start) ? roundTenth(start) : 0, 0, duration);
+  if (clampedEnd - clampedStart >= minGap) return { start: clampedStart, end: clampedEnd };
+  return clampedEnd >= minGap
+    ? { start: roundTenth(Math.max(0, clampedEnd - minGap)), end: clampedEnd }
+    : { start: 0, end: roundTenth(Math.min(duration, minGap)) };
 }
 
 export function formatTimecode(seconds: number): string {
-  const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-  const totalTenths = Math.round(safe * 10);
-  const tenths = totalTenths % 10;
+  const totalTenths = Math.round((Number.isFinite(seconds) && seconds > 0 ? seconds : 0) * 10);
   const totalSeconds = Math.floor(totalTenths / 10);
-  const secs = totalSeconds % 60;
+  const secs = String(totalSeconds % 60).padStart(2, '0');
   const totalMinutes = Math.floor(totalSeconds / 60);
   const mins = totalMinutes % 60;
   const hours = Math.floor(totalMinutes / 60);
-
-  const secStr = String(secs).padStart(2, '0');
-  if (hours > 0) {
-    return `${hours}:${String(mins).padStart(2, '0')}:${secStr}.${tenths}`;
-  }
-  return `${mins}:${secStr}.${tenths}`;
+  return hours > 0
+    ? `${hours}:${String(mins).padStart(2, '0')}:${secs}.${totalTenths % 10}`
+    : `${mins}:${secs}.${totalTenths % 10}`;
 }
 
 export function buildOutputFileName(
   sourceName: string,
   options: { readonly isTrimmed: boolean },
 ): string {
-  const trimmed = sourceName.trim();
-  const base = trimmed
-    .replace(/\.[^.]+$/, '')
-    .replace(/[/\\:*?"<>|]/g, '-')
-    .trim();
-  const stem = base || 'video';
-  const suffix = options.isTrimmed ? 'trimmed' : 'compressed';
-  return `${stem}-${suffix}.mp4`;
+  const stem =
+    stripFileExtension(sourceName.trim())
+      .replace(/[/\\:*?"<>|]/g, '-')
+      .trim() || 'video';
+  return `${stem}-${options.isTrimmed ? 'trimmed' : 'compressed'}.mp4`;
 }
 
 export function formatSavingsDelta(inputBytes: number, outputBytes: number): string {
-  if (!Number.isFinite(inputBytes) || inputBytes <= 0) {
-    return '0.0%';
-  }
+  if (!Number.isFinite(inputBytes) || inputBytes <= 0) return '0.0%';
   const deltaPct = ((outputBytes - inputBytes) / inputBytes) * 100;
-  const sign = deltaPct > 0 ? '+' : '';
-  return `${sign}${deltaPct.toFixed(1)}%`;
+  return `${deltaPct > 0 ? '+' : ''}${deltaPct.toFixed(1)}%`;
 }

@@ -12,137 +12,62 @@ import {
 import {
   PASSPORT_PRESETS,
   PRINT_SHEETS,
-  type CustomPhotoSpec,
   type PassportPresetId,
-  type PhysicalUnit,
   type PrintSheetId,
 } from './passport-presets.ts';
 import {
+  INITIAL_FRAMING_STATE,
+  INITIAL_LIGHTING_STATE,
   hasLightingAdjustments,
-  type PassportFramingState,
   type PassportLightingState,
 } from './passport-render.ts';
+import type { PassportWorkbench } from './usePassportWorkbench.ts';
 
-const {
-  presetId,
-  customSpec,
-  framing,
-  lighting,
-  mode,
-  portalTargetKb,
-  sheetId,
-  sheetFormat,
-  showOverlay,
-  showCropMarks,
-  includeGap,
-  sheetTileCount,
-  disabled = false,
-} = defineProps<{
-  presetId: PassportPresetId;
-  customSpec: CustomPhotoSpec;
-  framing: PassportFramingState;
-  lighting: PassportLightingState;
-  mode: 'single' | 'sheet';
-  portalTargetKb: number | null;
-  sheetId: PrintSheetId;
-  sheetFormat: 'jpeg' | 'pdf';
-  showOverlay: boolean;
-  showCropMarks: boolean;
-  includeGap: boolean;
-  sheetTileCount: number;
-  disabled?: boolean;
-}>();
-
-const emit = defineEmits<{
-  'update:presetId': [id: PassportPresetId];
-  'update:customSpec': [spec: CustomPhotoSpec];
-  'update:framing': [next: PassportFramingState];
-  'update:lighting': [next: PassportLightingState];
-  'update:portalTargetKb': [kb: number | null];
-  'update:sheetId': [id: PrintSheetId];
-  'update:sheetFormat': [format: 'jpeg' | 'pdf'];
-  'update:showOverlay': [show: boolean];
-  'update:showCropMarks': [show: boolean];
-  'update:includeGap': [include: boolean];
-  rotate90: [];
-  resetFraming: [];
-  resetLighting: [];
-}>();
+const { wb } = defineProps<{ wb: PassportWorkbench }>();
 
 const presetSelectId = useId();
+const toOpts = (...pairs: [string, string][]): readonly SegmentedOption[] =>
+  pairs.map(([value, label]) => ({ value, label }));
 
-const unitOptions: readonly SegmentedOption[] = [
-  { value: 'mm', label: 'mm' },
-  { value: 'in', label: 'in' },
-];
-
-const portalTargetOptions: readonly SegmentedOption[] = [
-  { value: '0', label: 'Off' },
-  { value: '240', label: '240 KB' },
-  { value: '500', label: '500 KB' },
-  { value: '1024', label: '1 MB' },
-];
-
-const sheetOptions: readonly SegmentedOption[] = PRINT_SHEETS.map((sheet) => ({
-  value: sheet.id,
-  label: sheet.id === '10x15cm' ? '10×15' : sheet.label,
+const UNIT_OPTIONS = toOpts(['mm', 'mm'], ['in', 'in']);
+const PORTAL_TARGET_OPTIONS = toOpts(
+  ['0', 'Off'],
+  ['240', '240 KB'],
+  ['500', '500 KB'],
+  ['1024', '1 MB'],
+);
+const SHEET_OPTIONS: readonly SegmentedOption[] = PRINT_SHEETS.map((s) => ({
+  value: s.id,
+  label: s.id === '10x15cm' ? '10×15' : s.label,
 }));
+const SHEET_FORMAT_OPTIONS = toOpts(['jpeg', 'JPEG'], ['pdf', 'PDF']);
 
-const sheetFormatOptions: readonly SegmentedOption[] = [
-  { value: 'jpeg', label: 'JPEG' },
-  { value: 'pdf', label: 'PDF' },
+type LightingSlider = readonly [keyof PassportLightingState, string, number, number, string];
+const LIGHTING_SLIDERS: readonly LightingSlider[] = [
+  ['brightness', 'Brightness', -25, 25, ''],
+  ['contrast', 'Contrast', -25, 25, ''],
+  ['warmth', 'Warmth', -25, 25, ''],
+  ['edgeLift', 'Edge wall lift', 0, 30, '%'],
 ];
 
-function isPresetId(value: string): value is PassportPresetId {
-  return PASSPORT_PRESETS.some((p) => p.id === value);
-}
+const isPresetId = (v: string): v is PassportPresetId => PASSPORT_PRESETS.some((p) => p.id === v);
+const isPrintSheetId = (v: string): v is PrintSheetId => PRINT_SHEETS.some((s) => s.id === v);
 
-function isPrintSheetId(value: string): value is PrintSheetId {
-  return PRINT_SHEETS.some((s) => s.id === value);
-}
-
-function onPresetChange(event: Event): void {
-  const target = event.target;
-  if (target instanceof HTMLSelectElement && isPresetId(target.value)) {
-    emit('update:presetId', target.value);
+function onPresetChange(e: Event): void {
+  if (e.target instanceof HTMLSelectElement && isPresetId(e.target.value)) {
+    wb.handlePresetChange(e.target.value);
   }
 }
 
-function onCustomUnitChange(value: string): void {
-  const unit: PhysicalUnit = value === 'in' ? 'in' : 'mm';
-  const defaultW = unit === 'in' ? 2 : 35;
-  const defaultH = unit === 'in' ? 2 : 45;
-  emit('update:customSpec', { unit, width: defaultW, height: defaultH });
+function onCustomDimChange(axis: 'width' | 'height', value: string): void {
+  const n = Number.parseFloat(value);
+  if (Number.isFinite(n) && n > 0) wb.customSpec.value = { ...wb.customSpec.value, [axis]: n };
 }
 
-function onCustomWidthChange(value: string): void {
-  const parsed = Number.parseFloat(value);
-  if (Number.isFinite(parsed) && parsed > 0) {
-    emit('update:customSpec', { ...customSpec, width: parsed });
-  }
-}
-
-function onCustomHeightChange(value: string): void {
-  const parsed = Number.parseFloat(value);
-  if (Number.isFinite(parsed) && parsed > 0) {
-    emit('update:customSpec', { ...customSpec, height: parsed });
-  }
-}
-
-function onPortalTargetChange(value: string): void {
-  const kb = Number(value);
-  emit('update:portalTargetKb', kb > 0 ? kb : null);
-}
-
-function onSheetChange(value: string): void {
-  if (isPrintSheetId(value)) {
-    emit('update:sheetId', value);
-  }
-}
-
-function onSheetFormatChange(value: string): void {
-  emit('update:sheetFormat', value === 'pdf' ? 'pdf' : 'jpeg');
-}
+const fmtLight = (key: keyof PassportLightingState, suffix: string): string => {
+  const v = wb.lighting.value[key];
+  return `${!suffix && v > 0 ? '+' : ''}${v}${suffix}`;
+};
 </script>
 
 <template>
@@ -153,46 +78,44 @@ function onSheetFormatChange(value: string): void {
       </label>
       <select
         :id="presetSelectId"
-        :value="presetId"
-        :disabled
+        :value="wb.presetId.value"
+        :disabled="wb.processing.value"
         class="min-h-11 w-full rounded-md border border-border bg-canvas px-2.5 text-sm text-ink focus:border-border-strong disabled:opacity-50 md:min-h-8 md:text-xs"
         @change="onPresetChange"
       >
-        <option v-for="preset in PASSPORT_PRESETS" :key="preset.id" :value="preset.id">
-          {{ preset.label }}
-        </option>
+        <option v-for="p in PASSPORT_PRESETS" :key="p.id" :value="p.id">{{ p.label }}</option>
       </select>
     </div>
 
     <div
-      v-if="presetId === 'custom'"
+      v-if="wb.presetId.value === 'custom'"
       class="space-y-2.5 rounded-md border border-border bg-canvas p-2.5"
     >
       <div class="space-y-1">
         <span class="block text-[11px] font-medium text-ink-secondary">Units</span>
         <SegmentedControl
-          :model-value="customSpec.unit"
-          :options="unitOptions"
+          :model-value="wb.customSpec.value.unit"
+          :options="UNIT_OPTIONS"
           label="Custom dimension units"
-          @update:model-value="onCustomUnitChange"
+          @update:model-value="
+            (u) =>
+              (wb.customSpec.value =
+                u === 'in'
+                  ? { unit: 'in', width: 2, height: 2 }
+                  : { unit: 'mm', width: 35, height: 45 })
+          "
         />
       </div>
       <div class="grid grid-cols-2 gap-2">
         <UiInput
-          :model-value="String(customSpec.width)"
-          :label="`Width (${customSpec.unit})`"
+          v-for="axis in ['width', 'height'] as const"
+          :key="axis"
+          :model-value="String(wb.customSpec.value[axis])"
+          :label="`${axis === 'width' ? 'Width' : 'Height'} (${wb.customSpec.value.unit})`"
           type="number"
           monospace
-          :disabled
-          @update:model-value="onCustomWidthChange"
-        />
-        <UiInput
-          :model-value="String(customSpec.height)"
-          :label="`Height (${customSpec.unit})`"
-          type="number"
-          monospace
-          :disabled
-          @update:model-value="onCustomHeightChange"
+          :disabled="wb.processing.value"
+          @update:model-value="(val) => onCustomDimChange(axis, val)"
         />
       </div>
     </div>
@@ -200,57 +123,66 @@ function onSheetFormatChange(value: string): void {
 
   <div class="space-y-3">
     <UiSlider
-      :model-value="Math.round(framing.zoom * 100)"
+      :model-value="Math.round(wb.framing.value.zoom * 100)"
       label="Zoom"
       :min="50"
       :max="400"
       :step="5"
-      :value-label="`${Math.round(framing.zoom * 100)}%`"
-      :disabled
+      :value-label="`${Math.round(wb.framing.value.zoom * 100)}%`"
+      :disabled="wb.processing.value"
       @update:model-value="
-        (val) => emit('update:framing', { ...framing, zoom: Number((val / 100).toFixed(2)) })
+        (val) => (wb.framing.value = { ...wb.framing.value, zoom: Number((val / 100).toFixed(2)) })
       "
     />
-
     <UiSlider
-      :model-value="framing.tiltDegrees"
+      :model-value="wb.framing.value.tiltDegrees"
       label="Fine tilt"
       :min="-10"
       :max="10"
       :step="0.5"
-      :value-label="`${framing.tiltDegrees > 0 ? '+' : ''}${framing.tiltDegrees.toFixed(1)}°`"
-      :disabled
-      @update:model-value="(val) => emit('update:framing', { ...framing, tiltDegrees: val })"
+      :value-label="`${wb.framing.value.tiltDegrees > 0 ? '+' : ''}${wb.framing.value.tiltDegrees.toFixed(1)}°`"
+      :disabled="wb.processing.value"
+      @update:model-value="(val) => (wb.framing.value = { ...wb.framing.value, tiltDegrees: val })"
     />
-
     <div class="grid grid-cols-2 gap-1.5">
-      <UiButton variant="outline" compact :disabled @click="emit('rotate90')">
+      <UiButton
+        variant="outline"
+        compact
+        :disabled="wb.processing.value"
+        @click="wb.handleRotate90"
+      >
         Rotate 90°
       </UiButton>
-      <UiButton variant="ghost" compact :disabled @click="emit('resetFraming')"> Center </UiButton>
+      <UiButton
+        variant="ghost"
+        compact
+        :disabled="wb.processing.value"
+        @click="wb.framing.value = { ...INITIAL_FRAMING_STATE }"
+      >
+        Center
+      </UiButton>
     </div>
-
     <UiSwitch
-      v-if="mode === 'single'"
-      :model-value="showOverlay"
+      v-if="wb.mode.value === 'single'"
+      :model-value="wb.showOverlay.value"
       label="Biometric guides"
-      :disabled
-      @update:model-value="(val) => emit('update:showOverlay', val)"
+      :disabled="wb.processing.value"
+      @update:model-value="wb.showOverlay.value = $event"
     />
   </div>
 
-  <div v-if="mode === 'single'" class="space-y-2">
+  <div v-if="wb.mode.value === 'single'" class="space-y-2">
     <span class="block text-[11px] font-medium text-ink-secondary">Portal size limit</span>
     <SegmentedControl
-      :model-value="String(portalTargetKb ?? 0)"
-      :options="portalTargetOptions"
+      :model-value="String(wb.portalTargetKb.value ?? 0)"
+      :options="PORTAL_TARGET_OPTIONS"
       label="Portal file size limit"
-      @update:model-value="onPortalTargetChange"
+      @update:model-value="(v) => (wb.portalTargetKb.value = Number(v) > 0 ? Number(v) : null)"
     />
     <p class="text-[11px] leading-relaxed text-ink-muted">
       {{
-        portalTargetKb
-          ? `Automatically adjusts JPEG quality to stay under ${portalTargetKb >= 1024 ? '1 MB' : `${portalTargetKb} KB`}.`
+        wb.portalTargetKb.value
+          ? `Automatically adjusts JPEG quality to stay under ${wb.portalTargetKb.value >= 1024 ? '1 MB' : `${wb.portalTargetKb.value} KB`}.`
           : 'Exports full-quality 300 DPI JPEG with zero EXIF/GPS.'
       }}
     </p>
@@ -260,99 +192,64 @@ function onSheetFormatChange(value: string): void {
     <div class="space-y-1.5">
       <span class="block text-[11px] font-medium text-ink-secondary">Print paper</span>
       <SegmentedControl
-        :model-value="sheetId"
-        :options="sheetOptions"
+        :model-value="wb.sheetId.value"
+        :options="SHEET_OPTIONS"
         label="Print sheet paper size"
-        @update:model-value="onSheetChange"
+        @update:model-value="(v) => isPrintSheetId(v) && (wb.sheetId.value = v)"
       />
     </div>
-
     <div class="space-y-1.5">
       <span class="block text-[11px] font-medium text-ink-secondary">Sheet format</span>
       <SegmentedControl
-        :model-value="sheetFormat"
-        :options="sheetFormatOptions"
+        :model-value="wb.sheetFormat.value"
+        :options="SHEET_FORMAT_OPTIONS"
         label="Print sheet export format"
-        @update:model-value="onSheetFormatChange"
+        @update:model-value="(v) => (wb.sheetFormat.value = v === 'pdf' ? 'pdf' : 'jpeg')"
       />
     </div>
-
     <UiSwitch
-      :model-value="showCropMarks"
-      label="Crop marks"
-      description="Hairline corner cut guides"
-      :disabled
-      @update:model-value="(val) => emit('update:showCropMarks', val)"
+      v-for="[label, description, modelRef] in [
+        ['Crop marks', 'Hairline corner cut guides', wb.showCropMarks],
+        ['Cut spacing', 'Subtle gap when tile count allows', wb.includeGap],
+      ] as const"
+      :key="label"
+      :model-value="modelRef.value"
+      :label
+      :description
+      :disabled="wb.processing.value"
+      @update:model-value="modelRef.value = $event"
     />
-
-    <UiSwitch
-      :model-value="includeGap"
-      label="Cut spacing"
-      description="Subtle gap when tile count allows"
-      :disabled
-      @update:model-value="(val) => emit('update:includeGap', val)"
-    />
-
     <p class="font-mono text-[11px] tabular-nums text-ink-muted">
-      Fits {{ sheetTileCount }} photo{{ sheetTileCount === 1 ? '' : 's' }} at exact 300 DPI scale.
+      Fits {{ wb.sheetLayout.value.count }} photo{{ wb.sheetLayout.value.count === 1 ? '' : 's' }}
+      at exact 300 DPI scale.
     </p>
   </div>
 
   <InspectorDisclosure
     label="Advanced (Lighting & wall)"
-    :summary="hasLightingAdjustments(lighting) ? 'active' : ''"
+    :summary="hasLightingAdjustments(wb.lighting.value) ? 'active' : ''"
   >
     <UiSlider
-      :model-value="lighting.brightness"
-      label="Brightness"
-      :min="-25"
-      :max="25"
+      v-for="[key, label, min, max, suffix] in LIGHTING_SLIDERS"
+      :key
+      :model-value="wb.lighting.value[key]"
+      :label
+      :min
+      :max
       :step="1"
-      :value-label="`${lighting.brightness > 0 ? '+' : ''}${lighting.brightness}`"
-      :disabled
-      @update:model-value="(val) => emit('update:lighting', { ...lighting, brightness: val })"
+      :value-label="fmtLight(key, suffix)"
+      :disabled="wb.processing.value"
+      @update:model-value="(val) => (wb.lighting.value = { ...wb.lighting.value, [key]: val })"
     />
-    <UiSlider
-      :model-value="lighting.contrast"
-      label="Contrast"
-      :min="-25"
-      :max="25"
-      :step="1"
-      :value-label="`${lighting.contrast > 0 ? '+' : ''}${lighting.contrast}`"
-      :disabled
-      @update:model-value="(val) => emit('update:lighting', { ...lighting, contrast: val })"
-    />
-    <UiSlider
-      :model-value="lighting.warmth"
-      label="Warmth"
-      :min="-25"
-      :max="25"
-      :step="1"
-      :value-label="`${lighting.warmth > 0 ? '+' : ''}${lighting.warmth}`"
-      :disabled
-      @update:model-value="(val) => emit('update:lighting', { ...lighting, warmth: val })"
-    />
-    <UiSlider
-      :model-value="lighting.edgeLift"
-      label="Edge wall lift"
-      :min="0"
-      :max="30"
-      :step="1"
-      :value-label="`${lighting.edgeLift}%`"
-      :disabled
-      @update:model-value="(val) => emit('update:lighting', { ...lighting, edgeLift: val })"
-    />
-
     <UiButton
-      v-if="hasLightingAdjustments(lighting)"
+      v-if="hasLightingAdjustments(wb.lighting.value)"
       variant="ghost"
       compact
       class="w-full"
-      @click="emit('resetLighting')"
+      @click="wb.lighting.value = { ...INITIAL_LIGHTING_STATE }"
     >
       Reset lighting
     </UiButton>
-
     <p class="text-[11px] leading-relaxed text-ink-muted">
       Subtle tonal cleanup only — passport agencies prohibit heavy airbrushing or altering facial
       features.

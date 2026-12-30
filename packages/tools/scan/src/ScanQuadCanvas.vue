@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { loadHtmlImage } from '@tools/core';
+import { clampNumber, loadHtmlImage, releaseCanvas } from '@tools/core';
 import { validateQuad, type Point2D, type QuadCorners } from './homography.ts';
 
 const {
@@ -27,51 +27,105 @@ const invalidHint = ref('');
 let loadedImg: HTMLImageElement | null = null;
 let drawRect = { x: 0, y: 0, w: 1, h: 1 };
 let localQuad: QuadCorners = quad;
+let loadSeq = 0;
 
 const CORNER_LABELS = ['TL', 'TR', 'BR', 'BL'] as const;
-const HANDLE_HIT_RADIUS_PX = 28; // 56x56px >= 44x44px touch target
+const HANDLE_HIT_RADIUS_PX = 28;
 const PADDING_PX = 20;
 
-function quadPointToCanvas(pt: Point2D): Point2D {
-  return {
-    x: drawRect.x + pt.x * drawRect.w,
-    y: drawRect.y + pt.y * drawRect.h,
-  };
+const toCanvas = (pt: Point2D): Point2D => ({
+  x: drawRect.x + pt.x * drawRect.w,
+  y: drawRect.y + pt.y * drawRect.h,
+});
+
+function strokeDouble(
+  ctx: CanvasRenderingContext2D,
+  outer: string,
+  ow: number,
+  iw: number,
+  draw: () => void,
+): void {
+  ctx.beginPath();
+  draw();
+  ctx.strokeStyle = outer;
+  ctx.lineWidth = ow;
+  ctx.stroke();
+  ctx.strokeStyle = '#fafafa';
+  ctx.lineWidth = iw;
+  ctx.stroke();
 }
 
-function canvasPointToNorm(cx: number, cy: number): Point2D {
-  const x = (cx - drawRect.x) / Math.max(1, drawRect.w);
-  const y = (cy - drawRect.y) / Math.max(1, drawRect.h);
-  return {
-    x: Math.max(0.005, Math.min(0.995, x)),
-    y: Math.max(0.005, Math.min(0.995, y)),
-  };
+function traceQuad(ctx: CanvasRenderingContext2D, pts: readonly Point2D[]): void {
+  const [p0, p1, p2, p3] = pts;
+  if (!p0 || !p1 || !p2 || !p3) return;
+  ctx.moveTo(p0.x, p0.y);
+  ctx.lineTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.lineTo(p3.x, p3.y);
+  ctx.closePath();
+}
+
+function drawZoomLoupe(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  norm: Point2D,
+  cPt: Point2D,
+  canvasW: number,
+): void {
+  const [r, margin] = [54, 16];
+  const cx = cPt.x < canvasW * 0.5 ? canvasW - r - margin : r + margin;
+  const cy = r + margin;
+  const span = Math.max(48, Math.min(img.naturalWidth, img.naturalHeight) * 0.16);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = '#0e0f11';
+  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  ctx.drawImage(
+    img,
+    norm.x * img.naturalWidth - span * 0.5,
+    norm.y * img.naturalHeight - span * 0.5,
+    span,
+    span,
+    cx - r,
+    cy - r,
+    r * 2,
+    r * 2,
+  );
+  strokeDouble(ctx, 'rgba(14, 15, 17, 0.85)', 3, 1.5, () => {
+    ctx.moveTo(cx - 14, cy);
+    ctx.lineTo(cx + 14, cy);
+    ctx.moveTo(cx, cy - 14);
+    ctx.lineTo(cx, cy + 14);
+  });
+  ctx.restore();
+
+  ctx.save();
+  strokeDouble(ctx, '#18181b', 3, 1.5, () => ctx.arc(cx, cy, r, 0, Math.PI * 2));
+  ctx.restore();
 }
 
 function drawQuadOverlay(): void {
   const canvas = canvasRef.value;
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
+  const ctx = canvas?.getContext('2d');
+  if (!canvas || !ctx) return;
   if (!loadedImg || loadedImg.naturalWidth === 0 || loadedImg.naturalHeight === 0) {
-    canvas.width = 0;
-    canvas.height = 0;
+    releaseCanvas(canvas);
     return;
   }
 
-  const maxDisplayW = 860;
-  const maxDisplayH = 620;
   const scale = Math.min(
     1,
-    (maxDisplayW - PADDING_PX * 2) / loadedImg.naturalWidth,
-    (maxDisplayH - PADDING_PX * 2) / loadedImg.naturalHeight,
+    (860 - PADDING_PX * 2) / loadedImg.naturalWidth,
+    (620 - PADDING_PX * 2) / loadedImg.naturalHeight,
   );
-  const imgW = Math.max(120, Math.round(loadedImg.naturalWidth * scale));
-  const imgH = Math.max(120, Math.round(loadedImg.naturalHeight * scale));
-  const canvasW = imgW + PADDING_PX * 2;
-  const canvasH = imgH + PADDING_PX * 2;
-
+  const [imgW, imgH] = [
+    Math.max(120, Math.round(loadedImg.naturalWidth * scale)),
+    Math.max(120, Math.round(loadedImg.naturalHeight * scale)),
+  ];
+  const [canvasW, canvasH] = [imgW + PADDING_PX * 2, imgH + PADDING_PX * 2];
   if (canvas.width !== canvasW || canvas.height !== canvasH) {
     canvas.width = canvasW;
     canvas.height = canvasH;
@@ -79,266 +133,130 @@ function drawQuadOverlay(): void {
 
   drawRect = { x: PADDING_PX, y: PADDING_PX, w: imgW, h: imgH };
   ctx.clearRect(0, 0, canvasW, canvasH);
-
-  // Draw base photo
   ctx.drawImage(loadedImg, drawRect.x, drawRect.y, drawRect.w, drawRect.h);
 
-  const pts = localQuad.map(quadPointToCanvas);
-  const [p0, p1, p2, p3] = pts;
-  if (!p0 || !p1 || !p2 || !p3) return;
-
-  // Dim outside of the selected quadrilateral using even-odd fill rule
+  const pts = localQuad.map(toCanvas);
   ctx.save();
   ctx.fillStyle = 'rgba(14, 15, 17, 0.48)';
   ctx.beginPath();
   ctx.rect(drawRect.x, drawRect.y, drawRect.w, drawRect.h);
-  ctx.moveTo(p0.x, p0.y);
-  ctx.lineTo(p1.x, p1.y);
-  ctx.lineTo(p2.x, p2.y);
-  ctx.lineTo(p3.x, p3.y);
-  ctx.closePath();
+  traceQuad(ctx, pts);
   ctx.fill('evenodd');
+  strokeDouble(ctx, 'rgba(14, 15, 17, 0.85)', 3.5, 1.75, () => traceQuad(ctx, pts));
   ctx.restore();
 
-  // Crisp high-contrast quad edges (double stroke for visibility on both light & dark photos)
   ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(p0.x, p0.y);
-  ctx.lineTo(p1.x, p1.y);
-  ctx.lineTo(p2.x, p2.y);
-  ctx.lineTo(p3.x, p3.y);
-  ctx.closePath();
-  ctx.strokeStyle = 'rgba(14, 15, 17, 0.85)';
-  ctx.lineWidth = 3.5;
-  ctx.stroke();
-  ctx.strokeStyle = '#fafafa';
-  ctx.lineWidth = 1.75;
-  ctx.stroke();
-  ctx.restore();
-
-  // Touch-friendly corner handles
+  ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 2.5;
   for (let i = 0; i < 4; i += 1) {
     const pt = pts[i];
     if (!pt) continue;
-    const isActive = activeCorner.value === i;
-    const radius = isActive ? 15 : 12;
-
-    ctx.save();
+    const active = activeCorner.value === i;
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = isActive ? '#18181b' : '#fafafa';
+    ctx.arc(pt.x, pt.y, active ? 15 : 12, 0, Math.PI * 2);
+    ctx.fillStyle = active ? '#18181b' : '#fafafa';
     ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = isActive ? '#fafafa' : '#18181b';
+    ctx.strokeStyle = active ? '#fafafa' : '#18181b';
     ctx.stroke();
-
-    ctx.fillStyle = isActive ? '#fafafa' : '#18181b';
-    ctx.font = '600 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    ctx.fillStyle = active ? '#fafafa' : '#18181b';
     ctx.fillText(CORNER_LABELS[i] ?? '', pt.x, pt.y + 0.5);
-    ctx.restore();
   }
+  ctx.restore();
 
-  // On-canvas zoom loupe while dragging a corner so thumbs never obscure the target point
   if (activeCorner.value !== null) {
-    const normCorner = localQuad[activeCorner.value];
-    const canvasCorner = pts[activeCorner.value];
-    if (normCorner && canvasCorner) {
-      drawZoomLoupe(ctx, loadedImg, normCorner, canvasCorner, canvasW);
-    }
+    const norm = localQuad[activeCorner.value];
+    const cPt = pts[activeCorner.value];
+    if (norm && cPt) drawZoomLoupe(ctx, loadedImg, norm, cPt, canvasW);
   }
 }
 
-function drawZoomLoupe(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  normCorner: Point2D,
-  canvasCorner: Point2D,
-  canvasW: number,
-): void {
-  const loupeRadius = 54;
-  const margin = 16;
-  // Place loupe on the opposite horizontal side of the canvas from the dragged corner
-  const placeRight = canvasCorner.x < canvasW * 0.5;
-  const cx = placeRight ? canvasW - loupeRadius - margin : loupeRadius + margin;
-  const cy = loupeRadius + margin;
-
-  const srcX = normCorner.x * img.naturalWidth;
-  const srcY = normCorner.y * img.naturalHeight;
-  const sampleSpan = Math.max(48, Math.min(img.naturalWidth, img.naturalHeight) * 0.16);
-  const halfSpan = sampleSpan * 0.5;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, loupeRadius, 0, Math.PI * 2);
-  ctx.closePath();
-  ctx.clip();
-
-  ctx.fillStyle = '#0e0f11';
-  ctx.fillRect(cx - loupeRadius, cy - loupeRadius, loupeRadius * 2, loupeRadius * 2);
-  ctx.drawImage(
-    img,
-    srcX - halfSpan,
-    srcY - halfSpan,
-    sampleSpan,
-    sampleSpan,
-    cx - loupeRadius,
-    cy - loupeRadius,
-    loupeRadius * 2,
-    loupeRadius * 2,
-  );
-
-  // Precision crosshair at loupe center
-  ctx.strokeStyle = 'rgba(14, 15, 17, 0.85)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(cx - 14, cy);
-  ctx.lineTo(cx + 14, cy);
-  ctx.moveTo(cx, cy - 14);
-  ctx.lineTo(cx, cy + 14);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#fafafa';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(cx - 14, cy);
-  ctx.lineTo(cx + 14, cy);
-  ctx.moveTo(cx, cy - 14);
-  ctx.lineTo(cx, cy + 14);
-  ctx.stroke();
-  ctx.restore();
-
-  // Outer loupe bezel
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, loupeRadius, 0, Math.PI * 2);
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#18181b';
-  ctx.stroke();
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = '#fafafa';
-  ctx.stroke();
-  ctx.restore();
-}
-
-function getPointerCanvasPos(event: PointerEvent): Point2D | null {
-  const canvas = canvasRef.value;
-  if (!canvas) return null;
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
+function getPointerPos(e: PointerEvent): Point2D | null {
+  const c = canvasRef.value;
+  const r = c?.getBoundingClientRect();
+  if (!c || !r || r.width <= 0 || r.height <= 0) return null;
   return {
-    x: ((event.clientX - rect.left) / rect.width) * canvas.width,
-    y: ((event.clientY - rect.top) / rect.height) * canvas.height,
+    x: ((e.clientX - r.left) / r.width) * c.width,
+    y: ((e.clientY - r.top) / r.height) * c.height,
   };
 }
 
-function findNearestCorner(canvasPt: Point2D): number | null {
-  const canvas = canvasRef.value;
-  if (!canvas) return null;
-  const rect = canvas.getBoundingClientRect();
-  const cssScale = rect.width > 0 ? canvas.width / rect.width : 1;
-  const hitRadius = Math.max(HANDLE_HIT_RADIUS_PX, HANDLE_HIT_RADIUS_PX * cssScale);
+function tryCapture(pointerId: number, release: boolean): void {
+  const c = canvasRef.value;
+  const fn = release ? c?.releasePointerCapture : c?.setPointerCapture;
+  if (!c || typeof fn !== 'function') return;
+  try {
+    fn.call(c, pointerId);
+  } catch {
+    // Ignore synthetic pointer events in tests
+  }
+}
 
-  let bestIndex: number | null = null;
-  let bestDist = hitRadius;
+function onPointerDown(e: PointerEvent): void {
+  const c = canvasRef.value;
+  const pos = disabled || !c ? null : getPointerPos(e);
+  if (!c || !pos) return;
+  const r = c.getBoundingClientRect();
+  let bestIdx: number | null = null;
+  let bestDist = Math.max(
+    HANDLE_HIT_RADIUS_PX,
+    HANDLE_HIT_RADIUS_PX * (r.width > 0 ? c.width / r.width : 1),
+  );
   for (let i = 0; i < 4; i += 1) {
     const corner = localQuad[i];
     if (!corner) continue;
-    const cPt = quadPointToCanvas(corner);
-    const d = Math.hypot(canvasPt.x - cPt.x, canvasPt.y - cPt.y);
-    if (d <= bestDist) {
-      bestDist = d;
-      bestIndex = i;
-    }
+    const cPt = toCanvas(corner);
+    const d = Math.hypot(pos.x - cPt.x, pos.y - cPt.y);
+    if (d <= bestDist) [bestDist, bestIdx] = [d, i];
   }
-  return bestIndex;
-}
-
-function onPointerDown(event: PointerEvent): void {
-  if (disabled) return;
-  const pos = getPointerCanvasPos(event);
-  if (!pos) return;
-  const idx = findNearestCorner(pos);
-  if (idx === null) return;
-
-  event.preventDefault();
-  activeCorner.value = idx;
+  if (bestIdx === null) return;
+  e.preventDefault();
+  activeCorner.value = bestIdx;
   invalidHint.value = '';
-  const canvas = canvasRef.value;
-  if (canvas && typeof canvas.setPointerCapture === 'function') {
-    try {
-      canvas.setPointerCapture(event.pointerId);
-    } catch {
-      // Synthetic pointer events in tests may not have an active pointerId
-    }
-  }
+  tryCapture(e.pointerId, false);
   drawQuadOverlay();
 }
 
-function onPointerMove(event: PointerEvent): void {
+function onPointerMove(e: PointerEvent): void {
   if (activeCorner.value === null || disabled) return;
-  const pos = getPointerCanvasPos(event);
+  const pos = getPointerPos(e);
   if (!pos) return;
-
-  const normPt = canvasPointToNorm(pos.x, pos.y);
+  const pt: Point2D = {
+    x: clampNumber((pos.x - drawRect.x) / Math.max(1, drawRect.w), 0.005, 0.995),
+    y: clampNumber((pos.y - drawRect.y) / Math.max(1, drawRect.h), 0.005, 0.995),
+  };
   const idx = activeCorner.value;
-  const candidate: QuadCorners = [
-    idx === 0 ? normPt : localQuad[0],
-    idx === 1 ? normPt : localQuad[1],
-    idx === 2 ? normPt : localQuad[2],
-    idx === 3 ? normPt : localQuad[3],
+  const cand: QuadCorners = [
+    idx === 0 ? pt : localQuad[0],
+    idx === 1 ? pt : localQuad[1],
+    idx === 2 ? pt : localQuad[2],
+    idx === 3 ? pt : localQuad[3],
   ];
-
-  const check = validateQuad(candidate);
-  if (!check.valid) {
+  if (!validateQuad(cand).valid) {
     invalidHint.value = 'Keep corners forming a convex document shape.';
     return;
   }
-
   invalidHint.value = '';
-  localQuad = candidate;
-  emit('update:quad', candidate);
+  localQuad = cand;
+  emit('update:quad', cand);
   drawQuadOverlay();
 }
 
-function endDrag(event?: PointerEvent): void {
+function finishDrag(restore: boolean, e?: PointerEvent): void {
   if (activeCorner.value === null) return;
-  const canvas = canvasRef.value;
-  if (canvas && event && typeof canvas.releasePointerCapture === 'function') {
-    try {
-      canvas.releasePointerCapture(event.pointerId);
-    } catch {
-      // Ignore if capture was not active
-    }
-  }
+  if (e) tryCapture(e.pointerId, true);
   activeCorner.value = null;
   invalidHint.value = '';
+  if (restore) localQuad = quad;
   drawQuadOverlay();
-  emit('commit', localQuad);
+  if (!restore) emit('commit', localQuad);
 }
-
-function cancelActiveDrag(): void {
-  if (activeCorner.value === null) return;
-  activeCorner.value = null;
-  invalidHint.value = '';
-  localQuad = quad;
-  drawQuadOverlay();
-}
-
-let loadSeq = 0;
 
 async function refreshImage(): Promise<void> {
   const seq = ++loadSeq;
-  if (!imageUrl || typeof Image === 'undefined') {
-    loadedImg = null;
-    drawQuadOverlay();
-    return;
-  }
-  const img = await loadHtmlImage(imageUrl);
-  if (seq !== loadSeq) return;
-  loadedImg = img;
-  drawQuadOverlay();
+  loadedImg = imageUrl && typeof Image !== 'undefined' ? await loadHtmlImage(imageUrl) : null;
+  if (seq === loadSeq) drawQuadOverlay();
 }
 
 watch(
@@ -348,28 +266,17 @@ watch(
     drawQuadOverlay();
   },
 );
-
 watch(
   () => imageUrl,
-  () => {
-    void refreshImage();
-  },
+  () => void refreshImage(),
 );
-
-onMounted(() => {
-  void refreshImage();
-});
-
+onMounted(() => void refreshImage());
 onBeforeUnmount(() => {
-  const canvas = canvasRef.value;
-  if (canvas) {
-    canvas.width = 0;
-    canvas.height = 0;
-  }
+  if (canvasRef.value) releaseCanvas(canvasRef.value);
   loadedImg = null;
 });
 
-defineExpose({ cancelActiveDrag });
+defineExpose({ cancelActiveDrag: () => finishDrag(true) });
 </script>
 
 <template>
@@ -397,8 +304,8 @@ defineExpose({ cancelActiveDrag });
         :class="activeCorner !== null ? 'cursor-grabbing' : 'cursor-grab'"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
-        @pointerup="endDrag"
-        @pointercancel="endDrag"
+        @pointerup="finishDrag(false, $event)"
+        @pointercancel="finishDrag(false, $event)"
       />
     </div>
   </div>

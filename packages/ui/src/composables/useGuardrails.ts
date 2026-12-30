@@ -11,7 +11,6 @@ import {
 } from '@tools/core';
 
 export type GuardrailMetricsInput = Omit<GuardrailInput, 'device'>;
-
 export interface UseGuardrailsOptions {
   readonly device?: DeviceProfile;
 }
@@ -29,18 +28,12 @@ export interface GuardrailsController {
   readonly reset: () => void;
 }
 
-const EMPTY_FATAL_FLAGS: GuardrailFatalFlags = {
+const EMPTY_FATAL: GuardrailFatalFlags = {
   exceedsIosCanvasLimit: false,
   shouldClampCanvasEdge: false,
   clampMaxEdgePx: null,
 };
 
-/**
- * Reactive guardrail state module paired with `ProcessingGuardrailStrip`.
- * Owns device detection, warning evaluation, soft-warning override, and reset lifecycle.
- * Uses `computed()` read-only views instead of Vue's `readonly()` proxy helper so no Proxy
- * handlers are hoisted into the Shell runtime chunk (ADR-0001).
- */
 export function useGuardrails(
   policy: GuardrailPolicy,
   options: UseGuardrailsOptions = {},
@@ -49,47 +42,37 @@ export function useGuardrails(
   const warnings = shallowRef<readonly GuardrailWarning[]>([]);
   const overrideAccepted = ref(false);
   const canProceedWithOverride = ref(true);
-  const fatalFlags = shallowRef<GuardrailFatalFlags>(EMPTY_FATAL_FLAGS);
-
-  const hasWarnings = computed(() => warnings.value.length > 0);
-  const isBlocked = computed(
-    () => !canProceedWithOverride.value || (warnings.value.length > 0 && !overrideAccepted.value),
-  );
-
-  function evaluate(metrics: GuardrailMetricsInput): GuardrailResult {
-    const result = evaluateGuardrails(policy, {
-      device: options.device ?? detectDeviceProfile(),
-      ...metrics,
-    });
-    warnings.value = result.softWarnings;
-    fatalFlags.value = result.fatalFlags;
-    canProceedWithOverride.value = result.canProceedWithOverride;
-    overrideAccepted.value = result.canProceedWithOverride && !result.hasSoftWarning;
-    return result;
-  }
-
-  function acceptOverride(): void {
-    if (!canProceedWithOverride.value) return;
-    overrideAccepted.value = true;
-  }
-
-  function reset(): void {
-    warnings.value = [];
-    overrideAccepted.value = false;
-    canProceedWithOverride.value = true;
-    fatalFlags.value = EMPTY_FATAL_FLAGS;
-  }
+  const fatalFlags = shallowRef<GuardrailFatalFlags>(EMPTY_FATAL);
 
   return {
     device,
     warnings: computed(() => warnings.value),
-    hasWarnings,
+    hasWarnings: computed(() => warnings.value.length > 0),
     overrideAccepted: computed(() => overrideAccepted.value),
     canProceedWithOverride: computed(() => canProceedWithOverride.value),
     fatalFlags: computed(() => fatalFlags.value),
-    isBlocked,
-    evaluate,
-    acceptOverride,
-    reset,
+    isBlocked: computed(
+      () => !canProceedWithOverride.value || (warnings.value.length > 0 && !overrideAccepted.value),
+    ),
+    evaluate(metrics) {
+      const result = evaluateGuardrails(policy, {
+        device: options.device ?? detectDeviceProfile(),
+        ...metrics,
+      });
+      warnings.value = result.softWarnings;
+      fatalFlags.value = result.fatalFlags;
+      canProceedWithOverride.value = result.canProceedWithOverride;
+      overrideAccepted.value = result.canProceedWithOverride && !result.hasSoftWarning;
+      return result;
+    },
+    acceptOverride: () => {
+      if (canProceedWithOverride.value) overrideAccepted.value = true;
+    },
+    reset: () => {
+      warnings.value = [];
+      overrideAccepted.value = false;
+      canProceedWithOverride.value = true;
+      fatalFlags.value = EMPTY_FATAL;
+    },
   };
 }

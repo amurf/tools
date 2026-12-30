@@ -7,7 +7,6 @@ export type WorkerRunnerErrorCode =
 export class WorkerRunnerError extends Error {
   readonly code: WorkerRunnerErrorCode;
   readonly workerCode?: string;
-
   constructor(code: WorkerRunnerErrorCode, message: string, workerCode?: string) {
     super(message);
     this.name = 'WorkerRunnerError';
@@ -18,7 +17,6 @@ export class WorkerRunnerError extends Error {
 
 export class WorkerCodedError extends Error {
   readonly code: string;
-
   constructor(code: string, message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = 'WorkerCodedError';
@@ -29,7 +27,6 @@ export class WorkerCodedError extends Error {
 export interface WorkerMessageEventLike {
   readonly data: unknown;
 }
-
 export interface WorkerErrorEventLike {
   readonly message?: string;
 }
@@ -61,15 +58,8 @@ export interface EphemeralWorkerRunner<TRequest, TResult> {
   readonly dispose: () => void;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
-/**
- * Single-concurrency ephemeral Web Worker runner.
- * Spawns a fresh Worker per job and guarantees immediate `worker.terminate()`
- * on completion, explicit cancellation, runtime error, or caller unmount/dispose.
- */
 export function createEphemeralWorkerRunner<TRequest, TResult>(
   createWorker: () => WorkerLike,
   parseResult: (raw: unknown) => TResult,
@@ -78,14 +68,17 @@ export function createEphemeralWorkerRunner<TRequest, TResult>(
   let activeAbort: ((reason: WorkerRunnerError) => void) | null = null;
   let disposed = false;
 
-  function terminateActive(): void {
+  const terminateActive = (): void => {
     const worker = activeWorker;
     activeWorker = null;
     activeAbort = null;
-    if (worker) {
-      worker.terminate();
-    }
-  }
+    worker?.terminate();
+  };
+
+  const abortWith = (code: WorkerRunnerErrorCode, msg: string): void => {
+    if (activeAbort) activeAbort(new WorkerRunnerError(code, msg));
+    else terminateActive();
+  };
 
   function run(payload: TRequest, options?: RunWorkerOptions): Promise<TResult> {
     if (disposed) {
@@ -101,7 +94,6 @@ export function createEphemeralWorkerRunner<TRequest, TResult>(
         ),
       );
     }
-
     if (options?.signal?.aborted) {
       return Promise.reject(
         new WorkerRunnerError('WORKER_CANCELLED', 'Operation cancelled by user.'),
@@ -112,21 +104,18 @@ export function createEphemeralWorkerRunner<TRequest, TResult>(
     try {
       worker = createWorker();
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'Failed to initialize Web Worker.';
-      return Promise.reject(new WorkerRunnerError('WORKER_RUNTIME_ERROR', msg));
+      return Promise.reject(
+        new WorkerRunnerError(
+          'WORKER_RUNTIME_ERROR',
+          error instanceof Error ? error.message : 'Failed to initialize Web Worker.',
+        ),
+      );
     }
-
     activeWorker = worker;
 
     return new Promise<TResult>((resolve, reject) => {
       let settled = false;
       const signal = options?.signal;
-
-      const onSignalAbort = (): void => {
-        finish(() =>
-          reject(new WorkerRunnerError('WORKER_CANCELLED', 'Operation cancelled by user.')),
-        );
-      };
 
       const finish = (cb: () => void): void => {
         if (settled) return;
@@ -138,54 +127,59 @@ export function createEphemeralWorkerRunner<TRequest, TResult>(
         cb();
       };
 
-      const handleMessage = (event: WorkerMessageEventLike): void => {
-        const envelope = event.data;
-        if (isRecord(envelope) && typeof envelope.type === 'string') {
-          if (envelope.type === 'progress' && typeof envelope.progress === 'number') {
-            options?.onProgress?.(envelope.progress);
-            return;
-          }
-          if (envelope.type === 'error') {
-            const message =
-              typeof envelope.message === 'string' ? envelope.message : 'Worker job failed.';
-            const workerCode =
-              typeof envelope.code === 'string' && envelope.code.length > 0
-                ? envelope.code
-                : undefined;
-            finish(() =>
-              reject(new WorkerRunnerError('WORKER_RUNTIME_ERROR', message, workerCode)),
-            );
-            return;
-          }
-          if (envelope.type === 'result' && 'data' in envelope) {
-            try {
-              const parsed = parseResult(envelope.data);
-              finish(() => resolve(parsed));
-            } catch (error: unknown) {
-              const msg = error instanceof Error ? error.message : 'Invalid worker response.';
-              finish(() => reject(new WorkerRunnerError('WORKER_RUNTIME_ERROR', msg)));
-            }
-            return;
-          }
-        }
+      const onSignalAbort = (): void =>
+        finish(() =>
+          reject(new WorkerRunnerError('WORKER_CANCELLED', 'Operation cancelled by user.')),
+        );
+
+      const resolveParsed = (raw: unknown): void => {
         try {
-          const parsed = parseResult(envelope);
+          const parsed = parseResult(raw);
           finish(() => resolve(parsed));
         } catch (error: unknown) {
-          const msg = error instanceof Error ? error.message : 'Invalid worker response.';
-          finish(() => reject(new WorkerRunnerError('WORKER_RUNTIME_ERROR', msg)));
+          finish(() =>
+            reject(
+              new WorkerRunnerError(
+                'WORKER_RUNTIME_ERROR',
+                error instanceof Error ? error.message : 'Invalid worker response.',
+              ),
+            ),
+          );
         }
       };
 
-      const handleError = (event: WorkerErrorEventLike): void => {
-        const message = event.message ?? 'Unexpected Web Worker error.';
-        finish(() => reject(new WorkerRunnerError('WORKER_RUNTIME_ERROR', message)));
+      const handleMessage = (event: WorkerMessageEventLike): void => {
+        const env = event.data;
+        if (isObj(env) && typeof env.type === 'string') {
+          if (env.type === 'progress' && typeof env.progress === 'number') {
+            options?.onProgress?.(env.progress);
+            return;
+          }
+          if (env.type === 'error') {
+            const msg = typeof env.message === 'string' ? env.message : 'Worker job failed.';
+            const code = typeof env.code === 'string' && env.code.length > 0 ? env.code : undefined;
+            finish(() => reject(new WorkerRunnerError('WORKER_RUNTIME_ERROR', msg, code)));
+            return;
+          }
+          if (env.type === 'result' && 'data' in env) {
+            resolveParsed(env.data);
+            return;
+          }
+        }
+        resolveParsed(env);
       };
 
-      activeAbort = (reason: WorkerRunnerError): void => {
-        finish(() => reject(reason));
-      };
+      const handleError = (event: WorkerErrorEventLike): void =>
+        finish(() =>
+          reject(
+            new WorkerRunnerError(
+              'WORKER_RUNTIME_ERROR',
+              event.message ?? 'Unexpected Web Worker error.',
+            ),
+          ),
+        );
 
+      activeAbort = (reason) => finish(() => reject(reason));
       worker.addEventListener('message', handleMessage);
       worker.addEventListener('error', handleError);
       signal?.addEventListener('abort', onSignalAbort, { once: true });
@@ -193,46 +187,36 @@ export function createEphemeralWorkerRunner<TRequest, TResult>(
       try {
         worker.postMessage(payload, options?.transfer ?? []);
       } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : 'Failed to post message to worker.';
-        finish(() => reject(new WorkerRunnerError('WORKER_RUNTIME_ERROR', msg)));
+        finish(() =>
+          reject(
+            new WorkerRunnerError(
+              'WORKER_RUNTIME_ERROR',
+              error instanceof Error ? error.message : 'Failed to post message to worker.',
+            ),
+          ),
+        );
       }
     });
-  }
-
-  function cancel(): void {
-    if (activeAbort) {
-      activeAbort(new WorkerRunnerError('WORKER_CANCELLED', 'Operation cancelled by user.'));
-    } else {
-      terminateActive();
-    }
-  }
-
-  function dispose(): void {
-    disposed = true;
-    if (activeAbort) {
-      activeAbort(new WorkerRunnerError('WORKER_DISPOSED', 'Worker runner disposed on cleanup.'));
-    } else {
-      terminateActive();
-    }
   }
 
   return {
     isRunning: () => activeWorker !== null,
     run,
-    cancel,
-    dispose,
+    cancel: () => abortWith('WORKER_CANCELLED', 'Operation cancelled by user.'),
+    dispose: () => {
+      disposed = true;
+      abortWith('WORKER_DISPOSED', 'Worker runner disposed on cleanup.');
+    },
   };
 }
 
 export interface WorkerHandlerContext {
   readonly reportProgress: (progress: number) => void;
 }
-
 export interface WorkerHandlerResult<TResult> {
   readonly data: TResult;
   readonly transfer?: Transferable[];
 }
-
 export interface WorkerScopeLike {
   addEventListener(type: 'message', listener: (event: WorkerMessageEventLike) => void): void;
   postMessage(message: unknown, optionsOrTransfer?: { readonly transfer?: Transferable[] }): void;
@@ -250,14 +234,6 @@ export interface BindEphemeralWorkerOptions<TRequest, TResult> {
   ) => Promise<WorkerHandlerResult<TResult>> | WorkerHandlerResult<TResult>;
 }
 
-function readStructuredErrorCode(error: unknown): string | undefined {
-  if (typeof error !== 'object' || error === null || !('code' in error)) {
-    return undefined;
-  }
-  const code: unknown = Reflect.get(error, 'code');
-  return typeof code === 'string' && code.length > 0 ? code : undefined;
-}
-
 function resolveDefaultWorkerScope(): WorkerScopeLike | null {
   if (
     typeof self === 'undefined' ||
@@ -267,34 +243,18 @@ function resolveDefaultWorkerScope(): WorkerScopeLike | null {
     return null;
   }
   return {
-    addEventListener(type, listener) {
-      self.addEventListener(type, listener);
-    },
-    postMessage(message, optionsOrTransfer) {
-      const transfer = optionsOrTransfer?.transfer ?? [];
-      self.postMessage(message, { transfer });
-    },
+    addEventListener: (type, listener) => self.addEventListener(type, listener),
+    postMessage: (message, opts) => self.postMessage(message, { transfer: opts?.transfer ?? [] }),
   };
 }
 
-/**
- * Binds an ephemeral Web Worker's `message` listener using the canonical
- * `WorkerEnvelope` protocol (`progress` / `result` / `error` with structured `code`).
- * Safe to import in Node unit tests (no-ops when `self.postMessage` is absent).
- */
 export function bindEphemeralWorkerHandler<TRequest, TResult>(
   options: BindEphemeralWorkerOptions<TRequest, TResult>,
 ): void {
   const scope = options.scope ?? resolveDefaultWorkerScope();
   if (!scope) return;
-
-  const post = (envelope: WorkerEnvelope<TResult>, transfer?: Transferable[]): void => {
-    if (transfer && transfer.length > 0) {
-      scope.postMessage(envelope, { transfer });
-    } else {
-      scope.postMessage(envelope, { transfer: [] });
-    }
-  };
+  const post = (envelope: WorkerEnvelope<TResult>, transfer?: Transferable[]): void =>
+    scope.postMessage(envelope, { transfer: transfer?.length ? transfer : [] });
 
   scope.addEventListener('message', (event: WorkerMessageEventLike) => {
     void (async () => {
@@ -306,13 +266,9 @@ export function bindEphemeralWorkerHandler<TRequest, TResult>(
           });
           return;
         }
-
         const result = await options.handle(event.data, {
-          reportProgress: (progress: number) => {
-            post({ type: 'progress', progress });
-          },
+          reportProgress: (progress) => post({ type: 'progress', progress }),
         });
-
         post({ type: 'result', data: result.data }, result.transfer);
       } catch (error: unknown) {
         if (options.mapError) {
@@ -324,14 +280,14 @@ export function bindEphemeralWorkerHandler<TRequest, TResult>(
           });
           return;
         }
-        const message =
-          error instanceof Error
-            ? error.message
-            : (options.defaultErrorMessage ?? 'Worker job failed.');
-        const code = readStructuredErrorCode(error);
+        const rawCode: unknown = isObj(error) && 'code' in error ? Reflect.get(error, 'code') : '';
+        const code = typeof rawCode === 'string' && rawCode.length > 0 ? rawCode : undefined;
         post({
           type: 'error',
-          message,
+          message:
+            error instanceof Error
+              ? error.message
+              : (options.defaultErrorMessage ?? 'Worker job failed.'),
           ...(code ? { code } : {}),
         });
       }

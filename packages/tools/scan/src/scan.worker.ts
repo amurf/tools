@@ -1,4 +1,4 @@
-import { bindEphemeralWorkerHandler } from '@tools/core';
+import { bindEphemeralWorkerHandler, isRecord } from '@tools/core';
 import {
   computeRectifiedDimensions,
   dewarpRgba,
@@ -37,7 +37,6 @@ export function processScanPayload(
     isMobile: req.isMobile,
     maxLongEdge: req.maxLongEdge,
   });
-
   onProgress?.(20);
   const dewarped = dewarpRgba(
     req.srcRgba,
@@ -47,59 +46,33 @@ export function processScanPayload(
     dims.width,
     dims.height,
   );
-
   onProgress?.(65);
-  const filtered = applyScanFilter(dewarped, dims.width, dims.height, req.filterMode, {
+  const rgba = applyScanFilter(dewarped, dims.width, dims.height, req.filterMode, {
     contrast: req.contrast,
   });
-
   onProgress?.(100);
-  return {
-    rgba: filtered,
-    width: dims.width,
-    height: dims.height,
-    wasClamped: dims.wasClamped,
-  };
+  return { rgba, width: dims.width, height: dims.height, wasClamped: dims.wasClamped };
 }
 
-function isScanWorkerRequest(value: unknown): value is ScanWorkerRequest {
-  if (typeof value !== 'object' || value === null) return false;
-  return (
-    'srcRgba' in value &&
-    value.srcRgba instanceof Uint8ClampedArray &&
-    'srcWidth' in value &&
-    typeof value.srcWidth === 'number' &&
-    'srcHeight' in value &&
-    typeof value.srcHeight === 'number' &&
-    'quadNorm' in value &&
-    Array.isArray(value.quadNorm) &&
-    value.quadNorm.length === 4 &&
-    'preset' in value &&
-    typeof value.preset === 'string' &&
-    'filterMode' in value &&
-    typeof value.filterMode === 'string' &&
-    'contrast' in value &&
-    typeof value.contrast === 'number' &&
-    'isMobile' in value &&
-    typeof value.isMobile === 'boolean'
-  );
-}
+const isScanWorkerRequest = (v: unknown): v is ScanWorkerRequest =>
+  isRecord(v) &&
+  v.srcRgba instanceof Uint8ClampedArray &&
+  typeof v.srcWidth === 'number' &&
+  typeof v.srcHeight === 'number' &&
+  Array.isArray(v.quadNorm) &&
+  v.quadNorm.length === 4 &&
+  typeof v.preset === 'string' &&
+  typeof v.filterMode === 'string' &&
+  typeof v.contrast === 'number' &&
+  typeof v.isMobile === 'boolean';
 
 bindEphemeralWorkerHandler<ScanWorkerRequest, ScanWorkerResult>({
   validate: isScanWorkerRequest,
   invalidRequestMessage: 'Invalid perspective scan payload.',
   defaultErrorMessage: 'Perspective scan processing failed.',
   handle: (req, ctx) => {
-    const result = processScanPayload(req, ctx.reportProgress);
-    const transferableRgba = new Uint8ClampedArray(result.rgba);
-    return {
-      data: {
-        rgba: transferableRgba,
-        width: result.width,
-        height: result.height,
-        wasClamped: result.wasClamped,
-      },
-      transfer: [transferableRgba.buffer],
-    };
+    const res = processScanPayload(req, ctx.reportProgress);
+    const rgba = new Uint8ClampedArray(res.rgba);
+    return { data: { ...res, rgba }, transfer: [rgba.buffer] };
   },
 });

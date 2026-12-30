@@ -20,10 +20,6 @@ export interface OverlayHistoryController<T> {
   readonly reset: () => void;
 }
 
-/**
- * Bounded undo/redo + drag-baseline snapshot state machine for interactive overlay workbenches
- * (shared by `/sign` and `/fill`).
- */
 export function useOverlayHistory<T>(
   options: UseOverlayHistoryOptions<T>,
 ): OverlayHistoryController<T> {
@@ -33,70 +29,48 @@ export function useOverlayHistory<T>(
   const redoStack = shallowRef<readonly (readonly T[])[]>([]);
   let dragBaseline: T[] | null = null;
 
-  const canUndo = computed(() => undoStack.value.length > 0);
-  const canRedo = computed(() => redoStack.value.length > 0);
-
-  function pushSnapshot(snapshot: readonly T[] = items.value): void {
+  const pushSnapshot = (snapshot: readonly T[] = items.value): void => {
     undoStack.value = [...undoStack.value.slice(-(maxEntries - 1)), options.clone(snapshot)];
     redoStack.value = [];
-  }
+  };
 
-  function beginDrag(): void {
-    dragBaseline ??= options.clone(items.value);
-  }
-
-  function commitDrag(): void {
-    if (dragBaseline) {
-      pushSnapshot(dragBaseline);
-      dragBaseline = null;
-    } else {
-      pushSnapshot(items.value);
-    }
-  }
-
-  function clearDragBaseline(): void {
+  const step = (
+    from: ShallowRef<readonly (readonly T[])[]>,
+    to: ShallowRef<readonly (readonly T[])[]>,
+  ): boolean => {
+    const target = from.value.at(-1);
+    if (!target) return false;
     dragBaseline = null;
-  }
-
-  function undo(): boolean {
-    const prev = undoStack.value[undoStack.value.length - 1];
-    if (!prev) return false;
-    dragBaseline = null;
-    redoStack.value = [...redoStack.value, options.clone(items.value)];
-    undoStack.value = undoStack.value.slice(0, -1);
-    items.value = options.clone(prev);
+    to.value = [...to.value, options.clone(items.value)];
+    from.value = from.value.slice(0, -1);
+    items.value = options.clone(target);
     return true;
-  }
-
-  function redo(): boolean {
-    const next = redoStack.value[redoStack.value.length - 1];
-    if (!next) return false;
-    dragBaseline = null;
-    undoStack.value = [...undoStack.value, options.clone(items.value)];
-    redoStack.value = redoStack.value.slice(0, -1);
-    items.value = options.clone(next);
-    return true;
-  }
-
-  function reset(): void {
-    dragBaseline = null;
-    items.value = [];
-    undoStack.value = [];
-    redoStack.value = [];
-  }
+  };
 
   return {
     items,
     undoStack,
     redoStack,
-    canUndo,
-    canRedo,
+    canUndo: computed(() => undoStack.value.length > 0),
+    canRedo: computed(() => redoStack.value.length > 0),
     pushSnapshot,
-    beginDrag,
-    commitDrag,
-    clearDragBaseline,
-    undo,
-    redo,
-    reset,
+    beginDrag: () => {
+      dragBaseline ??= options.clone(items.value);
+    },
+    commitDrag: () => {
+      pushSnapshot(dragBaseline ?? items.value);
+      dragBaseline = null;
+    },
+    clearDragBaseline: () => {
+      dragBaseline = null;
+    },
+    undo: () => step(undoStack, redoStack),
+    redo: () => step(redoStack, undoStack),
+    reset: () => {
+      dragBaseline = null;
+      items.value = [];
+      undoStack.value = [];
+      redoStack.value = [];
+    },
   };
 }

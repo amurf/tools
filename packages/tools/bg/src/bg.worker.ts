@@ -1,6 +1,7 @@
 import {
   HeavyAssetLoadError,
   bindEphemeralWorkerHandler,
+  isRecord,
   loadCachedAssetBytes,
   toExactArrayBuffer,
 } from '@tools/core';
@@ -12,29 +13,23 @@ interface BgWorkerRequest {
   readonly modelUrl: string;
   readonly ortWasmUrl: string;
 }
-
-function isBgWorkerRequest(data: unknown): data is BgWorkerRequest {
-  if (typeof data !== 'object' || data === null) return false;
-  return (
-    'tensorData' in data &&
-    data.tensorData instanceof Float32Array &&
-    'modelSize' in data &&
-    typeof data.modelSize === 'number' &&
-    'modelUrl' in data &&
-    typeof data.modelUrl === 'string' &&
-    'ortWasmUrl' in data &&
-    typeof data.ortWasmUrl === 'string'
-  );
+interface BgWorkerResult {
+  readonly mask: Uint8ClampedArray;
+  readonly width: number;
+  readonly height: number;
 }
+
+const isBgWorkerRequest = (data: unknown): data is BgWorkerRequest =>
+  isRecord(data) &&
+  data.tensorData instanceof Float32Array &&
+  typeof data.modelSize === 'number' &&
+  typeof data.modelUrl === 'string' &&
+  typeof data.ortWasmUrl === 'string';
 
 async function runSegmentation(
   req: BgWorkerRequest,
   reportProgress: (progress: number) => void,
-): Promise<{
-  readonly mask: Uint8ClampedArray;
-  readonly width: number;
-  readonly height: number;
-}> {
+): Promise<BgWorkerResult> {
   const size = req.modelSize || U2NETP_INPUT_SIZE;
   reportProgress(0.15);
 
@@ -43,10 +38,9 @@ async function runSegmentation(
     loadCachedAssetBytes(req.ortWasmUrl, { label: 'ONNX Runtime WASM' }),
     loadCachedAssetBytes(req.modelUrl, { label: 'segmentation model' }),
   ]);
-
   reportProgress(0.4);
 
-  // Single-threaded WASM inside this ephemeral Worker: zero sub-workers, zero proxy worker, zero CDN.
+  // Single-threaded WASM inside ephemeral Worker: zero sub-workers, zero proxy worker, zero CDN.
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.proxy = false;
   ort.env.wasm.wasmBinary = toExactArrayBuffer(wasmBytes);
@@ -55,7 +49,6 @@ async function runSegmentation(
     executionProviders: ['wasm'],
     graphOptimizationLevel: 'all',
   });
-
   try {
     reportProgress(0.65);
     const inputName = session.inputNames[0];
@@ -63,50 +56,33 @@ async function runSegmentation(
     if (!inputName || !outputName) {
       throw new Error('Segmentation model is missing expected input/output tensors.');
     }
-
-    const inputTensor = new ort.Tensor('float32', req.tensorData, [1, 3, size, size]);
-    const outputs = await session.run({ [inputName]: inputTensor });
-    const rawTensor = outputs[outputName];
-    if (!rawTensor) {
-      throw new Error('Segmentation model returned no alpha map.');
-    }
-
-    const rawData = rawTensor.data;
+    const outputs = await session.run({
+      [inputName]: new ort.Tensor('float32', req.tensorData, [1, 3, size, size]),
+    });
+    const rawData = outputs[outputName]?.data;
     if (!(rawData instanceof Float32Array)) {
-      throw new Error('Segmentation model returned unexpected tensor dtype.');
+      throw new Error('Segmentation model returned unexpected tensor output.');
     }
-
     reportProgress(0.92);
-    const mask = normalizeU2NetOutputToMask(rawData);
-    return { mask, width: size, height: size };
+    return { mask: normalizeU2NetOutputToMask(rawData), width: size, height: size };
   } finally {
     await session.release();
   }
 }
 
-bindEphemeralWorkerHandler<
-  BgWorkerRequest,
-  { readonly mask: Uint8ClampedArray; readonly width: number; readonly height: number }
->({
+bindEphemeralWorkerHandler<BgWorkerRequest, BgWorkerResult>({
   validate: isBgWorkerRequest,
   invalidRequestMessage: 'Invalid segmentation worker request.',
   defaultErrorMessage: 'Local background segmentation failed.',
-  mapError: (error) => {
-    if (error instanceof HeavyAssetLoadError) {
-      return {
-        code: error.code === 'OFFLINE_UNCACHED' ? 'OFFLINE_UNCACHED' : 'HEAVY_ASSET_UNAVAILABLE',
-        message: error.message,
-      };
-    }
-    return {
-      message: error instanceof Error ? error.message : 'Local background segmentation failed.',
-    };
-  },
+  mapError: (err) =>
+    err instanceof HeavyAssetLoadError
+      ? {
+          code: err.code === 'OFFLINE_UNCACHED' ? 'OFFLINE_UNCACHED' : 'HEAVY_ASSET_UNAVAILABLE',
+          message: err.message,
+        }
+      : { message: err instanceof Error ? err.message : 'Local background segmentation failed.' },
   handle: async (req, ctx) => {
-    const result = await runSegmentation(req, ctx.reportProgress);
-    return {
-      data: result,
-      transfer: [result.mask.buffer],
-    };
+    const data = await runSegmentation(req, ctx.reportProgress);
+    return { data, transfer: [data.mask.buffer] };
   },
 });

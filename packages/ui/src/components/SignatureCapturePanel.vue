@@ -51,65 +51,43 @@ const internalMode = ref<CaptureMode>('draw');
 const internalInkColor = ref<SignatureInkColor>('black');
 const internalStrokes = ref<readonly InkStroke[]>([]);
 const internalTypedName = ref('');
+const signaturePadRef = ref<InstanceType<typeof SignaturePad> | null>(null);
 
 const activeMode = computed<CaptureMode>(() => mode ?? internalMode.value);
 const activeInkColor = computed<SignatureInkColor>(() => inkColor ?? internalInkColor.value);
 const activeStrokes = computed<readonly InkStroke[]>(() => strokes ?? internalStrokes.value);
 const activeTypedName = computed<string>(() => typedName ?? internalTypedName.value);
-const signaturePadRef = ref<InstanceType<typeof SignaturePad> | null>(null);
 
-const modeOptions: readonly SegmentedOption[] = [
+const MODE_OPTIONS: readonly SegmentedOption[] = [
   { value: 'draw', label: 'Draw' },
   { value: 'type', label: 'Type' },
 ];
-
-const inkOptions: readonly SegmentedOption[] = [
+const INK_OPTIONS: readonly SegmentedOption[] = [
   { value: 'black', label: 'Black' },
   { value: 'navy', label: 'Dark blue' },
 ];
 
-function setSigMode(next: string): void {
-  if (next === 'draw' || next === 'type') {
-    internalMode.value = next;
-  }
-}
-
-function setInkColor(next: string): void {
+const setInkColor = (next: string): void => {
   if (next === 'black' || next === 'navy') {
     internalInkColor.value = next;
     emit('update:inkColor', next);
   }
-}
-
-function setStrokes(next: readonly InkStroke[]): void {
+};
+const setStrokes = (next: readonly InkStroke[]): void => {
   internalStrokes.value = next;
   emit('update:strokes', next);
-}
-
-function setTypedName(next: string): void {
+};
+const setTypedName = (next: string): void => {
   internalTypedName.value = next;
   emit('update:typedName', next);
-}
+};
 
 function clearInkPad(): void {
   setStrokes([]);
   signaturePadRef.value?.clearInkPad();
 }
 
-function handleStrokes(submittedStrokes: readonly SignaturePadStroke[]): void {
-  if (submittedStrokes.length === 0) return;
-  emit('submitStrokes', { strokes: submittedStrokes, inkColor: activeInkColor.value });
-}
-
-function handleTyped(text: string): void {
-  const trimmed = text.trim();
-  if (!trimmed) return;
-  emit('submitTyped', { text: trimmed, inkColor: activeInkColor.value });
-}
-
-defineExpose({
-  clearInkPad,
-});
+defineExpose({ clearInkPad });
 </script>
 
 <template>
@@ -118,22 +96,22 @@ defineExpose({
       <p class="text-[11px] font-medium text-ink-secondary">Signature style</p>
       <SegmentedControl
         :model-value="activeMode"
-        :options="modeOptions"
+        :options="MODE_OPTIONS"
         label="Signature style"
-        @update:model-value="setSigMode"
+        @update:model-value="
+          $event === 'draw' || $event === 'type' ? (internalMode = $event) : undefined
+        "
       />
     </div>
-
     <div v-if="showInkPicker" class="space-y-1.5">
       <p class="text-[11px] font-medium text-ink-secondary">Ink color</p>
       <SegmentedControl
         :model-value="activeInkColor"
-        :options="inkOptions"
+        :options="INK_OPTIONS"
         label="Signature ink color"
         @update:model-value="setInkColor"
       />
     </div>
-
     <SignaturePad
       ref="signaturePadRef"
       :strokes="activeStrokes"
@@ -147,10 +125,13 @@ defineExpose({
       :stroke-width
       @update:strokes="setStrokes"
       @update:typed-name="setTypedName"
-      @submit-strokes="handleStrokes"
-      @submit-typed="handleTyped"
+      @submit-strokes="
+        $event.length > 0 && emit('submitStrokes', { strokes: $event, inkColor: activeInkColor })
+      "
+      @submit-typed="
+        $event.trim() && emit('submitTyped', { text: $event.trim(), inkColor: activeInkColor })
+      "
     />
-
     <p v-if="showDisclosure" class="text-[11px] leading-relaxed text-ink-muted">
       Visual ink signature for everyday forms — not a cryptographic PKI/eIDAS digital certificate
       signature.

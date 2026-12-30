@@ -4,346 +4,263 @@ import { ref, shallowRef } from 'vue';
 import { formatByteSize } from '@tools/core';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
-  FileDropzone,
   InspectorPanel,
-  ProcessingGuardrailStrip,
   SegmentedControl,
+  ToolFeedbackRegion,
+  ToolIntakeStage,
   UiButton,
   UiInput,
   UiToast,
   WindowDropVeil,
   WorkbenchHeader,
 } from '@tools/ui';
+import type { EditToolMode } from './editor-engine.ts';
 import EditInspector from './EditInspector.vue';
-import { useEditWorkbench } from './useEditWorkbench.ts';
+import { useEditWorkbench, type EditGroup } from './useEditWorkbench.ts';
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
+const wb = useEditWorkbench({ canvasRef, downloadAnchorRef });
 
-const {
-  tool,
-  isWindowDragOver,
-  editGroupOptions,
-  shortcutsList,
-  sourceFile,
-  previewUrl,
-  canvasWidth,
-  canvasHeight,
-  scaledForMobile,
-  metadata,
-  inspecting,
-  canvasActivated,
-  activeGroup,
-  activeTool,
-  markupColor,
-  markupThickness,
-  textDraft,
-  pendingTextPoint,
-  exportFormat,
-  showExif,
-  draftCropRect,
-  exportedUrl,
-  exportedName,
-  exportedFile,
-  mobileInspectorOpen,
-  showShortcuts,
-  guardrailWarnings,
-  guardrailAccepted,
-  acceptGuardrailOverride,
-  fatalGuardrailMessage,
-  errorMessage,
-  showDiagnostics,
-  toast,
-  hasVisualEdits,
-  needsOrientationBake,
-  canUndo,
-  canRedo,
-  blockedByGuardrail,
-  handleUndo,
-  handleRedo,
-  handleRotate90,
-  handleFlipH,
-  handleFlipV,
-  handleApplyCrop,
-  handleCancelCrop,
-  handleCommitText,
-  onStagePointerDown,
-  onCanvasPointerDown,
-  onCanvasPointerMove,
-  onCanvasPointerUp,
-  handleFilesPicked,
-  setEditGroup,
-  selectTool,
-  handleExport,
-  handleCopyImage,
-  handleReset,
-} = useEditWorkbench({ canvasRef, downloadAnchorRef });
+const GROUP_TOOLS: Readonly<
+  Record<
+    Exclude<EditGroup, 'trim'>,
+    readonly { mode: EditToolMode; label: string; shortcut?: string }[]
+  >
+> = {
+  redact: [
+    { mode: 'redact-box', label: 'Box', shortcut: 'B' },
+    { mode: 'redact-blur', label: 'Blur' },
+    { mode: 'redact-pixelate', label: 'Pixelate' },
+  ],
+  markup: [
+    { mode: 'arrow', label: 'Arrow', shortcut: 'A' },
+    { mode: 'rect', label: 'Rect' },
+    { mode: 'ellipse', label: 'Ellipse' },
+    { mode: 'line', label: 'Line' },
+    { mode: 'text', label: 'Text', shortcut: 'T' },
+  ],
+};
+
+const TRIM_ACTIONS = [
+  { label: 'Rotate 90°', shortcut: 'R', run: wb.handleRotate90 },
+  { label: 'Flip H', run: wb.handleFlipH },
+  { label: 'Flip V', run: wb.handleFlipV },
+] as const;
 </script>
 
 <template>
-  <!-- STAGE 1: Centered focal dropzone + clipboard paste -->
-  <section
-    v-if="!sourceFile"
-    class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
-  >
-    <header class="mb-6 text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">
-        {{ tool.name }}
-      </h1>
-      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-        Redact, annotate, crop, inspect, and losslessly strip photo EXIF metadata.
-      </p>
-    </header>
+  <ToolIntakeStage
+    v-if="!wb.sourceFile.value"
+    :title="wb.tool.name"
+    description="Redact, annotate, crop, inspect, and losslessly strip photo EXIF metadata."
+    drop-title="Drop an image to edit or redact"
+    formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
+    accept=".jpg,.jpeg,.png,.webp,image/*"
+    button-label="Choose image"
+    :error-message="wb.errorMessage.value"
+    @files="wb.handleFilesPicked"
+  />
 
-    <FileDropzone
-      title="Drop an image to edit or redact"
-      formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
-      accept=".jpg,.jpeg,.png,.webp,image/*"
-      button-label="Choose image"
-      @files="handleFilesPicked"
-    />
-
-    <p v-if="errorMessage" role="alert" class="mt-3 text-xs text-danger">
-      {{ errorMessage }}
-    </p>
-  </section>
-
-  <!-- STAGE 2: Live single-image editor workbench -->
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
     <WorkbenchHeader
-      v-model:shortcuts-open="showShortcuts"
-      :title="tool.name"
-      :shortcuts="shortcutsList"
-      @open-settings="mobileInspectorOpen = true"
+      v-model:shortcuts-open="wb.showShortcuts.value"
+      :title="wb.tool.name"
+      :shortcuts="wb.shortcutsList"
+      @open-settings="wb.mobileInspectorOpen.value = true"
     >
       <template #meta>
-        {{ sourceFile.name }} · {{ formatByteSize(sourceFile.size) }}
-        <span v-if="canvasWidth > 0"> · {{ canvasWidth }}×{{ canvasHeight }} px</span>
-        <span v-if="scaledForMobile && hasVisualEdits" class="text-warning">
+        {{ wb.sourceFile.value.name }} · {{ formatByteSize(wb.sourceFile.value.size) }}
+        <span v-if="wb.canvasMeta.value.width > 0">
+          · {{ wb.canvasMeta.value.width }}×{{ wb.canvasMeta.value.height }} px
+        </span>
+        <span
+          v-if="wb.canvasMeta.value.scaledForMobile && wb.hasVisualEdits.value"
+          class="text-warning"
+        >
           · Scaled for mobile memory
         </span>
       </template>
 
       <template #actions>
-        <UiButton variant="outline" compact :disabled="!canUndo" shortcut="⌘Z" @click="handleUndo">
+        <UiButton
+          variant="outline"
+          compact
+          :disabled="!wb.canUndo.value"
+          shortcut="⌘Z"
+          @click="wb.handleUndo"
+        >
           Undo
         </UiButton>
-        <UiButton variant="outline" compact :disabled="!canRedo" shortcut="⌘⇧Z" @click="handleRedo">
+        <UiButton
+          variant="outline"
+          compact
+          :disabled="!wb.canRedo.value"
+          shortcut="⌘⇧Z"
+          @click="wb.handleRedo"
+        >
           Redo
         </UiButton>
       </template>
     </WorkbenchHeader>
 
-    <ProcessingGuardrailStrip
-      :warnings="guardrailWarnings"
-      :override-accepted="guardrailAccepted"
-      :fatal-message="fatalGuardrailMessage"
-      @override="acceptGuardrailOverride"
-    />
+    <ToolFeedbackRegion
+      tool-id="edit"
+      :warnings="wb.guardrails.warnings.value"
+      :override-accepted="wb.guardrails.overrideAccepted.value"
+      :error-message="wb.errorMessage.value"
+      error-code="EDIT_FAILED"
+      :show-diagnostics="wb.showDiagnostics.value"
+      fallback-error="Image export failed."
+      :file-mime="wb.sourceFile.value.type"
+      :file-size-bytes="wb.sourceFile.value.size"
+      @override="wb.guardrails.acceptOverride"
+      @dismiss-error="wb.clearError"
+    >
+      <template #error-actions>
+        <UiButton variant="outline" compact @click="wb.handleExport">Retry</UiButton>
+      </template>
+    </ToolFeedbackRegion>
 
-    <!-- 3-Mode Grouped Toolbar (shows only active mode's sub-tools) -->
     <div
       role="toolbar"
       aria-label="Editor tools"
       class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5"
     >
       <SegmentedControl
-        :model-value="activeGroup"
-        :options="editGroupOptions"
+        :model-value="wb.activeGroup.value"
+        :options="wb.editGroupOptions"
         label="Editor mode"
         compact
-        @update:model-value="setEditGroup"
+        @update:model-value="wb.setEditGroup"
       />
 
-      <div v-if="activeGroup === 'redact'" class="flex flex-wrap items-center gap-1">
+      <div v-if="wb.activeGroup.value !== 'trim'" class="flex flex-wrap items-center gap-1">
         <UiButton
-          :variant="activeTool === 'redact-box' ? 'primary' : 'ghost'"
+          v-for="item in GROUP_TOOLS[wb.activeGroup.value]"
+          :key="item.mode"
+          :variant="wb.activeTool.value === item.mode ? 'primary' : 'ghost'"
           compact
-          shortcut="B"
-          @click="selectTool('redact-box')"
+          :shortcut="item.shortcut"
+          @click="wb.selectTool(item.mode)"
         >
-          Box
-        </UiButton>
-        <UiButton
-          :variant="activeTool === 'redact-blur' ? 'primary' : 'ghost'"
-          compact
-          @click="selectTool('redact-blur')"
-        >
-          Blur
-        </UiButton>
-        <UiButton
-          :variant="activeTool === 'redact-pixelate' ? 'primary' : 'ghost'"
-          compact
-          @click="selectTool('redact-pixelate')"
-        >
-          Pixelate
-        </UiButton>
-      </div>
-
-      <div v-else-if="activeGroup === 'markup'" class="flex flex-wrap items-center gap-1">
-        <UiButton
-          :variant="activeTool === 'arrow' ? 'primary' : 'ghost'"
-          compact
-          shortcut="A"
-          @click="selectTool('arrow')"
-        >
-          Arrow
-        </UiButton>
-        <UiButton
-          :variant="activeTool === 'rect' ? 'primary' : 'ghost'"
-          compact
-          @click="selectTool('rect')"
-        >
-          Rect
-        </UiButton>
-        <UiButton
-          :variant="activeTool === 'ellipse' ? 'primary' : 'ghost'"
-          compact
-          @click="selectTool('ellipse')"
-        >
-          Ellipse
-        </UiButton>
-        <UiButton
-          :variant="activeTool === 'line' ? 'primary' : 'ghost'"
-          compact
-          @click="selectTool('line')"
-        >
-          Line
-        </UiButton>
-        <UiButton
-          :variant="activeTool === 'text' ? 'primary' : 'ghost'"
-          compact
-          shortcut="T"
-          @click="selectTool('text')"
-        >
-          Text
+          {{ item.label }}
         </UiButton>
       </div>
 
       <div v-else class="flex flex-wrap items-center gap-1">
         <UiButton
-          :variant="activeTool === 'crop' ? 'primary' : 'ghost'"
+          :variant="wb.activeTool.value === 'crop' ? 'primary' : 'ghost'"
           compact
           shortcut="C"
-          @click="selectTool('crop')"
+          @click="wb.selectTool('crop')"
         >
           Crop
         </UiButton>
-        <UiButton variant="ghost" compact shortcut="R" @click="handleRotate90">
-          Rotate 90°
+        <UiButton
+          v-for="action in TRIM_ACTIONS"
+          :key="action.label"
+          variant="ghost"
+          compact
+          :shortcut="'shortcut' in action ? action.shortcut : undefined"
+          @click="action.run"
+        >
+          {{ action.label }}
         </UiButton>
-        <UiButton variant="ghost" compact @click="handleFlipH"> Flip H </UiButton>
-        <UiButton variant="ghost" compact @click="handleFlipV"> Flip V </UiButton>
       </div>
     </div>
 
-    <!-- Inline crop confirmation bar -->
     <div
-      v-if="activeTool === 'crop' && draftCropRect && draftCropRect.width > 0.02"
+      v-if="
+        wb.activeTool.value === 'crop' &&
+        wb.draftCropRect.value &&
+        wb.draftCropRect.value.width > 0.02
+      "
       class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-strong bg-surface-subtle px-3.5 py-2 text-xs"
     >
       <span class="text-ink-secondary">Crop selection ready.</span>
       <div class="flex items-center gap-2">
-        <UiButton variant="primary" compact @click="handleApplyCrop"> Apply crop </UiButton>
-        <UiButton variant="ghost" compact @click="handleCancelCrop"> Cancel </UiButton>
+        <UiButton variant="primary" compact @click="wb.handleApplyCrop">Apply crop</UiButton>
+        <UiButton variant="ghost" compact @click="wb.handleCancelCrop">Cancel</UiButton>
       </div>
     </div>
 
-    <!-- Inline text annotation prompt -->
     <form
-      v-if="pendingTextPoint"
+      v-if="wb.pendingTextPoint.value"
       class="flex flex-wrap items-end gap-2 rounded-md border border-border-strong bg-surface p-3"
-      @submit.prevent="handleCommitText"
+      @submit.prevent="wb.handleCommitText"
     >
       <div class="min-w-0 flex-1">
-        <UiInput v-model="textDraft" label="Text label" placeholder="Type annotation text…" />
+        <UiInput
+          v-model="wb.textDraft.value"
+          label="Text label"
+          placeholder="Type annotation text…"
+        />
       </div>
-      <UiButton type="submit" variant="primary" compact> Place text </UiButton>
-      <UiButton variant="ghost" compact @click="pendingTextPoint = null"> Cancel </UiButton>
+      <UiButton type="submit" variant="primary" compact>Place text</UiButton>
+      <UiButton variant="ghost" compact @click="wb.pendingTextPoint.value = null">Cancel</UiButton>
     </form>
 
-    <DiagnosticsBanner
-      v-if="showDiagnostics"
-      variant="error"
-      :description="errorMessage || 'Image export failed.'"
-      :input="{
-        toolId: 'edit',
-        errorCode: 'EDIT_FAILED',
-        message: errorMessage,
-        fileMime: sourceFile.type,
-        fileSizeBytes: sourceFile.size,
-      }"
-      @dismiss="
-        showDiagnostics = false;
-        errorMessage = '';
-      "
-    />
-
-    <div
-      v-else-if="errorMessage"
-      role="alert"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
-    >
-      <p class="font-medium text-danger">{{ errorMessage }}</p>
-      <UiButton variant="outline" compact @click="handleExport"> Retry </UiButton>
-    </div>
-
     <div class="flex flex-1 flex-col gap-4 md:flex-row">
-      <!-- Live editable canvas stage -->
       <div class="flex min-w-0 flex-1 flex-col gap-3">
         <div
           class="ui-checker-backdrop flex min-h-72 flex-1 items-center justify-center overflow-auto rounded-lg border border-border p-4"
         >
           <canvas
-            v-if="canvasActivated"
+            v-if="wb.canvasActivated.value"
             ref="canvasRef"
             role="img"
-            :aria-label="`Editable canvas for ${sourceFile.name}`"
+            :aria-label="`Editable canvas for ${wb.sourceFile.value.name}`"
             class="max-h-[58dvh] max-w-full cursor-crosshair touch-none rounded border border-border/60 bg-transparent"
-            @pointerdown="onCanvasPointerDown"
-            @pointermove="onCanvasPointerMove"
-            @pointerup="onCanvasPointerUp"
-            @pointercancel="onCanvasPointerUp"
+            @pointerdown="wb.onCanvasPointerDown"
+            @pointermove="wb.onCanvasPointerMove"
+            @pointerup="wb.onCanvasPointerUp"
+            @pointercancel="wb.onCanvasPointerUp"
           />
           <img
             v-else
-            :src="previewUrl"
-            :alt="`Editable canvas for ${sourceFile.name}`"
+            :src="wb.previewUrl.value"
+            :alt="`Editable canvas for ${wb.sourceFile.value.name}`"
             draggable="false"
             class="max-h-[58dvh] max-w-full cursor-crosshair touch-none rounded border border-border/60 object-contain select-none"
-            @pointerdown="onStagePointerDown"
-            @pointermove="onCanvasPointerMove"
-            @pointerup="onCanvasPointerUp"
-            @pointercancel="onCanvasPointerUp"
+            @pointerdown="wb.onStagePointerDown"
+            @pointermove="wb.onCanvasPointerMove"
+            @pointerup="wb.onCanvasPointerUp"
+            @pointercancel="wb.onCanvasPointerUp"
           />
         </div>
 
-        <ActionExportBar :share-file="exportedFile" clear-label="Reset" @clear="handleReset">
+        <ActionExportBar
+          :share-file="wb.exportedFile.value"
+          clear-label="Reset"
+          @clear="wb.handleReset"
+        >
           <UiButton
             variant="primary"
-            :disabled="blockedByGuardrail"
+            :disabled="wb.guardrails.isBlocked.value"
             shortcut="⌘S"
-            @click="handleExport"
+            @click="wb.handleExport"
           >
             {{
-              hasVisualEdits ? `Export ${exportFormat.toUpperCase()}` : 'Strip metadata losslessly'
+              wb.hasVisualEdits.value
+                ? `Export ${wb.exportFormat.value.toUpperCase()}`
+                : 'Strip metadata losslessly'
             }}
           </UiButton>
           <UiButton
             variant="outline"
-            :disabled="blockedByGuardrail"
+            :disabled="wb.guardrails.isBlocked.value"
             shortcut="⌘C"
-            @click="handleCopyImage"
+            @click="wb.handleCopyImage"
           >
             Copy image
           </UiButton>
         </ActionExportBar>
         <a
-          v-if="exportedUrl"
+          v-if="wb.exportedUrl.value"
           ref="downloadAnchorRef"
-          :href="exportedUrl"
-          :download="exportedName"
+          :href="wb.exportedUrl.value"
+          :download="wb.exportedName.value"
           class="sr-only"
           tabindex="-1"
           aria-hidden="true"
@@ -352,33 +269,27 @@ const {
         </a>
       </div>
 
-      <!-- Contextual 268px Inspector -->
-      <InspectorPanel v-model:mobile-open="mobileInspectorOpen" title="Inspector" collapsible>
+      <InspectorPanel
+        v-model:mobile-open="wb.mobileInspectorOpen.value"
+        title="Inspector"
+        collapsible
+      >
         <EditInspector
-          :active-group
-          :markup-color
-          :markup-thickness
-          :has-visual-edits
-          :export-format
-          :needs-orientation-bake
-          :inspecting
-          :metadata
-          :show-exif
-          @update:markup-color="markupColor = $event"
-          @update:markup-thickness="markupThickness = $event"
-          @update:export-format="exportFormat = $event"
-          @update:show-exif="showExif = $event"
+          v-model:markup-color="wb.markupColor.value"
+          v-model:markup-thickness="wb.markupThickness.value"
+          v-model:export-format="wb.exportFormat.value"
+          v-model:show-exif="wb.showExif.value"
+          :active-group="wb.activeGroup.value"
+          :has-visual-edits="wb.hasVisualEdits.value"
+          :needs-orientation-bake="wb.needsOrientationBake.value"
+          :inspecting="wb.inspecting.value"
+          :metadata="wb.metadata.value"
         />
       </InspectorPanel>
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 
-  <WindowDropVeil :visible="isWindowDragOver" />
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

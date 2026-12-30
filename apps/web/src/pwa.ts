@@ -1,12 +1,4 @@
-import {
-  computed,
-  inject,
-  ref,
-  shallowRef,
-  type ComputedRef,
-  type InjectionKey,
-  type ShallowRef,
-} from 'vue';
+import { computed, inject, ref, shallowRef, type InjectionKey } from 'vue';
 import type { ShellStatus } from '@tools/ui';
 import type * as OfflineUiModule from './offline-ui.ts';
 
@@ -15,33 +7,14 @@ export interface BeforeInstallPromptEvent extends Event {
   readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-export interface PwaState {
-  readonly status: ComputedRef<ShellStatus>;
-  readonly canInstall: ComputedRef<boolean>;
-  readonly offlineUi: ShallowRef<typeof OfflineUiModule | null>;
-  readonly loadOfflineUi: () => Promise<typeof OfflineUiModule | null>;
-  readonly reloadForUpdate: () => Promise<void>;
-  readonly promptInstall: () => Promise<void>;
-  readonly start: () => void;
-}
-
+export type CreatePwaStateOptions = Readonly<{ registerSw?: boolean; reloadFallbackMs?: number }>;
+export type PwaState = ReturnType<typeof createPwaState>;
 export const PWA_STATE_KEY: InjectionKey<PwaState> = Symbol('tools-pwa-state');
 
-function isBeforeInstallPromptEvent(event: Event): event is BeforeInstallPromptEvent {
-  return 'prompt' in event && typeof event.prompt === 'function' && 'userChoice' in event;
-}
+const isInstallPromptEvent = (e: Event): e is BeforeInstallPromptEvent =>
+  'prompt' in e && typeof e.prompt === 'function' && 'userChoice' in e;
 
-export interface CreatePwaStateOptions {
-  readonly registerSw?: boolean;
-  readonly reloadFallbackMs?: number;
-}
-
-/**
- * Creates an app-scoped PWA & connectivity state instance (SSR-safe for vite-ssg).
- * Uses native Service Worker APIs instead of workbox-window to save ~1.4 KB gz
- * and eliminate 2 chained startup network requests on initial load.
- */
-export function createPwaState(options: CreatePwaStateOptions = {}): PwaState {
+export function createPwaState(options: CreatePwaStateOptions = {}) {
   const registerSw = options.registerSw ?? !import.meta.env.DEV;
   const reloadFallbackMs = options.reloadFallbackMs ?? 1500;
   const isOnline = ref(true);
@@ -54,6 +27,15 @@ export function createPwaState(options: CreatePwaStateOptions = {}): PwaState {
   let started = false;
   let reloading = false;
 
+  const status = computed<ShellStatus>(() =>
+    needRefresh.value
+      ? 'update-available'
+      : !isOnline.value && isSwReady.value
+        ? 'offline-ready'
+        : 'idle',
+  );
+  const canInstall = computed(() => deferredInstallPrompt.value !== null);
+
   async function loadOfflineUi(): Promise<typeof OfflineUiModule | null> {
     if (!offlineUi.value) {
       try {
@@ -65,16 +47,6 @@ export function createPwaState(options: CreatePwaStateOptions = {}): PwaState {
     return offlineUi.value;
   }
 
-  const status = computed<ShellStatus>(() =>
-    needRefresh.value
-      ? 'update-available'
-      : !isOnline.value && isSwReady.value
-        ? 'offline-ready'
-        : 'idle',
-  );
-
-  const canInstall = computed(() => deferredInstallPrompt.value !== null);
-
   function triggerReloadOnce(): void {
     if (reloading || typeof window === 'undefined') return;
     reloading = true;
@@ -84,22 +56,20 @@ export function createPwaState(options: CreatePwaStateOptions = {}): PwaState {
   async function reloadForUpdate(): Promise<void> {
     if (typeof window === 'undefined') return;
     const waiting = registration?.waiting;
-    if (waiting && waiting.state !== 'redundant' && 'serviceWorker' in navigator) {
-      const fallbackTimer = setTimeout(triggerReloadOnce, reloadFallbackMs);
-      const finalize = (): void => {
-        clearTimeout(fallbackTimer);
-        triggerReloadOnce();
-      };
-      navigator.serviceWorker.addEventListener('controllerchange', finalize, { once: true });
-      waiting.addEventListener('statechange', () => {
-        if (waiting.state === 'redundant') {
-          finalize();
-        }
-      });
-      waiting.postMessage({ type: 'SKIP_WAITING' });
+    if (!waiting || waiting.state === 'redundant' || !('serviceWorker' in navigator)) {
+      triggerReloadOnce();
       return;
     }
-    triggerReloadOnce();
+    const timer = setTimeout(triggerReloadOnce, reloadFallbackMs);
+    const finalize = (): void => {
+      clearTimeout(timer);
+      triggerReloadOnce();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', finalize, { once: true });
+    waiting.addEventListener('statechange', () => {
+      if (waiting.state === 'redundant') finalize();
+    });
+    waiting.postMessage({ type: 'SKIP_WAITING' });
   }
 
   async function promptInstall(): Promise<void> {
@@ -110,45 +80,36 @@ export function createPwaState(options: CreatePwaStateOptions = {}): PwaState {
     deferredInstallPrompt.value = null;
   }
 
-  function handleInstalledWorker(): void {
-    if (navigator.serviceWorker.controller) {
-      needRefresh.value = true;
-    } else {
-      isSwReady.value = true;
-    }
-  }
+  const onInstalled = (): void => {
+    if (navigator.serviceWorker.controller) needRefresh.value = true;
+    else isSwReady.value = true;
+  };
+  const syncOnline = (): void => {
+    isOnline.value = navigator.onLine;
+  };
 
-  function trackInstallingWorker(worker: ServiceWorker | null): void {
+  function trackWorker(worker: ServiceWorker | null): void {
     if (!worker) return;
-    if (worker.state === 'installed') {
-      handleInstalledWorker();
-      return;
-    }
-    worker.addEventListener('statechange', () => {
-      if (worker.state === 'installed') {
-        handleInstalledWorker();
-      }
-    });
+    if (worker.state === 'installed') onInstalled();
+    else
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'installed') onInstalled();
+      });
   }
 
   function start(): void {
     if (started || typeof window === 'undefined') return;
     started = true;
-
-    isOnline.value = navigator.onLine;
-    const setOnline = (): void => {
-      isOnline.value = navigator.onLine;
-    };
-    window.addEventListener('online', setOnline);
-    window.addEventListener('offline', setOnline);
-    window.addEventListener('beforeinstallprompt', (event) => {
-      event.preventDefault();
-      if (isBeforeInstallPromptEvent(event)) deferredInstallPrompt.value = event;
+    syncOnline();
+    window.addEventListener('online', syncOnline);
+    window.addEventListener('offline', syncOnline);
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      if (isInstallPromptEvent(e)) deferredInstallPrompt.value = e;
     });
     window.addEventListener('appinstalled', () => {
       deferredInstallPrompt.value = null;
     });
-
     if ('serviceWorker' in navigator && registerSw) {
       void navigator.serviceWorker.ready.then(() => {
         isSwReady.value = true;
@@ -157,35 +118,19 @@ export function createPwaState(options: CreatePwaStateOptions = {}): PwaState {
         .register('/sw.js', { scope: '/' })
         .then((reg) => {
           registration = reg;
-          if (reg.waiting) {
-            needRefresh.value = true;
-          }
-          trackInstallingWorker(reg.installing);
-          reg.addEventListener('updatefound', () => {
-            trackInstallingWorker(reg.installing);
-          });
+          if (reg.waiting) needRefresh.value = true;
+          trackWorker(reg.installing);
+          reg.addEventListener('updatefound', () => trackWorker(reg.installing));
         })
-        .catch(() => {
-          // Ignore SW registration errors in restricted browsing contexts.
-        });
+        .catch(() => {});
     }
   }
 
-  return {
-    status,
-    canInstall,
-    offlineUi,
-    loadOfflineUi,
-    reloadForUpdate,
-    promptInstall,
-    start,
-  };
+  return { status, canInstall, offlineUi, loadOfflineUi, reloadForUpdate, promptInstall, start };
 }
 
 export function usePwaState(): PwaState {
   const state = inject(PWA_STATE_KEY);
-  if (!state) {
-    throw new Error('Missing PWA_STATE_KEY');
-  }
+  if (!state) throw new Error('Missing PWA_STATE_KEY');
   return state;
 }

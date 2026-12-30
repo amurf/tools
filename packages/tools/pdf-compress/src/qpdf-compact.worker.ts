@@ -1,139 +1,91 @@
-import { WorkerCodedError, bindEphemeralWorkerHandler } from '@tools/core';
+import { WorkerCodedError, bindEphemeralWorkerHandler, isRecord } from '@tools/core';
 
-interface QpdfFsLike {
-  readonly writeFile: (path: string, data: Uint8Array) => void;
-  readonly readFile: (path: string) => Uint8Array;
-  readonly unlink: (path: string) => void;
-}
-
-interface QpdfRuntimeInstance {
+type QpdfInstance = {
   readonly callMain: (args: string[]) => number;
-  readonly FS: QpdfFsLike;
-}
-
-type QpdfModuleFactory = (options: {
+  readonly FS: {
+    readonly writeFile: (p: string, d: Uint8Array) => void;
+    readonly readFile: (p: string) => Uint8Array;
+    readonly unlink: (p: string) => void;
+  };
+};
+type QpdfFactory = (opts: {
   readonly locateFile: () => string;
   readonly wasmBinary?: Uint8Array;
   readonly noInitialRun?: boolean;
-}) => Promise<QpdfRuntimeInstance>;
+}) => Promise<QpdfInstance>;
+type QpdfReq = { readonly bytes: Uint8Array };
 
-interface QpdfWorkerRequest {
-  readonly bytes: Uint8Array;
-}
+const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d] as const;
+const QPDF_FLAGS = [
+  '--no-warn',
+  '--object-streams=generate',
+  '--compress-streams=y',
+  '--decode-level=generalized',
+  '--recompress-flate',
+  '--compression-level=9',
+  '--remove-unreferenced-resources=yes',
+  '--coalesce-contents',
+] as const;
 
-function isRequest(data: unknown): data is QpdfWorkerRequest {
-  if (typeof data !== 'object' || data === null) return false;
-  return 'bytes' in data && data.bytes instanceof Uint8Array;
-}
+const isRequest = (d: unknown): d is QpdfReq => isRecord(d) && d.bytes instanceof Uint8Array;
+const isFactory = (v: unknown): v is QpdfFactory => typeof v === 'function';
 
-function isQpdfFactory(value: unknown): value is QpdfModuleFactory {
-  return typeof value === 'function';
-}
-
-function resolveQpdfFactory(mod: unknown): QpdfModuleFactory {
-  if (isQpdfFactory(mod)) return mod;
-  if (typeof mod === 'object' && mod !== null && 'default' in mod) {
-    const first = mod.default;
-    if (isQpdfFactory(first)) return first;
-    if (typeof first === 'object' && first !== null && 'default' in first) {
-      const nested = first.default;
-      if (isQpdfFactory(nested)) return nested;
-    }
+function resolveFactory(mod: unknown): QpdfFactory {
+  let cur: unknown = mod;
+  for (let i = 0; i < 3; i += 1) {
+    if (isFactory(cur)) return cur;
+    if (!isRecord(cur) || !('default' in cur)) break;
+    cur = cur.default;
   }
   throw new WorkerCodedError('WASM_UNAVAILABLE', 'Could not resolve QPDF module factory.');
 }
 
-function hasPdfHeader(bytes: Uint8Array): boolean {
-  return (
-    bytes.byteLength >= 5 &&
-    bytes[0] === 0x25 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x44 &&
-    bytes[3] === 0x46 &&
-    bytes[4] === 0x2d
-  );
-}
-
 async function compactPdfInWorker(inputBytes: Uint8Array): Promise<Uint8Array> {
-  let qpdf: QpdfRuntimeInstance;
+  let qpdf: QpdfInstance;
   try {
-    const [qpdfMod, wasmUrlMod] = await Promise.all([
+    const [mod, urlMod] = await Promise.all([
       import('@neslinesli93/qpdf-wasm'),
       import('@neslinesli93/qpdf-wasm/dist/qpdf.wasm?url'),
     ]);
-    const factory = resolveQpdfFactory(qpdfMod);
-    const wasmUrl = wasmUrlMod.default;
-
-    // Pre-verify and load WASM bytes once so offline uncached failures throw WASM_UNAVAILABLE
-    // cleanly and Emscripten reuses `wasmBinary` without double-fetching `qpdf.wasm`.
+    const wasmUrl = urlMod.default;
     const probe = await fetch(wasmUrl, { credentials: 'same-origin' });
-    if (!probe.ok) {
-      throw new Error(`HTTP ${probe.status} loading qpdf.wasm`);
-    }
-    const wasmBinary = new Uint8Array(await probe.arrayBuffer());
-
-    qpdf = await factory({
+    if (!probe.ok) throw new Error(`HTTP ${probe.status} loading qpdf.wasm`);
+    qpdf = await resolveFactory(mod)({
       locateFile: () => wasmUrl,
-      wasmBinary,
+      wasmBinary: new Uint8Array(await probe.arrayBuffer()),
       noInitialRun: true,
     });
-  } catch (error: unknown) {
-    const detail = error instanceof Error ? error.message : 'Unable to load qpdf.wasm.';
-    throw new WorkerCodedError('WASM_UNAVAILABLE', detail, { cause: error });
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : 'Unable to load qpdf.wasm.';
+    throw new WorkerCodedError('WASM_UNAVAILABLE', detail, { cause: err });
   }
 
-  const inputPath = '/in.pdf';
-  const outputPath = '/out.pdf';
-
+  const [inPath, outPath] = ['/in.pdf', '/out.pdf'] as const;
   try {
-    qpdf.FS.writeFile(inputPath, inputBytes);
-    const exitCode = qpdf.callMain([
-      '--no-warn',
-      '--object-streams=generate',
-      '--compress-streams=y',
-      '--decode-level=generalized',
-      '--recompress-flate',
-      '--compression-level=9',
-      '--remove-unreferenced-resources=yes',
-      '--coalesce-contents',
-      inputPath,
-      outputPath,
-    ]);
-
-    // QPDF returns 0 on clean success and 3 when output was produced with non-fatal warnings.
-    if (exitCode !== 0 && exitCode !== 3) {
-      throw new Error(`QPDF exited with code ${exitCode}.`);
-    }
-
-    const rawOut = qpdf.FS.readFile(outputPath);
-    if (!hasPdfHeader(rawOut)) {
+    qpdf.FS.writeFile(inPath, inputBytes);
+    const code = qpdf.callMain([...QPDF_FLAGS, inPath, outPath]);
+    if (code !== 0 && code !== 3) throw new Error(`QPDF exited with code ${code}.`);
+    const out = qpdf.FS.readFile(outPath);
+    if (out.byteLength < 5 || !PDF_MAGIC.every((b, i) => out[i] === b))
       throw new Error('QPDF produced invalid PDF output.');
-    }
-
-    // Copy out of WASM linear memory so the buffer can be safely transferred and worker terminated.
-    const standalone = new Uint8Array(rawOut.byteLength);
-    standalone.set(rawOut);
-    return standalone;
+    return new Uint8Array(out);
   } finally {
-    try {
-      qpdf.FS.unlink(inputPath);
-    } catch {
-      // ignore cleanup miss
-    }
-    try {
-      qpdf.FS.unlink(outputPath);
-    } catch {
-      // ignore cleanup miss
+    for (const p of [inPath, outPath]) {
+      try {
+        qpdf.FS.unlink(p);
+      } catch {
+        // ignore
+      }
     }
   }
 }
 
-bindEphemeralWorkerHandler<QpdfWorkerRequest, Uint8Array>({
+bindEphemeralWorkerHandler<QpdfReq, Uint8Array>({
   validate: isRequest,
   invalidRequestMessage: 'Invalid QPDF worker request.',
   defaultErrorMessage: 'QPDF compaction failed in Web Worker.',
   handle: async (req) => {
-    const output = await compactPdfInWorker(req.bytes);
-    return { data: output, transfer: [output.buffer] };
+    const data = await compactPdfInWorker(req.bytes);
+    return { data, transfer: [data.buffer] };
   },
 });

@@ -3,22 +3,23 @@ import {
   BYTES_PER_MB,
   detectDeviceProfile,
   formatByteSize,
-  getToolById,
+  isImageFile,
   loadHtmlImage,
+  moveArrayItem,
+  nextLocalId,
   releaseCanvas,
   rotateClockwise90,
   toExactArrayBuffer,
-  triggerBrowserDownload,
   type GuardrailPolicy,
 } from '@tools/core';
 import {
-  isPrimaryModifier,
-  useGuardrails,
+  cmdKeyShortcut,
+  escapeKeyShortcut,
+  plainKeyShortcut,
   useKeyboardShortcuts,
-  useToast,
-  useToolSession,
-  useWindowFileIntake,
+  useWorkbenchBase,
   type ShortcutDisplayItem,
+  type WorkbenchBaseController,
 } from '@tools/ui';
 import { createOverlapDetectorRunner } from './overlap-detector.ts';
 import {
@@ -47,6 +48,19 @@ export interface StitchLoadedItem extends StitchImageDescriptor {
   readonly name: string;
   readonly byteSize: number;
   readonly thumbUrl: string;
+}
+
+export interface StitchSettings {
+  readonly mode: StitchLayoutMode;
+  readonly gridColumns: GridColumns;
+  readonly idSheetPaper: IdSheetPaper;
+  readonly idSheetSizing: IdSheetSizing;
+  readonly gapPx: number;
+  readonly marginPx: number;
+  readonly background: StitchBackground;
+  readonly exportFormat: StitchExportFormat;
+  readonly jpegQuality: number;
+  readonly pdfPageSize: PdfPageSize;
 }
 
 export const STITCH_SHORTCUTS: readonly ShortcutDisplayItem[] = [
@@ -82,128 +96,95 @@ export const STITCH_GUARDRAIL_POLICY: GuardrailPolicy = {
   ],
 };
 
+const DEFAULT_SETTINGS: StitchSettings = {
+  mode: 'vertical',
+  gridColumns: 2,
+  idSheetPaper: 'a4',
+  idSheetSizing: 'iso-id1',
+  gapPx: 0,
+  marginPx: 0,
+  background: 'white',
+  exportFormat: 'png',
+  jpegQuality: 92,
+  pdfPageSize: 'a4',
+};
+
+const MODE_SHORTCUTS: readonly (readonly [string, StitchLayoutMode, string])[] = [
+  ['1', 'vertical', 'Vertical Stitch'],
+  ['2', 'horizontal', 'Horizontal Side-by-Side'],
+  ['3', 'grid', 'Clean Grid'],
+  ['4', 'id-sheet', 'ID Card Sheet'],
+];
+
+const maxRotatedWidth = (items: readonly StitchLoadedItem[]): number =>
+  Math.max(
+    ...items.map(
+      (it) => getRotatedDimensions(it.naturalWidth, it.naturalHeight, it.rotation).width,
+    ),
+  );
+
 export function useStitchWorkbench(
   previewCanvasRef: Ref<HTMLCanvasElement | null> = ref<HTMLCanvasElement | null>(null),
 ) {
-  const tool = getToolById('stitch');
-  const session = useToolSession();
-  const overlapRunner = session.manageWorker(createOverlapDetectorRunner());
+  const wb: WorkbenchBaseController = useWorkbenchBase({
+    toolId: 'stitch',
+    guardrailPolicy: STITCH_GUARDRAIL_POLICY,
+    defaultStatus: 'Processing locally…',
+    defaultErrorCode: 'STITCH_EXPORT_FAILED',
+    toastTone: 'default',
+    intake: {
+      canDropFiles: () => !wb.processing.value,
+      onDropFiles: (f) => void handleFilesPicked(f),
+      canPaste: () => !wb.processing.value,
+      onPasteFiles: (f) => void handleFilesPicked(f),
+    },
+  });
 
+  const overlapRunner = wb.session.manageWorker(createOverlapDetectorRunner());
   const items = ref<StitchLoadedItem[]>([]);
   const imagesById = shallowRef<Map<string, HTMLImageElement>>(new Map());
   const seamTrims = ref<SeamTrim[]>([]);
   const activeSeamIndex = ref(0);
-
-  const mode = ref<StitchLayoutMode>('vertical');
-  const gridColumns = ref<GridColumns>(2);
-  const idSheetPaper = ref<IdSheetPaper>('a4');
-  const idSheetSizing = ref<IdSheetSizing>('iso-id1');
-  const gapPx = ref(0);
-  const marginPx = ref(0);
-  const background = ref<StitchBackground>('white');
-  const exportFormat = ref<StitchExportFormat>('png');
-  const jpegQuality = ref(92);
-  const pdfPageSize = ref<PdfPageSize>('a4');
+  const settings = shallowRef<StitchSettings>(DEFAULT_SETTINGS);
   const zoomLevel = ref<'fit' | 'actual'>('fit');
-
-  const mobileInspectorOpen = ref(false);
-  const showShortcuts = ref(false);
-
-  const processing = ref(false);
-  const processingLabel = ref('Processing locally…');
   const detectingOverlap = ref(false);
-  const guardrails = useGuardrails(STITCH_GUARDRAIL_POLICY);
-  const guardrailWarnings = guardrails.warnings;
-  const guardrailAccepted = guardrails.overrideAccepted;
-  const errorMessage = ref('');
-  const errorCode = ref('STITCH_EXPORT_FAILED');
-  const showDiagnostics = ref(false);
-  const toast = useToast();
   const copiedImage = ref(false);
-  const lastExportedFile = shallowRef<File | null>(null);
-  const lastExportedUrl = ref('');
 
-  let nextItemSeq = 0;
-  let copiedResetTimer: ReturnType<typeof setTimeout> | null = null;
-
+  let copiedTimer: ReturnType<typeof setTimeout> | null = null;
   const device = computed(() => detectDeviceProfile());
-
-  const totalInputBytes = computed<number>(() =>
-    items.value.reduce((sum, item) => sum + item.byteSize, 0),
-  );
-
+  const totalInputBytes = computed(() => items.value.reduce((s, it) => s + it.byteSize, 0));
   const layoutOptions = computed(() => ({
-    mode: mode.value,
-    gapPx: gapPx.value,
-    marginPx: marginPx.value,
-    gridColumns: gridColumns.value,
-    idSheetPaper: idSheetPaper.value,
-    idSheetSizing: idSheetSizing.value,
+    ...settings.value,
     seamTrims: seamTrims.value,
     isMobile: device.value.isMobile,
     isIosSafari: device.value.isIosSafari,
   }));
-
   const layoutPlan = computed(() => computeStitchLayout(items.value, layoutOptions.value));
-
-  const pixelBudgetLabel = computed<string>(() => {
-    const usedMp = (layoutPlan.value.pixelCount / 1_000_000).toFixed(2);
-    const capMp = (layoutPlan.value.maxPixels / 1_000_000).toFixed(1);
-    return `${usedMp} / ${capMp} MP`;
-  });
-
-  const activeSeam = computed<SeamTrim>(
-    () => seamTrims.value[activeSeamIndex.value] ?? EMPTY_SEAM_TRIM,
+  const pixelBudgetLabel = computed(
+    () =>
+      `${(layoutPlan.value.pixelCount / 1_000_000).toFixed(2)} / ${(layoutPlan.value.maxPixels / 1_000_000).toFixed(1)} MP`,
   );
-
-  const maxSeamOverlapPx = computed<number>(() => {
+  const activeSeam = computed(() => seamTrims.value[activeSeamIndex.value] ?? EMPTY_SEAM_TRIM);
+  const maxSeamOverlapPx = computed(() => {
     const upper = items.value[activeSeamIndex.value];
     const lower = items.value[activeSeamIndex.value + 1];
     if (!upper || !lower) return 240;
-    const targetW = Math.max(
-      ...items.value.map(
-        (item) => getRotatedDimensions(item.naturalWidth, item.naturalHeight, item.rotation).width,
-      ),
+    const dims = getRotatedDimensions(lower.naturalWidth, lower.naturalHeight, lower.rotation);
+    const normH = Math.round(
+      dims.height * (maxRotatedWidth(items.value) / Math.max(1, dims.width)),
     );
-    const lowerDims = getRotatedDimensions(lower.naturalWidth, lower.naturalHeight, lower.rotation);
-    const normLowerH = Math.round(lowerDims.height * (targetW / Math.max(1, lowerDims.width)));
-    return Math.max(40, Math.floor(normLowerH * 0.5));
+    return Math.max(40, Math.floor(normH * 0.5));
   });
+  const primaryExportLabel = computed(() =>
+    wb.processing.value ? 'Exporting…' : `Export ${settings.value.exportFormat.toUpperCase()}`,
+  );
 
-  const blockedByGuardrail = guardrails.isBlocked;
-
-  const primaryExportLabel = computed<string>(() => {
-    if (processing.value) return 'Exporting…';
-    if (exportFormat.value === 'pdf') return 'Export PDF';
-    if (exportFormat.value === 'jpeg') return 'Export JPEG';
-    return 'Export PNG';
-  });
-
-  function syncSeamTrimsLength(): void {
+  function syncSeamTrims(resetAll = false): void {
     const needed = Math.max(0, items.value.length - 1);
-    const next: SeamTrim[] = [];
-    for (let i = 0; i < needed; i++) {
-      next.push(seamTrims.value[i] ?? { ...EMPTY_SEAM_TRIM });
-    }
-    seamTrims.value = next;
-    if (activeSeamIndex.value >= needed) {
-      activeSeamIndex.value = Math.max(0, needed - 1);
-    }
-  }
-
-  function updateGuardrails(): void {
-    guardrails.evaluate({
-      fileCount: items.value.length,
-      totalBytes: totalInputBytes.value,
-    });
-  }
-
-  function clearLastExport(): void {
-    if (lastExportedUrl.value) {
-      session.urls.revoke(lastExportedUrl.value);
-      lastExportedUrl.value = '';
-    }
-    lastExportedFile.value = null;
+    seamTrims.value = Array.from({ length: needed }, (_, i) =>
+      resetAll ? { ...EMPTY_SEAM_TRIM } : (seamTrims.value[i] ?? { ...EMPTY_SEAM_TRIM }),
+    );
+    if (activeSeamIndex.value >= needed) activeSeamIndex.value = Math.max(0, needed - 1);
   }
 
   function redrawPreview(): void {
@@ -216,255 +197,196 @@ export function useStitchWorkbench(
     try {
       renderStitchedCanvas(canvas, items.value, imagesById.value, {
         ...layoutOptions.value,
-        background: background.value,
-        exportFormat: exportFormat.value,
         maxPreviewEdgePx: zoomLevel.value === 'actual' ? 2400 : 1280,
       });
     } catch {
-      errorCode.value = 'PREVIEW_RENDER_FAILED';
-      errorMessage.value = 'Could not render stitched preview canvas.';
-      showDiagnostics.value = true;
+      wb.setError('Could not render stitched preview canvas.', 'PREVIEW_RENDER_FAILED', true);
     }
   }
 
   async function handleFilesPicked(files: File[]): Promise<void> {
-    const imageFiles = files.filter((file) => !file.type || file.type.startsWith('image/'));
+    const imageFiles = files.filter((f) => !f.type || isImageFile(f));
     if (imageFiles.length === 0) return;
-
-    errorMessage.value = '';
-    showDiagnostics.value = false;
-    clearLastExport();
+    wb.clearError();
+    wb.clearExport();
 
     const nextItems = [...items.value];
     const nextImages = new Map(imagesById.value);
-    let loadedCount = 0;
+    let loaded = 0;
 
     for (const file of imageFiles) {
-      const thumbUrl = session.urls.create(file);
+      const thumbUrl = wb.session.urls.create(file);
       const img = await loadHtmlImage(thumbUrl);
       if (!img || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
-        session.urls.revoke(thumbUrl);
+        wb.session.urls.revoke(thumbUrl);
         continue;
       }
-      const id = `img-${++nextItemSeq}`;
+      const id = nextLocalId('img');
       nextImages.set(id, img);
       nextItems.push({
         id,
-        name: file.name || `image-${nextItemSeq}.png`,
+        name: file.name || `${id}.png`,
         byteSize: file.size,
         naturalWidth: img.naturalWidth,
         naturalHeight: img.naturalHeight,
         rotation: 0,
         thumbUrl,
       });
-      loadedCount += 1;
+      loaded += 1;
     }
 
-    if (loadedCount === 0) {
-      errorCode.value = 'IMAGE_DECODE_FAILED';
-      errorMessage.value = 'Could not decode the selected image file(s).';
-      showDiagnostics.value = true;
+    if (loaded === 0) {
+      wb.setError('Could not decode the selected image file(s).', 'IMAGE_DECODE_FAILED', true);
       return;
     }
 
     imagesById.value = nextImages;
     items.value = nextItems;
-    syncSeamTrimsLength();
-    updateGuardrails();
-    session.markDirty();
-
+    syncSeamTrims();
+    wb.guardrails.evaluate({ fileCount: items.value.length, totalBytes: totalInputBytes.value });
+    wb.session.markDirty();
     await nextTick();
     redrawPreview();
   }
 
-  function handleMoveItem(fromIndex: number, toIndex: number): void {
-    if (
-      fromIndex < 0 ||
-      toIndex < 0 ||
-      fromIndex >= items.value.length ||
-      toIndex >= items.value.length ||
-      fromIndex === toIndex
-    ) {
-      return;
-    }
-    const next = [...items.value];
-    const [moved] = next.splice(fromIndex, 1);
-    if (!moved) return;
-    next.splice(toIndex, 0, moved);
+  function handleMoveItem(from: number, to: number): void {
+    const next = moveArrayItem(items.value, from, to);
+    if (next.every((it, i) => it === items.value[i])) return;
     items.value = next;
-    seamTrims.value = Array.from({ length: Math.max(0, next.length - 1) }, () => ({
-      ...EMPTY_SEAM_TRIM,
-    }));
-    clearLastExport();
-    session.markDirty();
+    syncSeamTrims(true);
+    wb.clearExport();
+    wb.session.markDirty();
   }
 
   function handleRotateItem(id: string): void {
-    items.value = items.value.map((item) =>
-      item.id === id ? { ...item, rotation: rotateClockwise90(item.rotation) } : item,
+    items.value = items.value.map((it) =>
+      it.id === id ? { ...it, rotation: rotateClockwise90(it.rotation) } : it,
     );
-    clearLastExport();
-    session.markDirty();
+    wb.clearExport();
+    wb.session.markDirty();
   }
 
   function handleRemoveItem(id: string): void {
-    const target = items.value.find((item) => item.id === id);
+    const target = items.value.find((it) => it.id === id);
     if (!target) return;
-    session.urls.revoke(target.thumbUrl);
+    wb.session.urls.revoke(target.thumbUrl);
     const nextImages = new Map(imagesById.value);
     nextImages.delete(id);
     imagesById.value = nextImages;
-    items.value = items.value.filter((item) => item.id !== id);
-    syncSeamTrimsLength();
-    updateGuardrails();
-    clearLastExport();
-
-    if (items.value.length === 0) {
-      handleWipe();
-    } else {
-      session.markDirty();
-    }
+    items.value = items.value.filter((it) => it.id !== id);
+    syncSeamTrims();
+    wb.guardrails.evaluate({ fileCount: items.value.length, totalBytes: totalInputBytes.value });
+    wb.clearExport();
+    if (items.value.length === 0) handleWipe();
+    else wb.session.markDirty();
   }
 
-  function handleModeChange(nextMode: StitchLayoutMode): void {
-    mode.value = nextMode;
-    if (nextMode === 'id-sheet') {
-      pdfPageSize.value = idSheetPaper.value;
-      if (background.value === 'transparent') {
-        background.value = 'white';
-      }
-    } else if (nextMode === 'grid' && gapPx.value === 0) {
-      gapPx.value = 12;
+  function patchSettings(patch: Partial<StitchSettings>): void {
+    const next: StitchSettings = { ...settings.value, ...patch };
+    let { pdfPageSize, background, gapPx } = next;
+    if (patch.mode === 'id-sheet') {
+      pdfPageSize = next.idSheetPaper;
+      if (background === 'transparent') background = 'white';
+    } else if (patch.mode === 'grid' && next.gapPx === 0) {
+      gapPx = 12;
     }
-    clearLastExport();
-  }
-
-  function handleIdPaperChange(nextPaper: IdSheetPaper): void {
-    idSheetPaper.value = nextPaper;
-    if (mode.value === 'id-sheet') {
-      pdfPageSize.value = nextPaper;
+    if (patch.idSheetPaper && next.mode === 'id-sheet') pdfPageSize = patch.idSheetPaper;
+    if (patch.exportFormat && patch.exportFormat !== 'png' && background === 'transparent') {
+      background = 'white';
     }
-    clearLastExport();
-  }
-
-  function handleExportFormatChange(nextFormat: StitchExportFormat): void {
-    exportFormat.value = nextFormat;
-    if (nextFormat !== 'png' && background.value === 'transparent') {
-      background.value = 'white';
-    }
-    clearLastExport();
+    settings.value = { ...next, pdfPageSize, background, gapPx };
+    wb.clearExport();
   }
 
   function handleUpdateSeam(patch: Partial<SeamTrim>): void {
     const idx = activeSeamIndex.value;
     if (idx < 0 || idx >= seamTrims.value.length) return;
-    const current = seamTrims.value[idx] ?? EMPTY_SEAM_TRIM;
     const next = [...seamTrims.value];
-    next[idx] = { ...current, ...patch };
+    next[idx] = { ...(seamTrims.value[idx] ?? EMPTY_SEAM_TRIM), ...patch };
     seamTrims.value = next;
-    clearLastExport();
-    session.markDirty();
-  }
-
-  function handleResetSeam(): void {
-    handleUpdateSeam({ ...EMPTY_SEAM_TRIM });
+    wb.clearExport();
+    wb.session.markDirty();
   }
 
   async function handleAutoDetectOverlap(): Promise<void> {
     const idx = activeSeamIndex.value;
-    const upperItem = items.value[idx];
-    const lowerItem = items.value[idx + 1];
-    if (!upperItem || !lowerItem) return;
-    const upperImg = imagesById.value.get(upperItem.id);
-    const lowerImg = imagesById.value.get(lowerItem.id);
-    if (!upperImg || !lowerImg) return;
+    const upper = items.value[idx];
+    const lower = items.value[idx + 1];
+    const upperImg = upper ? imagesById.value.get(upper.id) : undefined;
+    const lowerImg = lower ? imagesById.value.get(lower.id) : undefined;
+    if (!upper || !lower || !upperImg || !lowerImg) return;
 
     detectingOverlap.value = true;
-    processing.value = true;
-    processingLabel.value = `Detecting scroll overlap on seam ${idx + 1}–${idx + 2}…`;
-    errorMessage.value = '';
-    showDiagnostics.value = false;
+    wb.processing.value = true;
+    wb.statusLabel.value = `Detecting scroll overlap on seam ${idx + 1}–${idx + 2}…`;
+    wb.clearError();
 
     try {
-      const sampleWidth = 128;
       const [upperStrip, lowerStrip] = await Promise.all([
         extractNormalizedStripForOverlap(
           upperImg,
-          upperItem.naturalWidth,
-          upperItem.naturalHeight,
-          upperItem.rotation,
-          sampleWidth,
+          upper.naturalWidth,
+          upper.naturalHeight,
+          upper.rotation,
+          128,
         ),
         extractNormalizedStripForOverlap(
           lowerImg,
-          lowerItem.naturalWidth,
-          lowerItem.naturalHeight,
-          lowerItem.rotation,
-          sampleWidth,
+          lower.naturalWidth,
+          lower.naturalHeight,
+          lower.rotation,
+          128,
         ),
       ]);
-
       const detected = await overlapRunner.detect(upperStrip, lowerStrip);
       if (detected.overlapPx > 0) {
-        const targetW = Math.max(
-          ...items.value.map(
-            (item) =>
-              getRotatedDimensions(item.naturalWidth, item.naturalHeight, item.rotation).width,
-          ),
+        const px = Math.round(
+          detected.overlapPx * (maxRotatedWidth(items.value) / Math.max(1, upperStrip.width)),
         );
-        const scaleToOutput = targetW / Math.max(1, upperStrip.width);
-        const overlapOutputPx = Math.round(detected.overlapPx * scaleToOutput);
-        handleUpdateSeam({ overlapPx: overlapOutputPx });
-        toast.show(
-          `Detected ${overlapOutputPx} px scroll overlap on seam ${idx + 1}–${idx + 2}.`,
-          'success',
-        );
+        handleUpdateSeam({ overlapPx: px });
+        wb.toast.show(`Detected ${px} px scroll overlap on seam ${idx + 1}–${idx + 2}.`, 'success');
       } else {
-        toast.show(
+        wb.toast.show(
           'No matching scroll overlap detected — adjust manually with the slider.',
           'warning',
         );
       }
     } catch {
-      errorCode.value = 'OVERLAP_DETECT_FAILED';
-      errorMessage.value = 'Overlap detection was cancelled or could not complete.';
+      wb.setError(
+        'Overlap detection was cancelled or could not complete.',
+        'OVERLAP_DETECT_FAILED',
+      );
     } finally {
       detectingOverlap.value = false;
-      processing.value = false;
+      wb.processing.value = false;
     }
   }
 
   function handleCancelProcessing(): void {
     overlapRunner.cancel();
     detectingOverlap.value = false;
-    processing.value = false;
+    wb.processing.value = false;
   }
 
   async function handleExport(): Promise<void> {
-    if (items.value.length === 0 || processing.value || blockedByGuardrail.value) return;
-
-    processing.value = true;
-    processingLabel.value =
-      exportFormat.value === 'pdf'
+    if (items.value.length === 0 || wb.processing.value || wb.guardrails.isBlocked.value) return;
+    const s = settings.value;
+    wb.processing.value = true;
+    wb.statusLabel.value =
+      s.exportFormat === 'pdf'
         ? 'Building metadata-free PDF locally…'
-        : `Rendering EXIF-free ${exportFormat.value.toUpperCase()} locally…`;
-    errorMessage.value = '';
-    showDiagnostics.value = false;
-    clearLastExport();
+        : `Rendering EXIF-free ${s.exportFormat.toUpperCase()} locally…`;
+    wb.clearError();
+    wb.clearExport();
 
     try {
-      const filename = buildStitchFilename(mode.value, exportFormat.value);
-      if (exportFormat.value === 'pdf') {
-        const rasterFormat: 'png' | 'jpeg' = mode.value === 'id-sheet' ? 'jpeg' : 'png';
+      const filename = buildStitchFilename(s.mode, s.exportFormat);
+      if (s.exportFormat === 'pdf') {
         const raster = await exportStitchedImage(
           items.value,
           imagesById.value,
-          {
-            ...layoutOptions.value,
-            background: background.value,
-            exportFormat: 'pdf',
-          },
-          rasterFormat,
+          layoutOptions.value,
+          s.mode === 'id-sheet' ? 'jpeg' : 'png',
           92,
         );
         const pdf = await exportStitchedPdf({
@@ -472,58 +394,49 @@ export function useStitchWorkbench(
           mime: raster.mime,
           canvasWidth: raster.width,
           canvasHeight: raster.height,
-          pageSize: pdfPageSize.value,
-          layoutMode: mode.value,
+          pageSize: s.pdfPageSize,
+          layoutMode: s.mode,
         });
         const blob = new Blob([toExactArrayBuffer(pdf.bytes)], { type: 'application/pdf' });
-        const url = session.urls.create(blob);
-        lastExportedUrl.value = url;
-        lastExportedFile.value = new File([blob], filename, { type: 'application/pdf' });
-        triggerBrowserDownload(url, filename);
-        session.markClean();
-        toast.show(
+        wb.setExport(blob, filename);
+        wb.toast.show(
           `Downloaded ${filename} (${formatByteSize(blob.size)}, metadata stripped).`,
           'success',
         );
       } else {
-        const exported = await exportStitchedImage(
+        const exp = await exportStitchedImage(
           items.value,
           imagesById.value,
-          {
-            ...layoutOptions.value,
-            background: background.value,
-            exportFormat: exportFormat.value,
-          },
-          exportFormat.value,
-          jpegQuality.value,
+          layoutOptions.value,
+          s.exportFormat,
+          s.jpegQuality,
         );
-        const url = session.urls.create(exported.blob);
-        lastExportedUrl.value = url;
-        lastExportedFile.value = new File([exported.blob], filename, { type: exported.mime });
-        triggerBrowserDownload(url, filename);
-        session.markClean();
-        toast.show(
-          `Downloaded ${filename} (${exported.width}×${exported.height} px, ${formatByteSize(exported.blob.size)}).`,
+        wb.setExport(exp.blob, filename);
+        wb.toast.show(
+          `Downloaded ${filename} (${exp.width}×${exp.height} px, ${formatByteSize(exp.blob.size)}).`,
           'success',
         );
       }
+      wb.session.markClean();
     } catch {
-      errorCode.value = exportFormat.value === 'pdf' ? 'PDF_EXPORT_FAILED' : 'IMAGE_EXPORT_FAILED';
-      errorMessage.value = 'Could not export stitched output locally.';
-      showDiagnostics.value = true;
+      wb.setError(
+        'Could not export stitched output locally.',
+        s.exportFormat === 'pdf' ? 'PDF_EXPORT_FAILED' : 'IMAGE_EXPORT_FAILED',
+        true,
+      );
     } finally {
-      processing.value = false;
+      wb.processing.value = false;
     }
   }
 
   async function handleCopyImage(): Promise<void> {
-    if (items.value.length === 0 || processing.value || blockedByGuardrail.value) return;
+    if (items.value.length === 0 || wb.processing.value || wb.guardrails.isBlocked.value) return;
     if (
       typeof navigator === 'undefined' ||
       typeof navigator.clipboard.write !== 'function' ||
       typeof ClipboardItem === 'undefined'
     ) {
-      toast.show(
+      wb.toast.show(
         'Image clipboard copy is unavailable in this browser — use Export PNG.',
         'warning',
       );
@@ -533,215 +446,83 @@ export function useStitchWorkbench(
       const blobPromise = exportStitchedImage(
         items.value,
         imagesById.value,
-        {
-          ...layoutOptions.value,
-          background: background.value,
-          exportFormat: 'png',
-        },
+        { ...layoutOptions.value, exportFormat: 'png' },
         'png',
-      ).then((exported) => exported.blob);
+      ).then((e) => e.blob);
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
       copiedImage.value = true;
-      toast.show('Copied stitched PNG to clipboard.', 'success');
-      if (copiedResetTimer !== null) clearTimeout(copiedResetTimer);
-      copiedResetTimer = setTimeout(() => {
+      wb.toast.show('Copied stitched PNG to clipboard.', 'success');
+      if (copiedTimer !== null) clearTimeout(copiedTimer);
+      copiedTimer = setTimeout(() => {
         copiedImage.value = false;
       }, 1800);
     } catch {
-      toast.show('Could not copy image to clipboard — use Export PNG.', 'danger');
+      wb.toast.show('Could not copy image to clipboard — use Export PNG.', 'danger');
     }
   }
 
   function handleWipe(): void {
-    if (previewCanvasRef.value) {
-      releaseCanvas(previewCanvasRef.value);
-    }
-    clearLastExport();
+    if (previewCanvasRef.value) releaseCanvas(previewCanvasRef.value);
     items.value = [];
     imagesById.value = new Map();
     seamTrims.value = [];
     activeSeamIndex.value = 0;
-    guardrails.reset();
-    errorMessage.value = '';
-    showDiagnostics.value = false;
-    mobileInspectorOpen.value = false;
-    showShortcuts.value = false;
-    processing.value = false;
     detectingOverlap.value = false;
-    session.reset();
+    wb.resetBase();
   }
 
-  const { isWindowDragOver } = useWindowFileIntake({
-    canDropFiles: () => !processing.value,
-    onDropFiles: (files) => {
-      void handleFilesPicked(files);
-    },
-    canPaste: () => !processing.value,
-    onPasteFiles: (files) => {
-      void handleFilesPicked(files);
-    },
+  wb.session.onDispose(() => {
+    if (previewCanvasRef.value) releaseCanvas(previewCanvasRef.value);
   });
 
-  session.onDispose(() => {
-    if (previewCanvasRef.value) {
-      releaseCanvas(previewCanvasRef.value);
-    }
+  watch([items, settings, seamTrims, zoomLevel], () => void nextTick().then(redrawPreview), {
+    deep: true,
   });
-
-  watch(
-    [
-      items,
-      mode,
-      gridColumns,
-      idSheetPaper,
-      idSheetSizing,
-      gapPx,
-      marginPx,
-      background,
-      exportFormat,
-      seamTrims,
-      zoomLevel,
-    ],
-    () => {
-      void nextTick().then(() => {
-        redrawPreview();
-      });
-    },
-    { deep: true },
-  );
 
   useKeyboardShortcuts(() => [
+    wb.shortcutsToggleDef(),
+    ...MODE_SHORTCUTS.map(([key, mode, label]) =>
+      plainKeyShortcut(`mode-${mode}`, key, label, () => {
+        if (items.value.length > 0) patchSettings({ mode });
+      }),
+    ),
+    cmdKeyShortcut('save-export', 's', 'Export stitched file', () => void handleExport()),
     {
-      id: 'toggle-shortcuts',
-      keys: '?',
-      label: 'Toggle shortcuts',
-      match: (e) => e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey,
-      handler: () => {
-        showShortcuts.value = !showShortcuts.value;
-      },
-    },
-    {
-      id: 'mode-vertical',
-      keys: '1',
-      label: 'Vertical Stitch',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key === '1',
-      handler: () => {
-        if (items.value.length > 0) handleModeChange('vertical');
-      },
-    },
-    {
-      id: 'mode-horizontal',
-      keys: '2',
-      label: 'Horizontal Side-by-Side',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key === '2',
-      handler: () => {
-        if (items.value.length > 0) handleModeChange('horizontal');
-      },
-    },
-    {
-      id: 'mode-grid',
-      keys: '3',
-      label: 'Clean Grid',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key === '3',
-      handler: () => {
-        if (items.value.length > 0) handleModeChange('grid');
-      },
-    },
-    {
-      id: 'mode-id-sheet',
-      keys: '4',
-      label: 'ID Card Sheet',
-      match: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && e.key === '4',
-      handler: () => {
-        if (items.value.length > 0) handleModeChange('id-sheet');
-      },
-    },
-    {
-      id: 'save-export',
-      keys: '⌘/Ctrl + S',
-      label: 'Export stitched file',
-      allowInInput: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 's',
-      handler: () => {
-        void handleExport();
-      },
-    },
-    {
-      id: 'copy-image',
-      keys: '⌘/Ctrl + C',
-      label: 'Copy image to clipboard',
+      ...cmdKeyShortcut('copy-image', 'c', 'Copy image to clipboard', () => void handleCopyImage()),
       requireEmptySelection: true,
-      match: (e) => isPrimaryModifier(e) && e.key.toLowerCase() === 'c',
-      handler: () => {
-        void handleCopyImage();
-      },
     },
-    {
-      id: 'escape',
-      keys: 'Esc',
-      label: 'Close popover or sheet',
-      allowInInput: true,
-      match: (e) => e.key === 'Escape',
-      handler: () => {
-        if (showShortcuts.value) showShortcuts.value = false;
-        else if (mobileInspectorOpen.value) mobileInspectorOpen.value = false;
-      },
-    },
+    escapeKeyShortcut(() => {
+      if (wb.showShortcuts.value) wb.showShortcuts.value = false;
+      else if (wb.mobileInspectorOpen.value) wb.mobileInspectorOpen.value = false;
+    }, 'Close popover or sheet'),
   ]);
 
   onBeforeUnmount(() => {
-    if (copiedResetTimer !== null) clearTimeout(copiedResetTimer);
+    if (copiedTimer !== null) clearTimeout(copiedTimer);
   });
 
   return {
-    tool,
-    isWindowDragOver,
-    session,
+    ...wb,
     shortcutsList: STITCH_SHORTCUTS,
     items,
-    seamTrims,
     activeSeamIndex,
-    mode,
-    gridColumns,
-    idSheetPaper,
-    idSheetSizing,
-    gapPx,
-    marginPx,
-    background,
-    exportFormat,
-    jpegQuality,
-    pdfPageSize,
+    settings,
     zoomLevel,
-    mobileInspectorOpen,
-    showShortcuts,
-    processing,
-    processingLabel,
     detectingOverlap,
-    guardrailWarnings,
-    guardrailAccepted,
-    acceptGuardrailOverride: guardrails.acceptOverride,
-    errorMessage,
-    errorCode,
-    showDiagnostics,
-    toast,
     copiedImage,
-    lastExportedFile,
     totalInputBytes,
     layoutPlan,
     pixelBudgetLabel,
     activeSeam,
     maxSeamOverlapPx,
-    blockedByGuardrail,
     primaryExportLabel,
     handleFilesPicked,
     handleMoveItem,
     handleRotateItem,
     handleRemoveItem,
-    handleModeChange,
-    handleIdPaperChange,
-    handleExportFormatChange,
+    patchSettings,
     handleUpdateSeam,
-    handleResetSeam,
+    handleResetSeam: () => handleUpdateSeam({ ...EMPTY_SEAM_TRIM }),
     handleAutoDetectOverlap,
     handleCancelProcessing,
     handleExport,

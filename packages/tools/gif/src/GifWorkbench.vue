@@ -3,16 +3,16 @@ import '@tools/ui/styles/workbench.css';
 import { shallowRef } from 'vue';
 import {
   ActionExportBar,
-  FileDropzone,
+  DiagnosticsBanner,
   InspectorPanel,
-  ProcessingGuardrailStrip,
   SegmentedControl,
+  ToolFeedbackRegion,
+  ToolIntakeStage,
   UiButton,
   UiToast,
   WindowDropVeil,
   WorkbenchHeader,
 } from '@tools/ui';
-import DiagnosticsBanner from '@tools/ui/diagnostics';
 import GifInspector from './GifInspector.vue';
 import GifStage from './GifStage.vue';
 import { useGifWorkbench, type VideoMetadataLoader } from './useGifWorkbench.ts';
@@ -23,200 +23,131 @@ const { loadMetadata = loadVideoMetadata } = defineProps<{
 }>();
 
 const stageRef = shallowRef<InstanceType<typeof GifStage> | null>(null);
-
-const {
-  tool,
-  isWindowDragOver,
-  modeOptions,
-  shortcuts,
-  videoUrl,
-  videoMeta,
-  currentTime,
-  isPlaying,
-  trimStart,
-  trimEnd,
-  loopPreview,
-  mode,
-  targetWidth,
-  fps,
-  paletteSize,
-  speed,
-  loopForever,
-  frameScope,
-  frameFormat,
-  jpegQuality,
-  multiFrameCount,
-  busy,
-  statusLabel,
-  progressPct,
-  overrideAccepted,
-  mobileInspectorOpen,
-  shortcutsOpen,
-  toast,
-  errorBanner,
-  gifOutput,
-  stillOutputs,
-  hasVideo,
-  outputDims,
-  frameSchedule,
-  guardrails,
-  blockedBySoftWarning,
-  headerSummary,
-  primaryActionLabel,
-  activeShareFile,
-  canCopyStillPng,
-  cancelActiveOperation,
-  handleFiles,
-  handleModeChange,
-  handleVideoMounted,
-  handleTimeUpdate,
-  togglePlay,
-  seekPreview,
-  stepTime,
-  updateTrimStart,
-  updateTrimEnd,
-  setInAtCurrent,
-  setOutAtCurrent,
-  handlePrimaryExport,
-  copyStillPngToClipboard,
-  handleDownloadIndividualStill,
-  handleWipe,
-} = useGifWorkbench(loadMetadata, stageRef);
+const wb = useGifWorkbench(loadMetadata, stageRef);
 </script>
 
 <template>
   <section class="flex min-h-0 flex-1 flex-col">
-    <!-- Stage 1: Idle Intake -->
-    <div
-      v-if="!hasVideo"
-      class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-6 py-8"
+    <ToolIntakeStage
+      v-if="!wb.hasVideo.value"
+      :title="wb.tool.name"
+      description="Trim local clips into palette-optimized GIFs or grab EXIF-free PNG/JPEG still frames."
+      drop-title="Drop a video clip here"
+      drop-description="Or pick a browser-playable video from your device"
+      formats="MP4 · MOV · M4V · WEBM · MKV"
+      accept="video/*,.mp4,.mov,.m4v,.webm,.mkv"
+      button-label="Choose video"
+      :processing="wb.processing.value"
+      :status-label="wb.statusLabel.value"
+      :progress="wb.processingProgress.value"
+      @files="wb.handleFiles"
+      @cancel="wb.cancelActiveOperation"
     >
-      <header class="text-center">
-        <h1 class="text-xl font-medium tracking-tight text-ink">{{ tool.name }}</h1>
-        <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
-          Trim local clips into palette-optimized GIFs or grab EXIF-free PNG/JPEG still frames.
-        </p>
-      </header>
+      <template #error>
+        <DiagnosticsBanner
+          v-if="wb.showDiagnostics.value"
+          heading="Could not open video"
+          variant="error"
+          class="mt-4 w-full"
+          :description="wb.errorMessage.value"
+          :input="{
+            toolId: 'gif',
+            errorCode: wb.errorCode.value || 'UNSUPPORTED_VIDEO',
+            fileMime: wb.lastErrorFile.value?.mime ?? 'video/unknown',
+            fileSizeBytes: wb.lastErrorFile.value?.size,
+          }"
+          @dismiss="wb.clearError"
+        />
+      </template>
+    </ToolIntakeStage>
 
-      <FileDropzone
-        title="Drop a video clip here"
-        description="Or pick a browser-playable video from your device"
-        formats="MP4 · MOV · M4V · WEBM · MKV"
-        accept="video/*,.mp4,.mov,.m4v,.webm,.mkv"
-        button-label="Choose video"
-        :disabled="busy"
-        @files="handleFiles"
-      />
-
-      <ProcessingGuardrailStrip
-        :active="busy"
-        :status-label
-        :progress="progressPct"
-        class="w-full"
-        @cancel="cancelActiveOperation"
-      />
-
-      <DiagnosticsBanner
-        v-if="errorBanner"
-        :input="errorBanner"
-        variant="error"
-        heading="Could not open video"
-        class="w-full"
-        @dismiss="errorBanner = null"
-      />
-    </div>
-
-    <!-- Stage 2: Active Workbench -->
     <div v-else class="flex min-h-0 flex-1 flex-col gap-3">
       <WorkbenchHeader
-        :title="tool.name"
-        :meta="headerSummary"
-        :shortcuts
-        :shortcuts-open
-        @open-settings="mobileInspectorOpen = true"
-        @update:shortcuts-open="shortcutsOpen = $event"
+        v-model:shortcuts-open="wb.showShortcuts.value"
+        :title="wb.tool.name"
+        :meta="wb.headerSummary.value"
+        :shortcuts="wb.shortcuts.value"
+        @open-settings="wb.mobileInspectorOpen.value = true"
       >
         <template #actions>
           <SegmentedControl
-            :model-value="mode"
-            :options="modeOptions"
+            :model-value="wb.mode.value"
+            :options="wb.modeOptions"
             label="Export mode"
             compact
-            @update:model-value="handleModeChange"
+            @update:model-value="wb.handleModeChange"
           />
         </template>
       </WorkbenchHeader>
 
-      <ProcessingGuardrailStrip
-        :active="busy"
-        :status-label
-        :progress="progressPct"
-        :warnings="guardrails.softWarnings"
-        :can-proceed-with-override="guardrails.canProceedWithOverride"
-        :override-accepted
-        @cancel="cancelActiveOperation"
-        @override="overrideAccepted = true"
+      <ToolFeedbackRegion
+        tool-id="gif"
+        :processing="wb.processing.value"
+        :status-label="wb.statusLabel.value"
+        :progress="wb.processingProgress.value"
+        :warnings="wb.guardrails.warnings.value"
+        :can-proceed-with-override="wb.guardrails.canProceedWithOverride.value"
+        :override-accepted="wb.guardrails.overrideAccepted.value"
+        :error-message="wb.errorMessage.value"
+        :error-code="wb.errorCode.value || 'ENCODE_FAILED'"
+        :show-diagnostics="wb.showDiagnostics.value"
+        fallback-error="Failed to encode animated GIF."
+        :file-mime="wb.videoFile.value?.type || 'video/unknown'"
+        :file-size-bytes="wb.videoFile.value?.size"
+        @cancel="wb.cancelActiveOperation"
+        @override="wb.guardrails.acceptOverride"
+        @dismiss-error="wb.clearError"
       />
 
-      <DiagnosticsBanner
-        v-if="errorBanner"
-        :input="errorBanner"
-        variant="error"
-        heading="Export error"
-        @dismiss="errorBanner = null"
-      />
-
-      <!-- Main Stage + Collapsible Inspector -->
       <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
         <div class="flex min-w-0 flex-1 flex-col gap-3">
           <GifStage
             ref="stageRef"
-            :video-url
-            :duration="videoMeta?.duration ?? 0"
-            :current-time
-            :is-playing
-            :mode
-            :frame-scope
-            :trim-start
-            :trim-end
-            :loop-preview
-            :gif-output
-            :still-outputs
-            :busy
-            @toggle-play="togglePlay"
-            @step-time="stepTime"
-            @seek-to="seekPreview"
-            @update:trim-start="updateTrimStart"
-            @update:trim-end="updateTrimEnd"
-            @update:loop-preview="(val) => (loopPreview = val)"
-            @set-in-at-current="setInAtCurrent"
-            @set-out-at-current="setOutAtCurrent"
-            @video-mounted="handleVideoMounted"
-            @time-update="handleTimeUpdate"
-            @play-state-change="(playing) => (isPlaying = playing)"
-            @download-still="handleDownloadIndividualStill"
+            :video-url="wb.videoUrl.value"
+            :duration="wb.videoMeta.value?.duration ?? 0"
+            :current-time="wb.currentTime.value"
+            :is-playing="wb.isPlaying.value"
+            :mode="wb.mode.value"
+            :frame-scope="wb.settings.value.frameScope"
+            :trim-start="wb.trimStart.value"
+            :trim-end="wb.trimEnd.value"
+            :loop-preview="wb.loopPreview.value"
+            :gif-output="wb.gifOutput.value"
+            :still-outputs="wb.stillOutputs.value"
+            :busy="wb.processing.value"
+            @toggle-play="wb.togglePlay"
+            @step-time="wb.seekPreview(wb.currentTime.value + $event)"
+            @seek-to="wb.seekPreview"
+            @update:trim-start="wb.setTrim('start', $event)"
+            @update:trim-end="wb.setTrim('end', $event)"
+            @update:loop-preview="wb.loopPreview.value = $event"
+            @set-in-at-current="wb.setTrim('start', wb.currentTime.value)"
+            @set-out-at-current="wb.setTrim('end', wb.currentTime.value)"
+            @video-mounted="wb.handleVideoMounted"
+            @time-update="wb.handleTimeUpdate"
+            @play-state-change="wb.isPlaying.value = $event"
+            @download-still="wb.handleDownloadIndividualStill"
           />
 
           <ActionExportBar
-            :share-file="activeShareFile"
+            :share-file="wb.activeShareFile.value"
             clear-label="Reset"
-            :disabled="busy"
-            @clear="handleWipe"
+            :disabled="wb.processing.value"
+            @clear="wb.handleWipe"
           >
             <UiButton
               variant="primary"
-              :disabled="busy || blockedBySoftWarning"
+              :disabled="wb.processing.value || wb.guardrails.isBlocked.value"
               shortcut="⌘S"
-              @click="handlePrimaryExport"
+              @click="wb.handlePrimaryExport"
             >
-              {{ primaryActionLabel }}
+              {{ wb.primaryActionLabel.value }}
             </UiButton>
-
             <UiButton
-              v-if="canCopyStillPng"
+              v-if="wb.canCopyStillPng.value"
               variant="outline"
-              :disabled="busy"
-              @click="copyStillPngToClipboard"
+              :disabled="wb.processing.value"
+              @click="wb.copyStillPngToClipboard"
             >
               Copy PNG
             </UiButton>
@@ -224,48 +155,26 @@ const {
         </div>
 
         <InspectorPanel
-          :title="mode === 'gif' ? 'GIF settings' : 'Frame settings'"
+          v-model:mobile-open="wb.mobileInspectorOpen.value"
+          :title="wb.mode.value === 'gif' ? 'GIF settings' : 'Frame settings'"
           collapsible
-          :mobile-open="mobileInspectorOpen"
-          @update:mobile-open="(open) => (mobileInspectorOpen = open)"
         >
           <GifInspector
-            :mode
-            :target-width
-            :fps
-            :palette-size
-            :speed
-            :loop-forever
-            :output-width="outputDims.width"
-            :output-height="outputDims.height"
-            :estimated-frames="frameSchedule.frameCount"
-            :output-duration-seconds="frameSchedule.outputDurationSeconds"
-            :frame-scope
-            :frame-format
-            :jpeg-quality
-            :multi-frame-count
-            :disabled="busy"
-            @update:target-width="(val) => (targetWidth = val)"
-            @update:fps="(val) => (fps = val)"
-            @update:palette-size="(val) => (paletteSize = val)"
-            @update:speed="(val) => (speed = val)"
-            @update:loop-forever="(val) => (loopForever = val)"
-            @update:frame-scope="(val) => (frameScope = val)"
-            @update:frame-format="(val) => (frameFormat = val)"
-            @update:jpeg-quality="(val) => (jpegQuality = val)"
-            @update:multi-frame-count="(val) => (multiFrameCount = val)"
+            :mode="wb.mode.value"
+            :settings="wb.settings.value"
+            :output-width="wb.outputDims.value.width"
+            :output-height="wb.outputDims.value.height"
+            :estimated-frames="wb.frameSchedule.value.frameCount"
+            :output-duration-seconds="wb.frameSchedule.value.outputDurationSeconds"
+            :disabled="wb.processing.value"
+            @patch="wb.patchSettings"
           />
         </InspectorPanel>
       </div>
     </div>
 
-    <UiToast
-      :message="toast.message.value"
-      :tone="toast.tone.value"
-      :trigger="toast.trigger.value"
-      @dismiss="toast.dismiss"
-    />
+    <UiToast :toast="wb.toast" />
   </section>
 
-  <WindowDropVeil :visible="isWindowDragOver" />
+  <WindowDropVeil :visible="wb.isWindowDragOver.value" />
 </template>

@@ -47,9 +47,14 @@ const emit = defineEmits<{
 
 const localStrokes = ref<readonly SignaturePadStroke[]>([]);
 const localTypedName = ref('');
+const currentStrokes = computed(() => strokes ?? localStrokes.value);
+const currentTypedName = computed(() => typedName ?? localTypedName.value);
+const drawCanvasRef = ref<HTMLCanvasElement | null>(null);
+const typedCanvasRef = ref<HTMLCanvasElement | null>(null);
 
-const currentStrokes = computed<readonly SignaturePadStroke[]>(() => strokes ?? localStrokes.value);
-const currentTypedName = computed<string>(() => typedName ?? localTypedName.value);
+let activeStroke: SignaturePadPoint[] | null = null;
+let lastDrawCanvas: HTMLCanvasElement | null = null;
+let lastTypedCanvas: HTMLCanvasElement | null = null;
 
 function setStrokes(next: readonly SignaturePadStroke[]): void {
   localStrokes.value = next;
@@ -61,26 +66,23 @@ function setTypedName(next: string): void {
   emit('update:typedName', next);
 }
 
-const drawCanvasRef = ref<HTMLCanvasElement | null>(null);
-const typedCanvasRef = ref<HTMLCanvasElement | null>(null);
-
-let activeStroke: SignaturePadPoint[] | null = null;
-let lastDrawCanvas: HTMLCanvasElement | null = null;
-let lastTypedCanvas: HTMLCanvasElement | null = null;
+function prepCanvas(canvas: HTMLCanvasElement | null, h: number): CanvasRenderingContext2D | null {
+  if (!canvas) return null;
+  if (canvas.width !== canvasWidth || canvas.height !== h) {
+    canvas.width = canvasWidth;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx?.clearRect(0, 0, canvas.width, canvas.height);
+  return ctx;
+}
 
 function paintDrawPad(): void {
   const canvas = drawCanvasRef.value;
-  if (!canvas) return;
-  lastDrawCanvas = canvas;
-  if (canvas.width !== canvasWidth || canvas.height !== canvasHeight) {
-    canvas.width = canvasWidth;
-    canvas.height = canvasHeight;
-  }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (canvas) lastDrawCanvas = canvas;
+  const ctx = prepCanvas(canvas, canvasHeight);
+  if (!canvas || !ctx) return;
 
-  // Subtle baseline guide on the ink pad only (not exported)
   ctx.save();
   ctx.strokeStyle = 'rgba(113, 113, 122, 0.25)';
   ctx.lineWidth = 1;
@@ -91,31 +93,17 @@ function paintDrawPad(): void {
   ctx.stroke();
   ctx.restore();
 
-  const allStrokes: readonly SignaturePadStroke[] = activeStroke
-    ? [...currentStrokes.value, activeStroke]
-    : currentStrokes.value;
-  if (allStrokes.length > 0) {
-    paintQuadraticBezierStrokes(ctx, allStrokes, {
-      color: inkColor,
-      lineWidth: strokeWidth,
-    });
-  }
+  const all = activeStroke ? [...currentStrokes.value, activeStroke] : currentStrokes.value;
+  if (all.length > 0)
+    paintQuadraticBezierStrokes(ctx, all, { color: inkColor, lineWidth: strokeWidth });
 }
 
 function paintTypedPreview(): void {
   const canvas = typedCanvasRef.value;
-  if (!canvas) return;
-  lastTypedCanvas = canvas;
-  if (canvas.width !== canvasWidth || canvas.height !== typedCanvasHeight) {
-    canvas.width = canvasWidth;
-    canvas.height = typedCanvasHeight;
-  }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
+  if (canvas) lastTypedCanvas = canvas;
+  const ctx = prepCanvas(canvas, typedCanvasHeight);
   const text = currentTypedName.value.trim();
-  if (!text) return;
+  if (!canvas || !ctx || !text) return;
 
   ctx.save();
   ctx.font = `italic 500 44px ${TYPED_SIGNATURE_FONT_STACK}`;
@@ -128,9 +116,8 @@ function paintTypedPreview(): void {
 
 function getPadPoint(event: PointerEvent): SignaturePadPoint | null {
   const canvas = drawCanvasRef.value;
-  if (!canvas) return null;
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
+  const rect = canvas?.getBoundingClientRect();
+  if (!canvas || !rect || rect.width <= 0 || rect.height <= 0) return null;
   return {
     x: ((event.clientX - rect.left) / rect.width) * canvas.width,
     y: ((event.clientY - rect.top) / rect.height) * canvas.height,
@@ -145,24 +132,21 @@ function onPadPointerDown(event: PointerEvent): void {
   try {
     drawCanvasRef.value?.setPointerCapture(event.pointerId);
   } catch {
-    // Ignore pointer capture failures on synthetic or already-cancelled pointers.
+    // Ignore pointer capture failures on synthetic pointers.
   }
   paintDrawPad();
 }
 
 function onPadPointerMove(event: PointerEvent): void {
-  if (!activeStroke) return;
-  const pt = getPadPoint(event);
-  if (!pt) return;
+  const pt = activeStroke ? getPadPoint(event) : null;
+  if (!pt || !activeStroke) return;
   activeStroke.push(pt);
   paintDrawPad();
 }
 
 function finishPadStroke(): void {
   if (!activeStroke) return;
-  if (activeStroke.length > 0) {
-    setStrokes([...currentStrokes.value, [...activeStroke]]);
-  }
+  if (activeStroke.length > 0) setStrokes([...currentStrokes.value, [...activeStroke]]);
   activeStroke = null;
   paintDrawPad();
 }
@@ -171,17 +155,6 @@ function clearInkPad(): void {
   setStrokes([]);
   activeStroke = null;
   paintDrawPad();
-}
-
-function submitDrawn(): void {
-  if (currentStrokes.value.length === 0) return;
-  emit('submitStrokes', currentStrokes.value);
-}
-
-function submitTyped(): void {
-  const text = currentTypedName.value.trim();
-  if (!text) return;
-  emit('submitTyped', text);
 }
 
 watch(
@@ -200,11 +173,8 @@ watch(
 watch(
   [() => mode, () => inkColor, currentStrokes, currentTypedName],
   () => {
-    if (mode === 'draw') {
-      paintDrawPad();
-    } else {
-      paintTypedPreview();
-    }
+    if (mode === 'draw') paintDrawPad();
+    else paintTypedPreview();
   },
   { flush: 'post' },
 );
@@ -215,15 +185,12 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  if (drawCanvasRef.value) releaseCanvas(drawCanvasRef.value);
-  if (typedCanvasRef.value) releaseCanvas(typedCanvasRef.value);
-  if (lastDrawCanvas) releaseCanvas(lastDrawCanvas);
-  if (lastTypedCanvas) releaseCanvas(lastTypedCanvas);
+  for (const c of [drawCanvasRef.value, typedCanvasRef.value, lastDrawCanvas, lastTypedCanvas]) {
+    if (c) releaseCanvas(c);
+  }
 });
 
-defineExpose({
-  clearInkPad,
-});
+defineExpose({ clearInkPad });
 </script>
 
 <template>
@@ -244,7 +211,7 @@ defineExpose({
         compact
         class="flex-1"
         :disabled="disabled || currentStrokes.length === 0"
-        @click="submitDrawn"
+        @click="currentStrokes.length > 0 && emit('submitStrokes', currentStrokes)"
       >
         Place signature
       </UiButton>
@@ -278,7 +245,7 @@ defineExpose({
       compact
       class="w-full"
       :disabled="disabled || currentTypedName.trim().length === 0"
-      @click="submitTyped"
+      @click="currentTypedName.trim() && emit('submitTyped', currentTypedName.trim())"
     >
       Place typed signature
     </UiButton>

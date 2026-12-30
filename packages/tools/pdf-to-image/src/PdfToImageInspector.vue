@@ -9,7 +9,6 @@ import {
   UiInput,
   UiSlider,
   UiSwitch,
-  type SegmentedOption,
 } from '@tools/ui';
 import type { PageRenderDimensions, PdfImageFormat, PdfRenderDpi } from './pdf-to-image-utils.ts';
 
@@ -42,56 +41,56 @@ const {
 }>();
 
 const emit = defineEmits<{
-  'update:mobileOpen': [open: boolean];
-  'update:format': [format: PdfImageFormat];
-  'update:dpi': [dpi: PdfRenderDpi];
-  'update:quality': [quality: number];
-  'update:transparentBackground': [transparent: boolean];
-  'update:rangeText': [range: string];
+  'update:mobileOpen': [value: boolean];
+  'update:format': [value: PdfImageFormat];
+  'update:dpi': [value: PdfRenderDpi];
+  'update:quality': [value: number];
+  'update:transparentBackground': [value: boolean];
+  'update:rangeText': [value: string];
   applyRange: [];
   selectAll: [];
   clearSelection: [];
   replaceFile: [files: File[]];
 }>();
 
-const formatOptions = computed<readonly SegmentedOption[]>(() => [
-  { value: 'png', label: 'PNG', disabled },
-  { value: 'jpeg', label: 'JPEG', disabled },
-  { value: 'webp', label: 'WebP', disabled },
-]);
-
-const dpiOptions = computed<readonly SegmentedOption[]>(() => [
-  { value: '150', label: '150 DPI', disabled },
-  { value: '200', label: '200 DPI', disabled },
-  { value: '300', label: '300 DPI', disabled },
-]);
-
-const dpiString = computed<string>(() => String(dpi));
-
-const dpiPresetCaption = computed<string>(() => {
-  if (dpi === 150) return 'Web';
-  if (dpi === 200) return 'Print';
-  return 'High';
-});
-
-const advancedSummary = computed<string>(() => {
-  const selectionSummary = `${selectedCount}/${totalPages} selected`;
-  return format !== 'jpeg' && transparentBackground
+const FORMAT_COPY: Readonly<Record<PdfImageFormat, string>> = {
+  png: 'Lossless PNG for crisp text and diagrams.',
+  jpeg: 'Compact JPEG with opaque white page backdrop.',
+  webp: 'Compact modern WebP for smaller files.',
+};
+const DPI_CAPTION: Readonly<Record<PdfRenderDpi, string>> = {
+  150: 'Web',
+  200: 'Print',
+  300: 'High',
+};
+const opts = (pairs: readonly (readonly [string, string])[]) =>
+  pairs.map(([value, label]) => ({ value, label, disabled }));
+const formatOptions = computed(() =>
+  opts([
+    ['png', 'PNG'],
+    ['jpeg', 'JPEG'],
+    ['webp', 'WebP'],
+  ]),
+);
+const dpiOptions = computed(() =>
+  opts([
+    ['150', '150 DPI'],
+    ['200', '200 DPI'],
+    ['300', '300 DPI'],
+  ]),
+);
+const advancedSummary = computed(() =>
+  format !== 'jpeg' && transparentBackground
     ? `${selectedCount}/${totalPages} · Transparent`
-    : selectionSummary;
-});
-
-function onFormatChange(next: string): void {
-  if (next === 'png' || next === 'jpeg' || next === 'webp') {
-    emit('update:format', next);
-  }
-}
-
-function onDpiChange(next: string): void {
-  if (next === '150') emit('update:dpi', 150);
-  else if (next === '200') emit('update:dpi', 200);
-  else if (next === '300') emit('update:dpi', 300);
-}
+    : `${selectedCount}/${totalPages} selected`,
+);
+const onFormat = (v: string) => {
+  if (v === 'png' || v === 'jpeg' || v === 'webp') emit('update:format', v);
+};
+const onDpi = (v: string) => {
+  if (v === '150' || v === '200' || v === '300')
+    emit('update:dpi', v === '150' ? 150 : v === '200' ? 200 : 300);
+};
 </script>
 
 <template>
@@ -101,25 +100,17 @@ function onDpiChange(next: string): void {
     collapsible
     @update:mobile-open="emit('update:mobileOpen', $event)"
   >
-    <!-- Output Format -->
     <div class="space-y-1.5">
       <span class="block text-[11px] font-medium text-ink-secondary">Output format</span>
       <SegmentedControl
         :model-value="format"
         :options="formatOptions"
         label="Output image format"
-        @update:model-value="onFormatChange"
+        @update:model-value="onFormat"
       />
-      <p class="text-[11px] leading-relaxed text-ink-muted">
-        <template v-if="format === 'png'">Lossless PNG for crisp text and diagrams.</template>
-        <template v-else-if="format === 'jpeg'">
-          Compact JPEG with opaque white page backdrop.
-        </template>
-        <template v-else>Compact modern WebP for smaller files.</template>
-      </p>
+      <p class="text-[11px] leading-relaxed text-ink-muted">{{ FORMAT_COPY[format] }}</p>
     </div>
 
-    <!-- Quality Slider (JPEG & WebP) -->
     <UiSlider
       v-if="format !== 'png'"
       :model-value="quality"
@@ -132,17 +123,16 @@ function onDpiChange(next: string): void {
       @update:model-value="emit('update:quality', $event)"
     />
 
-    <!-- Resolution Presets -->
     <div class="space-y-1.5">
       <div class="flex items-center justify-between gap-2">
         <span class="text-[11px] font-medium text-ink-secondary">Resolution</span>
-        <span class="font-mono text-[11px] text-ink-muted">{{ dpiPresetCaption }}</span>
+        <span class="font-mono text-[11px] text-ink-muted">{{ DPI_CAPTION[dpi] }}</span>
       </div>
       <SegmentedControl
-        :model-value="dpiString"
+        :model-value="String(dpi)"
         :options="dpiOptions"
         label="Resolution preset"
-        @update:model-value="onDpiChange"
+        @update:model-value="onDpi"
       />
       <p v-if="activeDimensions" class="font-mono text-[11px] text-ink-secondary tabular-nums">
         Page {{ activePageNumber }}: {{ activeDimensions.width }} × {{ activeDimensions.height }} px
@@ -155,7 +145,6 @@ function onDpiChange(next: string): void {
       </p>
     </div>
 
-    <!-- Secondary Options: Transparent background + Page range -->
     <InspectorDisclosure label="Advanced" :summary="advancedSummary">
       <UiSwitch
         v-if="format !== 'jpeg'"
@@ -185,9 +174,7 @@ function onDpiChange(next: string): void {
             </button>
           </template>
         </UiInput>
-        <p v-if="rangeError" role="alert" class="text-[11px] text-danger">
-          {{ rangeError }}
-        </p>
+        <p v-if="rangeError" role="alert" class="text-[11px] text-danger">{{ rangeError }}</p>
       </form>
 
       <div class="flex gap-1.5">
@@ -212,7 +199,6 @@ function onDpiChange(next: string): void {
       </div>
     </InspectorDisclosure>
 
-    <!-- Replace PDF -->
     <div class="border-t border-border pt-3">
       <FileDropzone
         title="Convert another PDF"
