@@ -4,8 +4,8 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 
 ## Vue 3.5+ & `vite-ssg`
 
+- Prefer idiomatic Vue 3.5+ `<script setup lang="ts">` syntax everywhere: `defineModel()` for two-way component bindings, reactive props destructuring, same-name `:prop` shorthand, native `v-model` on form elements, conditional named slots (`<template v-if #...>`), `reactive`/`readonly` where grouped state is clearer, and `useId()` for SSR-safe unique DOM IDs (`aria-labelledby`, form labels). Never hand-roll prop/emit or `:value`/`@input` workarounds just to micro-optimize Shell bytes ([ADR-0008](docs/adr/0008-shell-budget-and-vue-ergonomics.md)).
 - Keep runtime state SSR-safe: create reactive singletons inside app-scoped factories (`create*State()`) and share them via typed `InjectionKey` + `provide`/`inject` in `apps/web/src/main.ts` rather than module-level mutable refs.
-- Use `useId()` for SSR-safe unique DOM IDs (`aria-labelledby`, form label bindings); never replace `useId()` with hardcoded IDs to save bytes.
 - Split Tool workbenches into focused child components or a `use<Tool>Workbench.ts` composable (`scripts/check-vue-templates.mjs` enforces the SFC line ceiling).
 
 ## Runtime & Browser Invariants
