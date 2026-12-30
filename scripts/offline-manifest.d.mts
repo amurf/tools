@@ -1,3 +1,4 @@
+import type { DistGraph } from './dist-graph.mjs';
 import type { HeavyAssetsManifest } from './fetch-heavy-assets.mjs';
 
 export interface OfflineManifestToolRef {
@@ -56,6 +57,7 @@ export declare function buildTwoTierOfflineManifest(options: {
   readonly tools: readonly OfflineManifestToolRef[];
   readonly heavyAssetsManifest?: HeavyAssetsManifest;
   readonly routesSource?: string;
+  readonly distGraph?: DistGraph | null;
 }): TwoTierOfflineManifest;
 
 export declare function checkSingleAssetCeiling(distDir: string, maxBytes?: number): string[];
@@ -67,4 +69,5 @@ export declare function verifyTwoTierOfflineManifest(options: {
   readonly heavyAssetsManifest?: HeavyAssetsManifest;
   readonly swPrecacheUrls?: readonly string[];
   readonly routesSource?: string;
+  readonly distGraph?: DistGraph | null;
 }): string[];

@@ -125,4 +125,40 @@ describe('invoice logo EXIF stripping & dimension clamping', () => {
     expect(fakeCanvas.width).toBe(0);
     expect(fakeCanvas.height).toBe(0);
   });
+
+  it('strips WebKit-injected PNG eXIf chunks from re-encoded logo output', async () => {
+    const pngWithExif = new Uint8Array([
+      ...CLEAN_PNG_BYTES.subarray(0, 33),
+      0x00,
+      0x00,
+      0x00,
+      0x04,
+      0x65,
+      0x58,
+      0x49,
+      0x66,
+      0x4d,
+      0x4d,
+      0x00,
+      0x2a,
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      ...CLEAN_PNG_BYTES.subarray(33),
+    ]);
+    const fakeCanvas: LogoCanvasLike = {
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage: vi.fn() }),
+      toBlob: (cb, type) => cb(new Blob([pngWithExif], { type: type ?? 'image/png' })),
+    };
+    const file = new File([CLEAN_PNG_BYTES], 'logo.png', { type: 'image/png' });
+    const result = await processLogoImage(file, {
+      loadImage: async () => ({ naturalWidth: 100, naturalHeight: 50 }),
+      createCanvas: () => fakeCanvas,
+    });
+    expect(result.bytes).toEqual(CLEAN_PNG_BYTES);
+    expect(new TextDecoder('latin1').decode(result.bytes)).not.toContain('eXIf');
+  });
 });

@@ -247,3 +247,86 @@ export async function stampTextOnPdfPage(
 
   return { normalizedText, placement };
 }
+
+export interface PdfImagePageInput {
+  readonly bytes: Uint8Array;
+  readonly mime: 'image/png' | 'image/jpeg';
+  readonly pageWidthPt: number;
+  readonly pageHeightPt: number;
+  /** Optional uniform margin in PDF points; when > 0, centers image aspect-fitted inside available box. */
+  readonly marginPt?: number;
+  /** Natural image width/height (in px or pt) for aspect-fit centering when `marginPt` or aspect fitting is desired. */
+  readonly imageWidth?: number;
+  readonly imageHeight?: number;
+  /** When true, stretches/fills exact page bounds `(0, 0, pageWidthPt, pageHeightPt)`. */
+  readonly fillPage?: boolean;
+}
+
+export interface BuildPdfFromImagesOptions {
+  readonly shouldCancel?: () => boolean;
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (percent: number) => void;
+  readonly useObjectStreams?: boolean;
+}
+
+/**
+ * Assembles a metadata-stripped PDF document from one or more PNG/JPEG images via lazy
+ * `@cantoo/pdf-lib`, handling cancellation, aspect-fit centering, and unconditional
+ * Info/XMP metadata stripping.
+ */
+export async function buildPdfFromImages(
+  pages: readonly PdfImagePageInput[],
+  options: BuildPdfFromImagesOptions = {},
+): Promise<Uint8Array> {
+  const { PDFDocument, PDFName } = await loadPdfLib();
+  const pdfDoc = await PDFDocument.create({ updateMetadata: false });
+  const total = pages.length;
+
+  for (let i = 0; i < total; i += 1) {
+    if (options.shouldCancel?.() || options.signal?.aborted) {
+      throw new Error('PDF export cancelled.');
+    }
+
+    const pageData = pages[i];
+    if (!pageData) continue;
+
+    const embedded =
+      pageData.mime === 'image/png'
+        ? await pdfDoc.embedPng(pageData.bytes)
+        : await pdfDoc.embedJpg(pageData.bytes);
+
+    const pageW = Math.max(1, pageData.pageWidthPt);
+    const pageH = Math.max(1, pageData.pageHeightPt);
+    const pdfPage = pdfDoc.addPage([pageW, pageH]);
+
+    if (pageData.fillPage) {
+      pdfPage.drawImage(embedded, { x: 0, y: 0, width: pageW, height: pageH });
+    } else {
+      const margin = Math.max(0, pageData.marginPt ?? 0);
+      const availW = Math.max(1, pageW - margin * 2);
+      const availH = Math.max(1, pageH - margin * 2);
+      const srcW = Math.max(1, pageData.imageWidth ?? embedded.width);
+      const srcH = Math.max(1, pageData.imageHeight ?? embedded.height);
+      const scale = Math.min(availW / srcW, availH / srcH);
+      const drawW = srcW * scale;
+      const drawH = srcH * scale;
+      pdfPage.drawImage(embedded, {
+        x: (pageW - drawW) * 0.5,
+        y: (pageH - drawH) * 0.5,
+        width: drawW,
+        height: drawH,
+      });
+    }
+
+    options.onProgress?.(Math.round(((i + 1) / total) * 90));
+  }
+
+  stripPdfMetadata(pdfDoc, PDFName);
+  const bytes = await pdfDoc.save({
+    useObjectStreams: options.useObjectStreams ?? true,
+    addDefaultPage: false,
+    updateFieldAppearances: false,
+  });
+  options.onProgress?.(100);
+  return bytes;
+}

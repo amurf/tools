@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
+import type * as PdfEngineNs from '@suite/engine-pdf';
 import type { RenderedSignatureAsset, SignatureInkColor } from '@suite/engine-pdf';
 import {
   InspectorDisclosure,
   SegmentedControl,
+  SignatureCapturePanel,
   SuiteButton,
   SuiteInput,
   SuiteSlider,
   SuiteSwitch,
   SuiteTextarea,
   type SegmentedOption,
+  type SignaturePadStroke,
 } from '@suite/ui';
 import type {
   AcroFormFieldDescriptor,
@@ -17,7 +20,6 @@ import type {
   FillFontWeight,
   FormFieldValues,
 } from './fill-engine.ts';
-import FillSignaturePanel from './FillSignaturePanel.vue';
 
 export type InspectorTab = 'fields' | 'annotate' | 'sign';
 
@@ -166,6 +168,46 @@ function onNativeSelectChange(name: string, event: Event): void {
   const target = event.target as HTMLSelectElement | null;
   if (!target) return;
   emit('updateFieldValue', { name, value: target.value });
+}
+
+let pdfEngineMod: typeof PdfEngineNs | null = null;
+
+async function ensurePdfEngine(): Promise<typeof PdfEngineNs> {
+  pdfEngineMod ??= await import('@suite/engine-pdf');
+  return pdfEngineMod;
+}
+
+async function handleSubmitStrokes(payload: {
+  readonly strokes: readonly SignaturePadStroke[];
+  readonly inkColor: SignatureInkColor;
+}): Promise<void> {
+  try {
+    const engine = await ensurePdfEngine();
+    const asset = await engine.renderInkSignatureToPng(payload.strokes, {
+      color: payload.inkColor,
+      lineWidth: 2.8,
+      scale: 3,
+    });
+    if (asset) emit('placeSignature', asset);
+  } catch {
+    emit('error', 'Could not render drawn signature locally.');
+  }
+}
+
+async function handleSubmitTyped(payload: {
+  readonly text: string;
+  readonly inkColor: SignatureInkColor;
+}): Promise<void> {
+  try {
+    const engine = await ensurePdfEngine();
+    const asset = await engine.renderTypedSignatureToPng(payload.text, {
+      color: payload.inkColor,
+      scale: 3,
+    });
+    if (asset) emit('placeSignature', asset);
+  } catch {
+    emit('error', 'Could not render typed signature locally.');
+  }
 }
 </script>
 
@@ -375,11 +417,11 @@ function onNativeSelectChange(name: string, event: Event): void {
     </div>
 
     <!-- Tab 3: Draw / Type Signature -->
-    <FillSignaturePanel
+    <SignatureCapturePanel
       v-else
       :disabled
-      @place-signature="emit('placeSignature', $event)"
-      @error="emit('error', $event)"
+      @submit-strokes="handleSubmitStrokes"
+      @submit-typed="handleSubmitTyped"
     />
 
     <!-- Progressive Disclosure: Export & Privacy Options -->

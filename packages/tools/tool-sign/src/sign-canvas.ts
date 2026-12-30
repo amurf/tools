@@ -1,14 +1,9 @@
-import { drawOverlaySelectionHandles } from '@suite/core';
+import { drawOverlaySelectionHandles, SIGNATURE_INK_STYLES } from '@suite/core';
 import type { SignatureInkColor } from '@suite/engine-pdf';
 import type { PlacedStamp } from './sign-types.ts';
 
-const INK_CSS_MAP: Readonly<Record<SignatureInkColor, string>> = {
-  black: '#111114',
-  navy: '#16336e',
-};
-
 export function getInkCssColor(color: SignatureInkColor | undefined): string {
-  return color ? INK_CSS_MAP[color] : INK_CSS_MAP.black;
+  return color ? SIGNATURE_INK_STYLES[color].css : SIGNATURE_INK_STYLES.black.css;
 }
 
 export interface DrawSignStageOptions {

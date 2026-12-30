@@ -2,18 +2,16 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import {
   createImageMegapixelGuardrailRule,
   createImageSizeGuardrailRule,
-  detectDeviceProfile,
-  evaluateGuardrails,
   formatByteSize,
   getToolById,
   triggerBrowserDownload,
   type DeviceProfile,
   type GuardrailPolicy,
-  type GuardrailWarning,
   type HeavyAssetDescriptor,
 } from '@suite/core';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useHeavyAssets,
   useKeyboardShortcuts,
   useToast,
@@ -21,14 +19,8 @@ import {
   useWindowFileIntake,
   type ShortcutDisplayItem,
 } from '@suite/ui';
+import type { DecodedRgbaImage } from '@suite/engine-image';
 import { getBgHeavyAssetDescriptors } from './bg-assets.ts';
-import {
-  decodeImageForBg,
-  renderCutoutToBlob,
-  type DecodedBgImage,
-  type ExportedCutoutBlob,
-  type RenderCutoutOptions,
-} from './bg-export.ts';
 import {
   BgInferenceError,
   createBgInferenceRunner,
@@ -47,6 +39,40 @@ import {
   type BgOutputFormat,
   type CompositedCutout,
 } from './matte-math.ts';
+
+export type DecodedBgImage = DecodedRgbaImage;
+
+export interface RenderCutoutOptions {
+  readonly format: BgOutputFormat;
+  readonly quality: number;
+}
+
+export interface ExportedCutoutBlob {
+  readonly blob: Blob;
+  readonly bytes: Uint8Array;
+  readonly mime: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+async function defaultDecodeBgImage(source: Blob, device: DeviceProfile): Promise<DecodedBgImage> {
+  const { decodeImageToRgba } = await import('@suite/engine-image');
+  return decodeImageToRgba(source, { device });
+}
+
+async function defaultRenderCutout(
+  cutout: CompositedCutout,
+  options: RenderCutoutOptions,
+): Promise<ExportedCutoutBlob> {
+  const { encodeCleanImage } = await import('@suite/engine-image');
+  return encodeCleanImage({
+    rgba: cutout.rgba,
+    width: cutout.width,
+    height: cutout.height,
+    format: options.format,
+    quality: Math.max(20, Math.min(100, Math.round(options.quality))),
+  });
+}
 
 export interface BgWorkbenchOptions {
   readonly heavyAssets?: readonly HeavyAssetDescriptor[];
@@ -85,11 +111,12 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
   const heavyAssets = options.heavyAssets ?? getBgHeavyAssetDescriptors();
   const isOfflineFn =
     options.isOfflineFn ?? (() => typeof navigator !== 'undefined' && !navigator.onLine);
-  const decodeImageFn = options.decodeImageFn ?? decodeImageForBg;
-  const renderCutoutFn = options.renderCutoutFn ?? renderCutoutToBlob;
+  const decodeImageFn = options.decodeImageFn ?? defaultDecodeBgImage;
+  const renderCutoutFn = options.renderCutoutFn ?? defaultRenderCutout;
 
   const tool = getToolById('bg');
-  const device = detectDeviceProfile();
+  const guardrails = useGuardrails(BG_GUARDRAIL_POLICY);
+  const { device } = guardrails;
   const session = useToolSession();
   const runner = session.manageWorker(options.inferenceRunner ?? createBgInferenceRunner());
 
@@ -128,8 +155,8 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
   const exporting = ref(false);
   const statusLabel = ref('Removing background locally…');
   const progressPct = ref<number | null>(null);
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const errorMessage = ref('');
   const errorCode = ref('');
   const showDiagnostics = ref(false);
@@ -147,9 +174,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
   const busy = computed(
     () => processing.value || exporting.value || assetLoadState.value === 'downloading',
   );
-  const blockedByGuardrail = computed(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const blockedByGuardrail = guardrails.isBlocked;
 
   const resolvedBackdrop = computed<BackdropConfig>(() => {
     if (backdrop.value === 'transparent') {
@@ -343,14 +368,11 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     if (prevOriginalUrl) session.urls.revoke(prevOriginalUrl);
     if (prevProcessedUrl) session.urls.revoke(prevProcessedUrl);
 
-    const check = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
-      device,
+    guardrails.evaluate({
       totalBytes: file.size,
       imageWidth: decoded.naturalWidth,
       imageHeight: decoded.naturalHeight,
     });
-    guardrailWarnings.value = check.softWarnings;
-    guardrailAccepted.value = !check.hasSoftWarning;
 
     if (!blockedByGuardrail.value) {
       await runSegmentationForCurrentImage();
@@ -365,7 +387,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
   }
 
   function handleAcceptGuardrail(): void {
-    guardrailAccepted.value = true;
+    guardrails.acceptOverride();
     void runSegmentationForCurrentImage();
   }
 
@@ -472,8 +494,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     previewBlob.value = null;
     shareFile.value = null;
     trimWasEmpty.value = false;
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     errorMessage.value = '';
     errorCode.value = '';
     showDiagnostics.value = false;
@@ -490,12 +511,16 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     }, 30);
   });
 
-  useWindowFileIntake({
-    canPaste: () => hasImage.value && !busy.value,
+  const { isWindowDragOver } = useWindowFileIntake({
+    multiple: false,
+    canDropFiles: () => !busy.value,
+    onDropFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+    canPaste: () => !busy.value,
     pasteMimePrefix: 'image/',
     onPasteFiles: (files) => {
-      const first = files[0];
-      if (first) void handleFilesPicked([first]);
+      void handleFilesPicked(files);
     },
   });
 
@@ -615,6 +640,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     showDiagnostics,
     mobileInspectorOpen,
     showShortcuts,
+    isWindowDragOver,
     toast,
     hasImage,
     hasMask,

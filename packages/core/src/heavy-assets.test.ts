@@ -465,7 +465,7 @@ describe('heavy-assets core helper', () => {
       (err: unknown) =>
         err instanceof HeavyAssetLoadError &&
         err.code === 'OFFLINE_UNCACHED' &&
-        err.message.includes('OFFLINE_UNCACHED'),
+        err.message.includes('while offline'),
     );
   });
 });

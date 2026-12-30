@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { formatByteSize } from '@suite/core';
-import type { ToolOfflineProgress } from '../offline-store.ts';
-import type { ToolOfflineEntry } from '../offline-warmup.ts';
+import type { ToolOfflineEntry, ToolOfflineProgress } from '../offline-store.ts';
 
 const { tool, progress, isOnline } = defineProps<{
   tool: ToolOfflineEntry;

@@ -1,43 +1,54 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import type { NormalizedBox } from '@suite/core';
-import { drawSignStageCanvas } from './sign-canvas.ts';
+import { onBeforeUnmount, ref, watch } from 'vue';
 import {
-  applyStampResize,
-  hitTestPageStamps,
-  moveStampRect,
-  type PlacedStamp,
-} from './sign-types.ts';
+  moveOverlayRect,
+  resizeOverlayRect,
+  type NormalizedBox,
+  type OverlayBoxBounds,
+  type OverlayPoint,
+  type OverlayViewportSize,
+} from '@suite/core';
+
+export type PdfOverlayPointerAction =
+  | {
+      readonly kind: 'drag';
+      readonly mode: 'move' | 'resize';
+      readonly id: string;
+      readonly startRect: NormalizedBox;
+      readonly aspectRatio: number;
+      readonly lockAspect: boolean;
+    }
+  | { readonly kind: 'handled' };
 
 const {
   pageImage,
-  pageNumber,
-  pageStamps,
-  selectedStampId,
-  stampImages,
+  ariaLabel,
   loading = false,
+  renderKey,
+  bounds,
+  draw,
+  onPointerDownHit,
 } = defineProps<{
   pageImage: HTMLImageElement | null;
-  pageNumber: number;
-  pageStamps: readonly PlacedStamp[];
-  selectedStampId: string | null;
-  stampImages: ReadonlyMap<string, HTMLImageElement>;
+  ariaLabel: string;
   loading?: boolean;
+  renderKey: unknown;
+  bounds: OverlayBoxBounds;
+  draw: (canvas: HTMLCanvasElement, pageImage: HTMLImageElement) => void;
+  onPointerDownHit: (point: OverlayPoint, viewport: OverlayViewportSize) => PdfOverlayPointerAction;
 }>();
 
 const emit = defineEmits<{
-  select: [stampId: string | null];
-  previewRect: [payload: { readonly stampId: string; readonly rect: NormalizedBox }];
-  commitRect: [payload: { readonly stampId: string; readonly rect: NormalizedBox }];
-  deleteStamp: [stampId: string];
+  previewRect: [payload: { readonly id: string; readonly rect: NormalizedBox }];
+  commitRect: [payload: { readonly id: string; readonly rect: NormalizedBox }];
 }>();
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 
-interface DragState {
+interface ActiveDragState {
   readonly mode: 'move' | 'resize';
-  readonly stampId: string;
-  readonly startPointer: { readonly x: number; readonly y: number };
+  readonly id: string;
+  readonly startPointer: OverlayPoint;
   readonly startRect: NormalizedBox;
   readonly aspectRatio: number;
   readonly lockAspect: boolean;
@@ -45,28 +56,17 @@ interface DragState {
   moved: boolean;
 }
 
-let dragState: DragState | null = null;
-
-const canvasAriaLabel = computed(
-  () =>
-    `PDF page ${pageNumber} signing canvas with ${pageStamps.length} placed stamp${pageStamps.length === 1 ? '' : 's'}`,
-);
+let dragState: ActiveDragState | null = null;
 
 function redraw(): void {
   const canvas = canvasRef.value;
   if (!canvas || !pageImage) return;
-  drawSignStageCanvas({
-    canvas,
-    pageImage,
-    pageStamps,
-    selectedStampId,
-    stampImages,
-  });
+  draw(canvas, pageImage);
 }
 
 function getPointerInfo(event: PointerEvent): {
-  readonly point: { readonly x: number; readonly y: number };
-  readonly viewport: { readonly width: number; readonly height: number };
+  readonly point: OverlayPoint;
+  readonly viewport: OverlayViewportSize;
 } | null {
   const canvas = canvasRef.value;
   if (!canvas) return null;
@@ -88,29 +88,17 @@ function onPointerDown(event: PointerEvent): void {
   const info = getPointerInfo(event);
   if (!info) return;
 
-  const hit = hitTestPageStamps(pageStamps, selectedStampId, info.point, info.viewport);
-  if (!hit) {
-    emit('select', null);
-    return;
-  }
+  const action = onPointerDownHit(info.point, info.viewport);
+  if (action.kind !== 'drag') return;
 
-  if (hit.target === 'delete') {
-    emit('deleteStamp', hit.stampId);
-    return;
-  }
-
-  const stamp = pageStamps.find((entry) => entry.id === hit.stampId);
-  if (!stamp) return;
-
-  emit('select', stamp.id);
   dragState = {
-    mode: hit.target,
-    stampId: stamp.id,
+    mode: action.mode,
+    id: action.id,
     startPointer: info.point,
-    startRect: { ...stamp.rect },
-    aspectRatio: stamp.aspectRatio,
-    lockAspect: stamp.kind === 'image',
-    latestRect: { ...stamp.rect },
+    startRect: { ...action.startRect },
+    aspectRatio: action.aspectRatio,
+    lockAspect: action.lockAspect,
+    latestRect: { ...action.startRect },
     moved: false,
   };
   canvasRef.value?.setPointerCapture(event.pointerId);
@@ -125,10 +113,11 @@ function onPointerMove(event: PointerEvent): void {
   if (dragState.mode === 'move') {
     const dx = info.point.x - dragState.startPointer.x;
     const dy = info.point.y - dragState.startPointer.y;
-    nextRect = moveStampRect(dragState.startRect, dx, dy);
+    nextRect = moveOverlayRect(dragState.startRect, dx, dy, bounds);
   } else {
     const pageAspect = info.viewport.width / Math.max(1, info.viewport.height);
-    nextRect = applyStampResize(dragState.startRect, info.point.x, info.point.y, {
+    nextRect = resizeOverlayRect(dragState.startRect, info.point.x, info.point.y, {
+      ...bounds,
       aspectRatio: dragState.aspectRatio,
       pageAspectRatio: pageAspect,
       lockAspect: dragState.lockAspect,
@@ -137,7 +126,7 @@ function onPointerMove(event: PointerEvent): void {
 
   dragState.latestRect = nextRect;
   dragState.moved = true;
-  emit('previewRect', { stampId: dragState.stampId, rect: nextRect });
+  emit('previewRect', { id: dragState.id, rect: nextRect });
 }
 
 function finishPointer(): void {
@@ -145,17 +134,16 @@ function finishPointer(): void {
   const finished = dragState;
   dragState = null;
   if (finished.moved) {
-    emit('commitRect', { stampId: finished.stampId, rect: finished.latestRect });
+    emit('commitRect', { id: finished.id, rect: finished.latestRect });
   }
 }
 
 watch(
-  () => [pageImage, pageStamps, selectedStampId, stampImages.size] as const,
-  async () => {
-    await nextTick();
+  () => [pageImage, renderKey, canvasRef.value] as const,
+  () => {
     redraw();
   },
-  { deep: true, immediate: true },
+  { deep: true, immediate: true, flush: 'post' },
 );
 
 onBeforeUnmount(() => {
@@ -180,7 +168,7 @@ defineExpose({
       v-else-if="pageImage"
       ref="canvasRef"
       role="img"
-      :aria-label="canvasAriaLabel"
+      :aria-label
       tabindex="0"
       class="block max-h-[66dvh] max-w-full touch-none rounded border border-border-strong bg-paper shadow-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       @pointerdown="onPointerDown"

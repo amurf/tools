@@ -1,3 +1,4 @@
+import { bindEphemeralWorkerHandler } from '@suite/core';
 import { hasWebpSignature, type ImageCodecFormat } from './canvas-clamping.ts';
 
 interface ImageCodecWorkerRequest {
@@ -87,35 +88,23 @@ async function encodePng(req: ImageCodecWorkerRequest): Promise<Uint8Array> {
   return copy;
 }
 
-self.addEventListener('message', (event: MessageEvent<unknown>) => {
-  void (async () => {
-    try {
-      if (!isRequest(event.data)) {
-        self.postMessage(
-          { type: 'error', message: 'Invalid image codec worker request.' },
-          { transfer: [] },
-        );
-        return;
-      }
-
-      let output: Uint8Array;
-      switch (event.data.format) {
-        case 'jpeg':
-          output = await encodeJpeg(event.data);
-          break;
-        case 'webp':
-          output = await encodeWebp(event.data);
-          break;
-        case 'png':
-          output = await encodePng(event.data);
-          break;
-      }
-
-      self.postMessage({ type: 'result', data: output }, { transfer: [output.buffer] });
-    } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : 'WASM image encoder failed in worker.';
-      self.postMessage({ type: 'error', message }, { transfer: [] });
+bindEphemeralWorkerHandler<ImageCodecWorkerRequest, Uint8Array>({
+  validate: isRequest,
+  invalidRequestMessage: 'Invalid image codec worker request.',
+  defaultErrorMessage: 'WASM image encoder failed in worker.',
+  handle: async (req) => {
+    let output: Uint8Array;
+    switch (req.format) {
+      case 'jpeg':
+        output = await encodeJpeg(req);
+        break;
+      case 'webp':
+        output = await encodeWebp(req);
+        break;
+      case 'png':
+        output = await encodePng(req);
+        break;
     }
-  })();
+    return { data: output, transfer: [output.buffer] };
+  },
 });

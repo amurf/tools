@@ -3,19 +3,19 @@ import {
   PDF_SIZE_GUARDRAIL_RULE,
   createPdfPagesGuardrailRule,
   detectDeviceProfile,
-  evaluateGuardrails,
   formatByteSize,
   getToolById,
   triggerBrowserDownload,
   type GuardrailPolicy,
-  type GuardrailWarning,
   type QuarterTurnDegrees,
 } from '@suite/core';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -94,8 +94,9 @@ export function usePdfToImageWorkbench() {
   const exportedName = ref('');
   const exportedFile = shallowRef<File | null>(null);
 
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrails = useGuardrails(PDF_TO_IMAGE_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const errorMessage = ref('');
   const errorCode = ref<PdfToImageErrorCode | ''>('');
   const showDiagnostics = ref(false);
@@ -149,9 +150,7 @@ export function usePdfToImageWorkbench() {
     );
   });
 
-  const blockedByGuardrail = computed<boolean>(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const blockedByGuardrail = guardrails.isBlocked;
 
   const exportButtonLabel = computed<string>(() => {
     const count = selectedPageNumbers.value.length;
@@ -202,13 +201,10 @@ export function usePdfToImageWorkbench() {
   }
 
   function evaluateCurrentGuardrails(): void {
-    const check = evaluateGuardrails(PDF_TO_IMAGE_GUARDRAIL_POLICY, {
-      device: detectDeviceProfile(),
+    guardrails.evaluate({
       totalBytes: inputBytes.value,
       pageCount: pages.value.length,
     });
-    guardrailWarnings.value = check.softWarnings;
-    guardrailAccepted.value = !check.hasSoftWarning;
   }
 
   async function loadActivePreview(): Promise<void> {
@@ -501,8 +497,7 @@ export function usePdfToImageWorkbench() {
     viewMode.value = 'grid';
     rangeText.value = '';
     rangeError.value = '';
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     errorMessage.value = '';
     errorCode.value = '';
     showDiagnostics.value = false;
@@ -621,8 +616,17 @@ export function usePdfToImageWorkbench() {
     },
   ]);
 
+  const { isWindowDragOver } = useWindowFileIntake({
+    multiple: false,
+    canDropFiles: () => !processing.value,
+    onDropFiles: (files) => {
+      void handleFilesPicked(files);
+    },
+  });
+
   return {
     tool,
+    isWindowDragOver,
     session,
     shortcutsList: PDF_TO_IMAGE_SHORTCUTS,
     viewModeOptions: PDF_TO_IMAGE_VIEW_OPTIONS,
@@ -649,6 +653,7 @@ export function usePdfToImageWorkbench() {
     exportedFile,
     guardrailWarnings,
     guardrailAccepted,
+    acceptGuardrailOverride: guardrails.acceptOverride,
     errorMessage,
     errorCode,
     showDiagnostics,

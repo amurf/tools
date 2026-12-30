@@ -1,17 +1,29 @@
 import { computed, getCurrentInstance, ref, type App, type ComputedRef, type Ref } from 'vue';
-import { HeavyAssetLoadError } from '@suite/core';
 import {
-  fetchOfflineAssetsManifest,
-  findManifestToolById,
-  getAllManifestTools,
-  getCachedToolIds,
-  warmUpAllHeavyTools,
-  warmUpStandardTools,
-  warmUpTool,
+  HEAVY_ASSET_CACHE_NAME,
+  HeavyAssetLoadError,
+  cacheValidatedAsset,
+  isValidCachedAssetResponse,
+  parseOfflineAssetsManifest,
+  serializeOfflineAssetsManifest,
+  subscribeAssetCacheChanges,
   type HeavyToolOfflineEntry,
+  type OfflineAssetEntry,
   type OfflineAssetsManifest,
   type ToolOfflineEntry,
-} from './offline-warmup.ts';
+} from '@suite/core';
+
+export {
+  parseOfflineAssetsManifest,
+  serializeOfflineAssetsManifest,
+  type HeavyToolOfflineEntry,
+  type OfflineAssetEntry,
+  type OfflineAssetsManifest,
+  type ToolOfflineEntry,
+};
+
+export const TOOL_PAGES_CACHE_NAME = 'suite-tool-pages';
+export const OFFLINE_MANIFEST_URL = '/offline-assets.json';
 
 export type OfflineTierState = 'idle' | 'running' | 'ready' | 'error' | 'cancelled';
 
@@ -19,6 +31,43 @@ export interface ToolOfflineProgress {
   readonly state: OfflineTierState;
   readonly done: number;
   readonly total: number;
+}
+
+export interface WarmupProgress {
+  readonly completed: number;
+  readonly total: number;
+  readonly completedBytes: number;
+  readonly totalBytes: number;
+}
+
+export interface WarmupOptions {
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (progress: WarmupProgress) => void;
+  readonly cacheStorage?: CacheStorage;
+  readonly fetchImpl?: typeof fetch;
+}
+
+export interface StandardWarmupOptions extends WarmupOptions {
+  readonly manifest?: OfflineAssetsManifest;
+}
+
+export interface StandardWarmupResult {
+  readonly cachedCount: number;
+  readonly standardToolCount: number;
+  readonly totalBytes: number;
+  readonly manifest: OfflineAssetsManifest;
+}
+
+export interface ToolWarmupResult {
+  readonly cachedCount: number;
+  readonly totalBytes: number;
+}
+
+export interface CreateOfflineStoreOptions {
+  readonly cacheStorage?: CacheStorage;
+  readonly fetchImpl?: typeof fetch;
+  readonly isOffline?: () => boolean;
+  readonly attachListeners?: boolean;
 }
 
 export interface OfflineStore {
@@ -51,6 +100,331 @@ export interface OfflineStore {
   readonly cancelAll: () => void;
 }
 
+function defaultIsOffline(): boolean {
+  return typeof navigator !== 'undefined' && !navigator.onLine;
+}
+
+function resolveOptionalCaches(override?: CacheStorage): CacheStorage | null {
+  if (override) return override;
+  return typeof caches !== 'undefined' ? caches : null;
+}
+
+function resolveCaches(override?: CacheStorage): CacheStorage {
+  if (override) return override;
+  if (typeof caches === 'undefined') {
+    throw new Error('Cache Storage is not available in this browser context.');
+  }
+  return caches;
+}
+
+async function readCachedManifest(
+  cacheStorage: CacheStorage | null,
+): Promise<OfflineAssetsManifest | null> {
+  if (!cacheStorage) return null;
+  try {
+    const pagesCache = await cacheStorage.open(TOOL_PAGES_CACHE_NAME);
+    const cached = await pagesCache.match(OFFLINE_MANIFEST_URL);
+    if (!cached || !cached.ok) return null;
+    return parseOfflineAssetsManifest(await cached.json());
+  } catch {
+    // Legacy v2 or corrupt entries are treated as stale and refreshed when online.
+    return null;
+  }
+}
+
+async function storeCachedManifest(
+  cacheStorage: CacheStorage | null,
+  manifest: OfflineAssetsManifest,
+): Promise<void> {
+  if (!cacheStorage) return;
+  try {
+    const pagesCache = await cacheStorage.open(TOOL_PAGES_CACHE_NAME);
+    const serialized = serializeOfflineAssetsManifest(manifest);
+    await pagesCache.put(
+      OFFLINE_MANIFEST_URL,
+      new Response(JSON.stringify(serialized), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+  } catch {
+    // Ignore Cache Storage errors in restricted browsing contexts.
+  }
+}
+
+export async function fetchOfflineAssetsManifest(
+  options: {
+    readonly signal?: AbortSignal;
+    readonly fetchImpl?: typeof fetch;
+    readonly cacheStorage?: CacheStorage;
+    readonly isOffline?: () => boolean;
+  } = {},
+): Promise<OfflineAssetsManifest> {
+  const cacheStorage = resolveOptionalCaches(options.cacheStorage);
+  const isOffline = options.isOffline ?? defaultIsOffline;
+
+  if (isOffline()) {
+    const cached = await readCachedManifest(cacheStorage);
+    if (cached) return cached;
+    throw new HeavyAssetLoadError(
+      'OFFLINE_UNCACHED',
+      'Offline asset list is not cached yet. Connect online once.',
+    );
+  }
+
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  try {
+    const manifestResp = await fetchImpl(OFFLINE_MANIFEST_URL, {
+      cache: 'no-cache',
+      signal: options.signal,
+    });
+    if (!manifestResp.ok) {
+      throw new Error('Could not load offline asset list.');
+    }
+    const manifest = parseOfflineAssetsManifest(await manifestResp.json());
+    await storeCachedManifest(cacheStorage, manifest);
+    return manifest;
+  } catch (error: unknown) {
+    if (options.signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+      throw error;
+    }
+    const cached = await readCachedManifest(cacheStorage);
+    if (cached) return cached;
+    throw error;
+  }
+}
+
+export function getAllManifestTools(manifest: OfflineAssetsManifest): readonly ToolOfflineEntry[] {
+  return [...manifest.standard.tools, ...manifest.heavy];
+}
+
+export function findManifestToolById(
+  manifest: OfflineAssetsManifest,
+  toolId: string,
+): ToolOfflineEntry | null {
+  const normalized = toolId.replace(/^\/+|\/+$/g, '');
+  return (
+    manifest.standard.tools.find((entry) => entry.toolId === normalized) ??
+    manifest.heavy.find((entry) => entry.toolId === normalized) ??
+    null
+  );
+}
+
+/**
+ * Validates each unique route and asset `Response` once per refresh using `@suite/core`'s single
+ * `isValidCachedAssetResponse` rule so poisoned HTML fallbacks never falsely mark a Tool ready.
+ */
+export async function getCachedToolIds(
+  tools: readonly ToolOfflineEntry[],
+  options: {
+    readonly cacheStorage?: CacheStorage;
+  } = {},
+): Promise<ReadonlySet<string>> {
+  const cachedIds = new Set<string>();
+  if (tools.length === 0) return cachedIds;
+  const cacheStorage = resolveOptionalCaches(options.cacheStorage);
+  if (!cacheStorage) return cachedIds;
+
+  try {
+    const [pagesCache, assetsCache] = await Promise.all([
+      cacheStorage.open(TOOL_PAGES_CACHE_NAME),
+      cacheStorage.open(HEAVY_ASSET_CACHE_NAME),
+    ]);
+
+    const uniqueRoutes = new Set<string>();
+    const uniqueAssets = new Set<string>();
+    for (const tool of tools) {
+      uniqueRoutes.add(tool.route);
+      for (const asset of tool.assets) {
+        uniqueAssets.add(asset.url);
+      }
+    }
+
+    const validRoutes = new Set<string>();
+    await Promise.all(
+      [...uniqueRoutes].map(async (route) => {
+        const hit = await pagesCache.match(route);
+        if (hit?.ok) {
+          validRoutes.add(route);
+        }
+      }),
+    );
+
+    const validAssets = new Set<string>();
+    await Promise.all(
+      [...uniqueAssets].map(async (url) => {
+        const hit = await assetsCache.match(url);
+        if (isValidCachedAssetResponse(hit)) {
+          validAssets.add(url);
+        }
+      }),
+    );
+
+    for (const tool of tools) {
+      if (!validRoutes.has(tool.route)) continue;
+      if (tool.assets.every((asset) => validAssets.has(asset.url))) {
+        cachedIds.add(tool.toolId);
+      }
+    }
+  } catch {
+    // Ignore Cache Storage errors in restricted contexts or during page teardown.
+  }
+
+  return cachedIds;
+}
+
+interface CacheQueueItem {
+  readonly url: string;
+  readonly bytes: number;
+  readonly cache: Cache;
+  readonly kind: 'page' | 'asset';
+}
+
+async function warmCacheQueue(
+  queue: readonly CacheQueueItem[],
+  options: WarmupOptions,
+): Promise<{ readonly cachedCount: number; readonly totalBytes: number }> {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const total = queue.length;
+  const totalBytes = queue.reduce((sum, item) => sum + item.bytes, 0);
+  let completed = 0;
+  let completedBytes = 0;
+  options.onProgress?.({ completed, total, completedBytes, totalBytes });
+
+  for (const entry of queue) {
+    if (options.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    if (entry.kind === 'page') {
+      const response = await fetchImpl(entry.url, {
+        cache: 'no-cache',
+        signal: options.signal,
+      });
+      if (!response.ok) {
+        throw new Error(`Failed to download ${entry.url}`);
+      }
+      await entry.cache.put(entry.url, response.clone());
+    } else {
+      await cacheValidatedAsset(entry.cache, entry.url, {
+        fetchImpl,
+        signal: options.signal,
+        isOffline: () => false,
+      });
+    }
+    completed += 1;
+    completedBytes += entry.bytes;
+    options.onProgress?.({ completed, total, completedBytes, totalBytes });
+  }
+
+  return { cachedCount: total, totalBytes };
+}
+
+/**
+ * Fetches and populates Cache Storage for Standard Tools (<= 2 MB raw on-demand
+ * binary/model assets per Tool). Never fetches Heavy Assets and never calls
+ * `navigator.storage.persist()`.
+ */
+export async function warmUpStandardTools(
+  options: StandardWarmupOptions = {},
+): Promise<StandardWarmupResult> {
+  const cacheStorage = resolveCaches(options.cacheStorage);
+  const manifest =
+    options.manifest ??
+    (await fetchOfflineAssetsManifest({
+      signal: options.signal,
+      fetchImpl: options.fetchImpl,
+      cacheStorage,
+    }));
+
+  const [pagesCache, assetsCache] = await Promise.all([
+    cacheStorage.open(TOOL_PAGES_CACHE_NAME),
+    cacheStorage.open(HEAVY_ASSET_CACHE_NAME),
+  ]);
+
+  const queue: CacheQueueItem[] = [
+    ...manifest.standard.routes.map((url) => ({
+      url,
+      bytes: 0,
+      cache: pagesCache,
+      kind: 'page' as const,
+    })),
+    ...manifest.standard.assets.map((asset) => ({
+      url: asset.url,
+      bytes: asset.bytes,
+      cache: assetsCache,
+      kind: 'asset' as const,
+    })),
+  ];
+
+  const { cachedCount } = await warmCacheQueue(queue, options);
+  return {
+    cachedCount,
+    standardToolCount: manifest.standard.routes.length,
+    totalBytes: manifest.standard.totalBytes,
+    manifest,
+  };
+}
+
+/**
+ * Fetches and populates Cache Storage for a single Tool (Standard or Heavy).
+ */
+export async function warmUpTool(
+  tool: ToolOfflineEntry,
+  options: WarmupOptions = {},
+): Promise<ToolWarmupResult> {
+  const cacheStorage = resolveCaches(options.cacheStorage);
+  const [pagesCache, assetsCache] = await Promise.all([
+    cacheStorage.open(TOOL_PAGES_CACHE_NAME),
+    cacheStorage.open(HEAVY_ASSET_CACHE_NAME),
+  ]);
+
+  const queue: CacheQueueItem[] = [
+    { url: tool.route, bytes: 0, cache: pagesCache, kind: 'page' },
+    ...tool.assets.map((asset) => ({
+      url: asset.url,
+      bytes: asset.bytes,
+      cache: assetsCache,
+      kind: 'asset' as const,
+    })),
+  ];
+
+  const { cachedCount } = await warmCacheQueue(queue, options);
+  return { cachedCount, totalBytes: tool.totalBytes };
+}
+
+/**
+ * Fetches and populates Cache Storage for all explicitly opted-in Heavy Asset Tools.
+ */
+export async function warmUpAllHeavyTools(
+  tools: readonly HeavyToolOfflineEntry[],
+  options: WarmupOptions = {},
+): Promise<ToolWarmupResult> {
+  const cacheStorage = resolveCaches(options.cacheStorage);
+  const [pagesCache, assetsCache] = await Promise.all([
+    cacheStorage.open(TOOL_PAGES_CACHE_NAME),
+    cacheStorage.open(HEAVY_ASSET_CACHE_NAME),
+  ]);
+
+  const seenRoutes = new Set<string>();
+  const seenAssets = new Set<string>();
+  const queue: CacheQueueItem[] = [];
+
+  for (const tool of tools) {
+    if (!seenRoutes.has(tool.route)) {
+      seenRoutes.add(tool.route);
+      queue.push({ url: tool.route, bytes: 0, cache: pagesCache, kind: 'page' });
+    }
+    for (const asset of tool.assets) {
+      if (!seenAssets.has(asset.url)) {
+        seenAssets.add(asset.url);
+        queue.push({ url: asset.url, bytes: asset.bytes, cache: assetsCache, kind: 'asset' });
+      }
+    }
+  }
+
+  return warmCacheQueue(queue, options);
+}
+
 function isAbortError(error: unknown): boolean {
   return (
     (error instanceof DOMException && error.name === 'AbortError') ||
@@ -60,10 +434,18 @@ function isAbortError(error: unknown): boolean {
 
 const IDLE_PROGRESS: ToolOfflineProgress = { state: 'idle', done: 0, total: 0 };
 
-function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup: () => void } {
+/**
+ * Creates an app-scoped reactive offline cache & manifest controller with injectable
+ * storage/fetch/connectivity ports and same-tab synchronization with `useHeavyAssets`.
+ */
+export function createOfflineStore(options: CreateOfflineStoreOptions = {}): {
+  readonly store: OfflineStore;
+  readonly cleanup: () => void;
+} {
+  const isOfflinePort = options.isOffline ?? defaultIsOffline;
   const manifest = ref<OfflineAssetsManifest | null>(null);
   const manifestState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const isOnline = ref<boolean>(typeof navigator === 'undefined' ? true : navigator.onLine);
+  const isOnline = ref<boolean>(!isOfflinePort());
   const standardState = ref<OfflineTierState>('idle');
   const standardDone = ref<number>(0);
   const standardTotal = ref<number>(0);
@@ -76,6 +458,9 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
   let standardAbortCtrl: AbortController | null = null;
   let bulkHeavyAbortCtrl: AbortController | null = null;
   let disposed = false;
+  let activeStoreDownloads = 0;
+  let inspectInFlight: Promise<void> | null = null;
+  let inspectPending = false;
   const isDisposed = (): boolean => disposed;
   const toolAbortCtrls = new Map<string, AbortController>();
 
@@ -111,30 +496,64 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
     return toolStates.value[toolId] ?? IDLE_PROGRESS;
   }
 
-  async function inspectCachedTools(loaded: OfflineAssetsManifest): Promise<void> {
+  async function runInspectCachedTools(loaded: OfflineAssetsManifest): Promise<void> {
     if (isDisposed()) return;
     const allTools = getAllManifestTools(loaded);
     if (allTools.length === 0) return;
-    const cachedIds = await getCachedToolIds(allTools);
+    const cachedIds = await getCachedToolIds(allTools, {
+      cacheStorage: options.cacheStorage,
+    });
     if (isDisposed()) return;
-    const updates: Record<string, ToolOfflineProgress> = {};
+    let changed = false;
+    const nextStates: Record<string, ToolOfflineProgress> = { ...toolStates.value };
     for (const tool of allTools) {
-      if (toolStates.value[tool.toolId]?.state === 'running') continue;
+      const current = toolStates.value[tool.toolId];
+      if (current?.state === 'running') continue;
       if (cachedIds.has(tool.toolId)) {
         const total = tool.assets.length + 1;
-        updates[tool.toolId] = { state: 'ready', done: total, total };
+        if (current?.state !== 'ready' || current.done !== total || current.total !== total) {
+          nextStates[tool.toolId] = { state: 'ready', done: total, total };
+          changed = true;
+        }
+      } else if (current?.state === 'ready') {
+        nextStates[tool.toolId] = IDLE_PROGRESS;
+        changed = true;
       }
     }
-    if (Object.keys(updates).length > 0) {
-      toolStates.value = { ...toolStates.value, ...updates };
+    if (changed) {
+      toolStates.value = nextStates;
     }
-    if (
-      standardState.value === 'idle' &&
+    const allStandardCached =
       loaded.standard.tools.length > 0 &&
-      loaded.standard.tools.every((entry) => toolStates.value[entry.toolId]?.state === 'ready')
-    ) {
+      loaded.standard.tools.every((entry) => toolStates.value[entry.toolId]?.state === 'ready');
+    if (standardState.value === 'idle' && allStandardCached) {
       standardState.value = 'ready';
+    } else if (standardState.value === 'ready' && !allStandardCached) {
+      standardState.value = 'idle';
     }
+  }
+
+  async function inspectCachedTools(loaded: OfflineAssetsManifest): Promise<void> {
+    if (isDisposed()) return;
+    if (inspectInFlight) {
+      inspectPending = true;
+      await inspectInFlight;
+      return;
+    }
+    const run = (async () => {
+      try {
+        await runInspectCachedTools(loaded);
+        while (inspectPending && !isDisposed()) {
+          inspectPending = false;
+          const currentManifest = manifest.value ?? loaded;
+          await runInspectCachedTools(currentManifest);
+        }
+      } finally {
+        inspectInFlight = null;
+      }
+    })();
+    inspectInFlight = run;
+    await run;
   }
 
   async function ensureLoaded(): Promise<OfflineAssetsManifest | null> {
@@ -144,7 +563,11 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
     manifestState.value = 'loading';
     loadPromise = (async () => {
       try {
-        const loaded = await fetchOfflineAssetsManifest();
+        const loaded = await fetchOfflineAssetsManifest({
+          cacheStorage: options.cacheStorage,
+          fetchImpl: options.fetchImpl,
+          isOffline: isOfflinePort,
+        });
         manifest.value = loaded;
         manifestState.value = 'ready';
         await inspectCachedTools(loaded);
@@ -175,9 +598,12 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
     const totalCount = tool.assets.length + 1;
     setToolState(toolId, { state: 'running', done: 0, total: totalCount });
 
+    activeStoreDownloads += 1;
     try {
       await warmUpTool(tool, {
         signal: ctrl.signal,
+        cacheStorage: options.cacheStorage,
+        fetchImpl: options.fetchImpl,
         onProgress: ({ completed, total }) => {
           setToolState(toolId, { state: 'running', done: completed, total });
         },
@@ -196,6 +622,7 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
         setToolState(toolId, { state: 'error', done: 0, total: 0 });
       }
     } finally {
+      activeStoreDownloads -= 1;
       if (toolAbortCtrls.get(toolId) === ctrl) {
         toolAbortCtrls.delete(toolId);
       }
@@ -214,14 +641,24 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
     standardDone.value = 0;
     standardTotal.value = 0;
 
+    activeStoreDownloads += 1;
     try {
-      const loaded = manifest.value ?? (await fetchOfflineAssetsManifest({ signal: ctrl.signal }));
+      const loaded =
+        manifest.value ??
+        (await fetchOfflineAssetsManifest({
+          signal: ctrl.signal,
+          cacheStorage: options.cacheStorage,
+          fetchImpl: options.fetchImpl,
+          isOffline: isOfflinePort,
+        }));
       manifest.value = loaded;
       manifestState.value = 'ready';
       const inspectPromise = inspectCachedTools(loaded);
       await warmUpStandardTools({
         manifest: loaded,
         signal: ctrl.signal,
+        cacheStorage: options.cacheStorage,
+        fetchImpl: options.fetchImpl,
         onProgress: ({ completed, total }) => {
           standardDone.value = completed;
           standardTotal.value = total;
@@ -242,6 +679,7 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
         standardState.value = 'error';
       }
     } finally {
+      activeStoreDownloads -= 1;
       if (standardAbortCtrl === ctrl) {
         standardAbortCtrl = null;
       }
@@ -264,9 +702,12 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
     bulkHeavyDone.value = 0;
     bulkHeavyTotal.value = 0;
 
+    activeStoreDownloads += 1;
     try {
       await warmUpAllHeavyTools(targets, {
         signal: ctrl.signal,
+        cacheStorage: options.cacheStorage,
+        fetchImpl: options.fetchImpl,
         onProgress: ({ completed, total }) => {
           bulkHeavyDone.value = completed;
           bulkHeavyTotal.value = total;
@@ -286,6 +727,7 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
         bulkHeavyState.value = 'error';
       }
     } finally {
+      activeStoreDownloads -= 1;
       if (bulkHeavyAbortCtrl === ctrl) {
         bulkHeavyAbortCtrl = null;
       }
@@ -305,6 +747,9 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
     toolAbortCtrls.clear();
   }
 
+  const shouldAttachListeners = typeof window !== 'undefined' && options.attachListeners !== false;
+  let unsubscribeCacheChanges: (() => void) | null = null;
+
   const onOnline = (): void => {
     isOnline.value = true;
     if (!manifest.value) {
@@ -319,7 +764,11 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
     cancelAll();
   };
 
-  if (typeof window !== 'undefined') {
+  if (shouldAttachListeners) {
+    unsubscribeCacheChanges = subscribeAssetCacheChanges(() => {
+      if (activeStoreDownloads > 0 || !manifest.value) return;
+      void inspectCachedTools(manifest.value);
+    });
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
     window.addEventListener('pagehide', onPageHide);
@@ -358,7 +807,9 @@ function createOfflineStore(): { readonly store: OfflineStore; readonly cleanup:
     cleanup() {
       disposed = true;
       cancelAll();
-      if (typeof window !== 'undefined') {
+      unsubscribeCacheChanges?.();
+      unsubscribeCacheChanges = null;
+      if (shouldAttachListeners) {
         window.removeEventListener('online', onOnline);
         window.removeEventListener('offline', onOffline);
         window.removeEventListener('pagehide', onPageHide);
@@ -375,7 +826,7 @@ const storesByApp = new WeakMap<App, OfflineStore>();
 export function useOfflineStore(): OfflineStore {
   const app = getCurrentInstance()?.appContext.app;
   if (!app) {
-    return createOfflineStore().store;
+    return createOfflineStore({ attachListeners: false }).store;
   }
   let store = storesByApp.get(app);
   if (!store) {

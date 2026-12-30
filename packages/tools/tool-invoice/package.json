@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@suite/core": "workspace:*",
+    "@suite/engine-image": "workspace:*",
     "@suite/engine-pdf": "workspace:*",
     "@suite/ui": "workspace:*"
   },

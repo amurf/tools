@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useId } from 'vue';
-import { isEditableTarget } from '../composables/useKeyboardShortcuts.ts';
+import { ref, useId } from 'vue';
 
 const {
   title = 'Drop files here',
@@ -8,7 +7,6 @@ const {
   formats = '',
   accept = '',
   multiple = false,
-  enablePaste = false,
   compact = false,
   disabled = false,
   buttonLabel = 'Choose file',
@@ -19,7 +17,6 @@ const {
   formats?: string;
   accept?: string;
   multiple?: boolean;
-  enablePaste?: boolean;
   compact?: boolean;
   disabled?: boolean;
   buttonLabel?: string;
@@ -32,15 +29,7 @@ const emit = defineEmits<{
 
 const inputId = useId();
 const fileInput = ref<HTMLInputElement | null>(null);
-const isWindowDragOver = ref(false);
 const isZoneDragOver = ref(false);
-let dragDepth = 0;
-
-function resetDragState(): void {
-  dragDepth = 0;
-  isWindowDragOver.value = false;
-  isZoneDragOver.value = false;
-}
 
 function emitPickedFiles(fileList: FileList | File[] | null | undefined): void {
   if (!fileList || disabled) return;
@@ -70,87 +59,9 @@ function onZoneDragOver(): void {
 
 function onZoneDrop(event: DragEvent): void {
   event.preventDefault();
-  resetDragState();
+  isZoneDragOver.value = false;
   emitPickedFiles(event.dataTransfer?.files);
 }
-
-function onWindowDragEnter(event: DragEvent): void {
-  if (disabled) return;
-  if (event.dataTransfer?.types && !Array.from(event.dataTransfer.types).includes('Files')) {
-    return;
-  }
-  dragDepth += 1;
-  isWindowDragOver.value = true;
-}
-
-function onWindowDragOver(event: DragEvent): void {
-  event.preventDefault();
-}
-
-function onWindowDragLeave(event: DragEvent): void {
-  if (event.relatedTarget === null) {
-    resetDragState();
-    return;
-  }
-  dragDepth = Math.max(0, dragDepth - 1);
-  if (dragDepth === 0) {
-    isWindowDragOver.value = false;
-  }
-}
-
-function onWindowDrop(event: DragEvent): void {
-  event.preventDefault();
-  resetDragState();
-  if (disabled) return;
-  if (event.dataTransfer?.files && event.dataTransfer.files.length > 0) {
-    emitPickedFiles(event.dataTransfer.files);
-  }
-}
-
-function onWindowPaste(event: ClipboardEvent): void {
-  if (!enablePaste || disabled || isEditableTarget(event.target)) return;
-  const files = event.clipboardData?.files;
-  if (files && files.length > 0) {
-    emitPickedFiles(files);
-    return;
-  }
-  const items = event.clipboardData?.items;
-  if (!items || items.length === 0) return;
-  const pastedImages: File[] = [];
-  for (const item of Array.from(items)) {
-    if (item.kind === 'file' && item.type.startsWith('image/')) {
-      const file = item.getAsFile();
-      if (file) pastedImages.push(file);
-    }
-  }
-  if (pastedImages.length > 0) {
-    emitPickedFiles(pastedImages);
-  }
-}
-
-onMounted(() => {
-  if (typeof window === 'undefined') return;
-  window.addEventListener('dragenter', onWindowDragEnter);
-  window.addEventListener('dragover', onWindowDragOver);
-  window.addEventListener('dragleave', onWindowDragLeave);
-  window.addEventListener('drop', onWindowDrop);
-  window.addEventListener('dragend', resetDragState);
-  window.addEventListener('blur', resetDragState);
-  if (enablePaste) {
-    window.addEventListener('paste', onWindowPaste);
-  }
-});
-
-onBeforeUnmount(() => {
-  if (typeof window === 'undefined') return;
-  window.removeEventListener('dragenter', onWindowDragEnter);
-  window.removeEventListener('dragover', onWindowDragOver);
-  window.removeEventListener('dragleave', onWindowDragLeave);
-  window.removeEventListener('drop', onWindowDrop);
-  window.removeEventListener('dragend', resetDragState);
-  window.removeEventListener('blur', resetDragState);
-  window.removeEventListener('paste', onWindowPaste);
-});
 </script>
 
 <template>
@@ -230,17 +141,5 @@ onBeforeUnmount(() => {
     <p v-if="!compact && footnote" class="mt-3 text-center text-[11px] text-ink-muted">
       {{ footnote }}
     </p>
-
-    <!-- Full-window drag-over veil -->
-    <div
-      v-if="isWindowDragOver"
-      aria-hidden="true"
-      class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-canvas/85 p-6"
-    >
-      <div class="rounded-lg border border-dashed border-accent bg-surface px-8 py-6 text-center">
-        <p class="text-sm font-medium text-ink">Drop file to open locally</p>
-        <p class="mt-1 text-xs text-ink-muted">Stays on your device</p>
-      </div>
-    </div>
   </div>
 </template>

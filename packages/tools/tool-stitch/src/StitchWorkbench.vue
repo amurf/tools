@@ -8,6 +8,7 @@ import {
   ProcessingGuardrailStrip,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import StitchImageStrip from './StitchImageStrip.vue';
@@ -18,6 +19,7 @@ const previewCanvasRef = ref<HTMLCanvasElement | null>(null);
 
 const {
   tool,
+  isWindowDragOver,
   shortcutsList,
   items,
   activeSeamIndex,
@@ -39,6 +41,7 @@ const {
   detectingOverlap,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   errorMessage,
   errorCode,
   showDiagnostics,
@@ -91,7 +94,6 @@ const {
         formats="PNG · JPEG · WEBP"
         accept=".jpg,.jpeg,.png,.webp,image/*"
         multiple
-        enable-paste
         button-label="Choose images"
         @files="handleFilesPicked"
       />
@@ -125,7 +127,7 @@ const {
         :warnings="guardrailWarnings"
         :override-accepted="guardrailAccepted"
         @cancel="handleCancelProcessing"
-        @override="guardrailAccepted = true"
+        @override="acceptGuardrailOverride"
       />
 
       <DiagnosticsBanner
@@ -255,4 +257,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

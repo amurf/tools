@@ -3,7 +3,6 @@ import {
   createImageMegapixelGuardrailRule,
   createImageSizeGuardrailRule,
   detectDeviceProfile,
-  evaluateGuardrails,
   formatByteSize,
   getToolById,
   isComposingEvent,
@@ -13,13 +12,14 @@ import {
   rotateClockwise90,
   triggerBrowserDownload,
   type GuardrailPolicy,
-  type GuardrailWarning,
 } from '@suite/core';
 import {
   isPrimaryModifier,
+  useGuardrails,
   useKeyboardShortcuts,
   useToast,
   useToolSession,
+  useWindowFileIntake,
   type SegmentedOption,
   type ShortcutDisplayItem,
 } from '@suite/ui';
@@ -109,8 +109,9 @@ export function usePassportWorkbench(refs?: {
   const lastExportFile = shallowRef<File | null>(null);
   const mobileInspectorOpen = ref(false);
   const showShortcuts = ref(false);
-  const guardrailWarnings = ref<readonly GuardrailWarning[]>([]);
-  const guardrailAccepted = ref(false);
+  const guardrails = useGuardrails(PASSPORT_GUARDRAIL_POLICY);
+  const guardrailWarnings = guardrails.warnings;
+  const guardrailAccepted = guardrails.overrideAccepted;
   const errorMessage = ref('');
   const showDiagnostics = ref(false);
   const toast = useToast();
@@ -131,9 +132,7 @@ export function usePassportWorkbench(refs?: {
     ),
   );
 
-  const blockedByGuardrail = computed(
-    () => guardrailWarnings.value.length > 0 && !guardrailAccepted.value,
-  );
+  const blockedByGuardrail = guardrails.isBlocked;
 
   const headerMeta = computed(() => {
     const base = `${activePreset.value.shortLabel} · ${activeDims.value.widthPx}×${activeDims.value.heightPx} px · 300 DPI`;
@@ -187,8 +186,7 @@ export function usePassportWorkbench(refs?: {
     framing.value = { ...INITIAL_FRAMING_STATE };
     lighting.value = { ...INITIAL_LIGHTING_STATE };
     comparingOriginal.value = false;
-    guardrailWarnings.value = [];
-    guardrailAccepted.value = false;
+    guardrails.reset();
     errorMessage.value = '';
     showDiagnostics.value = false;
     mobileInspectorOpen.value = false;
@@ -216,8 +214,7 @@ export function usePassportWorkbench(refs?: {
       }
 
       const device = detectDeviceProfile();
-      const guardrail = evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
-        device,
+      guardrails.evaluate({
         totalBytes: file.size,
         imageWidth: img.naturalWidth,
         imageHeight: img.naturalHeight,
@@ -229,8 +226,6 @@ export function usePassportWorkbench(refs?: {
       sourceFile.value = file;
       sourceNaturalWidth.value = img.naturalWidth;
       sourceNaturalHeight.value = img.naturalHeight;
-      guardrailWarnings.value = guardrail.softWarnings;
-      guardrailAccepted.value = false;
       framing.value = { ...INITIAL_FRAMING_STATE };
       lighting.value = { ...INITIAL_LIGHTING_STATE };
 
@@ -567,8 +562,22 @@ export function usePassportWorkbench(refs?: {
     releaseWorkingSource();
   });
 
+  const { isWindowDragOver } = useWindowFileIntake({
+    multiple: false,
+    canDropFiles: () => !sourceFile.value && !exporting.value,
+    onDropFiles: (files) => {
+      void handleFiles(files);
+    },
+    canPaste: () => !sourceFile.value && !exporting.value,
+    pasteMimePrefix: 'image/',
+    onPasteFiles: (files) => {
+      void handleFiles(files);
+    },
+  });
+
   return {
     tool,
+    isWindowDragOver,
     modeOptions: PASSPORT_MODE_OPTIONS,
     shortcutsList: PASSPORT_SHORTCUTS,
     sourceFile,
@@ -592,6 +601,7 @@ export function usePassportWorkbench(refs?: {
     showShortcuts,
     guardrailWarnings,
     guardrailAccepted,
+    acceptGuardrailOverride: guardrails.acceptOverride,
     errorMessage,
     showDiagnostics,
     toast,

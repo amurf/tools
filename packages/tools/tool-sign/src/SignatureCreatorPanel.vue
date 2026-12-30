@@ -9,7 +9,7 @@ import type {
 } from '@suite/engine-pdf';
 import {
   SegmentedControl,
-  SignaturePad,
+  SignatureCapturePanel,
   SuiteButton,
   SuiteInput,
   type SegmentedOption,
@@ -51,7 +51,7 @@ const typedName = ref('');
 const dateChoice = ref<DateOrTextChoice>('iso');
 const customStampText = ref('');
 const uploadInputId = useId();
-const signaturePadRef = ref<InstanceType<typeof SignaturePad> | null>(null);
+const capturePanelRef = ref<InstanceType<typeof SignatureCapturePanel> | null>(null);
 
 let engineMod: typeof PdfEngineNs | null = null;
 
@@ -112,15 +112,18 @@ function setDateChoice(next: string): void {
 
 function clearInkPad(): void {
   strokes.value = [];
-  signaturePadRef.value?.clearInkPad();
+  capturePanelRef.value?.clearInkPad();
 }
 
-async function addDrawnSignature(drawnStrokes: readonly SignaturePadStroke[]): Promise<void> {
-  if (drawnStrokes.length === 0) return;
+async function addDrawnSignature(payload: {
+  readonly strokes: readonly SignaturePadStroke[];
+  readonly inkColor: SignatureInkColor;
+}): Promise<void> {
+  if (payload.strokes.length === 0) return;
   try {
     const engine = await ensureEngine();
-    const rendered = await engine.renderInkSignatureToPng(drawnStrokes, {
-      color: inkColor.value,
+    const rendered = await engine.renderInkSignatureToPng(payload.strokes, {
+      color: payload.inkColor,
       lineWidth: 3.2,
       scale: 3,
     });
@@ -136,13 +139,16 @@ async function addDrawnSignature(drawnStrokes: readonly SignaturePadStroke[]): P
   }
 }
 
-async function addTypedSignature(text: string): Promise<void> {
-  const trimmed = text.trim();
+async function addTypedSignature(payload: {
+  readonly text: string;
+  readonly inkColor: SignatureInkColor;
+}): Promise<void> {
+  const trimmed = payload.text.trim();
   if (!trimmed) return;
   try {
     const engine = await ensureEngine();
     const rendered = await engine.renderTypedSignatureToPng(trimmed, {
-      color: inkColor.value,
+      color: payload.inkColor,
       scale: 3,
     });
     if (!rendered) return;
@@ -203,25 +209,17 @@ defineExpose({
       />
     </div>
 
-    <div v-if="mode === 'draw' || mode === 'type' || mode === 'date'" class="space-y-1.5">
-      <p class="text-[11px] font-medium text-ink-secondary">Ink color</p>
-      <SegmentedControl
-        :model-value="inkColor"
-        :options="inkOptions"
-        label="Ink color"
-        @update:model-value="setInkColor"
-      />
-    </div>
-
-    <!-- Draw ink pad or type cursive signature -->
-    <SignaturePad
+    <!-- Draw ink pad or type cursive signature via shared SignatureCapturePanel -->
+    <SignatureCapturePanel
       v-if="mode === 'draw' || mode === 'type'"
-      ref="signaturePadRef"
+      ref="capturePanelRef"
+      v-model:ink-color="inkColor"
       v-model:strokes="strokes"
       v-model:typed-name="typedName"
       :mode
-      :ink-color
       :disabled
+      :show-mode-switch="false"
+      :show-disclosure="false"
       @submit-strokes="addDrawnSignature"
       @submit-typed="addTypedSignature"
     />
@@ -248,7 +246,16 @@ defineExpose({
     </div>
 
     <!-- Date & short text stamp -->
-    <div v-else class="space-y-2">
+    <div v-else class="space-y-2.5">
+      <div class="space-y-1.5">
+        <p class="text-[11px] font-medium text-ink-secondary">Ink color</p>
+        <SegmentedControl
+          :model-value="inkColor"
+          :options="inkOptions"
+          label="Ink color"
+          @update:model-value="setInkColor"
+        />
+      </div>
       <SegmentedControl
         :model-value="dateChoice"
         :options="datePresetOptions"

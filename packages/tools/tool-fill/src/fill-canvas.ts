@@ -1,14 +1,9 @@
-import { drawOverlaySelectionHandles } from '@suite/core';
+import { drawOverlaySelectionHandles, SIGNATURE_INK_STYLES } from '@suite/core';
 import type { SignatureInkColor } from '@suite/engine-pdf';
 import type { AcroFormFieldDescriptor, FillAnnotation, FormFieldValues } from './fill-engine.ts';
 
-const INK_CSS_MAP: Readonly<Record<SignatureInkColor, string>> = {
-  black: '#111114',
-  navy: '#16336e',
-};
-
 export function getFillInkCss(color: SignatureInkColor): string {
-  return INK_CSS_MAP[color];
+  return SIGNATURE_INK_STYLES[color].css;
 }
 
 export interface DrawFillPageOptions {

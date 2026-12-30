@@ -1,4 +1,11 @@
 export {
+  isPngBytes,
+  stripPngMetadata,
+  stripPngMetadataDetailed,
+  type PngMetadataStripResult,
+} from './png-metadata.ts';
+
+export {
   canvasToBlob,
   copyTextToClipboard,
   formatByteSize,
@@ -84,9 +91,7 @@ export {
 
 export {
   BYTES_PER_MB,
-  EDIT_LOSSLESS_MAX_BYTES,
   IOS_MAX_CANVAS_PIXELS,
-  LOCK_FRAGMENT_MAX_BYTES,
   MOBILE_EDIT_MAX_EDGE_PX,
   PDF_SIZE_GUARDRAIL_RULE,
   STANDARD_PDF_GUARDRAIL_POLICY,
@@ -107,15 +112,21 @@ export {
 } from './guardrails.ts';
 
 export {
+  WorkerCodedError,
   WorkerRunnerError,
+  bindEphemeralWorkerHandler,
   createEphemeralWorkerRunner,
+  type BindEphemeralWorkerOptions,
   type EphemeralWorkerRunner,
   type RunWorkerOptions,
   type WorkerEnvelope,
   type WorkerErrorEventLike,
+  type WorkerHandlerContext,
+  type WorkerHandlerResult,
   type WorkerLike,
   type WorkerMessageEventLike,
   type WorkerRunnerErrorCode,
+  type WorkerScopeLike,
 } from './worker-runner.ts';
 
 export {
@@ -138,7 +149,10 @@ export {
   ensureHeavyAssetsCached,
   getHeavyAssetsTotalBytes,
   isHeavyAssetSetCached,
+  isValidCachedAssetResponse,
   loadCachedAssetBytes,
+  notifyAssetCacheChanged,
+  subscribeAssetCacheChanges,
   type CacheValidatedAssetOptions,
   type CacheValidatedAssetResult,
   type EnsureHeavyAssetsOptions,
@@ -150,3 +164,16 @@ export {
   type HeavyAssetProgress,
   type LoadCachedAssetBytesOptions,
 } from './heavy-assets.ts';
+
+export {
+  OFFLINE_MANIFEST_VERSION,
+  parseOfflineAssetsManifest,
+  serializeOfflineAssetsManifest,
+  type HeavyToolOfflineEntry,
+  type OfflineAssetEntry,
+  type OfflineAssetsManifest,
+  type SerializedOfflineAssetsManifestV3,
+  type SerializedOfflineToolEntryV3,
+  type StandardOfflineTier,
+  type ToolOfflineEntry,
+} from './offline-manifest-schema.ts';

@@ -12,6 +12,7 @@ import {
   SuiteButton,
   SuiteInput,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import EditInspector from './EditInspector.vue';
@@ -22,6 +23,7 @@ const downloadAnchorRef = shallowRef<HTMLAnchorElement | null>(null);
 
 const {
   tool,
+  isWindowDragOver,
   editGroupOptions,
   shortcutsList,
   sourceFile,
@@ -48,6 +50,7 @@ const {
   showShortcuts,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   fatalGuardrailMessage,
   errorMessage,
   showDiagnostics,
@@ -97,7 +100,6 @@ const {
       title="Drop an image to edit or redact"
       formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
       accept=".jpg,.jpeg,.png,.webp,image/*"
-      enable-paste
       button-label="Choose image"
       @files="handleFilesPicked"
     />
@@ -149,7 +151,7 @@ const {
       :warnings="guardrailWarnings"
       :override-accepted="guardrailAccepted"
       :fatal-message="fatalGuardrailMessage"
-      @override="guardrailAccepted = true"
+      @override="acceptGuardrailOverride"
     />
 
     <!-- 3-Mode Grouped Toolbar (shows only active mode's sub-tools) -->
@@ -389,4 +391,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>

@@ -4,6 +4,7 @@ import {
   paintQuadraticBezierStrokes,
   releaseCanvas,
   SIGNATURE_INK_STYLES,
+  stripPngMetadata,
   TYPED_SIGNATURE_FONT_STACK,
   type InkPoint,
   type InkStroke,
@@ -189,7 +190,7 @@ async function canvasToPngBytes(canvas: HTMLCanvasElement): Promise<Uint8Array> 
   if (!blob) {
     throw new Error('Could not encode signature PNG.');
   }
-  return new Uint8Array(await blob.arrayBuffer());
+  return stripPngMetadata(new Uint8Array(await blob.arrayBuffer()));
 }
 
 /**

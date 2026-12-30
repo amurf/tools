@@ -1,22 +1,27 @@
-import { onBeforeUnmount, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, type ComputedRef } from 'vue';
 import { isEditableTarget } from './useKeyboardShortcuts.ts';
 
 export interface UseWindowFileIntakeOptions {
   /**
    * When true (or omitted), prevents browser file navigation on window `dragover` / `drop`.
-   * Return `false` on Stage 1 when `FileDropzone` handles drag-and-drop directly.
    */
   readonly preventDropNavigation?: () => boolean;
-  /** Optional handler invoked with dropped files when `preventDropNavigation()` is active. */
+  /** Optional handler invoked with dropped files when drop intake is enabled. */
   readonly onDropFiles?: (files: File[]) => void;
-  /** Optional gate disabling `onDropFiles` while still preventing accidental tab navigation. */
+  /** Optional gate disabling `onDropFiles` and drag veil while still preventing accidental tab navigation. */
   readonly canDropFiles?: () => boolean;
+  /** When false, slices dropped/pasted file arrays to a single file. Defaults to true. */
+  readonly multiple?: boolean;
   /** Optional handler invoked when matching files are pasted outside editable inputs. */
   readonly onPasteFiles?: (files: File[]) => void;
-  /** Optional gate disabling paste handling (e.g. while idle or busy). */
+  /** Optional gate disabling paste handling (e.g. while busy). */
   readonly canPaste?: () => boolean;
   /** Optional MIME prefix filter for pasted files (e.g. `'image/'`). */
   readonly pasteMimePrefix?: string;
+}
+
+export interface WindowFileIntakeController {
+  readonly isWindowDragOver: ComputedRef<boolean>;
 }
 
 function extractClipboardFiles(event: ClipboardEvent, mimePrefix?: string): File[] {
@@ -44,27 +49,74 @@ function extractClipboardFiles(event: ClipboardEvent, mimePrefix?: string): File
 }
 
 /**
- * Tree-shakeable composable managing Stage-2 `window` file drop prevention/intake and
- * editable-target-safe clipboard file paste with automatic unmount cleanup.
+ * Sole owner of global `window` drag/drop/paste intake and full-window drag-veil state for a
+ * Tool Workbench. Keeps `<FileDropzone>` strictly local so Stage-1 and Stage-2 listeners never
+ * compete or break when `<InspectorPanel>` unmounts on mobile.
  */
-export function useWindowFileIntake(options: UseWindowFileIntakeOptions): void {
+export function useWindowFileIntake(
+  options: UseWindowFileIntakeOptions,
+): WindowFileIntakeController {
+  const isWindowDragOver = ref(false);
+  let dragDepth = 0;
+
   const watchDrop =
     options.preventDropNavigation !== undefined || options.onDropFiles !== undefined;
   const watchPaste = options.onPasteFiles !== undefined;
+  const allowMultiple = options.multiple ?? true;
+
+  function resetDragState(): void {
+    dragDepth = 0;
+    isWindowDragOver.value = false;
+  }
+
+  function deliver(handler: (files: File[]) => void, files: File[]): void {
+    if (files.length === 0) return;
+    handler(allowMultiple ? files : files.slice(0, 1));
+  }
+
+  function isDropPrevented(): boolean {
+    return options.preventDropNavigation ? options.preventDropNavigation() : true;
+  }
+
+  function isDropAllowed(): boolean {
+    if (!options.onDropFiles) return false;
+    return options.canDropFiles ? options.canDropFiles() : true;
+  }
+
+  function onDragEnter(event: DragEvent): void {
+    if (!isDropPrevented() || !isDropAllowed()) return;
+    if (event.dataTransfer?.types && !Array.from(event.dataTransfer.types).includes('Files')) {
+      return;
+    }
+    dragDepth += 1;
+    isWindowDragOver.value = true;
+  }
 
   function onDragOver(event: DragEvent): void {
-    if (options.preventDropNavigation && !options.preventDropNavigation()) return;
+    if (!isDropPrevented()) return;
     event.preventDefault();
   }
 
+  function onDragLeave(event: DragEvent): void {
+    if (event.relatedTarget === null) {
+      resetDragState();
+      return;
+    }
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) {
+      isWindowDragOver.value = false;
+    }
+  }
+
   function onDrop(event: DragEvent): void {
-    if (options.preventDropNavigation && !options.preventDropNavigation()) return;
+    const shouldPrevent = isDropPrevented();
+    resetDragState();
+    if (!shouldPrevent) return;
     event.preventDefault();
-    if (!options.onDropFiles) return;
-    if (options.canDropFiles && !options.canDropFiles()) return;
+    if (!options.onDropFiles || !isDropAllowed()) return;
     const files = event.dataTransfer?.files;
     if (files && files.length > 0) {
-      options.onDropFiles(Array.from(files));
+      deliver(options.onDropFiles, Array.from(files));
     }
   }
 
@@ -75,15 +127,22 @@ export function useWindowFileIntake(options: UseWindowFileIntakeOptions): void {
     const files = extractClipboardFiles(event, options.pasteMimePrefix);
     if (files.length > 0) {
       event.preventDefault();
-      options.onPasteFiles(files);
+      deliver(options.onPasteFiles, files);
     }
   }
 
   onMounted(() => {
     if (typeof window === 'undefined') return;
     if (watchDrop) {
+      window.addEventListener('dragenter', onDragEnter);
       window.addEventListener('dragover', onDragOver);
+      window.addEventListener('dragleave', onDragLeave);
+      // Capture-phase drop always clears drag-veil state even when a local <FileDropzone @drop.stop>
+      // handles the drop and stops bubbling before bubble-phase `onDrop` runs.
+      window.addEventListener('drop', resetDragState, true);
       window.addEventListener('drop', onDrop);
+      window.addEventListener('dragend', resetDragState);
+      window.addEventListener('blur', resetDragState);
     }
     if (watchPaste) {
       window.addEventListener('paste', onPaste);
@@ -93,11 +152,21 @@ export function useWindowFileIntake(options: UseWindowFileIntakeOptions): void {
   onBeforeUnmount(() => {
     if (typeof window === 'undefined') return;
     if (watchDrop) {
+      window.removeEventListener('dragenter', onDragEnter);
       window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', resetDragState, true);
       window.removeEventListener('drop', onDrop);
+      window.removeEventListener('dragend', resetDragState);
+      window.removeEventListener('blur', resetDragState);
     }
     if (watchPaste) {
       window.removeEventListener('paste', onPaste);
     }
+    resetDragState();
   });
+
+  return {
+    isWindowDragOver: computed(() => isWindowDragOver.value),
+  };
 }

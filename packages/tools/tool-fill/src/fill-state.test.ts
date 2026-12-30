@@ -1,10 +1,11 @@
+import { moveOverlayRect } from '@suite/core';
 import { describe, expect, it } from 'vite-plus/test';
 import type { AcroFormFieldDescriptor, FillAnnotation } from './fill-engine.ts';
 import {
   buildFilledFilename,
   createClickAnnotationRect,
+  FILL_OVERLAY_BOUNDS,
   hitTestFillPage,
-  nudgeFillRect,
 } from './fill-state.ts';
 
 describe('fill-state geometry, hit-testing, and filename helpers', () => {
@@ -26,7 +27,12 @@ describe('fill-state geometry, hit-testing, and filename helpers', () => {
     expect(markRect.width).toBeLessThan(0.08);
     expect(markRect.height).toBeLessThan(0.08);
 
-    const nudged = nudgeFillRect({ x: 0.2, y: 0.2, width: 0.3, height: 0.1 }, 0.01, -0.02);
+    const nudged = moveOverlayRect(
+      { x: 0.2, y: 0.2, width: 0.3, height: 0.1 },
+      0.01,
+      -0.02,
+      FILL_OVERLAY_BOUNDS,
+    );
     expect(nudged.x).toBeCloseTo(0.21, 5);
     expect(nudged.y).toBeCloseTo(0.18, 5);
   });

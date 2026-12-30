@@ -10,6 +10,7 @@ import {
   SegmentedControl,
   SuiteButton,
   SuiteToast,
+  WindowDropVeil,
   WorkbenchHeader,
 } from '@suite/ui';
 import PassportInspectorControls from './PassportInspectorControls.vue';
@@ -20,6 +21,7 @@ const stageRef = ref<InstanceType<typeof PassportStageCanvas> | null>(null);
 
 const {
   tool,
+  isWindowDragOver,
   modeOptions,
   shortcutsList,
   sourceFile,
@@ -43,6 +45,7 @@ const {
   showShortcuts,
   guardrailWarnings,
   guardrailAccepted,
+  acceptGuardrailOverride,
   errorMessage,
   showDiagnostics,
   toast,
@@ -85,7 +88,6 @@ const {
         description="Frame official biometric dimensions, hit portal KB targets, and tile 300 DPI print sheets."
         formats="JPEG · PNG · WEBP · CAMERA"
         accept="image/*"
-        enable-paste
         button-label="Choose photo"
         footnote="Stays on your device · Zero uploads · Zero EXIF"
         @files="handleFiles"
@@ -133,7 +135,7 @@ const {
         :cancellable="false"
         :warnings="guardrailWarnings"
         :override-accepted="guardrailAccepted"
-        @override="guardrailAccepted = true"
+        @override="acceptGuardrailOverride"
       />
 
       <DiagnosticsBanner
@@ -235,4 +237,6 @@ const {
       @dismiss="toast.dismiss"
     />
   </section>
+
+  <WindowDropVeil :visible="isWindowDragOver" />
 </template>
