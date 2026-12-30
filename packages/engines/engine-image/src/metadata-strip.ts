@@ -1,12 +1,13 @@
+import { isPngBytes, stripPngMetadata, stripPngMetadataDetailed } from '@suite/core';
+
+export { stripPngMetadata };
+
 export interface LosslessStripResult {
   readonly bytes: Uint8Array;
   readonly format: 'jpeg' | 'png' | 'webp' | 'unknown';
   readonly strippedBytes: number;
   readonly strippedSegments: readonly string[];
 }
-
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
-const PNG_METADATA_CHUNKS = new Set(['eXIf', 'tEXt', 'iTXt', 'zTXt', 'tIME']);
 
 function concatSlices(slices: readonly Uint8Array[], totalLength: number): Uint8Array {
   const out = new Uint8Array(totalLength);
@@ -30,14 +31,6 @@ function isJpeg(bytes: Uint8Array): boolean {
   return bytes.byteLength >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8;
 }
 
-function isPng(bytes: Uint8Array): boolean {
-  if (bytes.byteLength < 16) return false;
-  for (let i = 0; i < PNG_SIGNATURE.length; i += 1) {
-    if (bytes[i] !== PNG_SIGNATURE[i]) return false;
-  }
-  return true;
-}
-
 function isWebp(bytes: Uint8Array): boolean {
   return (
     bytes.byteLength >= 12 && readAscii(bytes, 0, 4) === 'RIFF' && readAscii(bytes, 8, 4) === 'WEBP'
@@ -45,44 +38,12 @@ function isWebp(bytes: Uint8Array): boolean {
 }
 
 function stripPngLossless(bytes: Uint8Array): LosslessStripResult {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const kept: Uint8Array[] = [bytes.subarray(0, 8)];
-  const strippedSegments: string[] = [];
-  let totalLength = 8;
-  let offset = 8;
-
-  while (offset + 12 <= bytes.byteLength) {
-    const dataLength = view.getUint32(offset, false);
-    const chunkEnd = offset + 12 + dataLength;
-    if (chunkEnd > bytes.byteLength) {
-      return { bytes, format: 'png', strippedBytes: 0, strippedSegments: [] };
-    }
-
-    const type = readAscii(bytes, offset + 4, 4);
-    if (PNG_METADATA_CHUNKS.has(type)) {
-      strippedSegments.push(type);
-    } else {
-      const slice = bytes.subarray(offset, chunkEnd);
-      kept.push(slice);
-      totalLength += slice.byteLength;
-    }
-
-    offset = chunkEnd;
-    if (type === 'IEND') {
-      break;
-    }
-  }
-
-  if (strippedSegments.length === 0) {
-    return { bytes, format: 'png', strippedBytes: 0, strippedSegments };
-  }
-
-  const out = concatSlices(kept, totalLength);
+  const result = stripPngMetadataDetailed(bytes);
   return {
-    bytes: out,
+    bytes: result.bytes,
     format: 'png',
-    strippedBytes: Math.max(0, bytes.byteLength - out.byteLength),
-    strippedSegments,
+    strippedBytes: result.strippedBytes,
+    strippedSegments: result.strippedSegments,
   };
 }
 
@@ -238,7 +199,7 @@ function stripWebpLossless(bytes: Uint8Array): LosslessStripResult {
  */
 export function stripImageMetadataLossless(bytes: Uint8Array): LosslessStripResult {
   if (isJpeg(bytes)) return stripJpegLossless(bytes);
-  if (isPng(bytes)) return stripPngLossless(bytes);
+  if (isPngBytes(bytes)) return stripPngLossless(bytes);
   if (isWebp(bytes)) return stripWebpLossless(bytes);
   return {
     bytes,
@@ -246,15 +207,6 @@ export function stripImageMetadataLossless(bytes: Uint8Array): LosslessStripResu
     strippedBytes: 0,
     strippedSegments: [],
   };
-}
-
-/**
- * Strips ancillary metadata chunks (`eXIf`, `tEXt`, `iTXt`, `zTXt`, `tIME`) from PNG bytes
- * without re-encoding image pixels. Guards against WebKit/Safari ImageIO injecting an `eXIf`
- * chunk into `canvas.toBlob('image/png')`.
- */
-export function stripPngMetadata(bytes: Uint8Array): Uint8Array {
-  return isPng(bytes) ? stripPngLossless(bytes).bytes : bytes;
 }
 
 /**

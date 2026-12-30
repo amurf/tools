@@ -10,11 +10,10 @@ import {
   ImageEngineError,
   hasWebpSignature,
   imageFormatToMime,
-  releaseCanvas,
   type ImageCodecFormat,
   type ImageEngineErrorCode,
 } from './canvas-clamping.ts';
-import { stripJpegMetadata, stripPngMetadata } from './metadata-strip.ts';
+import { stripJpegMetadata, stripPngMetadata, stripWebpMetadata } from './metadata-strip.ts';
 
 export { ImageEngineError, type ImageEngineErrorCode };
 
@@ -32,6 +31,26 @@ export interface CanvasToBlobLike {
   toBlob(callback: BlobCallback, type?: string, quality?: number): void;
 }
 
+export interface Canvas2DContextLike {
+  createImageData(width: number, height: number): ImageData;
+  putImageData(imageData: ImageData, dx: number, dy: number): void;
+}
+
+export interface Canvas2DLike extends CanvasToBlobLike {
+  getContext(contextId: '2d'): Canvas2DContextLike | null;
+}
+
+export interface EncodeCleanImageOptions {
+  readonly rgba: Uint8ClampedArray;
+  readonly width: number;
+  readonly height: number;
+  readonly format: ImageCodecFormat;
+  readonly quality?: number;
+  readonly preferWasm?: boolean;
+  readonly allowNativeFallback?: boolean;
+  readonly createCanvas?: () => Canvas2DLike;
+  readonly createWorker?: () => WorkerLike;
+}
 export interface EncodeCanvasToCleanImageOptions {
   readonly format: 'jpeg' | 'png';
   /** JPEG quality percentage (1–100). Ignored for PNG. Defaults to 92. */
@@ -145,8 +164,9 @@ export async function encodeRgbaWithNativeCanvas(
   height: number,
   format: 'jpeg' | 'png',
   quality: number,
+  createCanvas?: () => Canvas2DLike,
 ): Promise<EncodedImageResult> {
-  const canvas = document.createElement('canvas');
+  const canvas = createCanvas ? createCanvas() : document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   try {
@@ -154,14 +174,55 @@ export async function encodeRgbaWithNativeCanvas(
     if (!ctx) {
       throw new ImageEngineError('ENCODE_FAILED', 'Canvas 2D context unavailable.');
     }
-    const clamped = new Uint8ClampedArray(rgba.byteLength);
-    clamped.set(rgba);
-    const imageData = new ImageData(clamped, width, height);
+    const imageData = ctx.createImageData(width, height);
+    imageData.data.set(rgba);
     ctx.putImageData(imageData, 0, 0);
     return await encodeCanvasToCleanImage(canvas, { format, quality });
   } finally {
-    releaseCanvas(canvas);
+    canvas.width = 0;
+    canvas.height = 0;
   }
+}
+
+function stripEncodedMetadata(bytes: Uint8Array, format: ImageCodecFormat): Uint8Array {
+  if (format === 'png') return stripPngMetadata(bytes);
+  if (format === 'jpeg') return stripJpegMetadata(bytes);
+  return stripWebpMetadata(bytes);
+}
+
+/**
+ * Unified clean image encoder: encodes RGBA pixels to metadata-free PNG, JPEG, or WebP.
+ * Uses an auto-disposed ephemeral WASM worker for WebP (or when `preferWasm` is true),
+ * and native canvas + unconditional metadata stripping for PNG/JPEG.
+ */
+export async function encodeCleanImage(
+  options: EncodeCleanImageOptions,
+): Promise<EncodedImageResult> {
+  const quality = Math.max(1, Math.min(100, Math.round(options.quality ?? 92)));
+  if (options.format === 'webp' || options.preferWasm) {
+    const runner = createImageCodecRunner({ createWorker: options.createWorker });
+    try {
+      return await runner.encode({
+        rgba: options.rgba,
+        width: options.width,
+        height: options.height,
+        format: options.format,
+        quality,
+        allowNativeFallback: options.allowNativeFallback ?? false,
+      });
+    } finally {
+      runner.dispose();
+    }
+  }
+
+  return encodeRgbaWithNativeCanvas(
+    options.rgba,
+    options.width,
+    options.height,
+    options.format,
+    quality,
+    options.createCanvas,
+  );
 }
 
 /**
@@ -185,7 +246,7 @@ export function createImageCodecRunner(
     rgbaCopy.set(options.rgba);
 
     try {
-      const bytes = await runner.run(
+      const rawBytes = await runner.run(
         {
           format: options.format,
           quality: options.quality,
@@ -196,10 +257,11 @@ export function createImageCodecRunner(
         { transfer: [rgbaCopy.buffer] },
       );
 
-      if (options.format === 'webp' && !hasWebpSignature(bytes)) {
+      if (options.format === 'webp' && !hasWebpSignature(rawBytes)) {
         throw new ImageEngineError('ENCODE_FAILED', 'WebP encoder did not produce valid WebP.');
       }
 
+      const bytes = stripEncodedMetadata(rawBytes, options.format);
       const mime = imageFormatToMime(options.format);
       const blob = new Blob([toExactArrayBuffer(bytes)], { type: mime });
       if (blob.type !== mime) {

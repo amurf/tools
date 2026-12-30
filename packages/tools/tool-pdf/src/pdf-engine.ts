@@ -4,6 +4,7 @@ import {
   releaseCanvas,
   rotateClockwise90,
   rotateNormalizedBox90,
+  stripPngMetadata,
   toExactArrayBuffer,
   type QuarterTurnDegrees,
 } from '@suite/core';
@@ -267,7 +268,7 @@ async function rasterizeImageAsset(
         throw new Error('Raster encode failed.');
       }
       return {
-        bytes: new Uint8Array(await pngBlob.arrayBuffer()),
+        bytes: stripPngMetadata(new Uint8Array(await pngBlob.arrayBuffer())),
         mime: 'image/png',
         widthPt: rawW,
         heightPt: rawH,
@@ -323,7 +324,7 @@ async function createBrowserPdfRasterizer(signal?: AbortSignal): Promise<{
         throw new Error('Failed to encode flattened page.');
       }
       return {
-        bytes: new Uint8Array(await pngBlob.arrayBuffer()),
+        bytes: stripPngMetadata(new Uint8Array(await pngBlob.arrayBuffer())),
         mime: 'image/png',
         widthPt: baseVp.width,
         heightPt: baseVp.height,

@@ -10,9 +10,12 @@ import {
   type HeavyAssetDescriptor,
 } from '@suite/core';
 import BgWorkbench from './BgWorkbench.vue';
-import type { DecodedBgImage, ExportedCutoutBlob } from './bg-export.ts';
 import type { BgInferenceRunner } from './bg-inference.ts';
-import { BG_GUARDRAIL_POLICY } from './useBgWorkbench.ts';
+import {
+  BG_GUARDRAIL_POLICY,
+  type DecodedBgImage,
+  type ExportedCutoutBlob,
+} from './useBgWorkbench.ts';
 
 const ROUTER_LINK_STUB = {
   stubs: {

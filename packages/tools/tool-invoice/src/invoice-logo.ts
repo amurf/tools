@@ -1,4 +1,4 @@
-import { canvasToBlob, loadHtmlImage } from '@suite/core';
+import { loadHtmlImage } from '@suite/core';
 
 export const LOGO_MAX_WIDTH_PX = 640;
 export const LOGO_MAX_HEIGHT_PX = 240;
@@ -73,8 +73,8 @@ export function computeClampedLogoDimensions(
 }
 
 /**
- * Validates a PNG/JPEG logo file and re-encodes it through an offscreen canvas as a clean PNG,
- * stripping all EXIF/GPS/XMP metadata, clamping dimensions, and immediately zeroing canvas memory.
+ * Validates a PNG/JPEG logo file and re-encodes it via lazy `@suite/engine-image` as a clean,
+ * EXIF/eXIf-free PNG at clamped dimensions, immediately zeroing canvas memory.
  */
 export async function processLogoImage(
   file: Blob,
@@ -86,6 +86,8 @@ export async function processLogoImage(
     throw new Error('Logo must be a valid PNG or JPEG image.');
   }
 
+  const { computeAspectFitDimensions, encodeCanvasToCleanImage } =
+    await import('@suite/engine-image');
   const tempBlob = new Blob([inputBytes], { type: detectedMime });
   const tempUrl = URL.createObjectURL(tempBlob);
   const canvas = options.createCanvas ? options.createCanvas() : document.createElement('canvas');
@@ -99,11 +101,11 @@ export async function processLogoImage(
       throw new Error('Logo image has invalid dimensions.');
     }
 
-    const { width, height } = computeClampedLogoDimensions(
+    const { width, height } = computeAspectFitDimensions(
       image.naturalWidth,
       image.naturalHeight,
-      options.maxWidth,
-      options.maxHeight,
+      options.maxWidth ?? LOGO_MAX_WIDTH_PX,
+      options.maxHeight ?? LOGO_MAX_HEIGHT_PX,
     );
 
     canvas.width = width;
@@ -115,18 +117,17 @@ export async function processLogoImage(
 
     ctx.drawImage(image, 0, 0, width, height);
 
-    const cleanBlob = await canvasToBlob(canvas, 'image/png');
-    if (!cleanBlob) {
-      throw new Error('Could not re-encode logo as clean PNG.');
+    try {
+      const encoded = await encodeCanvasToCleanImage(canvas, { format: 'png' });
+      return {
+        bytes: encoded.bytes,
+        mime: 'image/png',
+        width,
+        height,
+      };
+    } catch (error: unknown) {
+      throw new Error('Could not re-encode logo as clean PNG.', { cause: error });
     }
-
-    const cleanBytes = new Uint8Array(await cleanBlob.arrayBuffer());
-    return {
-      bytes: cleanBytes,
-      mime: 'image/png',
-      width,
-      height,
-    };
   } finally {
     canvas.width = 0;
     canvas.height = 0;

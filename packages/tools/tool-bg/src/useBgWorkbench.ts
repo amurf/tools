@@ -21,14 +21,8 @@ import {
   useWindowFileIntake,
   type ShortcutDisplayItem,
 } from '@suite/ui';
+import type { DecodedRgbaImage } from '@suite/engine-image';
 import { getBgHeavyAssetDescriptors } from './bg-assets.ts';
-import {
-  decodeImageForBg,
-  renderCutoutToBlob,
-  type DecodedBgImage,
-  type ExportedCutoutBlob,
-  type RenderCutoutOptions,
-} from './bg-export.ts';
 import {
   BgInferenceError,
   createBgInferenceRunner,
@@ -47,6 +41,40 @@ import {
   type BgOutputFormat,
   type CompositedCutout,
 } from './matte-math.ts';
+
+export type DecodedBgImage = DecodedRgbaImage;
+
+export interface RenderCutoutOptions {
+  readonly format: BgOutputFormat;
+  readonly quality: number;
+}
+
+export interface ExportedCutoutBlob {
+  readonly blob: Blob;
+  readonly bytes: Uint8Array;
+  readonly mime: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+async function defaultDecodeBgImage(source: Blob, device: DeviceProfile): Promise<DecodedBgImage> {
+  const { decodeImageToRgba } = await import('@suite/engine-image');
+  return decodeImageToRgba(source, { device });
+}
+
+async function defaultRenderCutout(
+  cutout: CompositedCutout,
+  options: RenderCutoutOptions,
+): Promise<ExportedCutoutBlob> {
+  const { encodeCleanImage } = await import('@suite/engine-image');
+  return encodeCleanImage({
+    rgba: cutout.rgba,
+    width: cutout.width,
+    height: cutout.height,
+    format: options.format,
+    quality: Math.max(20, Math.min(100, Math.round(options.quality))),
+  });
+}
 
 export interface BgWorkbenchOptions {
   readonly heavyAssets?: readonly HeavyAssetDescriptor[];
@@ -85,8 +113,8 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
   const heavyAssets = options.heavyAssets ?? getBgHeavyAssetDescriptors();
   const isOfflineFn =
     options.isOfflineFn ?? (() => typeof navigator !== 'undefined' && !navigator.onLine);
-  const decodeImageFn = options.decodeImageFn ?? decodeImageForBg;
-  const renderCutoutFn = options.renderCutoutFn ?? renderCutoutToBlob;
+  const decodeImageFn = options.decodeImageFn ?? defaultDecodeBgImage;
+  const renderCutoutFn = options.renderCutoutFn ?? defaultRenderCutout;
 
   const tool = getToolById('bg');
   const device = detectDeviceProfile();

@@ -15,23 +15,21 @@ import {
 import DiagnosticsBanner from '@suite/ui/diagnostics';
 import BgInspector from './BgInspector.vue';
 import { getBgHeavyAssetDescriptors } from './bg-assets.ts';
+import type { BgInferenceRunner } from './bg-inference.ts';
+import type { CompositedCutout } from './matte-math.ts';
 import {
-  decodeImageForBg,
-  renderCutoutToBlob,
+  useBgWorkbench,
   type DecodedBgImage,
   type ExportedCutoutBlob,
   type RenderCutoutOptions,
-} from './bg-export.ts';
-import type { BgInferenceRunner } from './bg-inference.ts';
-import type { CompositedCutout } from './matte-math.ts';
-import { useBgWorkbench } from './useBgWorkbench.ts';
+} from './useBgWorkbench.ts';
 
 const {
   heavyAssets = getBgHeavyAssetDescriptors(),
   isOfflineFn = () => typeof navigator !== 'undefined' && !navigator.onLine,
   inferenceRunner = null,
-  decodeImageFn = decodeImageForBg,
-  renderCutoutFn = renderCutoutToBlob,
+  decodeImageFn = undefined,
+  renderCutoutFn = undefined,
 } = defineProps<{
   heavyAssets?: readonly HeavyAssetDescriptor[];
   isOfflineFn?: () => boolean;
