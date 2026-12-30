@@ -1,4 +1,9 @@
-import { HeavyAssetLoadError, loadCachedAssetBytes, toExactArrayBuffer } from '@suite/core';
+import {
+  HeavyAssetLoadError,
+  bindEphemeralWorkerHandler,
+  loadCachedAssetBytes,
+  toExactArrayBuffer,
+} from '@suite/core';
 import { normalizeU2NetOutputToMask, U2NETP_INPUT_SIZE } from './matte-math.ts';
 
 interface BgWorkerRequest {
@@ -22,13 +27,16 @@ function isBgWorkerRequest(data: unknown): data is BgWorkerRequest {
   );
 }
 
-async function runSegmentation(req: BgWorkerRequest): Promise<{
+async function runSegmentation(
+  req: BgWorkerRequest,
+  reportProgress: (progress: number) => void,
+): Promise<{
   readonly mask: Uint8ClampedArray;
   readonly width: number;
   readonly height: number;
 }> {
   const size = req.modelSize || U2NETP_INPUT_SIZE;
-  self.postMessage({ type: 'progress', progress: 0.15 });
+  reportProgress(0.15);
 
   const [ort, wasmBytes, modelBytes] = await Promise.all([
     import('onnxruntime-web/wasm'),
@@ -36,7 +44,7 @@ async function runSegmentation(req: BgWorkerRequest): Promise<{
     loadCachedAssetBytes(req.modelUrl, { label: 'segmentation model' }),
   ]);
 
-  self.postMessage({ type: 'progress', progress: 0.4 });
+  reportProgress(0.4);
 
   // Single-threaded WASM inside this ephemeral Worker: zero sub-workers, zero proxy worker, zero CDN.
   ort.env.wasm.numThreads = 1;
@@ -49,7 +57,7 @@ async function runSegmentation(req: BgWorkerRequest): Promise<{
   });
 
   try {
-    self.postMessage({ type: 'progress', progress: 0.65 });
+    reportProgress(0.65);
     const inputName = session.inputNames[0];
     const outputName = session.outputNames[0];
     if (!inputName || !outputName) {
@@ -68,7 +76,7 @@ async function runSegmentation(req: BgWorkerRequest): Promise<{
       throw new Error('Segmentation model returned unexpected tensor dtype.');
     }
 
-    self.postMessage({ type: 'progress', progress: 0.92 });
+    reportProgress(0.92);
     const mask = normalizeU2NetOutputToMask(rawData);
     return { mask, width: size, height: size };
   } finally {
@@ -76,34 +84,29 @@ async function runSegmentation(req: BgWorkerRequest): Promise<{
   }
 }
 
-self.addEventListener('message', (event: MessageEvent<unknown>) => {
-  void (async () => {
-    try {
-      if (!isBgWorkerRequest(event.data)) {
-        self.postMessage({ type: 'error', message: 'Invalid segmentation worker request.' });
-        return;
-      }
-
-      const result = await runSegmentation(event.data);
-      self.postMessage(
-        {
-          type: 'result',
-          data: {
-            mask: result.mask,
-            width: result.width,
-            height: result.height,
-          },
-        },
-        { transfer: [result.mask.buffer] },
-      );
-    } catch (error: unknown) {
-      const message =
-        error instanceof HeavyAssetLoadError
-          ? `HEAVY_ASSET_UNAVAILABLE: ${error.message}`
-          : error instanceof Error
-            ? error.message
-            : 'Local background segmentation failed.';
-      self.postMessage({ type: 'error', message });
+bindEphemeralWorkerHandler<
+  BgWorkerRequest,
+  { readonly mask: Uint8ClampedArray; readonly width: number; readonly height: number }
+>({
+  validate: isBgWorkerRequest,
+  invalidRequestMessage: 'Invalid segmentation worker request.',
+  defaultErrorMessage: 'Local background segmentation failed.',
+  mapError: (error) => {
+    if (error instanceof HeavyAssetLoadError) {
+      return {
+        code: error.code === 'OFFLINE_UNCACHED' ? 'OFFLINE_UNCACHED' : 'HEAVY_ASSET_UNAVAILABLE',
+        message: error.message,
+      };
     }
-  })();
+    return {
+      message: error instanceof Error ? error.message : 'Local background segmentation failed.',
+    };
+  },
+  handle: async (req, ctx) => {
+    const result = await runSegmentation(req, ctx.reportProgress);
+    return {
+      data: result,
+      transfer: [result.mask.buffer],
+    };
+  },
 });

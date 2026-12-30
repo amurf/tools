@@ -1,3 +1,5 @@
+import { WorkerCodedError, bindEphemeralWorkerHandler } from '@suite/core';
+
 interface QpdfFsLike {
   readonly writeFile: (path: string, data: Uint8Array) => void;
   readonly readFile: (path: string) => Uint8Array;
@@ -38,7 +40,7 @@ function resolveQpdfFactory(mod: unknown): QpdfModuleFactory {
       if (isQpdfFactory(nested)) return nested;
     }
   }
-  throw new Error('WASM_UNAVAILABLE: Could not resolve QPDF module factory.');
+  throw new WorkerCodedError('WASM_UNAVAILABLE', 'Could not resolve QPDF module factory.');
 }
 
 function hasPdfHeader(bytes: Uint8Array): boolean {
@@ -77,7 +79,7 @@ async function compactPdfInWorker(inputBytes: Uint8Array): Promise<Uint8Array> {
     });
   } catch (error: unknown) {
     const detail = error instanceof Error ? error.message : 'Unable to load qpdf.wasm.';
-    throw new Error(`WASM_UNAVAILABLE: ${detail}`, { cause: error });
+    throw new WorkerCodedError('WASM_UNAVAILABLE', detail, { cause: error });
   }
 
   const inputPath = '/in.pdf';
@@ -126,23 +128,12 @@ async function compactPdfInWorker(inputBytes: Uint8Array): Promise<Uint8Array> {
   }
 }
 
-self.addEventListener('message', (event: MessageEvent<unknown>) => {
-  void (async () => {
-    try {
-      if (!isRequest(event.data)) {
-        self.postMessage(
-          { type: 'error', message: 'Invalid QPDF worker request.' },
-          { transfer: [] },
-        );
-        return;
-      }
-
-      const output = await compactPdfInWorker(event.data.bytes);
-      self.postMessage({ type: 'result', data: output }, { transfer: [output.buffer] });
-    } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : 'QPDF compaction failed in Web Worker.';
-      self.postMessage({ type: 'error', message }, { transfer: [] });
-    }
-  })();
+bindEphemeralWorkerHandler<QpdfWorkerRequest, Uint8Array>({
+  validate: isRequest,
+  invalidRequestMessage: 'Invalid QPDF worker request.',
+  defaultErrorMessage: 'QPDF compaction failed in Web Worker.',
+  handle: async (req) => {
+    const output = await compactPdfInWorker(req.bytes);
+    return { data: output, transfer: [output.buffer] };
+  },
 });

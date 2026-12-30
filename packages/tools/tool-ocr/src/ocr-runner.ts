@@ -87,6 +87,18 @@ function classifyOcrWorkerError(error: unknown): OcrEngineError {
     return new OcrEngineError('CANCELLED', 'OCR extraction cancelled.');
   }
 
+  if (
+    error instanceof WorkerRunnerError &&
+    (error.workerCode === 'HEAVY_ASSET_UNAVAILABLE' ||
+      error.workerCode === 'OFFLINE_UNCACHED' ||
+      error.workerCode === 'INVALID_URL')
+  ) {
+    return new OcrEngineError(
+      'HEAVY_ASSET_UNAVAILABLE',
+      'The English OCR engine and language data are not cached offline yet. Connect once (or download OCR in About) and retry.',
+    );
+  }
+
   const rawMessage = error instanceof Error ? error.message : String(error);
   if (
     /HEAVY_ASSET_UNAVAILABLE|OFFLINE_UNCACHED|INVALID_ASSET_URL|failed to fetch|failed to load|networkerror|instantiate|worker failed/i.test(
@@ -118,21 +130,10 @@ export function createOcrRunner(options: CreateOcrRunnerOptions = {}): OcrRunner
   const runner: EphemeralWorkerRunner<OcrWorkerPayload, OcrRecognitionResult> =
     createEphemeralWorkerRunner(workerFactory, parseOcrResult);
 
-  const onAbort = (): void => {
-    runner.cancel();
-  };
-
   async function recognizeRgba(
     input: RecognizeRgbaInput,
     callOptions?: RecognizeRgbaOptions,
   ): Promise<OcrRecognitionResult> {
-    const signal = callOptions?.signal;
-    if (signal?.aborted) {
-      throw new OcrEngineError('CANCELLED', 'OCR extraction cancelled.');
-    }
-
-    signal?.addEventListener('abort', onAbort, { once: true });
-
     const rgbaCopy = new Uint8ClampedArray(input.rgba.byteLength);
     rgbaCopy.set(input.rgba);
 
@@ -149,12 +150,11 @@ export function createOcrRunner(options: CreateOcrRunnerOptions = {}): OcrRunner
         {
           transfer: [rgbaCopy.buffer],
           onProgress: callOptions?.onProgress,
+          signal: callOptions?.signal,
         },
       );
     } catch (error: unknown) {
       throw classifyOcrWorkerError(error);
-    } finally {
-      signal?.removeEventListener('abort', onAbort);
     }
   }
 

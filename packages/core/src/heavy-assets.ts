@@ -251,10 +251,7 @@ async function fetchValidatedAssetPayload(
   }
 
   if (isOffline()) {
-    throw new HeavyAssetLoadError(
-      'OFFLINE_UNCACHED',
-      `OFFLINE_UNCACHED: Cannot download ${label} while offline.`,
-    );
+    throw new HeavyAssetLoadError('OFFLINE_UNCACHED', `Cannot download ${label} while offline.`);
   }
 
   let response: Response;
@@ -268,10 +265,7 @@ async function fetchValidatedAssetPayload(
       throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
     }
     if (isOffline()) {
-      throw new HeavyAssetLoadError(
-        'OFFLINE_UNCACHED',
-        `OFFLINE_UNCACHED: Cannot download ${label} while offline.`,
-      );
+      throw new HeavyAssetLoadError('OFFLINE_UNCACHED', `Cannot download ${label} while offline.`);
     }
     throw new HeavyAssetLoadError('NETWORK_ERROR', `Could not download ${label}.`, {
       cause: error,
@@ -305,10 +299,7 @@ async function fetchValidatedAssetPayload(
       throw new HeavyAssetLoadError('ABORTED', 'Download cancelled.');
     }
     if (isOffline()) {
-      throw new HeavyAssetLoadError(
-        'OFFLINE_UNCACHED',
-        `OFFLINE_UNCACHED: Cannot download ${label} while offline.`,
-      );
+      throw new HeavyAssetLoadError('OFFLINE_UNCACHED', `Cannot download ${label} while offline.`);
     }
     throw new HeavyAssetLoadError('NETWORK_ERROR', `Could not read ${label}.`, { cause: error });
   }

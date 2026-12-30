@@ -6,10 +6,22 @@ export type WorkerRunnerErrorCode =
 
 export class WorkerRunnerError extends Error {
   readonly code: WorkerRunnerErrorCode;
+  readonly workerCode?: string;
 
-  constructor(code: WorkerRunnerErrorCode, message: string) {
+  constructor(code: WorkerRunnerErrorCode, message: string, workerCode?: string) {
     super(message);
     this.name = 'WorkerRunnerError';
+    this.code = code;
+    this.workerCode = workerCode;
+  }
+}
+
+export class WorkerCodedError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'WorkerCodedError';
     this.code = code;
   }
 }
@@ -39,6 +51,7 @@ export type WorkerEnvelope<TResult> =
 export interface RunWorkerOptions {
   readonly transfer?: Transferable[];
   readonly onProgress?: (progress: number) => void;
+  readonly signal?: AbortSignal;
 }
 
 export interface EphemeralWorkerRunner<TRequest, TResult> {
@@ -89,6 +102,12 @@ export function createEphemeralWorkerRunner<TRequest, TResult>(
       );
     }
 
+    if (options?.signal?.aborted) {
+      return Promise.reject(
+        new WorkerRunnerError('WORKER_CANCELLED', 'Operation cancelled by user.'),
+      );
+    }
+
     let worker: WorkerLike;
     try {
       worker = createWorker();
@@ -101,10 +120,18 @@ export function createEphemeralWorkerRunner<TRequest, TResult>(
 
     return new Promise<TResult>((resolve, reject) => {
       let settled = false;
+      const signal = options?.signal;
+
+      const onSignalAbort = (): void => {
+        finish(() =>
+          reject(new WorkerRunnerError('WORKER_CANCELLED', 'Operation cancelled by user.')),
+        );
+      };
 
       const finish = (cb: () => void): void => {
         if (settled) return;
         settled = true;
+        signal?.removeEventListener('abort', onSignalAbort);
         worker.removeEventListener('message', handleMessage);
         worker.removeEventListener('error', handleError);
         terminateActive();
@@ -121,7 +148,13 @@ export function createEphemeralWorkerRunner<TRequest, TResult>(
           if (envelope.type === 'error') {
             const message =
               typeof envelope.message === 'string' ? envelope.message : 'Worker job failed.';
-            finish(() => reject(new WorkerRunnerError('WORKER_RUNTIME_ERROR', message)));
+            const workerCode =
+              typeof envelope.code === 'string' && envelope.code.length > 0
+                ? envelope.code
+                : undefined;
+            finish(() =>
+              reject(new WorkerRunnerError('WORKER_RUNTIME_ERROR', message, workerCode)),
+            );
             return;
           }
           if (envelope.type === 'result' && 'data' in envelope) {
@@ -155,6 +188,7 @@ export function createEphemeralWorkerRunner<TRequest, TResult>(
 
       worker.addEventListener('message', handleMessage);
       worker.addEventListener('error', handleError);
+      signal?.addEventListener('abort', onSignalAbort, { once: true });
 
       try {
         worker.postMessage(payload, options?.transfer ?? []);
@@ -188,4 +222,119 @@ export function createEphemeralWorkerRunner<TRequest, TResult>(
     cancel,
     dispose,
   };
+}
+
+export interface WorkerHandlerContext {
+  readonly reportProgress: (progress: number) => void;
+}
+
+export interface WorkerHandlerResult<TResult> {
+  readonly data: TResult;
+  readonly transfer?: Transferable[];
+}
+
+export interface WorkerScopeLike {
+  addEventListener(type: 'message', listener: (event: WorkerMessageEventLike) => void): void;
+  postMessage(message: unknown, optionsOrTransfer?: { readonly transfer?: Transferable[] }): void;
+}
+
+export interface BindEphemeralWorkerOptions<TRequest, TResult> {
+  readonly validate: (raw: unknown) => raw is TRequest;
+  readonly invalidRequestMessage?: string;
+  readonly defaultErrorMessage?: string;
+  readonly mapError?: (error: unknown) => { readonly message: string; readonly code?: string };
+  readonly scope?: WorkerScopeLike;
+  readonly handle: (
+    request: TRequest,
+    context: WorkerHandlerContext,
+  ) => Promise<WorkerHandlerResult<TResult>> | WorkerHandlerResult<TResult>;
+}
+
+function readStructuredErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null || !('code' in error)) {
+    return undefined;
+  }
+  const code: unknown = Reflect.get(error, 'code');
+  return typeof code === 'string' && code.length > 0 ? code : undefined;
+}
+
+function resolveDefaultWorkerScope(): WorkerScopeLike | null {
+  if (
+    typeof self === 'undefined' ||
+    typeof self.postMessage !== 'function' ||
+    typeof self.addEventListener !== 'function'
+  ) {
+    return null;
+  }
+  return {
+    addEventListener(type, listener) {
+      self.addEventListener(type, listener);
+    },
+    postMessage(message, optionsOrTransfer) {
+      const transfer = optionsOrTransfer?.transfer ?? [];
+      self.postMessage(message, { transfer });
+    },
+  };
+}
+
+/**
+ * Binds an ephemeral Web Worker's `message` listener using the canonical
+ * `WorkerEnvelope` protocol (`progress` / `result` / `error` with structured `code`).
+ * Safe to import in Node unit tests (no-ops when `self.postMessage` is absent).
+ */
+export function bindEphemeralWorkerHandler<TRequest, TResult>(
+  options: BindEphemeralWorkerOptions<TRequest, TResult>,
+): void {
+  const scope = options.scope ?? resolveDefaultWorkerScope();
+  if (!scope) return;
+
+  const post = (envelope: WorkerEnvelope<TResult>, transfer?: Transferable[]): void => {
+    if (transfer && transfer.length > 0) {
+      scope.postMessage(envelope, { transfer });
+    } else {
+      scope.postMessage(envelope, { transfer: [] });
+    }
+  };
+
+  scope.addEventListener('message', (event: WorkerMessageEventLike) => {
+    void (async () => {
+      try {
+        if (!options.validate(event.data)) {
+          post({
+            type: 'error',
+            message: options.invalidRequestMessage ?? 'Invalid worker request.',
+          });
+          return;
+        }
+
+        const result = await options.handle(event.data, {
+          reportProgress: (progress: number) => {
+            post({ type: 'progress', progress });
+          },
+        });
+
+        post({ type: 'result', data: result.data }, result.transfer);
+      } catch (error: unknown) {
+        if (options.mapError) {
+          const mapped = options.mapError(error);
+          post({
+            type: 'error',
+            message: mapped.message,
+            ...(mapped.code ? { code: mapped.code } : {}),
+          });
+          return;
+        }
+        const message =
+          error instanceof Error
+            ? error.message
+            : (options.defaultErrorMessage ?? 'Worker job failed.');
+        const code = readStructuredErrorCode(error);
+        post({
+          type: 'error',
+          message,
+          ...(code ? { code } : {}),
+        });
+      }
+    })();
+  });
 }
