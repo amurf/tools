@@ -82,8 +82,39 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       }
     });
 
+    await page.addInitScript(() => {
+      document.addEventListener(
+        'DOMContentLoaded',
+        () => {
+          const app = document.getElementById('app');
+          const main = document.querySelector('main');
+          const h1 = document.querySelector('h1');
+          if (!app || !main || !h1) return;
+          Reflect.set(window, '__ssrMain', main);
+          Reflect.set(window, '__ssrH1', h1);
+          Reflect.set(window, '__appRemovals', 0);
+          new MutationObserver((records) => {
+            const prev = Number(Reflect.get(window, '__appRemovals') ?? 0);
+            const removed = records.reduce((sum, rec) => sum + rec.removedNodes.length, 0);
+            Reflect.set(window, '__appRemovals', prev + removed);
+          }).observe(app, { childList: true });
+        },
+        { once: true },
+      );
+    });
+
     await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page).toHaveTitle(getRouteTitle('/'));
+    const hydrationCheck = await page.evaluate(() => ({
+      sameMain: document.querySelector('main') === Reflect.get(window, '__ssrMain'),
+      sameH1: document.querySelector('h1') === Reflect.get(window, '__ssrH1'),
+      appRemovals: Number(Reflect.get(window, '__appRemovals')),
+      scrollbarGutter: getComputedStyle(document.documentElement).scrollbarGutter,
+    }));
+    expect(hydrationCheck.sameMain).toBe(true);
+    expect(hydrationCheck.sameH1).toBe(true);
+    expect(hydrationCheck.appRemovals).toBe(0);
+    expect(hydrationCheck.scrollbarGutter).toBe('stable');
     const fontPreload = await page.evaluate(() => {
       const link = document.querySelector<HTMLLinkElement>('link[rel="preload"][as="font"]');
       return link
