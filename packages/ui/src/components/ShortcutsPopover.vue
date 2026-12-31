@@ -47,7 +47,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="containerRef" class="relative hidden md:inline-block">
+  <div ref="containerRef" class="relative hidden md:inline-flex">
     <button
       type="button"
       :aria-expanded="open"

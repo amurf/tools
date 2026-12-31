@@ -289,7 +289,8 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
               dHeadingBox.y + dHeadingBox.height / 2 - (dImportBox.y + dImportBox.height / 2),
             ),
           ).toBeLessThanOrEqual(4);
-          expect(Math.abs(dImportBox.height - dShortcutsBox.height)).toBeLessThanOrEqual(1.5);
+          expect(Math.abs(dImportBox.height - dShortcutsBox.height)).toBeLessThanOrEqual(1);
+          expect(Math.abs(dImportBox.y - dShortcutsBox.y)).toBeLessThanOrEqual(1);
         }
 
         // Below xl (1280px), compact Workspace view segmented switch shares the exact 28px header control height
@@ -299,7 +300,8 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
           const switchBox = await viewSwitch.boundingBox();
           expect(switchBox).not.toBeNull();
           if (switchBox && dImportBox) {
-            expect(Math.abs(switchBox.height - dImportBox.height)).toBeLessThanOrEqual(1.5);
+            expect(Math.abs(switchBox.height - dImportBox.height)).toBeLessThanOrEqual(1);
+            expect(Math.abs(switchBox.y - dImportBox.y)).toBeLessThanOrEqual(1);
           }
         }
 
