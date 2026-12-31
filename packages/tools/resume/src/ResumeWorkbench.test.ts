@@ -165,7 +165,7 @@ describe('ResumeWorkbench UI', () => {
     await user.click(screen.getByRole('button', { name: 'Load sample' }));
 
     // Typing comma-separated multi-word skills must not snap back or eat spaces/commas
-    const skillsInput = screen.getByLabelText<HTMLInputElement>('Skill group 1 items');
+    const skillsInput = screen.getByLabelText<HTMLInputElement>('Skill group 1 Skills');
     await user.clear(skillsInput);
     await user.type(skillsInput, 'TypeScript, ');
     expect(skillsInput.value).toBe('TypeScript, ');

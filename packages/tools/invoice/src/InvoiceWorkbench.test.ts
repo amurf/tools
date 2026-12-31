@@ -40,9 +40,26 @@ describe('InvoiceWorkbench component integration', () => {
     expect(within(header).getByRole('radiogroup', { name: 'Workspace view' })).toBeTruthy();
     expect(screen.getByText(/Stays on your device/i)).toBeTruthy();
 
-    // Switch document mode to Receipt -> shows PAID badge
+    // On a single-item invoice, dead reorder/remove controls stay hidden while Duplicate stays available
+    expect(screen.queryByRole('button', { name: 'Remove item 1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Move item 1 up' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Duplicate item 1' })).toBeTruthy();
+
+    // Document type selector spans full card width (not compact inline-flex)
+    const docTypeGroup = screen.getByRole('radiogroup', { name: 'Document type' });
+    expect(docTypeGroup.className).toContain('w-full');
+    expect(docTypeGroup.className).not.toContain('inline-flex');
+
+    // Switch document mode to Receipt -> shows PAID badge and omits Due date & Payment terms
+    expect(screen.getByLabelText('Due date')).toBeTruthy();
+    expect(screen.getByLabelText('Payment terms')).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Receipt' }));
     expect(screen.getByText('PAID')).toBeTruthy();
+    expect(screen.queryByLabelText('Due date')).toBeNull();
+    expect(screen.queryByLabelText('Payment terms')).toBeNull();
+    const preview = screen.getByRole('region', { name: 'Live print preview' });
+    expect(within(preview).queryByText(/Due date:/i)).toBeNull();
+    expect(within(preview).queryByText(/Terms:/i)).toBeNull();
 
     // Fill sender, client, and first line item using concise row labels
     await user.type(screen.getByLabelText('Business / sender name'), 'Studio Alpha');
@@ -64,10 +81,15 @@ describe('InvoiceWorkbench component integration', () => {
     expect(screen.getAllByLabelText('Description')).toHaveLength(2);
     expect(screen.getAllByText('$119.94').length).toBeGreaterThanOrEqual(1);
 
-    // Add a new item and remove it
+    // Add a new item and remove it; deleting 2->1 restores focus to the remaining Description input
     await user.click(screen.getByRole('button', { name: /add line item/i }));
     expect(screen.getAllByLabelText('Description')).toHaveLength(3);
     await user.click(screen.getByRole('button', { name: 'Remove item 3' }));
+    expect(screen.getAllByLabelText('Description')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Remove item 2' }));
+    expect(screen.getAllByLabelText('Description')).toHaveLength(1);
+    expect(document.activeElement).toBe(screen.getAllByLabelText('Description')[0]);
+    await user.click(screen.getByRole('button', { name: 'Duplicate item 1' }));
     expect(screen.getAllByLabelText('Description')).toHaveLength(2);
 
     // Action bar exposes Export .invoice.json and Reset (never Wipe or duplicate Save .invoice.json)
@@ -166,10 +188,15 @@ describe('InvoiceWorkbench component integration', () => {
     await user.clear(isoInput);
     await user.type(isoInput, 'CHF');
 
-    // Selecting a standard preset hides custom currency fields again
-    await user.selectOptions(presetSelect, 'EUR');
+    // Selecting a standard preset hides custom currency fields again and updates the 1-line tax-ID label
+    await user.selectOptions(presetSelect, 'AUD');
     expect(screen.queryByLabelText('Symbol')).toBeNull();
     expect(screen.queryByLabelText('ISO code')).toBeNull();
+    const abnInput = screen.getByLabelText<HTMLInputElement>('ABN');
+    await user.type(abnInput, 'ABN 12 345 678 901');
+
+    await user.selectOptions(presetSelect, 'EUR');
+    expect(screen.getByLabelText<HTMLInputElement>('VAT number').value).toBe('ABN 12 345 678 901');
 
     // Inspector segmented bars span full width (no compact inline-flex)
     for (const groupName of ['Page size', 'Tax mode', 'Discount type']) {

@@ -14,7 +14,7 @@ const emit = defineEmits<{
 
 <template>
   <div class="ui-safe-shell flex flex-col bg-canvas text-ink">
-    <main class="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 py-6">
+    <main class="mx-auto flex w-full max-w-7xl flex-1 flex-col px-5 py-6">
       <slot />
     </main>
 

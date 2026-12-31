@@ -36,7 +36,10 @@ function onDropOnPage(targetIndex: number): void {
 </script>
 
 <template>
-  <ul aria-label="PDF pages" class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+  <ul
+    aria-label="PDF pages"
+    class="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+  >
     <li
       v-for="(page, idx) in pages"
       :key="page.id"

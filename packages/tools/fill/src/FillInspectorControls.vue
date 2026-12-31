@@ -196,8 +196,8 @@ const onTyped = (p: { readonly text: string; readonly inkColor: SignatureInkColo
                 class="ui-touch-target cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium transition-colors md:min-h-7"
                 :class="
                   readStr(field.name) === opt
-                    ? 'border-ink bg-ink text-canvas'
-                    : 'border-border bg-surface text-ink-secondary hover:border-border-strong hover:text-ink'
+                    ? 'border-border-strong bg-surface-subtle text-ink shadow-2xs'
+                    : 'border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink'
                 "
                 @click="
                   wb.focusField(field.name);

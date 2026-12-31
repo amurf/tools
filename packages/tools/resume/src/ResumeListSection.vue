@@ -19,7 +19,12 @@ type AnyItem =
   | ResumeSkillGroup
   | ResumeProjectItem
   | ResumeCertificationItem;
-type FieldTuple = readonly [key: string, suffix: string, placeholder: string];
+interface ResumeFieldDef {
+  readonly key: string;
+  readonly label: string;
+  readonly placeholder: string;
+  readonly full?: boolean;
+}
 
 const { mode, doc } = defineProps<{ mode: ListMode; doc: ResumeDocument }>();
 const emit = defineEmits<{ update: [patch: Partial<ResumeDocument>] }>();
@@ -28,9 +33,8 @@ interface ModeMeta {
   readonly card: string;
   readonly prefix: string;
   readonly kind: string;
-  readonly grid: string;
   readonly space: string;
-  readonly fields: readonly FieldTuple[];
+  readonly fields: readonly ResumeFieldDef[];
   readonly bulletPh?: string;
   readonly bulletHeading?: string;
   readonly reorderBullets?: boolean;
@@ -42,16 +46,15 @@ const META: Readonly<Record<ListMode, ModeMeta>> = {
     card: 'Role',
     prefix: 'Experience',
     kind: 'experience',
-    grid: 'sm:grid-cols-2',
     space: 'space-y-3',
     bulletHeading: 'Highlights',
     bulletPh: 'Quantified achievement or impact…',
     reorderBullets: true,
     fields: [
-      ['role', 'role', 'Senior Frontend Engineer'],
-      ['company', 'company', 'Cascadia Cloud Systems'],
-      ['location', 'location', 'Portland, OR'],
-      ['dateRange', 'dates', '2022 – Present'],
+      { key: 'role', label: 'Role', placeholder: 'Senior Frontend Engineer' },
+      { key: 'company', label: 'Company', placeholder: 'Cascadia Cloud Systems' },
+      { key: 'location', label: 'Location', placeholder: 'Portland, OR' },
+      { key: 'dateRange', label: 'Dates', placeholder: '2022 – Present' },
     ],
     create: () => ({
       id: nextResumeItemId('exp'),
@@ -66,13 +69,12 @@ const META: Readonly<Record<ListMode, ModeMeta>> = {
     card: 'Education',
     prefix: 'Education',
     kind: 'education',
-    grid: 'sm:grid-cols-2',
     space: 'space-y-3',
     fields: [
-      ['institution', 'institution', 'Oregon State University'],
-      ['degree', 'degree', 'B.S. in Computer Science'],
-      ['dates', 'dates', '2015 – 2019'],
-      ['honors', 'honors or GPA', 'GPA 3.85 · Magna Cum Laude'],
+      { key: 'institution', label: 'Institution', placeholder: 'Oregon State University' },
+      { key: 'degree', label: 'Degree', placeholder: 'B.S. in Computer Science' },
+      { key: 'dates', label: 'Dates', placeholder: '2015 – 2019' },
+      { key: 'honors', label: 'Honors / GPA', placeholder: 'GPA 3.85 · Magna Cum Laude' },
     ],
     create: () => ({
       id: nextResumeItemId('edu'),
@@ -86,11 +88,10 @@ const META: Readonly<Record<ListMode, ModeMeta>> = {
     card: 'Group',
     prefix: 'Skill group',
     kind: 'skill group',
-    grid: 'sm:grid-cols-[1fr_2fr]',
     space: 'space-y-2.5',
     fields: [
-      ['category', 'category', 'Languages'],
-      ['items', 'items', 'TypeScript, Python, SQL'],
+      { key: 'category', label: 'Category', placeholder: 'Languages', full: true },
+      { key: 'items', label: 'Skills', placeholder: 'TypeScript, Python, SQL', full: true },
     ],
     create: () => ({ id: nextResumeItemId('skill'), category: '', items: [] }),
   },
@@ -98,14 +99,13 @@ const META: Readonly<Record<ListMode, ModeMeta>> = {
     card: 'Project',
     prefix: 'Project',
     kind: 'project',
-    grid: 'sm:grid-cols-2',
     space: 'space-y-3',
     bulletPh: 'Project highlight…',
     fields: [
-      ['name', 'name', 'Offline Budget Ledger'],
-      ['roleOrTech', 'stack or role', 'TypeScript · PWA'],
-      ['dates', 'dates', '2024'],
-      ['url', 'URL', 'https://github.com/...'],
+      { key: 'name', label: 'Name', placeholder: 'Offline Budget Ledger' },
+      { key: 'dates', label: 'Dates', placeholder: '2024' },
+      { key: 'roleOrTech', label: 'Stack / Role', placeholder: 'TypeScript · PWA', full: true },
+      { key: 'url', label: 'URL', placeholder: 'https://github.com/...', full: true },
     ],
     create: () => ({
       id: nextResumeItemId('proj'),
@@ -120,13 +120,12 @@ const META: Readonly<Record<ListMode, ModeMeta>> = {
     card: 'Certification',
     prefix: 'Certification',
     kind: 'certification',
-    grid: 'sm:grid-cols-2',
     space: 'space-y-2.5',
     fields: [
-      ['name', 'name', 'AWS Solutions Architect'],
-      ['issuer', 'issuer', 'Amazon Web Services'],
-      ['date', 'date', '2024'],
-      ['url', 'URL', 'https://...'],
+      { key: 'name', label: 'Name', placeholder: 'AWS Solutions Architect', full: true },
+      { key: 'issuer', label: 'Issuer', placeholder: 'Amazon Web Services' },
+      { key: 'date', label: 'Date', placeholder: '2024' },
+      { key: 'url', label: 'URL', placeholder: 'https://...', full: true },
     ],
     create: () => ({ id: nextResumeItemId('cert'), name: '', issuer: '', date: '', url: '' }),
   },
@@ -236,15 +235,20 @@ const valOf = (e: Event) => (e.target instanceof HTMLInputElement ? e.target.val
         </div>
       </div>
 
-      <div class="grid gap-2" :class="meta.grid">
-        <UiInput
-          v-for="[k, sfx, ph] in meta.fields"
-          :key="k"
-          :model-value="readVal(item, k)"
-          :label="`${meta.prefix} ${idx + 1} ${sfx}`"
-          :placeholder="ph"
-          @update:model-value="writeField(item.id, k, $event)"
-        />
+      <div class="grid gap-2.5 sm:grid-cols-2">
+        <div
+          v-for="field in meta.fields"
+          :key="field.key"
+          :class="field.full ? 'sm:col-span-2' : ''"
+        >
+          <UiInput
+            :model-value="readVal(item, field.key)"
+            :label="field.label"
+            :aria-label="`${meta.prefix} ${idx + 1} ${field.label}`"
+            :placeholder="field.placeholder"
+            @update:model-value="writeField(item.id, field.key, $event)"
+          />
+        </div>
       </div>
 
       <div v-if="'bullets' in item" class="space-y-1.5 pt-1">

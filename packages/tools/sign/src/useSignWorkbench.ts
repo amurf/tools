@@ -199,6 +199,7 @@ export function useSignWorkbench() {
           ? 'This PDF is password-protected or encrypted. Remove password protection before signing it locally.'
           : 'Could not open this PDF. Confirm it is a valid, unencrypted PDF document.',
         encrypted ? 'PDF_ENCRYPTED' : 'PDF_LOAD_FAILED',
+        !encrypted,
       );
     } finally {
       base.processing.value = false;

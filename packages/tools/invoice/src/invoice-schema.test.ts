@@ -183,5 +183,15 @@ describe('invoice schemaVersion 1 template serialization & validation', () => {
         notes: 'Thanks 🎉 東京',
       }),
     ).toEqual(['₹', '🎉', '東', '京']);
+
+    // Receipt mode omits dueDate & paymentTerms from preview/PDF so hidden fields never warn
+    expect(
+      findUnsupportedInvoiceWinAnsiChars({
+        ...draft,
+        mode: 'receipt',
+        dueDate: '2026-05-15 東京',
+        paymentTerms: 'Net 14 🎉',
+      }),
+    ).toEqual([]);
   });
 });

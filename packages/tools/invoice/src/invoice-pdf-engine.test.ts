@@ -147,6 +147,9 @@ describe('invoice vector PDF engine', () => {
     expect(text).toContain('PAID');
     expect(text).toContain('Amount Paid');
     expect(text).toContain('$150.00');
+    expect(text).not.toContain('Due Date');
+    expect(text).not.toContain('Terms:');
+    expect(text).not.toContain('Net 14');
   });
 
   it('automatically paginates long line-item lists across multiple pages with repeated table headers', async () => {

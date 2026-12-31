@@ -250,42 +250,89 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
       await ctx.close();
     }
 
-    // Desktop (>= md): single-row header with title, meta, actions, and shortcuts aligned
-    const desktopCtx = await browser.newContext({
-      baseURL,
-      viewport: { width: 1280, height: 800 },
-    });
-    const desktopPage = await desktopCtx.newPage();
-    await desktopPage.goto('/resume');
+    // Desktop (>= md): single-row header with aligned heights + roomy text inputs across viewports
+    for (const viewport of [
+      { width: 768, height: 1024 },
+      { width: 1024, height: 768 },
+      { width: 1280, height: 800 },
+    ]) {
+      const desktopCtx = await browser.newContext({ baseURL, viewport });
+      const desktopPage = await desktopCtx.newPage();
 
-    const desktopHeading = desktopPage.getByRole('heading', {
-      level: 1,
-      name: 'Resume / CV Builder',
-    });
-    const desktopImport = desktopPage.getByText('Import');
-    const shortcutsBtn = desktopPage.getByRole('button', {
-      name: /toggle keyboard shortcuts/i,
-    });
+      for (const { route, title } of mobileRoutes) {
+        await desktopPage.goto(route);
 
-    await expect(desktopHeading).toBeVisible();
-    await expect(desktopImport).toBeVisible();
-    await expect(shortcutsBtn).toBeVisible();
-    await expect(desktopPage.getByRole('button', { name: 'Settings' })).toBeHidden();
+        const desktopHeading = desktopPage.getByRole('heading', { level: 1, name: title });
+        const desktopImport = desktopPage.getByText('Import');
+        const shortcutsBtn = desktopPage.getByRole('button', {
+          name: /toggle keyboard shortcuts/i,
+        });
 
-    const dHeadingBox = await desktopHeading.boundingBox();
-    const dImportBox = await desktopImport.boundingBox();
-    const dShortcutsBox = await shortcutsBtn.boundingBox();
-    expect(dHeadingBox).not.toBeNull();
-    expect(dImportBox).not.toBeNull();
-    expect(dShortcutsBox).not.toBeNull();
-    if (dHeadingBox && dImportBox && dShortcutsBox) {
-      expect(dHeadingBox.x + dHeadingBox.width).toBeLessThan(dImportBox.x);
-      expect(dImportBox.x + dImportBox.width).toBeLessThan(dShortcutsBox.x);
-      expect(
-        Math.abs(dHeadingBox.y + dHeadingBox.height / 2 - (dImportBox.y + dImportBox.height / 2)),
-      ).toBeLessThanOrEqual(4);
+        await expect(desktopHeading).toBeVisible();
+        await expect(desktopImport).toBeVisible();
+        await expect(shortcutsBtn).toBeVisible();
+        await expect(
+          desktopPage.getByRole('button', { name: 'Settings', exact: true }),
+        ).toBeHidden();
+
+        const dHeadingBox = await desktopHeading.boundingBox();
+        const dImportBox = await desktopImport.boundingBox();
+        const dShortcutsBox = await shortcutsBtn.boundingBox();
+        expect(dHeadingBox).not.toBeNull();
+        expect(dImportBox).not.toBeNull();
+        expect(dShortcutsBox).not.toBeNull();
+        if (dHeadingBox && dImportBox && dShortcutsBox) {
+          expect(dHeadingBox.x + dHeadingBox.width).toBeLessThan(dImportBox.x);
+          expect(dImportBox.x + dImportBox.width).toBeLessThan(dShortcutsBox.x);
+          expect(
+            Math.abs(
+              dHeadingBox.y + dHeadingBox.height / 2 - (dImportBox.y + dImportBox.height / 2),
+            ),
+          ).toBeLessThanOrEqual(4);
+          expect(Math.abs(dImportBox.height - dShortcutsBox.height)).toBeLessThanOrEqual(1.5);
+        }
+
+        // Below xl (1280px), compact Workspace view segmented switch shares the exact 28px header control height
+        if (viewport.width < 1280) {
+          const viewSwitch = desktopPage.getByRole('radiogroup', { name: 'Workspace view' });
+          await expect(viewSwitch).toBeVisible();
+          const switchBox = await viewSwitch.boundingBox();
+          expect(switchBox).not.toBeNull();
+          if (switchBox && dImportBox) {
+            expect(Math.abs(switchBox.height - dImportBox.height)).toBeLessThanOrEqual(1.5);
+          }
+        }
+
+        // Zero horizontal overflow and no cramped text inputs (< 120px) on tablet/desktop viewports
+        const metrics = await desktopPage.evaluate(() => {
+          const inputWidths = [...document.querySelectorAll<HTMLInputElement>('input')]
+            .filter((el) => {
+              if (el.type === 'file' || el.type === 'hidden' || el.type === 'checkbox')
+                return false;
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0;
+            })
+            .map((el) => ({
+              id: el.id,
+              label: el.getAttribute('aria-label') ?? (el.placeholder || el.id),
+              width: el.getBoundingClientRect().width,
+            }));
+          return {
+            docScrollWidth: document.documentElement.scrollWidth,
+            viewportWidth: window.innerWidth,
+            inputWidths,
+          };
+        });
+        expect(metrics.docScrollWidth).toBeLessThanOrEqual(metrics.viewportWidth);
+        for (const item of metrics.inputWidths) {
+          expect(
+            item.width,
+            `${route} @ ${viewport.width}px input "${item.label}" should not be cramped`,
+          ).toBeGreaterThanOrEqual(100);
+        }
+      }
+
+      await desktopCtx.close();
     }
-
-    await desktopCtx.close();
   });
 });

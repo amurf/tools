@@ -17,7 +17,7 @@ An individual single-purpose utility in **amrf/Tools** that stands on its own li
 _Avoid_: App, utility, applet, widget
 
 **Workbench**:
-The unified two-stage user interface of a **Tool**—moving from initial file or data intake to an active stage, inspector, and one-click export surface—built from shared **Shell**-excluded UI primitives.
+The working user interface of a **Tool**—either progressing from file intake into an active stage or opening directly into an authoring and live-preview surface, paired with contextual controls and one-click export—outside the initial **Shell**.
 _Avoid_: Workspace, editor view, tool shell
 
 **Stateless Tool**:

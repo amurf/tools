@@ -33,7 +33,7 @@ const buttonVariantClasses: Record<'primary' | 'outline' | 'ghost' | 'destructiv
     :type
     :disabled
     :aria-label
-    class="inline-flex items-center justify-center gap-1.5 rounded-md border text-xs font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
+    class="inline-flex min-w-11 items-center justify-center gap-1.5 rounded-md border text-xs font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 md:min-w-0"
     :class="[
       compact ? 'min-h-11 px-2.5 py-1 md:min-h-7' : 'min-h-11 px-3.5 py-1.5 md:min-h-8',
       buttonVariantClasses[variant],

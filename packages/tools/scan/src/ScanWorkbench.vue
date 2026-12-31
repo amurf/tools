@@ -89,7 +89,7 @@ function onCameraChange(e: Event): void {
       </template>
     </ToolIntakeStage>
 
-    <div v-else class="flex flex-1 flex-col gap-3">
+    <div v-else class="flex flex-1 flex-col gap-3 py-1">
       <WorkbenchHeader
         :title="wb.tool.name"
         :meta="wb.headerSummary.value"

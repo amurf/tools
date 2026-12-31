@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { formatCents, type InvoiceTotals } from './invoice-math.ts';
-import { INVOICE_MODE_LABELS, type InvoiceDraft } from './invoice-schema.ts';
+import { INVOICE_MODE_LABELS, INVOICE_MODE_META, type InvoiceDraft } from './invoice-schema.ts';
 
 const {
   draft,
@@ -34,28 +34,28 @@ const billToLines = computed(() =>
   ].filter((l) => l.text.trim()),
 );
 
-const metaRows = computed(() =>
-  [
+const metaRows = computed(() => {
+  const meta = INVOICE_MODE_META[draft.mode];
+  return [
     {
-      label:
-        draft.mode === 'receipt'
-          ? 'Receipt #'
-          : draft.mode === 'estimate'
-            ? 'Estimate #'
-            : 'Invoice #',
+      label: meta.numberLabel,
       value: draft.invoiceNumber,
       cls: 'font-mono font-medium text-zinc-950 tabular-nums',
     },
     { label: 'Issue date', value: draft.issueDate, cls: 'font-mono text-zinc-900 tabular-nums' },
-    {
-      label: draft.mode === 'estimate' ? 'Valid until' : 'Due date',
-      value: draft.dueDate,
-      cls: 'font-mono text-zinc-900 tabular-nums',
-    },
-    { label: 'Terms', value: draft.paymentTerms, cls: 'text-zinc-900' },
+    ...(meta.hasDueDateAndTerms
+      ? [
+          {
+            label: meta.dueDateLabel,
+            value: draft.dueDate,
+            cls: 'font-mono text-zinc-900 tabular-nums',
+          },
+          { label: 'Terms', value: draft.paymentTerms, cls: 'text-zinc-900' },
+        ]
+      : []),
     { label: 'Currency', value: draft.currencyCode, cls: 'font-mono text-zinc-900' },
-  ].filter((r) => r.value.trim()),
-);
+  ].filter((r) => r.value.trim());
+});
 
 const summaryRows = computed(() => {
   const sym = draft.currencySymbol;

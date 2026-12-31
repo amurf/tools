@@ -1,6 +1,11 @@
 import type { ProcessedLogoAsset } from './invoice-logo.ts';
 import { calculateInvoiceTotals, formatCents } from './invoice-math.ts';
-import { INVOICE_MODE_LABELS, type InvoiceDraft, type InvoicePageSize } from './invoice-schema.ts';
+import {
+  INVOICE_MODE_LABELS,
+  INVOICE_MODE_META,
+  type InvoiceDraft,
+  type InvoicePageSize,
+} from './invoice-schema.ts';
 
 export interface GenerateInvoicePdfOptions {
   readonly logo?: ProcessedLogoAsset | null;
@@ -205,14 +210,18 @@ export async function generateInvoicePdf(
     rightY -= 24;
   }
 
-  const numLbl =
-    draft.mode === 'receipt' ? 'Receipt #' : draft.mode === 'estimate' ? 'Estimate #' : 'Invoice #';
+  const modeMeta = INVOICE_MODE_META[draft.mode];
+  const dueTitle = modeMeta.dueDateLabel === 'Valid until' ? 'Valid Until' : 'Due Date';
   const metaRows = (
     [
-      [numLbl, safeNum],
+      [modeMeta.numberLabel, safeNum],
       ['Issue Date', clean(draft.issueDate.trim())],
-      [draft.mode === 'estimate' ? 'Valid Until' : 'Due Date', clean(draft.dueDate.trim())],
-      ['Terms', clean(draft.paymentTerms.trim())],
+      ...(modeMeta.hasDueDateAndTerms
+        ? ([
+            [dueTitle, clean(draft.dueDate.trim())],
+            ['Terms', clean(draft.paymentTerms.trim())],
+          ] as const)
+        : []),
       ['Currency', safeCode],
     ] as const
   ).filter(([, v]) => v.length > 0);

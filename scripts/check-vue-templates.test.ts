@@ -376,4 +376,25 @@ describe('Vue template CSP/XSS guardrail', () => {
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });
+
+  it('enforces WCAG 2.5.3 Label-in-Name when UiInput or UiTextarea overrides aria-label', () => {
+    const violating = `
+      <template>
+        <UiInput label="Skills" :aria-label="\`Skill group \${i} items\`" />
+        <UiInput :label="field.label" :aria-label="\`Item \${i} \${field.suffix}\`" />
+      </template>
+    `;
+    const violations = checkVueTemplateSource(violating, 'packages/tools/demo/src/DemoForm.vue');
+    expect(violations).toHaveLength(2);
+    expect(violations[0]).toContain('WCAG 2.5.3');
+    expect(violations[1]).toContain('WCAG 2.5.3');
+
+    const compliant = `
+      <template>
+        <UiInput label="Skills" :aria-label="\`Skill group \${i} Skills\`" />
+        <UiInput :label="field.label" :aria-label="\`Item \${i} \${field.label}\`" />
+      </template>
+    `;
+    expect(checkVueTemplateSource(compliant, 'packages/tools/demo/src/DemoForm.vue')).toEqual([]);
+  });
 });

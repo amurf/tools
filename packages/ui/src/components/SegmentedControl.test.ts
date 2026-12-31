@@ -29,7 +29,7 @@ describe('SegmentedControl', () => {
     expect(radios).toHaveLength(3);
     for (const radio of radios) {
       expect(radio.className).toContain('min-h-11');
-      expect(radio.className).toContain('md:min-h-7');
+      expect(radio.className).toContain('md:min-h-[22px]');
     }
 
     await user.click(screen.getByRole('radio', { name: 'Balanced' }));

@@ -34,10 +34,11 @@ const wb = useSignWorkbench();
     :processing="wb.processing.value"
     :status-label="wb.statusLabel.value"
     :progress="wb.processingProgress.value"
+    :error-message="wb.showDiagnostics.value ? '' : wb.errorMessage.value"
     @files="wb.handlePdfFiles"
     @cancel="wb.cancelProcessing"
   >
-    <template #error>
+    <template #after-dropzone>
       <DiagnosticsBanner
         v-if="wb.showDiagnostics.value && wb.errorMessage.value"
         :description="wb.errorMessage.value"
@@ -46,20 +47,10 @@ const wb = useSignWorkbench();
         class="mt-4 w-full"
         @dismiss="wb.clearError"
       />
-      <div
-        v-else-if="wb.errorMessage.value"
-        role="alert"
-        class="mt-4 flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/5 px-3.5 py-2.5 text-xs text-danger"
-      >
-        <span>{{ wb.errorMessage.value }}</span>
-        <UiButton variant="ghost" compact @click="wb.showDiagnostics.value = true">
-          Debug info
-        </UiButton>
-      </div>
     </template>
   </ToolIntakeStage>
 
-  <section v-else class="flex min-h-0 flex-1 flex-col gap-3 py-2 sm:py-3">
+  <section v-else class="flex min-h-0 flex-1 flex-col gap-3 py-1">
     <WorkbenchHeader
       :title="wb.tool.name"
       :meta="wb.headerMeta.value"
@@ -206,7 +197,7 @@ const wb = useSignWorkbench();
       >
         <SignatureCreatorPanel :wb />
 
-        <div class="space-y-1.5 border-t border-border pt-3">
+        <div class="space-y-1.5">
           <p class="text-[11px] font-medium text-ink-secondary">Flatten pages</p>
           <SegmentedControl
             :model-value="wb.flattenMode.value"

@@ -401,6 +401,32 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
         );
       }
     }
+
+    const isLabeledField =
+      tag.tagName === 'UiInput' ||
+      tag.tagName === 'ui-input' ||
+      tag.tagName === 'UiTextarea' ||
+      tag.tagName === 'ui-textarea';
+    if (isLabeledField) {
+      const labelAttr = tag.attrs.find((attr) => stripBindPrefix(attr.name) === 'label');
+      const ariaAttr = tag.attrs.find((attr) => {
+        const bare = stripBindPrefix(attr.name);
+        return bare === 'aria-label' || bare === 'ariaLabel';
+      });
+      if (labelAttr?.value && ariaAttr?.value) {
+        const labelBound = labelAttr.name.startsWith(':') || labelAttr.name.startsWith('v-bind:');
+        const ariaBound = ariaAttr.name.startsWith(':') || ariaAttr.name.startsWith('v-bind:');
+        const ariaText = ariaBound ? ariaAttr.value : ariaAttr.value;
+        const mismatch = labelBound
+          ? ariaBound && !ariaText.includes(`\${${labelAttr.value.trim()}}`)
+          : !ariaText.toLowerCase().includes(labelAttr.value.trim().toLowerCase());
+        if (mismatch) {
+          violations.push(
+            `${fileLabel} (template line ${lineNum}): <${tag.tagName}> aria-label (${ariaAttr.value}) must contain the visible label (${labelAttr.value}) for WCAG 2.5.3 Label-in-Name.`,
+          );
+        }
+      }
+    }
   }
 
   return violations;

@@ -68,7 +68,7 @@ const ACTION_BTN_CLASS =
       </p>
     </div>
 
-    <ol class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+    <ol class="grid grid-cols-1 gap-2 lg:grid-cols-2">
       <li
         v-for="(item, index) in items"
         :key="item.id"

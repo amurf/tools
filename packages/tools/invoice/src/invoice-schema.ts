@@ -77,20 +77,101 @@ export const INVOICE_MODE_LABELS: Readonly<Record<InvoiceMode, string>> = {
   estimate: 'Quote / Estimate',
 };
 
-export const INVOICE_CURRENCY_PRESETS: readonly {
+export interface InvoiceModeMeta {
+  readonly numberLabel: string;
+  readonly dueDateLabel: string;
+  readonly hasDueDateAndTerms: boolean;
+}
+
+export const INVOICE_MODE_META: Readonly<Record<InvoiceMode, InvoiceModeMeta>> = {
+  invoice: { numberLabel: 'Invoice #', dueDateLabel: 'Due date', hasDueDateAndTerms: true },
+  'tax-invoice': { numberLabel: 'Invoice #', dueDateLabel: 'Due date', hasDueDateAndTerms: true },
+  receipt: { numberLabel: 'Receipt #', dueDateLabel: 'Due date', hasDueDateAndTerms: false },
+  estimate: { numberLabel: 'Estimate #', dueDateLabel: 'Valid until', hasDueDateAndTerms: true },
+};
+
+export interface InvoiceCurrencyPreset {
   readonly code: string;
   readonly symbol: string;
   readonly label: string;
-}[] = [
-  { code: 'USD', symbol: '$', label: 'USD ($)' },
-  { code: 'EUR', symbol: '€', label: 'EUR (€)' },
-  { code: 'GBP', symbol: '£', label: 'GBP (£)' },
-  { code: 'AUD', symbol: 'A$', label: 'AUD (A$)' },
-  { code: 'CAD', symbol: 'C$', label: 'CAD (C$)' },
-  { code: 'NZD', symbol: 'NZ$', label: 'NZD (NZ$)' },
-  { code: 'CHF', symbol: 'CHF ', label: 'CHF' },
-  { code: 'JPY', symbol: '¥', label: 'JPY (¥)' },
+  readonly taxIdLabel: string;
+  readonly taxIdPlaceholder: string;
+}
+
+const DEFAULT_TAX_ID_FIELD = {
+  label: 'Tax ID',
+  placeholder: 'Tax registration number',
+} as const;
+
+export const INVOICE_CURRENCY_PRESETS: readonly InvoiceCurrencyPreset[] = [
+  {
+    code: 'USD',
+    symbol: '$',
+    label: 'USD ($)',
+    taxIdLabel: 'EIN / Tax ID',
+    taxIdPlaceholder: '12-3456789',
+  },
+  {
+    code: 'EUR',
+    symbol: '€',
+    label: 'EUR (€)',
+    taxIdLabel: 'VAT number',
+    taxIdPlaceholder: 'DE123456789',
+  },
+  {
+    code: 'GBP',
+    symbol: '£',
+    label: 'GBP (£)',
+    taxIdLabel: 'VAT number',
+    taxIdPlaceholder: 'GB123456789',
+  },
+  {
+    code: 'AUD',
+    symbol: 'A$',
+    label: 'AUD (A$)',
+    taxIdLabel: 'ABN',
+    taxIdPlaceholder: 'ABN 12 345 678 901',
+  },
+  {
+    code: 'CAD',
+    symbol: 'C$',
+    label: 'CAD (C$)',
+    taxIdLabel: 'BN / GST #',
+    taxIdPlaceholder: '12345 6789 RT0001',
+  },
+  {
+    code: 'NZD',
+    symbol: 'NZ$',
+    label: 'NZD (NZ$)',
+    taxIdLabel: 'GST / NZBN',
+    taxIdPlaceholder: 'NZBN 9429000000000',
+  },
+  {
+    code: 'CHF',
+    symbol: 'CHF ',
+    label: 'CHF',
+    taxIdLabel: 'UID / VAT',
+    taxIdPlaceholder: 'CHE-123.456.789',
+  },
+  {
+    code: 'JPY',
+    symbol: '¥',
+    label: 'JPY (¥)',
+    taxIdLabel: DEFAULT_TAX_ID_FIELD.label,
+    taxIdPlaceholder: DEFAULT_TAX_ID_FIELD.placeholder,
+  },
 ];
+
+export function getInvoiceTaxIdField(currencyCode: string): {
+  readonly label: string;
+  readonly placeholder: string;
+} {
+  const code = currencyCode.trim().toUpperCase();
+  const preset = INVOICE_CURRENCY_PRESETS.find((p) => p.code === code);
+  return preset
+    ? { label: preset.taxIdLabel, placeholder: preset.taxIdPlaceholder }
+    : DEFAULT_TAX_ID_FIELD;
+}
 
 export const createInvoiceLineId = (): string => nextLocalId('item');
 
@@ -302,11 +383,11 @@ const isWinAnsi = (cp: number): boolean =>
   WINANSI_EXTRA.has(cp);
 
 export function findUnsupportedInvoiceWinAnsiChars(draft: InvoiceDraft): string[] {
+  const modeMeta = INVOICE_MODE_META[draft.mode];
   const chunks = [
     draft.invoiceNumber,
     draft.issueDate,
-    draft.dueDate,
-    draft.paymentTerms,
+    ...(modeMeta.hasDueDateAndTerms ? [draft.dueDate, draft.paymentTerms] : []),
     draft.currencySymbol,
     draft.currencyCode,
     draft.taxLabel,

@@ -33,7 +33,7 @@ const wb = useStitchWorkbench(previewCanvasRef);
       @files="wb.handleFilesPicked"
     />
 
-    <div v-else class="flex w-full flex-1 flex-col gap-3">
+    <div v-else class="flex w-full flex-1 flex-col gap-3 py-1">
       <WorkbenchHeader
         v-model:shortcuts-open="wb.showShortcuts.value"
         :title="wb.tool.name"

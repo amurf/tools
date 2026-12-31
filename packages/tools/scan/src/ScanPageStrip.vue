@@ -76,7 +76,9 @@ function handleInputFiles(e: Event): void {
       </div>
     </div>
 
-    <ol class="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-5">
+    <ol
+      class="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5"
+    >
       <li
         v-for="(page, i) in pages"
         :key="page.id"

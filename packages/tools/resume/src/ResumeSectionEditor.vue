@@ -21,12 +21,22 @@ const optionalOpen = ref<Record<'projects' | 'certifications', boolean>>({
 });
 
 const BASICS_FIELDS = [
-  { key: 'fullName', label: 'Full name', placeholder: 'Jordan Ellis' },
-  { key: 'headline', label: 'Role / Headline', placeholder: 'Senior Software Engineer' },
-  { key: 'location', label: 'Location', placeholder: 'Portland, OR' },
-  { key: 'email', label: 'Email', placeholder: 'jordan@example.com' },
-  { key: 'phone', label: 'Phone', placeholder: '+1 (555) 018-4200' },
-  { key: 'website', label: 'Website', placeholder: 'https://jordan.example.dev' },
+  { key: 'fullName', label: 'Full name', placeholder: 'Jordan Ellis', span: '' },
+  { key: 'location', label: 'Location', placeholder: 'Portland, OR', span: '' },
+  {
+    key: 'headline',
+    label: 'Role / Headline',
+    placeholder: 'Senior Software Engineer',
+    span: 'sm:col-span-2',
+  },
+  { key: 'email', label: 'Email', placeholder: 'jordan@example.com', span: '' },
+  { key: 'phone', label: 'Phone', placeholder: '+1 (555) 018-4200', span: '' },
+  {
+    key: 'website',
+    label: 'Website',
+    placeholder: 'https://jordan.example.dev',
+    span: 'sm:col-span-2',
+  },
 ] as const;
 
 const DIRS = [
@@ -86,40 +96,43 @@ const toggleOpt = (k: 'projects' | 'certifications') => {
         <UiButton variant="outline" compact @click="addLink">+ Link</UiButton>
       </div>
       <div class="grid gap-2.5 sm:grid-cols-2">
-        <UiInput
-          v-for="f in BASICS_FIELDS"
-          :key="f.key"
-          :model-value="doc.basics[f.key]"
-          :label="f.label"
-          :placeholder="f.placeholder"
-          @update:model-value="updateBasics({ [f.key]: $event })"
-        />
+        <div v-for="f in BASICS_FIELDS" :key="f.key" :class="f.span">
+          <UiInput
+            :model-value="doc.basics[f.key]"
+            :label="f.label"
+            :placeholder="f.placeholder"
+            @update:model-value="updateBasics({ [f.key]: $event })"
+          />
+        </div>
       </div>
       <div v-if="doc.basics.links.length > 0" class="mt-3 space-y-2 border-t border-border pt-2.5">
         <div
           v-for="(link, idx) in doc.basics.links"
           :key="link.id"
-          class="grid gap-2 sm:grid-cols-[1fr_1.5fr_auto] sm:items-end"
+          class="grid gap-2 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.65fr)_auto] sm:items-end"
         >
           <UiInput
             :model-value="link.label"
-            :label="`Link ${idx + 1} label`"
+            label="Label"
+            :aria-label="`Link ${idx + 1} label`"
             placeholder="GitHub"
             @update:model-value="patchLink(link.id, { label: $event })"
           />
           <UiInput
             :model-value="link.url"
-            :label="`Link ${idx + 1} URL`"
+            label="URL"
+            :aria-label="`Link ${idx + 1} URL`"
             placeholder="https://github.com/username"
             @update:model-value="patchLink(link.id, { url: $event })"
           />
           <UiButton
             variant="ghost"
             compact
+            class="min-w-11 md:min-w-7"
             :aria-label="`Remove link ${idx + 1}`"
             @click="updateBasics({ links: doc.basics.links.filter((l) => l.id !== link.id) })"
           >
-            Remove
+            ×
           </UiButton>
         </div>
       </div>

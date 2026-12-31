@@ -30,7 +30,9 @@ describe('ShellLayout', () => {
   it('omits the floating status overlay while idle', async () => {
     await renderShell('idle');
 
-    expect(screen.getByRole('main')).toBeTruthy();
+    const main = screen.getByRole('main');
+    expect(main).toBeTruthy();
+    expect(main.className).toContain('max-w-7xl');
     expect(screen.queryByRole('banner')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('button', { name: /update available/i })).toBeNull();

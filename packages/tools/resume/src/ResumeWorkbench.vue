@@ -84,7 +84,7 @@ const INSPECTOR_GROUPS = [
           :options="RESUME_MOBILE_PANE_OPTIONS"
           label="Workspace view"
           compact
-          class="lg:hidden"
+          class="xl:hidden"
           @update:model-value="wb.setMobilePane"
         />
       </template>
@@ -133,18 +133,18 @@ const INSPECTOR_GROUPS = [
           <UiButton variant="outline" compact @click="wb.handleLoadSample"> Load sample </UiButton>
         </div>
 
-        <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-2">
+        <div class="grid min-h-0 flex-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
           <div
             class="min-w-0"
-            :class="wb.mobilePane.value === 'edit' ? 'block' : 'hidden lg:block'"
+            :class="wb.mobilePane.value === 'edit' ? 'block' : 'hidden xl:block'"
           >
             <ResumeSectionEditor :doc="wb.doc.value" @update="wb.updateDocument" />
           </div>
           <div
             class="flex min-h-0 min-w-0 flex-col"
-            :class="wb.mobilePane.value === 'preview' ? 'flex' : 'hidden lg:flex'"
+            :class="wb.mobilePane.value === 'preview' ? 'flex' : 'hidden xl:flex'"
           >
-            <div class="lg:sticky lg:top-4">
+            <div class="xl:sticky xl:top-4">
               <ResumePreviewSheet :plan="wb.layoutPlan.value" :is-empty="wb.emptyResume.value" />
             </div>
           </div>
@@ -181,12 +181,7 @@ const INSPECTOR_GROUPS = [
         collapsible
         @update:mobile-open="wb.mobileInspectorOpen.value = $event"
       >
-        <div
-          v-for="(g, idx) in INSPECTOR_GROUPS"
-          :key="g.label"
-          class="space-y-1.5"
-          :class="idx > 0 ? 'border-t border-border pt-3' : ''"
-        >
+        <div v-for="g in INSPECTOR_GROUPS" :key="g.label" class="space-y-1.5">
           <p class="text-[11px] font-medium text-ink-secondary">{{ g.label }}</p>
           <SegmentedControl
             :model-value="g.get()"
@@ -196,7 +191,7 @@ const INSPECTOR_GROUPS = [
           />
         </div>
 
-        <div class="space-y-2 border-t border-border pt-3">
+        <div class="space-y-2">
           <p class="text-[11px] font-medium text-ink-secondary">Visible sections</p>
           <UiSwitch
             v-for="k in wb.doc.value.sectionOrder"

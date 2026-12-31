@@ -140,15 +140,13 @@ function patchPick<K extends 'sizePreset' | 'resolutionPreset'>(
       />
     </div>
 
-    <div class="border-t border-border pt-3">
-      <UiSwitch
-        :model-value="effectiveMute"
-        label="Remove audio (mute)"
-        :description="muteDescription"
-        :disabled="disabled || !hasAudio || !audioEncodeSupported"
-        @update:model-value="emit('patch', { muteAudio: $event })"
-      />
-    </div>
+    <UiSwitch
+      :model-value="effectiveMute"
+      label="Remove audio (mute)"
+      :description="muteDescription"
+      :disabled="disabled || !hasAudio || !audioEncodeSupported"
+      @update:model-value="emit('patch', { muteAudio: $event })"
+    />
 
     <InspectorDisclosure label="Advanced" summary="Bitrate · Loop · Metadata">
       <UiSwitch
