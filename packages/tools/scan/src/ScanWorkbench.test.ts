@@ -143,7 +143,8 @@ describe('ScanWorkbench', () => {
     const grayscaleRadio = screen.getByRole('radio', { name: 'Clean Grayscale' });
     await user.click(grayscaleRadio);
     expect(screen.getByText(/2 pages · Clean Grayscale/i)).toBeTruthy();
-    expect(grayscaleRadio.className).toContain('bg-accent');
+    expect(grayscaleRadio.className).toContain('bg-surface-subtle');
+    expect(grayscaleRadio.className).not.toContain('bg-accent');
 
     // Progressive disclosure via InspectorDisclosure: Advanced starts collapsed and reveals page ratios on click
     const advancedBtn = screen.getByRole('button', { name: /advanced/i });
@@ -152,11 +153,12 @@ describe('ScanWorkbench', () => {
     await user.click(advancedBtn);
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
 
-    // Page ratio radio buttons share active bg-accent styling and >= 44px mobile touch targets
+    // Page ratio radio buttons share calm surface-selected styling and >= 44px mobile touch targets
     const receiptRadio = screen.getByRole('radio', { name: 'Receipt' });
     expect(receiptRadio.className).toContain('min-h-11');
     await user.click(receiptRadio);
-    expect(receiptRadio.className).toContain('bg-accent');
+    expect(receiptRadio.className).toContain('bg-surface-subtle');
+    expect(receiptRadio.className).not.toContain('bg-accent');
     expect(screen.getByRole('radio', { name: 'ID Card' })).toBeTruthy();
 
     // Mobile >= 44px touch targets on page-strip action buttons

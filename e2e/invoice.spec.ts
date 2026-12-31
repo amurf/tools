@@ -51,9 +51,15 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     // Fill invoice metadata, sender, client, line item, tax, and payment details
     await page.getByLabel('Invoice #').fill('INV-2026-101');
     await page.getByLabel('Business / sender name').fill('Northbridge Studio');
-    await page.getByLabel('Tax ID / ABN / EIN / VAT').fill('ABN 12 345 678 901');
+    await page.getByLabel('EIN / Tax ID').fill('ABN 12 345 678 901');
     await page.getByLabel('Client name').fill('Pacific Retail Group');
     await page.getByLabel('Reference / PO number').fill('PO-7742');
+
+    // Verify desktop 3-column workbench keeps key inputs roomy without cramping
+    const taxIdBox = await page.getByLabel('EIN / Tax ID').boundingBox();
+    const issueDateBox = await page.getByLabel('Issue date').boundingBox();
+    expect(taxIdBox?.width ?? 0).toBeGreaterThanOrEqual(180);
+    expect(issueDateBox?.width ?? 0).toBeGreaterThanOrEqual(180);
 
     await page.getByLabel('Description').fill('Frontend audit');
     await page.getByLabel('Qty').fill('2.5');
@@ -144,6 +150,8 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     await expect(page.getByRole('status').first()).toContainText('Offline ready');
 
     await page.getByRole('radio', { name: 'Receipt' }).click();
+    await expect(page.getByLabel('Due date')).toHaveCount(0);
+    await expect(page.getByLabel('Payment terms')).toHaveCount(0);
     await page.getByLabel('Receipt #').fill('REC-OFFLINE-1');
     await page.getByLabel('Business / sender name').fill('Offline Tutor');
     await page.getByLabel('Client name').fill('Student Name');

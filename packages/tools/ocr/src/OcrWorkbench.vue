@@ -78,7 +78,7 @@ const SWITCHES = [
       @open-settings="wb.mobileInspectorOpen.value = true"
     >
       <template #actions>
-        <div class="lg:hidden">
+        <div class="xl:hidden">
           <SegmentedControl
             :model-value="wb.mobileTab.value"
             :options="OCR_MOBILE_TAB_OPTIONS"
@@ -126,11 +126,11 @@ const SWITCHES = [
 
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row">
       <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-        <div class="grid min-h-0 flex-1 gap-3 lg:grid-cols-2">
+        <div class="grid min-h-0 flex-1 gap-3 xl:grid-cols-2">
           <div
             :class="[
               'flex min-h-0 flex-col gap-2',
-              wb.mobileTab.value === 'source' ? 'flex' : 'hidden lg:flex',
+              wb.mobileTab.value === 'source' ? 'flex' : 'hidden xl:flex',
             ]"
           >
             <OcrCropCanvas
@@ -170,7 +170,7 @@ const SWITCHES = [
           <div
             :class="[
               'flex min-h-64 flex-col rounded-lg border border-border bg-surface p-3.5',
-              wb.mobileTab.value === 'text' ? 'flex' : 'hidden lg:flex',
+              wb.mobileTab.value === 'text' ? 'flex' : 'hidden xl:flex',
             ]"
           >
             <UiTextarea
@@ -263,7 +263,7 @@ const SWITCHES = [
           Rotate 90°
         </UiButton>
 
-        <div class="space-y-2.5 border-t border-border pt-3">
+        <div class="space-y-2.5">
           <UiSwitch
             v-for="[model, label, description] in SWITCHES"
             :key="label"

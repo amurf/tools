@@ -7,7 +7,7 @@ const { isAboutPage = false } = defineProps<{
 </script>
 
 <template>
-  <footer class="mx-auto w-full max-w-6xl px-5 pb-6 pt-8">
+  <footer class="mx-auto w-full max-w-7xl px-5 pb-6 pt-8">
     <div class="flex flex-wrap items-center justify-center text-xs text-ink-muted">
       <span>Local</span>
       <span class="mx-2 select-none" aria-hidden="true">·</span>

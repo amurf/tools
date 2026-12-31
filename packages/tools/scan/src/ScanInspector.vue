@@ -32,7 +32,7 @@ const PDF_SIZE_OPTIONS = toOpts(['a4', 'A4'], ['letter', 'Letter'], ['fit', 'Fit
 
 const radioCls = (active: boolean): string =>
   active
-    ? 'border-accent bg-accent text-accent-ink'
+    ? 'border-border-strong bg-surface-subtle text-ink shadow-2xs'
     : 'border-border bg-canvas text-ink-secondary hover:border-border-strong hover:text-ink';
 </script>
 

@@ -181,7 +181,7 @@ const STAT_ROWS: readonly (readonly [string, keyof ReconstructStats])[] = [
           :hint="wb.pageRangeError.value || `1–${Math.max(1, doc.totalPages)} pages`"
         />
 
-        <div class="space-y-2.5 border-t border-border pt-3">
+        <div class="space-y-2.5">
           <UiSwitch
             v-for="[model, label, description] in SWITCHES"
             :key="label"

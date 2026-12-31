@@ -154,8 +154,8 @@ let isSsrBuild = false;
 const toolsPlugins: Plugin[] = [
   {
     name: 'tools-split-css-layers',
-    enforce: 'post',
     transform(code, id) {
+      if (/[?&](?:raw|url)\b/.test(id)) return null;
       const cleanId = normalizeId(id).split('?', 1)[0] ?? '';
       if (!cleanId.endsWith('/app.css') && !cleanId.endsWith('/workbench.css')) return null;
       const next = liftResponsiveUtilityLayers(code);

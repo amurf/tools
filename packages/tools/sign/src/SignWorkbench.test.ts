@@ -101,6 +101,13 @@ describe('SignWorkbench component integration', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/password-protected or encrypted/i);
+
+    // Corrupt PDF load failure on Stage 1 surfaces DiagnosticsBanner with scrubbed debug actions
+    const corruptFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00])], 'broken.pdf', {
+      type: 'application/pdf',
+    });
+    await user.upload(fileInput, corruptFile);
+    expect(await screen.findByRole('button', { name: /copy debug info/i })).toBeTruthy();
   });
 
   it('places non-PKI disclosure inside the inspector, hides single-page stepper, supports undo/redo, and resets cleanly', async () => {

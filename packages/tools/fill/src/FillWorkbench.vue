@@ -60,7 +60,7 @@ const MARK_BUTTONS = [
     </template>
   </ToolIntakeStage>
 
-  <section v-else class="flex min-h-0 flex-1 flex-col gap-3 py-2 sm:py-3">
+  <section v-else class="flex min-h-0 flex-1 flex-col gap-3 py-1">
     <WorkbenchHeader
       :title="wb.tool.name"
       :meta="wb.headerMeta.value"

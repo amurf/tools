@@ -86,7 +86,7 @@ onBeforeUnmount(() => {
       class="flex w-full items-center justify-between gap-2"
       :class="collapsed ? '' : 'border-b border-border pb-2.5'"
     >
-      <h2 v-if="!collapsed" class="text-[11px] font-medium tracking-wider text-ink-muted">
+      <h2 v-if="!collapsed" class="text-xs font-medium text-ink-secondary">
         {{ title }}
       </h2>
       <button

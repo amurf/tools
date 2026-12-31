@@ -114,6 +114,9 @@ describe('InspectorPanel', () => {
     const desktopSlotWrap = screen.getByText('Quality section').parentElement;
     expect(desktopSlotWrap?.className).toContain('space-y-4');
     expect(desktopSlotWrap?.className).not.toContain('divide-y');
+    expect(screen.getByRole('heading', { name: 'Controls' }).className).not.toContain(
+      'tracking-wider',
+    );
     desktopView.unmount();
 
     stubMatchMedia(false);

@@ -72,7 +72,7 @@ const CUSTOM_CURRENCY_FIELDS = [
           :options="INVOICE_MOBILE_PANE_OPTIONS"
           label="Workspace view"
           compact
-          class="lg:hidden"
+          class="xl:hidden"
           @update:model-value="wb.mobilePane.value = $event === 'preview' ? 'preview' : 'edit'"
         />
       </template>
@@ -105,10 +105,10 @@ const CUSTOM_CURRENCY_FIELDS = [
 
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
       <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
-        <div class="grid min-h-0 flex-1 gap-4 lg:grid-cols-2">
+        <div class="grid min-h-0 flex-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
           <div
             class="min-w-0"
-            :class="wb.mobilePane.value === 'edit' ? 'block' : 'hidden lg:block'"
+            :class="wb.mobilePane.value === 'edit' ? 'block' : 'hidden xl:block'"
           >
             <InvoiceEditorForm
               :draft="wb.draft.value"
@@ -127,9 +127,9 @@ const CUSTOM_CURRENCY_FIELDS = [
           </div>
           <div
             class="min-w-0"
-            :class="wb.mobilePane.value === 'preview' ? 'block' : 'hidden lg:block'"
+            :class="wb.mobilePane.value === 'preview' ? 'block' : 'hidden xl:block'"
           >
-            <div class="lg:sticky lg:top-4">
+            <div class="xl:sticky xl:top-4">
               <InvoiceLivePreview
                 :draft="wb.draft.value"
                 :totals="wb.totals.value"
@@ -180,7 +180,7 @@ const CUSTOM_CURRENCY_FIELDS = [
           />
         </div>
 
-        <div class="space-y-2 border-t border-border pt-3">
+        <div class="space-y-2">
           <label :for="currencySelectId" class="block text-[11px] font-medium text-ink-secondary">
             Currency preset
           </label>
@@ -208,7 +208,7 @@ const CUSTOM_CURRENCY_FIELDS = [
           </div>
         </div>
 
-        <div class="space-y-2.5 border-t border-border pt-3">
+        <div class="space-y-2.5">
           <div class="space-y-1.5">
             <span class="block text-[11px] font-medium text-ink-secondary">Tax mode</span>
             <SegmentedControl
@@ -234,7 +234,7 @@ const CUSTOM_CURRENCY_FIELDS = [
           />
         </div>
 
-        <div class="space-y-2.5 border-t border-border pt-3">
+        <div class="space-y-2.5">
           <div class="space-y-1.5">
             <span class="block text-[11px] font-medium text-ink-secondary">Discount</span>
             <SegmentedControl
