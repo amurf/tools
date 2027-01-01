@@ -6,7 +6,6 @@ import {
   computeInkStrokesBounds,
   formatStampDate,
   inspectPdfDocument,
-  PdfEncryptedError,
   type PdfPageStamp,
   type StampedPageRasterizer,
 } from './index.ts';
@@ -120,10 +119,14 @@ describe('engine-pdf signature stamping, selective flattening, and encrypted PDF
     doc.context.trailerInfo.Encrypt = doc.context.register(encryptDict);
     const encryptedBytes = await doc.save();
 
-    await expect(inspectPdfDocument(encryptedBytes)).rejects.toBeInstanceOf(PdfEncryptedError);
-    await expect(applyStampsAndExportPdf(encryptedBytes, [])).rejects.toBeInstanceOf(
-      PdfEncryptedError,
-    );
+    await expect(inspectPdfDocument(encryptedBytes)).rejects.toMatchObject({
+      name: 'PdfEngineError',
+      code: 'ENCRYPTED_PDF',
+    });
+    await expect(applyStampsAndExportPdf(encryptedBytes, [])).rejects.toMatchObject({
+      name: 'PdfEngineError',
+      code: 'ENCRYPTED_PDF',
+    });
   });
 
   it('inspects unencrypted PDF page count, geometries, and existing /Sig signatures', async () => {

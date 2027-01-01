@@ -428,8 +428,8 @@ describe('fill-engine: AcroForm inspection, round-trip editing, flat stamping, m
     const encBytes = await encDoc.save();
 
     await expect(inspectPdfForm(encBytes)).rejects.toMatchObject({
-      name: 'PdfEncryptedError',
-      code: 'PDF_ENCRYPTED',
+      name: 'PdfEngineError',
+      code: 'ENCRYPTED_PDF',
     });
   });
 
