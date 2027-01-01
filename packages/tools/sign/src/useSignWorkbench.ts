@@ -3,6 +3,7 @@ import {
   STANDARD_PDF_GUARDRAIL_POLICY,
   clampNumber,
   formatByteSize,
+  isPdfEngineError,
   isPdfFile,
   loadHtmlImage,
   nextLocalId,
@@ -104,7 +105,12 @@ export function useSignWorkbench() {
   const preview = usePdfPagePreview({
     urls: base.session.urls,
     renderPage: async (bytes, idx, signal) =>
-      (await loadPdfEngine()).renderSinglePdfPagePreview(bytes, idx, { signal }),
+      (await loadPdfEngine()).renderPdfPageToBlob(bytes, idx + 1, {
+        maxWidthPx: 1120,
+        background: '#ffffff',
+        mime: 'image/png',
+        signal,
+      }),
     onError: (msg) => base.setError(msg, 'PDF_RENDER_FAILED'),
   });
   const history = useOverlayHistory<PlacedStamp>({ clone: cloneStamps });
@@ -193,12 +199,12 @@ export function useSignWorkbench() {
       base.session.markDirty();
       await renderCurrentPage();
     } catch (error: unknown) {
-      const encrypted = error instanceof Error && error.name === 'PdfEncryptedError';
+      const encrypted = isPdfEngineError(error) && error.code === 'ENCRYPTED_PDF';
       base.setError(
         encrypted
           ? 'This PDF is password-protected or encrypted. Remove password protection before signing it locally.'
           : 'Could not open this PDF. Confirm it is a valid, unencrypted PDF document.',
-        encrypted ? 'PDF_ENCRYPTED' : 'PDF_LOAD_FAILED',
+        encrypted ? 'ENCRYPTED_PDF' : 'PDF_LOAD_FAILED',
         !encrypted,
       );
     } finally {

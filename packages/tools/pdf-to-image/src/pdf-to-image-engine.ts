@@ -1,11 +1,12 @@
 import {
   buildSafeZipBlob,
+  isPdfEngineError,
   isRecord,
   toExactArrayBuffer,
   type QuarterTurnDegrees,
 } from '@tools/core';
 import type { ImageCodecRunner } from '@tools/engine-image';
-import type { EphemeralPdfSession } from '@tools/engine-pdf';
+import type { PdfRenderSession } from '@tools/engine-pdf';
 import {
   formatPageFilename,
   formatToMime,
@@ -14,12 +15,7 @@ import {
   type PdfRenderDpi,
 } from './pdf-to-image-utils.ts';
 
-export type PdfInspectSession = {
-  readonly openDocument: (bytes: Uint8Array) => {
-    readonly promise: ReturnType<EphemeralPdfSession['openDocument']>['promise'];
-  };
-  readonly destroy: () => Promise<void>;
-};
+export type PdfInspectSession = PdfRenderSession;
 export type PdfToImageErrorCode =
   | 'ENCRYPTED_PDF'
   | 'INVALID_PDF'
@@ -97,42 +93,35 @@ export type PdfToImageExportResult = {
   readonly wasClampedAny: boolean;
 };
 
+const errCode = (err: unknown): string | number | undefined =>
+  isRecord(err) && (typeof err['code'] === 'string' || typeof err['code'] === 'number')
+    ? err['code']
+    : undefined;
+
 const isAbort = (err: unknown, signal?: AbortSignal): boolean =>
   Boolean(signal?.aborted) ||
   (err instanceof PdfToImageError && err.code === 'CANCELLED') ||
+  (isPdfEngineError(err) && err.code === 'CANCELLED') ||
   (err instanceof DOMException && err.name === 'AbortError') ||
   (err instanceof Error && (err.name === 'AbortException' || err.name === 'AbortError'));
-
-const errCode = (err: unknown): string | number | undefined =>
-  isRecord(err) && (typeof err.code === 'string' || typeof err.code === 'number')
-    ? err.code
-    : undefined;
 
 export function classifyPdfError(err: unknown, signal?: AbortSignal): PdfToImageError {
   if (isAbort(err, signal)) return new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
   if (err instanceof PdfToImageError) return err;
-  const [name, msg, code] = [
-    err instanceof Error ? err.name : '',
-    err instanceof Error ? err.message : String(err),
-    errCode(err),
-  ];
-  if (code === 'CANCELLED') return new PdfToImageError('CANCELLED', 'PDF conversion cancelled.');
-  if (
-    code === 'ENCRYPTED_PDF' ||
-    name === 'PasswordException' ||
-    code === 1 ||
-    code === 2 ||
-    /password|encrypted/i.test(msg)
-  )
-    return new PdfToImageError(
-      'ENCRYPTED_PDF',
-      'This PDF is password-protected or encrypted. Unlock it first before converting pages to images.',
-    );
-  if (code === 'INVALID_PDF' || name === 'InvalidPDFException' || /invalid pdf/i.test(msg))
-    return new PdfToImageError(
-      'INVALID_PDF',
-      'This file does not appear to be a valid PDF document.',
-    );
+  if (isPdfEngineError(err)) {
+    if (err.code === 'ENCRYPTED_PDF') {
+      return new PdfToImageError(
+        'ENCRYPTED_PDF',
+        'This PDF is password-protected or encrypted. Unlock it first before converting pages to images.',
+      );
+    }
+    if (err.code === 'INVALID_PDF') {
+      return new PdfToImageError(
+        'INVALID_PDF',
+        'This file does not appear to be a valid PDF document.',
+      );
+    }
+  }
   return new PdfToImageError(
     'RENDER_FAILED',
     'Could not read or render this PDF locally (if offline, download tools in About while online).',

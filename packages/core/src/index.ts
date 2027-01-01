@@ -9,6 +9,7 @@ export * from './object-url-registry.ts';
 export * from './offline-manifest-schema.ts';
 export * from './overlay-geometry.ts';
 export * from './page-range.ts';
+export * from './pdf-error.ts';
 export * from './png-metadata.ts';
 export * from './signature.ts';
 export * from './tool-categories.ts';

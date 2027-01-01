@@ -22,7 +22,7 @@ vi.mock('@tools/engine-pdf', async () => {
   const actual = await vi.importActual<typeof PdfEngineNs>('@tools/engine-pdf');
   return {
     ...actual,
-    renderSinglePdfPagePreview: vi.fn(async () => ({
+    renderPdfPageToBlob: vi.fn(async () => ({
       blob: new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }),
       width: 600,
       height: 800,

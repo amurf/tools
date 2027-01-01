@@ -7,6 +7,7 @@ import {
   detectDeviceProfile,
   formatByteSize,
   isImageFile,
+  isPdfEngineError,
   isPdfFile,
   loadHtmlImage,
   rotateClockwise90,
@@ -27,7 +28,6 @@ import {
   type ShortcutDisplayItem,
   type WorkbenchBaseController,
 } from '@tools/ui';
-import type { PdfEngineError } from '@tools/engine-pdf';
 import { renderSourceToOcrRgba } from './image-preprocess.ts';
 import { getOcrHeavyAssetDescriptors, OCR_TOTAL_DISPLAY_BYTES } from './ocr-assets.ts';
 import { createOcrRunner, OcrEngineError } from './ocr-runner.ts';
@@ -97,9 +97,6 @@ interface OcrSource {
   readonly pdfTotalPages: number;
   readonly pdfPreviewPage: number;
 }
-
-const isPdfEngineError = (error: unknown): error is PdfEngineError =>
-  error instanceof Error && error.name === 'PdfEngineError' && 'code' in error;
 
 function mapPdfEngineError(error: unknown): OcrEngineError {
   if (error instanceof OcrEngineError) return error;

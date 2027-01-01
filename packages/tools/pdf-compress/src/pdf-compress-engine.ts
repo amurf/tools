@@ -1,6 +1,7 @@
 import {
   buildSafeZipBlob,
   detectDeviceProfile,
+  isPdfEngineError,
   toExactArrayBuffer,
   type DeviceProfile,
 } from '@tools/core';
@@ -90,8 +91,7 @@ async function loadValidatedPdf(
     return { lib, doc: await loadUnencryptedPdfDocument(bytes) };
   } catch (err: unknown) {
     if (err instanceof PdfCompressError) throw err;
-    const msg = err instanceof Error ? err.message : String(err);
-    throw /encrypt|password/i.test(msg)
+    throw isPdfEngineError(err) && err.code === 'ENCRYPTED_PDF'
       ? new PdfCompressError(
           'ENCRYPTED_PDF',
           'This PDF is password-protected or encrypted. Unlock it before compressing.',

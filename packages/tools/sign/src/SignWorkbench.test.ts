@@ -4,12 +4,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vu
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
-// Stub renderSinglePdfPagePreview so happy-dom doesn't spawn a real pdfjs Web Worker
+// Stub renderPdfPageToBlob so happy-dom doesn't spawn a real pdfjs Web Worker
 vi.mock('@tools/engine-pdf', async () => {
   const actual = await vi.importActual<typeof PdfEngineNs>('@tools/engine-pdf');
   return {
     ...actual,
-    renderSinglePdfPagePreview: vi.fn(async () => ({
+    renderPdfPageToBlob: vi.fn(async () => ({
       blob: new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }),
       width: 600,
       height: 800,

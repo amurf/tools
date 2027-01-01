@@ -12,7 +12,7 @@ import {
   type SignatureInkColor,
 } from '@tools/core';
 import { getPageGeometryFromPdfLibPage, type PdfPageGeometry } from './geometry.ts';
-import { createMultiDocPdfRasterizer, renderPdfPageToBlob } from './pdfjs-runner.ts';
+import { createMultiDocPdfRasterizer } from './pdfjs-runner.ts';
 import {
   detectPdfSignatures,
   loadPdfLib,
@@ -245,18 +245,6 @@ export async function inspectPdfDocument(bytes: Uint8Array): Promise<PdfDocument
     pageGeometries: doc.getPages().map(getPageGeometryFromPdfLibPage),
   };
 }
-
-export const renderSinglePdfPagePreview = (
-  pdfBytes: Uint8Array,
-  pageIndex: number,
-  opts: { readonly maxWidthPx?: number; readonly signal?: AbortSignal } = {},
-): Promise<{ readonly blob: Blob; readonly width: number; readonly height: number } | null> =>
-  renderPdfPageToBlob(pdfBytes, pageIndex + 1, {
-    maxWidthPx: opts.maxWidthPx ?? 1120,
-    background: '#ffffff',
-    mime: 'image/png',
-    signal: opts.signal,
-  });
 
 export async function applyStampsAndExportPdf(
   pdfBytes: Uint8Array,
