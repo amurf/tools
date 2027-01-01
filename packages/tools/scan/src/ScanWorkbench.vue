@@ -35,9 +35,9 @@ function onCameraChange(e: Event): void {
     <ToolIntakeStage
       v-if="wb.pages.value.length === 0"
       :workbench="wb"
-      description="Dewarp paper documents and receipts, remove shadows, and export clean multi-page PDFs."
+      description="Dewarp paper documents and receipts, remove shadows, and export clean multi-page PDFs"
       drop-title="Drop document or receipt photos"
-      drop-description="Paste, pick from gallery, or add multiple pages for one PDF."
+      drop-description="Paste, pick from gallery, or add multiple pages for one PDF"
       formats="JPEG · PNG · WEBP"
       accept=".jpg,.jpeg,.png,.webp,image/*"
       multiple

@@ -8,9 +8,9 @@ const { blocks } = defineProps<{
 const HEADING_META: Record<1 | 2 | 3, { readonly tag: string; readonly cls: string }> = {
   1: {
     tag: 'h2',
-    cls: 'border-b border-border pb-1.5 text-lg font-semibold tracking-tight text-ink',
+    cls: 'border-b border-border pb-2 text-lg font-semibold text-ink',
   },
-  2: { tag: 'h3', cls: 'pt-1 text-base font-semibold tracking-tight text-ink' },
+  2: { tag: 'h3', cls: 'pt-1 text-base font-semibold text-ink' },
   3: { tag: 'h4', cls: 'pt-0.5 text-sm font-semibold text-ink' },
 };
 

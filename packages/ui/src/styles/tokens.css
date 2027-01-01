@@ -1,11 +1,12 @@
 :root {
   color-scheme: light dark;
+  --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-canvas: #fafafa;
   --ui-surface: #ffffff;
   --ui-surface-subtle: #f4f4f5;
-  --ui-border: rgba(9, 9, 11, 0.09);
-  --ui-border-strong: rgba(9, 9, 11, 0.17);
-  --ui-ink: #09090b;
+  --ui-border: rgba(16, 16, 18, 0.09);
+  --ui-border-strong: rgba(16, 16, 18, 0.17);
+  --ui-ink: #101012;
   --ui-ink-secondary: #52525b;
   --ui-ink-muted: #6c6c75;
   --ui-accent: #18181b;
@@ -19,21 +20,21 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ui-canvas: #0e0f11;
-    --ui-surface: #14161a;
-    --ui-surface-subtle: #1b1d24;
-    --ui-border: rgba(255, 255, 255, 0.09);
-    --ui-border-strong: rgba(255, 255, 255, 0.16);
-    --ui-ink: #f4f4f6;
-    --ui-ink-secondary: #a6a8b1;
-    --ui-ink-muted: #848793;
-    --ui-accent: #f4f4f6;
-    --ui-accent-ink: #0e0f11;
+    --ui-canvas: #101012;
+    --ui-surface: #17171a;
+    --ui-surface-subtle: #202024;
+    --ui-border: rgba(244, 244, 245, 0.09);
+    --ui-border-strong: rgba(244, 244, 245, 0.16);
+    --ui-ink: #f4f4f5;
+    --ui-ink-secondary: #a1a1aa;
+    --ui-ink-muted: #888890;
+    --ui-accent: #f4f4f5;
+    --ui-accent-ink: #101012;
     --ui-accent-hover: #e4e4e7;
-    --ui-focus: #f4f4f6;
-    --ui-success: #4ade80;
-    --ui-warning: #fbbf24;
-    --ui-danger: #f87171;
+    --ui-focus: #f4f4f5;
+    --ui-success: #4cc38a;
+    --ui-warning: #eab308;
+    --ui-danger: #ef6c6c;
   }
 }
 
@@ -131,10 +132,11 @@
   button,
   [tabindex] {
     transition:
-      color 140ms ease-out,
-      background-color 140ms ease-out,
-      border-color 140ms ease-out,
-      opacity 140ms ease-out;
+      color 150ms var(--ui-ease),
+      background-color 150ms var(--ui-ease),
+      border-color 150ms var(--ui-ease),
+      opacity 150ms var(--ui-ease),
+      transform 150ms var(--ui-ease);
   }
 
   :focus-visible {
@@ -190,7 +192,7 @@
     align-items: center;
     justify-content: center;
     border-radius: 6px;
-    border: 1px solid var(--ui-border-strong);
+    border: 1px solid transparent;
     background-color: var(--ui-accent);
     color: var(--ui-accent-ink);
     padding: 0 16px;
@@ -201,6 +203,23 @@
 
   .ui-btn-primary:hover {
     background-color: var(--ui-accent-hover);
+  }
+
+  .ui-btn-primary:active {
+    transform: scale(0.98);
+  }
+
+  .ui-row-active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    height: 1rem;
+    width: 2px;
+    transform: translateY(-50%);
+    border-radius: 0 2px 2px 0;
+    background-color: var(--ui-ink);
+    pointer-events: none;
   }
 
   @media (min-width: 48rem) {

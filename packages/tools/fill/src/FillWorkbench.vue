@@ -33,9 +33,9 @@ const MARK_BUTTONS = [
   <ToolIntakeStage
     v-if="!wb.doc.value"
     :workbench="wb"
-    description="Fill interactive PDF forms, stamp text, checkmarks, dates, and ink signatures onto any PDF locally."
+    description="Fill interactive PDF forms, stamp text, checkmarks, dates, and ink signatures onto any PDF locally"
     drop-title="Drop a PDF form to fill"
-    drop-description="Works with fillable PDFs and flat scanned forms."
+    drop-description="Works with fillable PDFs and flat scanned forms"
     formats="PDF"
     accept="application/pdf,.pdf"
     button-label="Choose PDF"
@@ -101,7 +101,7 @@ const MARK_BUTTONS = [
         <div
           role="toolbar"
           aria-label="Placement tools"
-          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-2"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2"
         >
           <div class="flex flex-wrap items-center gap-2">
             <SegmentedControl
@@ -120,8 +120,9 @@ const MARK_BUTTONS = [
               <UiButton
                 v-for="item in MARK_BUTTONS"
                 :key="item.mode"
-                :variant="wb.toolMode.value === item.mode ? 'primary' : 'ghost'"
+                variant="ghost"
                 compact
+                :selected="wb.toolMode.value === item.mode"
                 :shortcut="'shortcut' in item ? item.shortcut : ''"
                 :aria-pressed="wb.toolMode.value === item.mode"
                 @click="wb.setToolMode(item.mode)"

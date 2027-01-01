@@ -114,18 +114,18 @@ function onZoneDrop(event: DragEvent): void {
       <p :class="compact ? 'text-xs font-medium text-ink' : 'text-sm font-medium text-ink'">
         {{ title }}
       </p>
-      <p v-if="description" class="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+      <p v-if="description" class="mt-2 text-xs leading-relaxed text-ink-secondary">
         {{ description }}
       </p>
-      <p v-if="formats" class="mt-1.5 font-mono text-[11px] text-ink-muted">
+      <p v-if="formats" class="mt-2 font-mono text-xs text-ink-muted">
         {{ formats }}
       </p>
 
-      <div :class="compact ? 'mt-2.5' : 'mt-5'">
+      <div :class="compact ? 'mt-3' : 'mt-5'">
         <button
           type="button"
           :disabled
-          class="inline-flex items-center justify-center rounded-md border text-xs font-medium cursor-pointer disabled:cursor-not-allowed"
+          class="inline-flex items-center justify-center rounded-md border text-xs font-medium cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:active:scale-100"
           :class="
             compact
               ? 'min-h-11 w-full border-border bg-canvas px-3 text-ink-secondary hover:border-border-strong hover:text-ink md:min-h-8'
@@ -138,7 +138,7 @@ function onZoneDrop(event: DragEvent): void {
       </div>
     </div>
 
-    <p v-if="!compact && footnote" class="mt-3 text-center text-[11px] text-ink-muted">
+    <p v-if="!compact && footnote" class="mt-3 text-center text-xs text-ink-muted">
       {{ footnote }}
     </p>
   </div>

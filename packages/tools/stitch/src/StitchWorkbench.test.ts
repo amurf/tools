@@ -246,12 +246,13 @@ describe('StitchWorkbench', () => {
 
     // Clipboard failure shows non-success severity toast tone (not green success)
     writeSpy.mockRejectedValueOnce(new Error('Clipboard denied'));
-    await user.click(screen.getByRole('button', { name: /(?:Copy image|Copied ✓)/i }));
+    await user.click(screen.getByRole('button', { name: /(?:Copy image|Copied)/i }));
     await waitFor(() => {
       expect(screen.getByText(/Could not copy image to clipboard/i)).toBeTruthy();
     });
     const failureToast = screen.getByRole('status');
     expect(failureToast.className).toMatch(/border-(?:warning|danger)\/60/);
+    await Promise.allSettled(clipboardPayloads.map((payload) => payload['image/png']));
 
     // Paste from an editable input should be ignored by onStagePaste (wait across async decode microtasks)
     const inputEl = document.createElement('input');

@@ -132,13 +132,13 @@ onBeforeUnmount(() => {
 <template>
   <section class="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 py-2 sm:py-6">
     <header>
-      <h1 class="text-2xl font-medium tracking-tight text-ink">{{ TOOLS_NAME }}</h1>
+      <h1 class="text-2xl font-medium text-ink">{{ TOOLS_NAME }}</h1>
       <p class="mt-2 text-sm leading-relaxed text-ink-secondary">{{ TOOLS_TAGLINE }}</p>
     </header>
 
-    <div class="sticky top-0 z-10 bg-canvas py-2">
+    <div class="sticky top-0 z-10 -mx-1 bg-canvas px-1 py-3">
       <div
-        class="flex min-h-11 items-center gap-2 rounded-lg border border-border-strong bg-surface pl-3 focus-within:border-ink md:min-h-8 md:pr-1.5"
+        class="flex min-h-11 items-center gap-2 rounded-lg border border-border-strong bg-surface pl-3 pr-2 focus-within:border-ink md:min-h-9"
       >
         <input
           :id="`${idPrefix}-search`"
@@ -146,9 +146,9 @@ onBeforeUnmount(() => {
           type="search"
           aria-label="Search tools"
           :value="query"
-          placeholder="Search tools…"
+          placeholder="Search tools"
           autocomplete="off"
-          class="min-h-11 min-w-0 flex-1 text-sm text-ink focus-visible:outline-none md:min-h-8"
+          class="min-h-11 min-w-0 flex-1 text-sm text-ink focus-visible:outline-none md:min-h-9"
           @input="setQuery(searchRef?.value ?? '')"
           @focus="searchFocused = true"
           @blur="searchFocused = false"
@@ -157,20 +157,30 @@ onBeforeUnmount(() => {
           v-if="query"
           type="button"
           aria-label="Clear search"
-          class="ui-touch-target inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-sm text-ink-muted hover:text-ink md:min-h-7 md:min-w-7"
+          class="ui-touch-target inline-flex shrink-0 cursor-pointer items-center justify-center rounded text-ink-muted hover:text-ink md:min-h-6 md:min-w-6"
           @click="clearAndFocusSearch"
         >
-          ×
+          <svg
+            class="h-4 w-4"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M4.5 4.5l7 7m0-7l-7 7" />
+          </svg>
         </button>
         <label
           v-else-if="!searchFocused"
           :for="`${idPrefix}-search`"
           aria-hidden="true"
-          class="mr-3 hidden shrink-0 select-none text-xs text-ink-muted sm:inline md:mr-0"
+          class="hidden shrink-0 select-none items-center gap-1.5 text-xs text-ink-muted sm:inline-flex"
         >
           Press
           <kbd
-            class="rounded-md border border-border-strong bg-surface-subtle px-1.5 font-mono text-ink-secondary"
+            class="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border-strong bg-surface-subtle px-1 font-mono text-[11px] leading-none text-ink-secondary"
             >{{ primaryModifierHeld ? 'K' : '/' }}</kbd
           >
         </label>
@@ -196,7 +206,7 @@ onBeforeUnmount(() => {
       >
         <header
           v-if="section.heading"
-          class="rounded-t-[7px] border-b border-border bg-surface-subtle p-3"
+          class="rounded-t-[7px] border-b border-border bg-surface-subtle px-4 py-2"
         >
           <h2 :id="`${idPrefix}-${section.key}`" class="text-xs font-medium text-ink-secondary">
             {{ section.heading }}
@@ -206,30 +216,32 @@ onBeforeUnmount(() => {
           <li v-for="tool in section.tools" :key="tool.id" class="group">
             <RouterLink
               :to="tool.route"
-              class="flex min-h-11 scroll-mt-24 items-center gap-3 px-3 py-1.5 hover:bg-surface-subtle focus-visible:relative group-last:rounded-b-[7px] md:min-h-8 md:py-0"
+              class="relative flex min-h-11 scroll-mt-24 items-center gap-3 px-4 py-2 hover:bg-surface-subtle focus-visible:z-10 group-last:rounded-b-[7px] md:min-h-9 md:py-0"
               :class="[
-                tool === view.flat[activeIndex] && 'bg-surface-subtle',
+                tool === view.flat[activeIndex] && 'ui-row-active bg-surface-subtle',
                 !section.heading && 'group-first:rounded-t-[7px]',
               ]"
               @pointerenter="activate(tool)"
               @pointerdown="activate(tool)"
               @focus="activate(tool)"
             >
-              <div class="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-3">
-                <span class="block truncate text-sm font-medium text-ink sm:shrink-0">
+              <div class="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+                <span
+                  class="block truncate text-sm font-medium text-ink sm:shrink-0"
+                  :class="section.heading ? 'sm:w-44' : 'sm:w-56'"
+                >
                   {{ section.heading ? (TOOL_COPY[tool.id].label ?? tool.name) : tool.name }}
                 </span>
                 <span class="block truncate text-xs text-ink-secondary">
                   {{ TOOL_COPY[tool.id].summary }}
                 </span>
               </div>
-              <span class="shrink-0 font-mono text-xs text-ink-muted">{{ tool.route }}</span>
-              <span
-                v-if="tool === view.flat[activeIndex]"
-                aria-hidden="true"
-                class="hidden shrink-0 font-mono text-xs text-ink-muted sm:inline"
-                >↵</span
-              >
+              <span class="flex shrink-0 items-center font-mono text-xs text-ink-muted">
+                <span>{{ tool.route }}</span>
+                <span aria-hidden="true" class="hidden w-5 text-right sm:inline">{{
+                  tool === view.flat[activeIndex] ? '↵' : ''
+                }}</span>
+              </span>
             </RouterLink>
           </li>
         </ul>

@@ -26,7 +26,7 @@ const wb = usePdfWorkbench();
   <ToolIntakeStage
     v-if="wb.pages.value.length === 0"
     :workbench="wb"
-    description="Merge, reorder, rotate, split, strip metadata, and permanently redact PDFs."
+    description="Merge, reorder, rotate, split, strip metadata, and permanently redact PDFs"
     drop-title="Drop PDFs or images to organize or redact"
     formats="PDF · JPEG · PNG"
     accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
@@ -36,7 +36,7 @@ const wb = usePdfWorkbench();
     @cancel="wb.handleCancel"
   />
 
-  <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
+  <section v-else class="flex w-full flex-1 flex-col gap-4 py-1">
     <WorkbenchHeader :workbench="wb" :shortcuts="wb.shortcutsList">
       <template #meta>
         {{ wb.pages.value.length }} {{ wb.pages.value.length === 1 ? 'page' : 'pages' }} ·
@@ -153,11 +153,11 @@ const wb = usePdfWorkbench();
           <UiSwitch
             v-model="wb.flattenAllPages.value"
             label="Flatten all pages"
-            description="Rasterizes every page into an image-only PDF with zero selectable text."
+            description="Rasterizes every page into an image-only PDF with zero selectable text"
           />
 
           <div class="space-y-1.5">
-            <span class="block text-[11px] font-medium text-ink-secondary">Page selection</span>
+            <span class="block text-xs font-medium text-ink-secondary">Page selection</span>
             <div class="flex gap-1.5">
               <UiButton variant="outline" compact class="flex-1" @click="wb.selectAllPages(true)">
                 Select all
@@ -179,7 +179,7 @@ const wb = usePdfWorkbench();
             :disabled="wb.processing.value"
             @files="wb.handleFilesPicked"
           />
-          <p class="mt-2.5 text-[11px] leading-relaxed text-ink-muted">
+          <p class="mt-3 text-xs leading-relaxed text-ink-muted">
             Redacted pages are automatically rasterized on export so underlying text is destroyed.
           </p>
         </div>

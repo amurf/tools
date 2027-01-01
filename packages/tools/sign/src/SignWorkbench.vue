@@ -24,7 +24,7 @@ const wb = useSignWorkbench();
   <ToolIntakeStage
     v-if="!wb.doc.value"
     :workbench="wb"
-    description="Draw, type, or upload ink signatures and date stamps onto PDFs locally."
+    description="Draw, type, or upload ink signatures and date stamps onto PDFs locally"
     drop-title="Drop a PDF to sign"
     formats="PDF"
     accept="application/pdf,.pdf"
@@ -61,7 +61,7 @@ const wb = useSignWorkbench();
     <div
       v-if="wb.doc.value.signatureCount > 0"
       role="alert"
-      class="rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-xs text-warning"
+      class="rounded-lg border border-warning/40 bg-warning/10 px-4 py-2 text-xs text-warning"
     >
       This PDF contains an existing digital certificate signature — saving a visual signature will
       invalidate it.
@@ -160,14 +160,14 @@ const wb = useSignWorkbench();
         <SignatureCreatorPanel :wb />
 
         <div class="space-y-1.5">
-          <p class="text-[11px] font-medium text-ink-secondary">Flatten pages</p>
+          <p class="text-xs font-medium text-ink-secondary">Flatten pages</p>
           <SegmentedControl
             :model-value="wb.flattenMode.value"
             :options="SIGN_FLATTEN_OPTIONS"
             label="Flatten pages mode"
             @update:model-value="wb.setFlattenMode"
           />
-          <p class="text-[11px] leading-relaxed text-ink-muted">{{ wb.flattenHint.value }}</p>
+          <p class="text-xs leading-relaxed text-ink-muted">{{ wb.flattenHint.value }}</p>
         </div>
 
         <InspectorDisclosure
@@ -178,7 +178,7 @@ const wb = useSignWorkbench();
           <UiSwitch
             v-model="wb.stripMetadata.value"
             label="Strip PDF metadata"
-            description="Remove document metadata on export."
+            description="Remove document metadata on export"
           />
         </InspectorDisclosure>
       </InspectorPanel>

@@ -93,7 +93,7 @@ defineExpose({ clearInkPad });
 <template>
   <div class="space-y-3">
     <div v-if="showModeSwitch && mode === undefined" class="space-y-1.5">
-      <p class="text-[11px] font-medium text-ink-secondary">Signature style</p>
+      <p class="text-xs font-medium text-ink-secondary">Signature style</p>
       <SegmentedControl
         :model-value="activeMode"
         :options="MODE_OPTIONS"
@@ -104,7 +104,7 @@ defineExpose({ clearInkPad });
       />
     </div>
     <div v-if="showInkPicker" class="space-y-1.5">
-      <p class="text-[11px] font-medium text-ink-secondary">Ink color</p>
+      <p class="text-xs font-medium text-ink-secondary">Ink color</p>
       <SegmentedControl
         :model-value="activeInkColor"
         :options="INK_OPTIONS"
@@ -132,7 +132,7 @@ defineExpose({ clearInkPad });
         $event.trim() && emit('submitTyped', { text: $event.trim(), inkColor: activeInkColor })
       "
     />
-    <p v-if="showDisclosure" class="text-[11px] leading-relaxed text-ink-muted">
+    <p v-if="showDisclosure" class="text-xs leading-relaxed text-ink-muted">
       Visual ink signature for everyday forms — not a cryptographic PKI/eIDAS digital certificate
       signature.
     </p>

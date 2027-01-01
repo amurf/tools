@@ -29,15 +29,15 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="space-y-2.5">
+  <div class="space-y-3">
     <!-- Active progress + immediate Cancel strip -->
     <div
       v-if="active"
       role="status"
       aria-live="polite"
-      class="flex flex-wrap items-center gap-3 rounded-md border border-border bg-surface-subtle px-3.5 py-2.5"
+      class="flex flex-wrap items-center gap-3 rounded-md border border-border bg-surface-subtle px-4 py-3"
     >
-      <div class="min-w-0 flex-1 space-y-1.5">
+      <div class="min-w-0 flex-1 space-y-2">
         <div class="flex items-center justify-between gap-2 text-xs">
           <span class="font-medium text-ink">{{ statusLabel }}</span>
           <span v-if="progress !== null" class="font-mono text-ink-secondary tabular-nums">
@@ -59,7 +59,7 @@ const emit = defineEmits<{
     <div
       v-if="fatalMessage"
       role="alert"
-      class="rounded-md border border-danger bg-surface-subtle px-3.5 py-3 text-xs text-ink"
+      class="rounded-md border border-danger bg-surface-subtle px-4 py-3 text-xs text-ink"
     >
       <p class="font-medium text-danger">{{ fatalMessage }}</p>
     </div>
@@ -68,7 +68,7 @@ const emit = defineEmits<{
     <div
       v-if="warnings.length > 0 && !overrideAccepted"
       role="alert"
-      class="flex flex-wrap items-start justify-between gap-3 rounded-md border border-warning bg-surface-subtle px-3.5 py-3 text-xs text-ink"
+      class="flex flex-wrap items-start justify-between gap-3 rounded-md border border-warning bg-surface-subtle px-4 py-3 text-xs text-ink"
     >
       <div class="min-w-0 flex-1 space-y-1">
         <p class="font-medium text-warning">Large local input</p>

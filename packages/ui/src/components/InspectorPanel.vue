@@ -79,12 +79,12 @@ onBeforeUnmount(() => {
   <aside
     v-if="isDesktop"
     :aria-label="title"
-    class="hidden shrink-0 flex-col rounded-lg border border-border bg-surface md:flex"
-    :class="collapsed ? 'w-11 items-center p-2' : 'w-[268px] p-3.5'"
+    class="hidden shrink-0 flex-col rounded-lg border border-border bg-surface md:sticky md:top-6 md:flex md:max-h-[calc(100dvh-3rem)] md:self-start"
+    :class="collapsed ? 'w-11 items-center p-2' : 'w-[272px] p-4'"
   >
     <div
       class="flex w-full items-center justify-between gap-2"
-      :class="collapsed ? '' : 'border-b border-border pb-2.5'"
+      :class="collapsed ? '' : 'border-b border-border pb-3'"
     >
       <h2 v-if="!collapsed" class="text-xs font-medium text-ink-secondary">
         {{ title }}
@@ -92,11 +92,22 @@ onBeforeUnmount(() => {
       <button
         v-if="collapsible"
         type="button"
-        class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-xs text-ink-muted hover:border-border hover:bg-surface-subtle hover:text-ink cursor-pointer"
+        class="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-ink-muted hover:border-border hover:bg-surface-subtle hover:text-ink cursor-pointer"
         :aria-label="collapsed ? `Expand ${title}` : `Collapse ${title}`"
         @click="collapsed = !collapsed"
       >
-        {{ collapsed ? '‹' : '›' }}
+        <svg
+          class="h-4 w-4"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path :d="collapsed ? 'M10 3.5L5.5 8 10 12.5' : 'M6 3.5L10.5 8 6 12.5'" />
+        </svg>
       </button>
     </div>
     <div class="mt-3 flex-1 space-y-4 overflow-y-auto" :class="collapsed ? 'hidden' : ''">
@@ -113,12 +124,12 @@ onBeforeUnmount(() => {
     @click="$event.target === dialogRef && closeMobileSheet()"
   >
     <div class="p-5 pb-8" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd">
-      <div class="mx-auto mb-3.5 h-1 w-9 rounded-full bg-border-strong" aria-hidden="true" />
+      <div class="mx-auto mb-4 h-1 w-9 rounded-full bg-border-strong" aria-hidden="true" />
       <div class="flex items-center justify-between gap-2 border-b border-border pb-3">
         <h2 :id="sheetHeadingId" class="text-sm font-medium text-ink">{{ title }}</h2>
         <button
           type="button"
-          class="ui-touch-target inline-flex items-center justify-center rounded-md px-2.5 text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer"
+          class="ui-touch-target inline-flex items-center justify-center rounded-md px-3 text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer"
           @click="closeMobileSheet"
         >
           Done

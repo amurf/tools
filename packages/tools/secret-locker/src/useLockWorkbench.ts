@@ -156,9 +156,9 @@ export function useLockWorkbench(options: LockWorkbenchFocusOptions = {}) {
   }
 
   const headerSubtitle = computed(() => {
-    if (isFragmentAutoUnlock.value) return 'Enter the passphrase to decrypt this link locally.';
-    if (isFileAutoUnlock.value) return 'Enter the passphrase to decrypt this .enc file locally.';
-    return 'Encrypt text into shareable links or lock local files with a passphrase.';
+    if (isFragmentAutoUnlock.value) return 'Enter the passphrase to decrypt this link locally';
+    if (isFileAutoUnlock.value) return 'Enter the passphrase to decrypt this .enc file locally';
+    return 'Encrypt text into shareable links or lock local files with a passphrase';
   });
   const cardTitle = computed(
     () =>

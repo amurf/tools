@@ -78,10 +78,10 @@ const handleDismissError = (): void => {
   <div
     v-else-if="!suppressError && workbench.errorMessage.value"
     role="alert"
-    class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
+    class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-4 py-3 text-xs text-ink"
   >
     <p class="font-medium text-danger">{{ workbench.errorMessage.value }}</p>
-    <div v-if="$slots['error-actions']" class="flex flex-wrap items-center gap-1.5">
+    <div v-if="$slots['error-actions']" class="flex flex-wrap items-center gap-2">
       <slot name="error-actions" />
     </div>
   </div>

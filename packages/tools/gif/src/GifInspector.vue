@@ -71,7 +71,7 @@ function patchPick<K extends keyof GifSettings>(
 <template>
   <div v-if="mode === 'gif'" class="space-y-4">
     <div class="space-y-1.5">
-      <div class="flex items-center justify-between text-[11px] font-medium text-ink-secondary">
+      <div class="flex items-center justify-between text-xs font-medium text-ink-secondary">
         <span>Width (px)</span>
         <span class="font-mono text-ink-muted tabular-nums"
           >{{ outputWidth }}×{{ outputHeight }}</span
@@ -86,7 +86,7 @@ function patchPick<K extends keyof GifSettings>(
     </div>
 
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-secondary">Frame rate (FPS)</span>
+      <span class="block text-xs font-medium text-ink-secondary">Frame rate (FPS)</span>
       <SegmentedControl
         :model-value="String(settings.fps)"
         :options="FPS_OPTS"
@@ -110,7 +110,7 @@ function patchPick<K extends keyof GifSettings>(
 
     <InspectorDisclosure label="Advanced" :summary="advancedSummary">
       <div class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-secondary">Color palette</span>
+        <span class="block text-xs font-medium text-ink-secondary">Color palette</span>
         <SegmentedControl
           :model-value="String(settings.paletteSize)"
           :options="PALETTE_OPTS"
@@ -119,7 +119,7 @@ function patchPick<K extends keyof GifSettings>(
         />
       </div>
       <div class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-secondary">Playback speed</span>
+        <span class="block text-xs font-medium text-ink-secondary">Playback speed</span>
         <SegmentedControl
           :model-value="String(settings.speed)"
           :options="SPEED_OPTS"
@@ -130,7 +130,7 @@ function patchPick<K extends keyof GifSettings>(
       <UiSwitch
         :model-value="settings.loopForever"
         label="Loop forever"
-        description="Disable to play once and stop on the last frame."
+        description="Disable to play once and stop on the last frame"
         :disabled
         @update:model-value="emit('patch', { loopForever: $event })"
       />
@@ -139,7 +139,7 @@ function patchPick<K extends keyof GifSettings>(
 
   <div v-else class="space-y-4">
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-secondary">Capture mode</span>
+      <span class="block text-xs font-medium text-ink-secondary">Capture mode</span>
       <SegmentedControl
         :model-value="settings.frameScope"
         :options="SCOPE_OPTS"
@@ -148,7 +148,7 @@ function patchPick<K extends keyof GifSettings>(
       />
     </div>
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-secondary">Image format</span>
+      <span class="block text-xs font-medium text-ink-secondary">Image format</span>
       <SegmentedControl
         :model-value="settings.frameFormat"
         :options="FORMAT_OPTS"
@@ -168,9 +168,7 @@ function patchPick<K extends keyof GifSettings>(
       @update:model-value="emit('patch', { jpegQuality: $event })"
     />
     <div v-if="settings.frameScope === 'multi'" class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-secondary">
-        Frames across trimmed clip
-      </span>
+      <span class="block text-xs font-medium text-ink-secondary"> Frames across trimmed clip </span>
       <SegmentedControl
         :model-value="String(settings.multiFrameCount)"
         :options="MULTI_OPTS"

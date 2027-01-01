@@ -88,7 +88,7 @@ const META: Readonly<Record<ListMode, ModeMeta>> = {
     card: 'Group',
     prefix: 'Skill group',
     kind: 'skill group',
-    space: 'space-y-2.5',
+    space: 'space-y-3',
     fields: [
       { key: 'category', label: 'Category', placeholder: 'Languages', full: true },
       { key: 'items', label: 'Skills', placeholder: 'TypeScript, Python, SQL', full: true },
@@ -120,7 +120,7 @@ const META: Readonly<Record<ListMode, ModeMeta>> = {
     card: 'Certification',
     prefix: 'Certification',
     kind: 'certification',
-    space: 'space-y-2.5',
+    space: 'space-y-3',
     fields: [
       { key: 'name', label: 'Name', placeholder: 'AWS Solutions Architect', full: true },
       { key: 'issuer', label: 'Issuer', placeholder: 'Amazon Web Services' },
@@ -209,7 +209,7 @@ const valOf = (e: Event) => (e.target instanceof HTMLInputElement ? e.target.val
       class="space-y-2 rounded-md border border-border bg-surface-subtle/50 p-3"
     >
       <div class="flex items-center justify-between gap-2">
-        <span class="font-mono text-[11px] text-ink-muted tabular-nums"
+        <span class="font-mono text-xs text-ink-muted tabular-nums"
           >{{ meta.card }} {{ idx + 1 }}</span
         >
         <div class="flex items-center gap-1">
@@ -235,7 +235,7 @@ const valOf = (e: Event) => (e.target instanceof HTMLInputElement ? e.target.val
         </div>
       </div>
 
-      <div class="grid gap-2.5 sm:grid-cols-2">
+      <div class="grid gap-3 sm:grid-cols-2">
         <div
           v-for="field in meta.fields"
           :key="field.key"
@@ -252,7 +252,7 @@ const valOf = (e: Event) => (e.target instanceof HTMLInputElement ? e.target.val
       </div>
 
       <div v-if="'bullets' in item" class="space-y-1.5 pt-1">
-        <span v-if="meta.bulletHeading" class="block text-[11px] font-medium text-ink-secondary">
+        <span v-if="meta.bulletHeading" class="block text-xs font-medium text-ink-secondary">
           {{ meta.bulletHeading }}
         </span>
         <div
@@ -297,7 +297,17 @@ const valOf = (e: Event) => (e.target instanceof HTMLInputElement ? e.target.val
               )
             "
           >
-            ×
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4.5 4.5l7 7m0-7l-7 7" />
+            </svg>
           </UiButton>
         </div>
         <UiButton variant="outline" compact @click="setBullets(item.id, [...item.bullets, ''])"

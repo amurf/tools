@@ -38,9 +38,9 @@ const wb = useBgWorkbench({
   <ToolIntakeStage
     v-if="!wb.source.value"
     :workbench="wb"
-    description="Cut out portraits and objects locally with instant edge feathering and transparent PNG export."
+    description="Cut out portraits and objects locally with instant edge feathering and transparent PNG export"
     drop-title="Drop an image to remove its background"
-    formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
+    formats="JPEG · PNG · WEBP · Paste ⌘/Ctrl+V"
     accept="image/jpeg,image/png,image/webp"
     button-label="Choose image"
     @files="wb.handleFilesPicked"
@@ -58,7 +58,7 @@ const wb = useBgWorkbench({
     </template>
   </ToolIntakeStage>
 
-  <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
+  <section v-else class="flex w-full flex-1 flex-col gap-4 py-1">
     <WorkbenchHeader :workbench="wb" :shortcuts="wb.shortcutsList">
       <template #meta>
         {{ wb.source.value.file.name }} ·
@@ -97,7 +97,7 @@ const wb = useBgWorkbench({
     <div
       v-if="wb.trimWasEmpty.value"
       role="status"
-      class="rounded-md border border-warning bg-surface-subtle px-3.5 py-2 text-xs text-ink-secondary"
+      class="rounded-md border border-warning bg-surface-subtle px-4 py-2 text-xs text-ink-secondary"
     >
       Mask is fully transparent at this threshold — lower
       <strong class="text-ink">Mask threshold</strong> to restore the subject.

@@ -29,10 +29,10 @@ const wb = usePassportWorkbench({ stageRef });
     <ToolIntakeStage
       v-if="!wb.workingSource.value"
       :workbench="wb"
-      description="Shoot against a plain light wall in even light."
+      description="Shoot against a plain light wall in even light"
       drop-title="Drop a portrait photo here"
-      drop-description="Frame official biometric dimensions, hit portal KB targets, and tile 300 DPI print sheets."
-      formats="JPEG · PNG · WEBP · CAMERA"
+      drop-description="Frame official biometric dimensions, hit portal KB targets, and tile 300 DPI print sheets"
+      formats="JPEG · PNG · WEBP · Camera"
       accept="image/*"
       button-label="Choose photo"
       footnote="Stays on your device · Zero uploads · Zero EXIF"

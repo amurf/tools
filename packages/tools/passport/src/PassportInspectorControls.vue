@@ -73,7 +73,7 @@ const fmtLight = (key: keyof PassportLightingState, suffix: string): string => {
 <template>
   <div class="space-y-3">
     <div class="space-y-1.5">
-      <label :for="presetSelectId" class="block text-[11px] font-medium text-ink-secondary">
+      <label :for="presetSelectId" class="block text-xs font-medium text-ink-secondary">
         Country / document
       </label>
       <select
@@ -89,10 +89,10 @@ const fmtLight = (key: keyof PassportLightingState, suffix: string): string => {
 
     <div
       v-if="wb.presetId.value === 'custom'"
-      class="space-y-2.5 rounded-md border border-border bg-canvas p-2.5"
+      class="space-y-3 rounded-md border border-border bg-canvas p-3"
     >
       <div class="space-y-1">
-        <span class="block text-[11px] font-medium text-ink-secondary">Units</span>
+        <span class="block text-xs font-medium text-ink-secondary">Units</span>
         <SegmentedControl
           :model-value="wb.customSpec.value.unit"
           :options="UNIT_OPTIONS"
@@ -172,14 +172,14 @@ const fmtLight = (key: keyof PassportLightingState, suffix: string): string => {
   </div>
 
   <div v-if="wb.mode.value === 'single'" class="space-y-2">
-    <span class="block text-[11px] font-medium text-ink-secondary">Portal size limit</span>
+    <span class="block text-xs font-medium text-ink-secondary">Portal size limit</span>
     <SegmentedControl
       :model-value="String(wb.portalTargetKb.value ?? 0)"
       :options="PORTAL_TARGET_OPTIONS"
       label="Portal file size limit"
       @update:model-value="(v) => (wb.portalTargetKb.value = Number(v) > 0 ? Number(v) : null)"
     />
-    <p class="text-[11px] leading-relaxed text-ink-muted">
+    <p class="text-xs leading-relaxed text-ink-muted">
       {{
         wb.portalTargetKb.value
           ? `Automatically adjusts JPEG quality to stay under ${wb.portalTargetKb.value >= 1024 ? '1 MB' : `${wb.portalTargetKb.value} KB`}.`
@@ -190,7 +190,7 @@ const fmtLight = (key: keyof PassportLightingState, suffix: string): string => {
 
   <div v-else class="space-y-3">
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-secondary">Print paper</span>
+      <span class="block text-xs font-medium text-ink-secondary">Print paper</span>
       <SegmentedControl
         :model-value="wb.sheetId.value"
         :options="SHEET_OPTIONS"
@@ -199,7 +199,7 @@ const fmtLight = (key: keyof PassportLightingState, suffix: string): string => {
       />
     </div>
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-secondary">Sheet format</span>
+      <span class="block text-xs font-medium text-ink-secondary">Sheet format</span>
       <SegmentedControl
         :model-value="wb.sheetFormat.value"
         :options="SHEET_FORMAT_OPTIONS"
@@ -219,7 +219,7 @@ const fmtLight = (key: keyof PassportLightingState, suffix: string): string => {
       :disabled="wb.processing.value"
       @update:model-value="modelRef.value = $event"
     />
-    <p class="font-mono text-[11px] tabular-nums text-ink-muted">
+    <p class="font-mono text-xs tabular-nums text-ink-muted">
       Fits {{ wb.sheetLayout.value.count }} photo{{ wb.sheetLayout.value.count === 1 ? '' : 's' }}
       at exact 300 DPI scale.
     </p>
@@ -250,7 +250,7 @@ const fmtLight = (key: keyof PassportLightingState, suffix: string): string => {
     >
       Reset lighting
     </UiButton>
-    <p class="text-[11px] leading-relaxed text-ink-muted">
+    <p class="text-xs leading-relaxed text-ink-muted">
       Subtle tonal cleanup only — passport agencies prohibit heavy airbrushing or altering facial
       features.
     </p>
