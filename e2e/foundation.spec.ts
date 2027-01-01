@@ -451,7 +451,9 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(lockHtmlResp.status()).toBe(200);
     const lockHtml = await lockHtmlResp.text();
     expect(lockHtml).toContain('itemtype="https://schema.org/WebApplication"');
+    expect(lockHtml).toContain(`<link itemprop="url" href="${TOOLS_ORIGIN}/lock">`);
     expect(lockHtml).toContain('itemprop="applicationCategory" content="UtilitiesApplication"');
+    expect(lockHtml).toContain('id="tool-summary"');
     expect(lockHtml).toContain('Encrypt text into #fragment links or lock .enc files');
 
     // Tool route emits unique per-Tool meta description, canonical URL, and OG image

@@ -61,7 +61,7 @@ watch(
       <h1 class="text-xl font-medium text-ink">
         {{ tool.name }}
       </h1>
-      <p v-if="summary" class="mt-2 text-sm leading-relaxed text-ink-secondary">
+      <p v-if="summary" id="tool-summary" class="mt-2 text-sm leading-relaxed text-ink-secondary">
         {{ summary }}
       </p>
     </header>
