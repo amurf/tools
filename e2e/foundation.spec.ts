@@ -7,7 +7,6 @@ import {
   TOOLS_REPO_URL,
   TOOLS_ROUTES,
   TOOLS_SPONSORS_URL,
-  TOOLS_TAGLINE,
   TOOLS,
   TOOL_CATEGORIES,
   getRouteTitle,
@@ -143,7 +142,8 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const metaDescription = await page.evaluate(
       () => document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content ?? null,
     );
-    expect(metaDescription).toBe(TOOLS_TAGLINE);
+    expect(metaDescription).toContain('local-only browser tools');
+    expect(metaDescription).toContain('works offline');
     await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
     await expect(page.getByRole('status')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
@@ -241,6 +241,9 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       'href',
       TOOLS_SPONSORS_URL,
     );
+
+    await expect(page.getByRole('link', { name: 'Browse all tools' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Browse all tools' })).toHaveAttribute('href', '/');
 
     // Primary Shell button uses crisp desktop height (<= 36px) on desktop viewport
     const desktopWarmupBox = await page
@@ -435,9 +438,23 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const sitemapText = await sitemapResp.text();
     for (const route of TOOLS_ROUTES) {
       const expectedLoc = route === '/' ? `${TOOLS_ORIGIN}/` : `${TOOLS_ORIGIN}${route}`;
-      expect(sitemapText).toContain(`<loc>${expectedLoc}</loc>`);
+      expect(sitemapText).toMatch(
+        new RegExp(
+          `<loc>${expectedLoc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</loc><lastmod>\\d{4}-\\d{2}-\\d{2}</lastmod>`,
+        ),
+      );
     }
     expect(sitemapText).not.toContain('/404');
+
+    // Pre-rendered Tool HTML emits summary copy and zero-script WebApplication Microdata
+    const lockHtmlResp = await page.request.get('/lock');
+    expect(lockHtmlResp.status()).toBe(200);
+    const lockHtml = await lockHtmlResp.text();
+    expect(lockHtml).toContain('itemtype="https://schema.org/WebApplication"');
+    expect(lockHtml).toContain(`<link itemprop="url" href="${TOOLS_ORIGIN}/lock">`);
+    expect(lockHtml).toContain('itemprop="applicationCategory" content="UtilitiesApplication"');
+    expect(lockHtml).toContain('id="tool-summary"');
+    expect(lockHtml).toContain('Encrypt text into #fragment links or lock .enc files');
 
     // Tool route emits unique per-Tool meta description, canonical URL, and OG image
     await page.goto('/lock');
@@ -488,6 +505,67 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       page.getByRole('heading', { level: 1, name: /Resume \/ CV Builder/i }),
     ).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+
+    await assertZeroStorageAndNoInlineScripts(page, record);
+  });
+
+  test('hydrates a direct-loaded Tool route without DOM removals and isolates sibling Tool navigation', async ({
+    page,
+    baseURL,
+  }) => {
+    const baseOrigin = requireBaseOrigin(baseURL);
+    const record = await attachPrivacyMonitors(page, baseOrigin);
+
+    await page.addInitScript(() => {
+      document.addEventListener(
+        'DOMContentLoaded',
+        () => {
+          const app = document.getElementById('app');
+          const main = document.querySelector('main');
+          if (!app || !main) return;
+          Reflect.set(window, '__ssrToolMain', main);
+          Reflect.set(window, '__toolAppRemovals', 0);
+          new MutationObserver((records) => {
+            const prev = Number(Reflect.get(window, '__toolAppRemovals') ?? 0);
+            const removed = records.reduce((sum, rec) => sum + rec.removedNodes.length, 0);
+            Reflect.set(window, '__toolAppRemovals', prev + removed);
+          }).observe(app, { childList: true });
+        },
+        { once: true },
+      );
+    });
+
+    await page.goto('/pdf');
+    await expect(page).toHaveTitle(getRouteTitle('/pdf'));
+    await expect(
+      page.getByRole('heading', { level: 1, name: /PDF Organizer & Redactor/i }),
+    ).toBeVisible();
+
+    const hydration = await page.evaluate(() => ({
+      sameMain: document.querySelector('main') === Reflect.get(window, '__ssrToolMain'),
+      appRemovals: Number(Reflect.get(window, '__toolAppRemovals')),
+    }));
+    expect(hydration.sameMain).toBe(true);
+    expect(hydration.appRemovals).toBe(0);
+
+    // Navigate /pdf -> /about -> / -> /lock -> back to /pdf and confirm clean Tool isolation
+    await page.getByRole('link', { name: 'About' }).click();
+    await expect(page).toHaveURL(/\/about$/);
+    await page.getByRole('link', { name: 'Browse all tools' }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await page.getByRole('link', { name: /\/lock(?:\s|$)/ }).click();
+    await expect(page).toHaveURL(/\/lock$/);
+    await expect(page.getByRole('heading', { level: 1, name: /Secret Locker/i })).toBeVisible();
+    await expect(page.getByText(/Merge, reorder, split/i)).toHaveCount(0);
+
+    await page.goBack();
+    await page.goBack();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/pdf$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: /PDF Organizer & Redactor/i }),
+    ).toBeVisible();
+    await expect(page.getByText(/Encrypt text into #fragment links/i)).toHaveCount(0);
 
     await assertZeroStorageAndNoInlineScripts(page, record);
   });

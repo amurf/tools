@@ -32,7 +32,8 @@ const LOW_SHELL_HEADROOM_GZ_BYTES = 512; // warn when < 0.50 KB gz headroom rema
 const MAX_SHELL_TOTAL_GZ_BYTES = 85 * 1024; // 85 KB gz (font + all startup JS + CSS)
 const MAX_TOOL_CHUNK_GZ_BYTES = 200 * 1024; // 200 KB gz per Tool lazy JS graph
 const MAX_PRECACHE_GZ_BYTES = 150 * 1024; // <= 150 KB gz lean Shell precache
-const MAX_PRECACHE_RAW_BYTES = 200 * 1024; // <= 200 KB raw sanity ceiling
+export const MAX_PRECACHE_RAW_BYTES = 200 * 1024; // <= 200 KB raw sanity ceiling
+export const LOW_PRECACHE_RAW_HEADROOM_BYTES = 5 * 1024; // warn when < 5 KB raw headroom remains
 export const HEAVY_RUNTIME_LEDGER_THRESHOLD_BYTES = 200 * 1024; // > 200 KB raw lazy assets
 
 const INDEX_ONLY_COPY_SENTINELS = [
@@ -204,6 +205,17 @@ function formatChunkBreakdown(files) {
     .join(', ');
 }
 
+export function formatPrecacheRawHeadroom(
+  rawBytes,
+  maxBytes = MAX_PRECACHE_RAW_BYTES,
+  lowThreshold = LOW_PRECACHE_RAW_HEADROOM_BYTES,
+) {
+  const headroom = maxBytes - rawBytes;
+  const sign = headroom >= 0 ? '+' : '';
+  const warn = headroom >= 0 && headroom < lowThreshold ? ' [WARN: low precache raw headroom]' : '';
+  return `${sign}${headroom} B headroom${warn}`;
+}
+
 function checkShellOnlyAssets(assetsDir, distGraph, errors) {
   const appJs = findMatchingAssets(assetsDir, /^(?:app|index)-.*\.js$/);
   const appCss = findMatchingAssets(assetsDir, /^(?:app|index)-.*\.css$/);
@@ -275,9 +287,8 @@ function checkShellOnlyAssets(assetsDir, distGraph, errors) {
     ),
   ];
   const rawPrecache = precacheFiles.reduce((sum, file) => sum + statSync(file).size, 0);
-  const rawHeadroom = MAX_PRECACHE_RAW_BYTES - rawPrecache;
   console.log(
-    `  SW precache raw estimate (${precacheFiles.length} files): ${formatKB(rawPrecache)} (<= ${formatKB(MAX_PRECACHE_RAW_BYTES)}, ${rawHeadroom >= 0 ? '+' : ''}${rawHeadroom} B headroom)`,
+    `  SW precache raw estimate (${precacheFiles.length} files): ${formatKB(rawPrecache)} (<= ${formatKB(MAX_PRECACHE_RAW_BYTES)}, ${formatPrecacheRawHeadroom(rawPrecache)})`,
   );
   if (rawPrecache > MAX_PRECACHE_RAW_BYTES) {
     errors.push(
@@ -518,7 +529,7 @@ function checkServiceWorkerPrecache(errors) {
   }
 
   console.log(
-    `  SW precache (${urlMatches.length} files): ${formatKB(precacheGzBytes)} gz / ${formatKB(precacheRawBytes)} raw (limit <= ${formatKB(MAX_PRECACHE_GZ_BYTES)} gz)`,
+    `  SW precache (${urlMatches.length} files): ${formatKB(precacheGzBytes)} gz / ${formatKB(precacheRawBytes)} raw (limit <= ${formatKB(MAX_PRECACHE_GZ_BYTES)} gz, <= ${formatKB(MAX_PRECACHE_RAW_BYTES)} raw, ${formatPrecacheRawHeadroom(precacheRawBytes)})`,
   );
   if (precacheGzBytes > MAX_PRECACHE_GZ_BYTES) {
     errors.push(

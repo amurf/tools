@@ -84,11 +84,11 @@ export function normalizeRoutePath(route: string): string {
 export function getRouteTitle(route: string): string {
   const normalized = normalizeRoutePath(route);
   if (normalized === '/') {
-    return TOOLS_NAME;
+    return `${TOOLS_NAME} · ${TOOLS_TAGLINE}`;
   }
   if (normalized === '/about') {
     return `About · ${TOOLS_NAME}`;
   }
   const tool = TOOLS.find((entry) => entry.route === normalized);
-  return tool ? `${tool.name} · ${TOOLS_NAME}` : `Page not found · ${TOOLS_NAME}`;
+  return tool ? `${tool.name} — Free Local Tool · ${TOOLS_NAME}` : `Page not found · ${TOOLS_NAME}`;
 }

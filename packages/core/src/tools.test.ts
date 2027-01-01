@@ -3,6 +3,7 @@ import {
   TOOLS_NAME,
   TOOLS_ORIGIN,
   TOOLS_ROUTES,
+  TOOLS_TAGLINE,
   TOOLS,
   TOOL_CATEGORIES,
   getRouteTitle,
@@ -38,15 +39,15 @@ describe('tools registry and canonical Tool Categories', () => {
   it('derives canonical routes, route titles, and tool lookups across every registered Tool', () => {
     expect(TOOLS_ORIGIN).toMatch(/^https:\/\/[^/]+$/);
     expect(TOOLS_ROUTES).toEqual(['/', '/about', ...TOOLS.map((tool) => tool.route)]);
-    expect(getRouteTitle('/')).toBe(TOOLS_NAME);
+    expect(getRouteTitle('/')).toBe(`${TOOLS_NAME} · ${TOOLS_TAGLINE}`);
     expect(getRouteTitle('/about')).toBe(`About · ${TOOLS_NAME}`);
     expect(getRouteTitle('/about/')).toBe(`About · ${TOOLS_NAME}`);
-    expect(getRouteTitle('/lock/')).toBe(`Secret Locker · ${TOOLS_NAME}`);
+    expect(getRouteTitle('/lock/')).toBe(`Secret Locker — Free Local Tool · ${TOOLS_NAME}`);
     expect(getRouteTitle('/404')).toBe(`Page not found · ${TOOLS_NAME}`);
     expect(getRouteTitle('/unknown')).toBe(`Page not found · ${TOOLS_NAME}`);
 
     for (const tool of TOOLS) {
-      expect(getRouteTitle(tool.route)).toBe(`${tool.name} · ${TOOLS_NAME}`);
+      expect(getRouteTitle(tool.route)).toBe(`${tool.name} — Free Local Tool · ${TOOLS_NAME}`);
       expect(getToolById(tool.id)).toBe(tool);
     }
   });

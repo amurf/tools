@@ -7,10 +7,12 @@ const {
   toolId,
   load,
   initialComponent = null,
+  summary = '',
 } = defineProps<{
   toolId: ToolId;
   load: () => Promise<{ readonly default: Component }>;
   initialComponent?: Component | null;
+  summary?: string;
 }>();
 
 const tool = computed(() => getToolById(toolId));
@@ -59,6 +61,9 @@ watch(
       <h1 class="text-xl font-medium text-ink">
         {{ tool.name }}
       </h1>
+      <p v-if="summary" id="tool-summary" class="mt-2 text-sm leading-relaxed text-ink-secondary">
+        {{ summary }}
+      </p>
     </header>
 
     <div class="w-full rounded-lg border border-border bg-surface p-8 text-center">
