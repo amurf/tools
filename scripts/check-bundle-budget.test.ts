@@ -4,10 +4,13 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import {
   HEAVY_RUNTIME_LEDGER_THRESHOLD_BYTES,
+  LOW_PRECACHE_RAW_HEADROOM_BYTES,
+  MAX_PRECACHE_RAW_BYTES,
   collectHeavyRuntimeLedger,
   deriveExpectedToolPackageByPageFromGraph,
   detectHeavyShellVueExports,
   formatHeavyRuntimeLedger,
+  formatPrecacheRawHeadroom,
 } from './check-bundle-budget.mjs';
 import { extractDistGraphFromBundle } from './dist-graph.mjs';
 
@@ -101,5 +104,20 @@ describe('check-bundle-budget Heavy Runtime Ledger & dist-graph package derivati
         '/* teleport start anchor */ "Async component timed out" "transition-group"',
       ),
     ).toEqual(['Teleport', 'defineAsyncComponent', 'TransitionGroup']);
+  });
+
+  it('warns when SW precache raw headroom drops below the low-headroom threshold', () => {
+    const tight = formatPrecacheRawHeadroom(
+      MAX_PRECACHE_RAW_BYTES - (LOW_PRECACHE_RAW_HEADROOM_BYTES - 1),
+    );
+    expect(tight).toContain('[WARN: low precache raw headroom]');
+
+    const healthy = formatPrecacheRawHeadroom(
+      MAX_PRECACHE_RAW_BYTES - LOW_PRECACHE_RAW_HEADROOM_BYTES,
+    );
+    expect(healthy).not.toContain('[WARN:');
+
+    const over = formatPrecacheRawHeadroom(MAX_PRECACHE_RAW_BYTES + 128);
+    expect(over).toBe('-128 B headroom');
   });
 });
