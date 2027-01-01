@@ -13,6 +13,7 @@ export * from './png-metadata.ts';
 export * from './signature.ts';
 export * from './tool-categories.ts';
 export * from './tools.ts';
+export * from './winansi.ts';
 export * from './workbench-helpers.ts';
 export * from './worker-runner.ts';
 export * from './zip.ts';

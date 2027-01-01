@@ -1,4 +1,4 @@
-import { isRecord, nextLocalId } from '@tools/core';
+import { findUnsupportedWinAnsiChars, isRecord, nextLocalId } from '@tools/core';
 
 export const RESUME_SCHEMA_VERSION = 1 as const;
 export const RESUME_JSON_MAX_BYTES = 1024 * 1024;
@@ -534,34 +534,6 @@ export function normalizeSafeExternalUrl(raw: string): string | null {
 export const preNormalizePastedBullets = (text: string): string =>
   text.replace(/[\u25cf\u25aa\u25ab\u25e6\u2023\u2043\u25b8\u25b9]/g, '\u2022');
 
-const WINANSI_EXTRA = new Set([
-  0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152,
-  0x017d, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a,
-  0x0153, 0x017e, 0x0178,
-]);
-const ZERO_WIDTH = new Set([0x200b, 0x200c, 0x200d, 0x2060, 0xfeff]);
-const NORMALIZABLE = new Set(
-  '\t\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000' +
-    '\u2010\u2011\u2012\u2212\u2044\u2032\u2033\u2190\u2192\u2194\u2264\u2265\u2260\u2248' +
-    '\u2713\u2714\u2611\u2610\u2717\u2718\u25cf\u25aa\u25ab\u25e6\u2023\u2043\u25b8\u25b9ŁłĐđØøĦħŦŧı',
-);
-
-const isNativeWinAnsi = (cp: number): boolean =>
-  cp === 0x0a || (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff) || WINANSI_EXTRA.has(cp);
-
-function canNormalizeToWinAnsi(char: string): boolean {
-  const cp = char.codePointAt(0);
-  if (cp === undefined || ZERO_WIDTH.has(cp) || isNativeWinAnsi(cp)) return true;
-  if (NORMALIZABLE.has(char) || cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) return true;
-  const stripped = char.normalize('NFKD').replace(/\p{M}+/gu, '');
-  if (!stripped) return false;
-  for (const p of stripped) {
-    const pCp = p.codePointAt(0);
-    if (pCp === undefined || !isNativeWinAnsi(pCp)) return false;
-  }
-  return true;
-}
-
 export function detectUnsupportedResumeGlyphs(doc: ResumeDocument): readonly string[] {
   const { basics: b, sectionVisibility: v } = doc;
   const texts = [
@@ -587,15 +559,5 @@ export function detectUnsupportedResumeGlyphs(doc: ResumeDocument): readonly str
       ? doc.certifications.flatMap((c) => [c.name, c.issuer, c.date, c.url])
       : []),
   ];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const seg of texts) {
-    for (const ch of seg.normalize('NFC').replace(/\r\n?/g, '\n')) {
-      if (!canNormalizeToWinAnsi(ch) && !seen.has(ch)) {
-        seen.add(ch);
-        out.push(ch);
-      }
-    }
-  }
-  return out;
+  return findUnsupportedWinAnsiChars(texts.filter(Boolean).join('\n'));
 }

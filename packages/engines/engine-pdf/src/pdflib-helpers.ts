@@ -14,7 +14,7 @@ import {
   normalizedVisualRectToPdfPlacement,
   type PdfStampPlacement,
 } from './geometry.ts';
-import { normalizeWinAnsiText } from './winansi.ts';
+import { normalizeWinAnsiText } from '@tools/core';
 
 export type PdfLibModule = typeof PdfLibNs;
 
