@@ -5,10 +5,7 @@ export { default as FileDropzone } from './components/FileDropzone.vue';
 export { default as HeavyAssetCue } from './components/HeavyAssetCue.vue';
 export { default as InspectorDisclosure } from './components/InspectorDisclosure.vue';
 export { default as InspectorPanel } from './components/InspectorPanel.vue';
-export {
-  default as PdfOverlayCanvas,
-  type PdfOverlayPointerAction,
-} from './components/PdfOverlayCanvas.vue';
+export { default as PdfOverlayCanvas } from './components/PdfOverlayCanvas.vue';
 export { default as ProcessingGuardrailStrip } from './components/ProcessingGuardrailStrip.vue';
 export { default as QuietFooter } from './components/QuietFooter.vue';
 export {
@@ -42,6 +39,5 @@ export { default as WindowDropVeil } from './components/WindowDropVeil.vue';
 export { default as WorkbenchHeader } from './components/WorkbenchHeader.vue';
 export * from './composables/useHeavyAssets.ts';
 export * from './composables/useKeyboardShortcuts.ts';
-export * from './composables/useOverlayHistory.ts';
-export * from './composables/usePdfPagePreview.ts';
+export * from './composables/usePdfOverlayEditor.ts';
 export * from './composables/useWorkbenchBase.ts';

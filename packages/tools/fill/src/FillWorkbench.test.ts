@@ -325,14 +325,14 @@ describe('FillWorkbench component integration', () => {
     // Simulate live drag preview frames followed by commit
     const midRect = { ...originalRect, x: originalRect.x + 0.05, y: originalRect.y + 0.03 };
     const finalRect = { ...originalRect, x: originalRect.x + 0.12, y: originalRect.y + 0.08 };
-    activeWb.handlePreviewRect({ id: ann.id, rect: midRect });
-    activeWb.handlePreviewRect({ id: ann.id, rect: finalRect });
-    activeWb.handleCommitRect({ id: ann.id, rect: finalRect });
+    activeWb.editor.previewDragRect(ann.id, midRect);
+    activeWb.editor.previewDragRect(ann.id, finalRect);
+    activeWb.editor.commitDragRect(ann.id, finalRect);
 
     expect(activeWb.annotations.value[0]?.rect).toEqual(finalRect);
 
     // Undo must restore the pre-drag originalRect, NOT finalRect
-    activeWb.undo();
+    activeWb.editor.undo();
     expect(activeWb.annotations.value[0]?.rect).toEqual(originalRect);
   });
 

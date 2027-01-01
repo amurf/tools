@@ -6,60 +6,39 @@ import {
   releaseCanvas,
   resizeOverlayRect,
   type NormalizedBox,
-  type OverlayBoxBounds,
   type OverlayPoint,
-  type OverlayViewportSize,
 } from '@tools/core';
-
-export type PdfOverlayPointerAction =
-  | {
-      readonly kind: 'drag';
-      readonly mode: 'move' | 'resize';
-      readonly id: string;
-      readonly startRect: NormalizedBox;
-      readonly aspectRatio: number;
-      readonly lockAspect: boolean;
-    }
-  | { readonly kind: 'handled' };
+import type {
+  PdfOverlayActiveDrag,
+  PdfOverlayCanvasBinding,
+} from '../composables/usePdfOverlayEditor.ts';
 
 const {
-  pageImage,
+  editor,
   ariaLabel,
-  loading = false,
-  renderKey,
-  bounds,
+  redrawDeps = undefined,
   draw,
-  onPointerDownHit,
 } = defineProps<{
-  pageImage: HTMLImageElement | null;
+  editor: PdfOverlayCanvasBinding;
   ariaLabel: string;
-  loading?: boolean;
-  renderKey: unknown;
-  bounds: OverlayBoxBounds;
+  redrawDeps?: unknown;
   draw: (canvas: HTMLCanvasElement, pageImage: HTMLImageElement) => void;
-  onPointerDownHit: (point: OverlayPoint, viewport: OverlayViewportSize) => PdfOverlayPointerAction;
-}>();
-
-const emit = defineEmits<{
-  previewRect: [payload: { readonly id: string; readonly rect: NormalizedBox }];
-  commitRect: [payload: { readonly id: string; readonly rect: NormalizedBox }];
 }>();
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 
-let dragState: {
-  readonly mode: 'move' | 'resize';
-  readonly id: string;
-  readonly startPointer: OverlayPoint;
-  readonly startRect: NormalizedBox;
-  readonly aspectRatio: number;
-  readonly lockAspect: boolean;
-  latestRect: NormalizedBox;
-  moved: boolean;
-} | null = null;
+let dragState:
+  | (PdfOverlayActiveDrag & {
+      readonly startPointer: OverlayPoint;
+      latestRect: NormalizedBox;
+      moved: boolean;
+    })
+  | null = null;
 
 function redraw(): void {
-  if (canvasRef.value && pageImage) draw(canvasRef.value, pageImage);
+  if (canvasRef.value && editor.pageImage.value) {
+    draw(canvasRef.value, editor.pageImage.value);
+  }
 }
 
 function getPointerInfo(event: PointerEvent) {
@@ -77,16 +56,13 @@ function getPointerInfo(event: PointerEvent) {
 function onPointerDown(event: PointerEvent): void {
   const info = getPointerInfo(event);
   if (!info) return;
-  const action = onPointerDownHit(info.point, info.viewport);
-  if (action.kind !== 'drag') return;
+  const drag = editor.handlePointerDown(info.point, info.viewport);
+  if (!drag) return;
   dragState = {
-    mode: action.mode,
-    id: action.id,
+    ...drag,
     startPointer: info.point,
-    startRect: { ...action.startRect },
-    aspectRatio: action.aspectRatio,
-    lockAspect: action.lockAspect,
-    latestRect: { ...action.startRect },
+    startRect: { ...drag.startRect },
+    latestRect: { ...drag.startRect },
     moved: false,
   };
   canvasRef.value?.setPointerCapture(event.pointerId);
@@ -102,31 +78,31 @@ function onPointerMove(event: PointerEvent): void {
           dragState.startRect,
           info.point.x - dragState.startPointer.x,
           info.point.y - dragState.startPointer.y,
-          bounds,
+          editor.bounds,
         )
       : resizeOverlayRect(dragState.startRect, info.point.x, info.point.y, {
-          ...bounds,
+          ...editor.bounds,
           aspectRatio: dragState.aspectRatio,
           pageAspectRatio: info.viewport.width / Math.max(1, info.viewport.height),
           lockAspect: dragState.lockAspect,
         });
   dragState.latestRect = nextRect;
   dragState.moved = true;
-  emit('previewRect', { id: dragState.id, rect: nextRect });
+  editor.previewDragRect(dragState.id, nextRect);
 }
 
 function finishPointer(): void {
   if (!dragState) return;
   const finished = dragState;
   dragState = null;
-  if (finished.moved) emit('commitRect', { id: finished.id, rect: finished.latestRect });
+  if (finished.moved) editor.commitDragRect(finished.id, finished.latestRect);
 }
 
-watch(() => [pageImage, renderKey, canvasRef.value] as const, redraw, {
-  deep: true,
-  immediate: true,
-  flush: 'post',
-});
+watch(
+  () => [editor.pageImage.value, editor.renderState.value, redrawDeps, canvasRef.value] as const,
+  redraw,
+  { deep: true, immediate: true, flush: 'post' },
+);
 onBeforeUnmount(() => {
   if (canvasRef.value) releaseCanvas(canvasRef.value);
 });
@@ -137,9 +113,11 @@ defineExpose({ redraw });
   <div
     class="relative flex min-h-80 flex-1 items-center justify-center overflow-auto rounded-lg border border-border bg-surface-subtle p-3 sm:p-5"
   >
-    <p v-if="loading" role="status" class="text-xs text-ink-muted">Rendering page locally…</p>
+    <p v-if="editor.pageLoading.value" role="status" class="text-xs text-ink-muted">
+      Rendering page locally…
+    </p>
     <canvas
-      v-else-if="pageImage"
+      v-else-if="editor.pageImage.value"
       ref="canvasRef"
       role="img"
       :aria-label

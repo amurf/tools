@@ -13,7 +13,6 @@ import {
   WorkbenchHeader,
 } from '@tools/ui';
 import FillInspectorControls from './FillInspectorControls.vue';
-import { FILL_OVERLAY_BOUNDS } from './fill-state.ts';
 import {
   FILL_SHORTCUTS,
   FILL_TOOLBAR_GROUP_OPTIONS,
@@ -52,8 +51,8 @@ const MARK_BUTTONS = [
           variant="ghost"
           compact
           shortcut="⌘Z"
-          :disabled="!wb.history.canUndo.value || wb.processing.value"
-          @click="wb.undo"
+          :disabled="!wb.editor.canUndo.value || wb.processing.value"
+          @click="wb.editor.undo"
         >
           Undo
         </UiButton>
@@ -61,8 +60,8 @@ const MARK_BUTTONS = [
           variant="ghost"
           compact
           shortcut="⇧⌘Z"
-          :disabled="!wb.history.canRedo.value || wb.processing.value"
-          @click="wb.redo"
+          :disabled="!wb.editor.canRedo.value || wb.processing.value"
+          @click="wb.editor.redo"
         >
           Redo
         </UiButton>
@@ -136,22 +135,19 @@ const MARK_BUTTONS = [
             <UiButton
               variant="outline"
               compact
-              :disabled="wb.currentPageIndex.value <= 0 || wb.preview.pageLoading.value"
-              @click="wb.goToPage(wb.currentPageIndex.value - 1)"
+              :disabled="!wb.editor.canGoPrev.value || wb.editor.pageLoading.value"
+              @click="wb.editor.goToPage(wb.editor.currentPageIndex.value - 1)"
             >
               Prev
             </UiButton>
             <span class="px-1.5 font-mono text-xs text-ink-secondary tabular-nums">
-              {{ wb.currentPageIndex.value + 1 }} / {{ wb.doc.value.pageCount }}
+              {{ wb.editor.currentPageNumber.value }} / {{ wb.doc.value.pageCount }}
             </span>
             <UiButton
               variant="outline"
               compact
-              :disabled="
-                wb.currentPageIndex.value >= wb.doc.value.pageCount - 1 ||
-                wb.preview.pageLoading.value
-              "
-              @click="wb.goToPage(wb.currentPageIndex.value + 1)"
+              :disabled="!wb.editor.canGoNext.value || wb.editor.pageLoading.value"
+              @click="wb.editor.goToPage(wb.editor.currentPageIndex.value + 1)"
             >
               Next
             </UiButton>
@@ -159,15 +155,10 @@ const MARK_BUTTONS = [
         </div>
 
         <PdfOverlayCanvas
-          :page-image="wb.preview.pageImage.value"
+          :editor="wb.editor"
           :aria-label="wb.canvasAriaLabel.value"
-          :loading="wb.preview.pageLoading.value"
-          :render-key="wb.canvasRenderKey.value"
-          :bounds="FILL_OVERLAY_BOUNDS"
+          :redraw-deps="wb.canvasExtraDeps.value"
           :draw="wb.drawFillCanvas"
-          :on-pointer-down-hit="wb.handleFillPointerDown"
-          @preview-rect="wb.handlePreviewRect"
-          @commit-rect="wb.handleCommitRect"
         />
 
         <ActionExportBar

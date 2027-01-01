@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import {
   STANDARD_PDF_GUARDRAIL_POLICY,
   clampNumber,
@@ -8,9 +8,6 @@ import {
   loadHtmlImage,
   nextLocalId,
   toExactArrayBuffer,
-  type NormalizedBox,
-  type OverlayPoint,
-  type OverlayViewportSize,
 } from '@tools/core';
 import type * as PdfEngineNs from '@tools/engine-pdf';
 import type {
@@ -24,19 +21,17 @@ import {
   escapeKeyShortcut,
   plainKeyShortcut,
   useKeyboardShortcuts,
-  useOverlayHistory,
-  usePdfPagePreview,
+  usePdfOverlayEditor,
   useWorkbenchBase,
-  type PdfOverlayPointerAction,
   type SegmentedOption,
   type ShortcutDefinition,
   type ShortcutDisplayItem,
 } from '@tools/ui';
 import { drawSignStageCanvas } from './sign-canvas.ts';
 import {
+  STAMP_OVERLAY_BOUNDS,
   buildSignedFilename,
   createCenteredStampRect,
-  hitTestPageStamps,
   type PlacedStamp,
   type SessionStampAsset,
 } from './sign-types.ts';
@@ -75,16 +70,12 @@ const FLATTEN_HINTS: Record<PdfFlattenMode, string> = {
   none: 'Keeps all pages vector with embedded signature images and selectable text.',
 };
 
-const cloneStamps = (list: readonly PlacedStamp[]): PlacedStamp[] =>
-  list.map((s) => ({ ...s, rect: { ...s.rect } }));
 const loadPdfEngine = (): Promise<typeof PdfEngineNs> => import('@tools/engine-pdf');
 
 export function useSignWorkbench() {
   const doc = shallowRef<LoadedSignDocument | null>(null);
-  const currentPageIndex = ref(0);
   const sessionAssets = ref<SessionStampAsset[]>([]);
   const stampImageMap = shallowRef<Map<string, HTMLImageElement>>(new Map());
-  const selectedStampId = ref<string | null>(null);
   const flattenMode = ref<PdfFlattenMode>('signed-pages');
   const stripMetadata = ref(true);
   const showAdvanced = ref(false);
@@ -102,27 +93,29 @@ export function useSignWorkbench() {
     },
   });
 
-  const preview = usePdfPagePreview({
+  const editor = usePdfOverlayEditor<PlacedStamp>({
     urls: base.session.urls,
-    renderPage: async (bytes, idx, signal) =>
-      (await loadPdfEngine()).renderPdfPageToBlob(bytes, idx + 1, {
+    document: () => doc.value,
+    bounds: STAMP_OVERLAY_BOUNDS,
+    renderPage: async (bytes, pageNumber, signal) =>
+      (await loadPdfEngine()).renderPdfPageToBlob(bytes, pageNumber, {
         maxWidthPx: 1120,
         background: '#ffffff',
         mime: 'image/png',
         signal,
       }),
-    onError: (msg) => base.setError(msg, 'PDF_RENDER_FAILED'),
+    getDragSpec: (stamp) => ({
+      aspectRatio: stamp.aspectRatio,
+      lockAspect: stamp.kind === 'image',
+    }),
+    onMutate: (reason) => {
+      base.clearExport();
+      if (reason !== 'undo' && reason !== 'redo') base.session.markDirty();
+    },
+    onRenderError: (msg) => base.setError(msg, 'PDF_RENDER_FAILED'),
   });
-  const history = useOverlayHistory<PlacedStamp>({ clone: cloneStamps });
-  const placedStamps = history.items;
 
-  const currentPageStamps = computed(() =>
-    placedStamps.value.filter((s) => s.pageIndex === currentPageIndex.value),
-  );
-  const selectedStamp = computed(
-    () => placedStamps.value.find((s) => s.id === selectedStampId.value) ?? null,
-  );
-  const signedPageCount = computed(() => new Set(placedStamps.value.map((s) => s.pageIndex)).size);
+  const signedPageCount = computed(() => new Set(editor.items.value.map((s) => s.pageIndex)).size);
   const exportButtonLabel = computed(() =>
     base.processing.value
       ? 'Exporting…'
@@ -134,38 +127,25 @@ export function useSignWorkbench() {
   const headerMeta = computed(() => {
     const d = doc.value;
     if (!d) return '';
-    const sc = placedStamps.value.length;
+    const sc = editor.items.value.length;
     return `${d.name} · ${formatByteSize(d.size)} · ${d.pageCount} ${d.pageCount === 1 ? 'page' : 'pages'} · ${sc} stamp${sc === 1 ? '' : 's'}`;
   });
+  const canvasAriaLabel = computed(
+    () =>
+      `PDF page ${editor.currentPageNumber.value} signing canvas with ${editor.currentPageItems.value.length} placed stamp${editor.currentPageItems.value.length === 1 ? '' : 's'}`,
+  );
+  const stampImageCount = computed(() => stampImageMap.value.size);
 
   function setFlattenMode(next: string): void {
     if (next === 'signed-pages' || next === 'all-pages' || next === 'none')
       flattenMode.value = next;
   }
 
-  function stepHistory(dir: 'undo' | 'redo'): void {
-    if (!(dir === 'undo' ? history.undo() : history.redo())) return;
-    if (selectedStampId.value && !placedStamps.value.some((s) => s.id === selectedStampId.value)) {
-      selectedStampId.value = null;
-    }
-    base.clearExport();
-  }
-  const undo = () => stepHistory('undo');
-  const redo = () => stepHistory('redo');
-
-  const renderCurrentPage = async () => {
-    if (doc.value) await preview.loadPage(doc.value.bytes, currentPageIndex.value);
-  };
-
   function wipeAllState(): void {
-    preview.cancel();
-    preview.release();
     doc.value = null;
-    currentPageIndex.value = 0;
+    editor.reset();
     sessionAssets.value = [];
     stampImageMap.value = new Map();
-    history.reset();
-    selectedStampId.value = null;
     base.resetBase();
   }
 
@@ -197,7 +177,7 @@ export function useSignWorkbench() {
       };
       base.guardrails.evaluate({ totalBytes: file.size, pageCount: info.pageCount });
       base.session.markDirty();
-      await renderCurrentPage();
+      await editor.renderCurrentPage();
     } catch (error: unknown) {
       const encrypted = isPdfEngineError(error) && error.code === 'ENCRYPTED_PDF';
       base.setError(
@@ -213,32 +193,27 @@ export function useSignWorkbench() {
   }
 
   function placeAsset(asset: SessionStampAsset): void {
-    history.pushSnapshot(placedStamps.value);
-    const img = preview.pageImage.value;
+    const img = editor.pageImage.value;
     const pageAspect =
       img && img.naturalWidth > 0 && img.naturalHeight > 0
         ? img.naturalWidth / img.naturalHeight
         : 0.75;
-    const placed: PlacedStamp = {
+    editor.addItem({
       id: nextLocalId('placed'),
       assetId: asset.id,
       kind: asset.kind,
       label: asset.label,
-      pageIndex: currentPageIndex.value,
+      pageIndex: editor.currentPageIndex.value,
       rect: createCenteredStampRect(
         asset.aspectRatio,
         pageAspect,
-        currentPageStamps.value.length,
+        editor.currentPageItems.value.length,
         asset.kind === 'text' ? 0.24 : 0.3,
       ),
       aspectRatio: asset.aspectRatio,
       text: asset.kind === 'text' ? asset.text : undefined,
       inkColor: asset.kind === 'text' ? asset.inkColor : undefined,
-    };
-    placedStamps.value = [...placedStamps.value, placed];
-    selectedStampId.value = placed.id;
-    base.clearExport();
-    base.session.markDirty();
+    });
     base.mobileInspectorOpen.value = false;
   }
 
@@ -270,7 +245,7 @@ export function useSignWorkbench() {
         previewUrl,
         aspectRatio: payload.asset.aspectRatio,
       },
-      `${payload.label} placed on page ${currentPageIndex.value + 1}.`,
+      `${payload.label} placed on page ${editor.currentPageNumber.value}.`,
     );
   }
 
@@ -288,45 +263,13 @@ export function useSignWorkbench() {
         inkColor: payload.inkColor,
         aspectRatio: clampNumber(payload.text.length * 0.52, 2.4, 8),
       },
-      `Placed "${payload.text}" on page ${currentPageIndex.value + 1}.`,
+      `Placed "${payload.text}" on page ${editor.currentPageNumber.value}.`,
     );
   }
 
   function onPlaceExistingAsset(assetId: string): void {
     const asset = sessionAssets.value.find((e) => e.id === assetId);
     if (asset) placeAsset(asset);
-  }
-
-  function updateStampRect(
-    payload: { readonly id: string; readonly rect: NormalizedBox },
-    commit: boolean,
-  ): void {
-    if (commit) history.commitDrag();
-    else history.beginDrag();
-    placedStamps.value = placedStamps.value.map((s) =>
-      s.id === payload.id ? { ...s, rect: payload.rect } : s,
-    );
-    if (commit) {
-      base.clearExport();
-      base.session.markDirty();
-    }
-  }
-
-  function deleteStampById(stampId: string): void {
-    if (!placedStamps.value.some((s) => s.id === stampId)) return;
-    history.pushSnapshot(placedStamps.value);
-    placedStamps.value = placedStamps.value.filter((s) => s.id !== stampId);
-    if (selectedStampId.value === stampId) selectedStampId.value = null;
-    base.clearExport();
-    base.session.markDirty();
-  }
-
-  function goToPage(nextIndex: number): void {
-    if (!doc.value) return;
-    const clamped = clampNumber(nextIndex, 0, doc.value.pageCount - 1);
-    if (clamped === currentPageIndex.value) return;
-    currentPageIndex.value = clamped;
-    selectedStampId.value = null;
   }
 
   async function exportSignedPdf(): Promise<void> {
@@ -344,7 +287,7 @@ export function useSignWorkbench() {
     try {
       const engine = await loadPdfEngine();
       const assetsById = new Map(sessionAssets.value.map((a) => [a.id, a]));
-      const engineStamps: PdfPageStamp[] = placedStamps.value.flatMap((p) => {
+      const engineStamps: PdfPageStamp[] = editor.items.value.flatMap((p) => {
         const a = assetsById.get(p.assetId);
         if (!a) return [];
         const common = { id: p.id, pageIndex: p.pageIndex, rect: p.rect };
@@ -403,13 +346,20 @@ export function useSignWorkbench() {
     base.toast.show('Export cancelled.', 'default');
   }
 
-  watch(currentPageIndex, () => {
-    if (doc.value) void renderCurrentPage();
-  });
+  function drawSignCanvas(canvas: HTMLCanvasElement, pageImage: HTMLImageElement): void {
+    drawSignStageCanvas({
+      canvas,
+      pageImage,
+      pageStamps: editor.currentPageItems.value,
+      selectedStampId: editor.selectedId.value,
+      stampImages: stampImageMap.value,
+    });
+  }
+
   base.session.onDispose(wipeAllState);
 
   useKeyboardShortcuts(() => {
-    const selId = selectedStampId.value;
+    const selId = editor.selectedId.value;
     const d = doc.value;
     const defs: ShortcutDefinition[] = [];
     if (base.showShortcuts.value || base.mobileInspectorOpen.value || selId) {
@@ -417,94 +367,49 @@ export function useSignWorkbench() {
         escapeKeyShortcut(() => {
           if (base.showShortcuts.value) base.showShortcuts.value = false;
           else if (base.mobileInspectorOpen.value) base.mobileInspectorOpen.value = false;
-          else selectedStampId.value = null;
+          else editor.select(null);
         }, 'Deselect stamp or close overlays'),
       );
     }
     if (d) {
       defs.push(
         base.shortcutsToggleDef(),
-        cmdKeyShortcut('sign-undo', 'z', 'Undo placement', undo),
-        cmdKeyShortcut('sign-redo', 'z', 'Redo placement', redo, { shift: true }),
+        cmdKeyShortcut('sign-undo', 'z', 'Undo placement', () => editor.undo()),
+        cmdKeyShortcut('sign-redo', 'z', 'Redo placement', () => editor.redo(), { shift: true }),
         cmdKeyShortcut('sign-export', 's', 'Export signed PDF', () => {
           if (!base.processing.value && !base.guardrails.isBlocked.value) void exportSignedPdf();
         }),
       );
-      for (const [key, dir] of [
-        ['ArrowLeft', -1],
-        ['ArrowRight', 1],
-      ] as const) {
-        if (dir < 0 ? currentPageIndex.value > 0 : currentPageIndex.value < d.pageCount - 1) {
-          defs.push(
-            plainKeyShortcut(`sign-${key}`, key, 'Change page', () =>
-              goToPage(currentPageIndex.value + dir),
-            ),
-          );
-        }
+      if (editor.canGoPrev.value) {
+        defs.push(
+          plainKeyShortcut('sign-ArrowLeft', 'ArrowLeft', 'Change page', () =>
+            editor.goToPage(editor.currentPageIndex.value - 1),
+          ),
+        );
+      }
+      if (editor.canGoNext.value) {
+        defs.push(
+          plainKeyShortcut('sign-ArrowRight', 'ArrowRight', 'Change page', () =>
+            editor.goToPage(editor.currentPageIndex.value + 1),
+          ),
+        );
       }
     }
     if (selId) {
       for (const k of ['Delete', 'Backspace']) {
         defs.push(
-          plainKeyShortcut(`sign-${k}`, k, 'Delete selected stamp', () => deleteStampById(selId)),
+          plainKeyShortcut(`sign-${k}`, k, 'Delete selected stamp', () => editor.deleteSelected()),
         );
       }
     }
     return defs;
   });
 
-  const canvasAriaLabel = computed(
-    () =>
-      `PDF page ${currentPageIndex.value + 1} signing canvas with ${currentPageStamps.value.length} placed stamp${currentPageStamps.value.length === 1 ? '' : 's'}`,
-  );
-  const canvasRenderKey = computed(
-    () => [currentPageStamps.value, selectedStampId.value, stampImageMap.value.size] as const,
-  );
-
-  function drawSignCanvas(canvas: HTMLCanvasElement, pageImage: HTMLImageElement): void {
-    drawSignStageCanvas({
-      canvas,
-      pageImage,
-      pageStamps: currentPageStamps.value,
-      selectedStampId: selectedStampId.value,
-      stampImages: stampImageMap.value,
-    });
-  }
-
-  function handleSignPointerDown(
-    point: OverlayPoint,
-    viewport: OverlayViewportSize,
-  ): PdfOverlayPointerAction {
-    const hit = hitTestPageStamps(currentPageStamps.value, selectedStampId.value, point, viewport);
-    if (!hit) {
-      selectedStampId.value = null;
-    } else if (hit.target === 'delete') {
-      deleteStampById(hit.stampId);
-    } else {
-      const stamp = currentPageStamps.value.find((e) => e.id === hit.stampId);
-      if (stamp) {
-        selectedStampId.value = stamp.id;
-        return {
-          kind: 'drag',
-          mode: hit.target,
-          id: stamp.id,
-          startRect: stamp.rect,
-          aspectRatio: stamp.aspectRatio,
-          lockAspect: stamp.kind === 'image',
-        };
-      }
-    }
-    return { kind: 'handled' };
-  }
-
   return {
     ...base,
     doc,
-    preview,
-    history,
-    currentPageIndex,
+    editor,
     sessionAssets,
-    selectedStamp,
     flattenMode,
     stripMetadata,
     showAdvanced,
@@ -513,19 +418,13 @@ export function useSignWorkbench() {
     exportButtonLabel,
     flattenHint,
     canvasAriaLabel,
-    canvasRenderKey,
+    stampImageCount,
     drawSignCanvas,
-    handleSignPointerDown,
     setFlattenMode,
-    undo,
-    redo,
     handlePdfFiles,
     onCreateImageAsset,
     onCreateTextAsset,
     onPlaceExistingAsset,
-    updateStampRect,
-    deleteStampById,
-    goToPage,
     exportSignedPdf,
     cancelProcessing,
     wipeAllState,
