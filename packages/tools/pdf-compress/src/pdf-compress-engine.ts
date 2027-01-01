@@ -1,6 +1,7 @@
 import {
   buildSafeZipBlob,
   detectDeviceProfile,
+  isPdfEngineError,
   toExactArrayBuffer,
   type DeviceProfile,
 } from '@tools/core';
@@ -10,7 +11,6 @@ import {
   computeCompressionTelemetry,
   computeDownsampledImageDimensions,
   getTargetSizeBytes,
-  makeUniquePdfZipNames,
   type CompressionSettings,
   type CompressionTelemetry,
   type ImagePassConfig,
@@ -90,8 +90,7 @@ async function loadValidatedPdf(
     return { lib, doc: await loadUnencryptedPdfDocument(bytes) };
   } catch (err: unknown) {
     if (err instanceof PdfCompressError) throw err;
-    const msg = err instanceof Error ? err.message : String(err);
-    throw /encrypt|password/i.test(msg)
+    throw isPdfEngineError(err) && err.code === 'ENCRYPTED_PDF'
       ? new PdfCompressError(
           'ENCRYPTED_PDF',
           'This PDF is password-protected or encrypted. Unlock it before compressing.',
@@ -573,8 +572,7 @@ export async function renderPdfFirstPagePreview(
 }
 
 export async function buildCompressedBatchZip(entries: readonly BatchZipEntry[]): Promise<Blob> {
-  const uniqueNames = makeUniquePdfZipNames(entries.map((e) => e.name));
   return buildSafeZipBlob(
-    entries.map((e, i) => ({ name: uniqueNames[i] ?? e.name, input: toExactArrayBuffer(e.bytes) })),
+    entries.map((e) => ({ name: e.name, input: toExactArrayBuffer(e.bytes) })),
   );
 }

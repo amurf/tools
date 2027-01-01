@@ -172,7 +172,8 @@ describe('invoice schemaVersion 1 template serialization & validation', () => {
       findUnsupportedInvoiceWinAnsiChars({
         ...draft,
         currencySymbol: '€',
-        from: { ...draft.from, name: 'Café René — Studio' },
+        from: { ...draft.from, name: 'Café René — Łódź Studio' },
+        notes: 'Status ✓ → Shipped',
       }),
     ).toEqual([]);
 

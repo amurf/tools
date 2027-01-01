@@ -48,24 +48,6 @@ export interface ExportPrintSheetOptions {
   readonly format: 'jpeg' | 'pdf';
 }
 
-export function hasJpegExifOrGps(bytes: Uint8Array): boolean {
-  if (bytes.byteLength < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
-  let i = 2;
-  while (i + 1 < bytes.byteLength && bytes[i] === 0xff) {
-    while (i < bytes.byteLength && bytes[i] === 0xff) i += 1;
-    if (i >= bytes.byteLength) break;
-    const m = bytes[i++] ?? 0;
-    if (m === 0xda || m === 0xd9) break;
-    if (m === 0x01 || (m >= 0xd0 && m <= 0xd7)) continue;
-    if (i + 1 >= bytes.byteLength) break;
-    const len = ((bytes[i] ?? 0) << 8) | (bytes[i + 1] ?? 0);
-    if (len < 2 || i + len > bytes.byteLength) break;
-    if (m === 0xfe || m === 0xe1 || (m >= 0xe3 && m <= 0xed) || m === 0xef) return true;
-    i += len;
-  }
-  return false;
-}
-
 async function runBinarySearch(
   targetBytes: number,
   encode: (q: number) => Promise<Uint8Array>,
@@ -120,10 +102,9 @@ export async function encodeJpegToTargetBytes(
 }
 
 async function encodeCanvasJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Uint8Array> {
-  const { encodeCanvasToCleanImage } = await import('@tools/engine-image');
-  return (
-    await encodeCanvasToCleanImage(canvas, { format: 'jpeg', quality: clampNumber(quality, 5, 98) })
-  ).bytes;
+  const { encodeCleanImage } = await import('@tools/engine-image');
+  return (await encodeCleanImage({ canvas, format: 'jpeg', quality: clampNumber(quality, 5, 98) }))
+    .bytes;
 }
 
 const makeArtifact = (

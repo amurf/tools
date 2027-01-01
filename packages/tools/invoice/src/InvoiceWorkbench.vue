@@ -44,14 +44,7 @@ const CUSTOM_CURRENCY_FIELDS = [
     @dragleave.self="wb.isDraggingJson.value = false"
     @drop.prevent="wb.onWorkbenchDrop"
   >
-    <WorkbenchHeader
-      :title="wb.tool.name"
-      :meta="wb.headerSummary.value"
-      :shortcuts="INVOICE_SHORTCUTS"
-      :shortcuts-open="wb.showShortcuts.value"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-      @update:shortcuts-open="wb.showShortcuts.value = $event"
-    >
+    <WorkbenchHeader :workbench="wb" :meta="wb.headerSummary.value" :shortcuts="INVOICE_SHORTCUTS">
       <template #actions>
         <label
           :for="importInputId"
@@ -79,19 +72,9 @@ const CUSTOM_CURRENCY_FIELDS = [
     </WorkbenchHeader>
 
     <ToolFeedbackRegion
-      tool-id="invoice"
-      :processing="wb.processing.value"
-      status-label="Generating vector PDF locally…"
+      :workbench="wb"
       :cancellable="false"
-      :warnings="wb.guardrailResult.value.softWarnings"
-      :can-proceed-with-override="wb.guardrailResult.value.canProceedWithOverride"
-      :override-accepted="wb.guardrailAccepted.value"
-      :error-message="wb.errorMessage.value"
-      :error-code="wb.errorCode.value"
-      :show-diagnostics="wb.showDiagnostics.value"
       fallback-error="Local invoice PDF export failed."
-      @override="wb.guardrailAccepted.value = true"
-      @dismiss-error="wb.clearError"
     />
 
     <div
@@ -148,7 +131,7 @@ const CUSTOM_CURRENCY_FIELDS = [
           <UiButton
             variant="primary"
             shortcut="⌘S"
-            :disabled="wb.processing.value || wb.needsGuardrailOverride.value"
+            :disabled="wb.processing.value || wb.guardrails.isBlocked.value"
             @click="wb.handleDownloadPdf"
           >
             {{ wb.processing.value ? 'Generating PDF…' : 'Download PDF' }}

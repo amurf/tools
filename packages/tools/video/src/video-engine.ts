@@ -11,7 +11,7 @@ import type {
   VideoTranscodeWorkerResult,
   VideoWorkerRequest,
   VideoWorkerResult,
-} from './video-worker-protocol.ts';
+} from './video-transcode.ts';
 
 export type VideoEngineErrorCode =
   | 'UNSUPPORTED_BROWSER'

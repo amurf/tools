@@ -8,20 +8,17 @@ import { gzip, gzipSync } from 'node:zlib';
 const gzipAsync = promisify(gzip);
 import { TOOLS_ROUTES, TOOLS } from '../packages/core/src/index.ts';
 import {
+  BINARY_MODEL_ASSET_RE,
   collectTransitiveStaticJsFiles,
   extractHtmlAssetUrls,
   readDistGraph,
 } from './dist-graph.mjs';
 import { readHeavyAssetsManifest } from './fetch-heavy-assets.mjs';
 import {
-  BINARY_MODEL_ASSET_RE,
   MAX_SINGLE_ASSET_RAW_BYTES,
   checkSingleAssetCeiling,
-  deriveToolPackageByRoute,
   listFilesRecursive,
-  matchesToolChunkForPackage,
   routeToHtmlFile,
-  toToolChunkName,
   verifyTwoTierOfflineManifest,
 } from './offline-manifest.mjs';
 
@@ -91,18 +88,6 @@ function findMatchingAssets(assetsDir, regex) {
   return readdirSync(assetsDir)
     .filter((file) => regex.test(file))
     .map((file) => path.join(assetsDir, file));
-}
-
-export function deriveExpectedToolPrefixByPage(routesSource, tools = TOOLS) {
-  const routeToPackage = deriveToolPackageByRoute(routesSource, tools);
-
-  const map = {};
-  for (const tool of tools) {
-    const htmlFile = routeToHtmlFile(tool.route);
-    const pkgName = routeToPackage.get(tool.route) ?? tool.id;
-    map[htmlFile] = `${toToolChunkName(pkgName)}-`;
-  }
-  return map;
 }
 
 function classifyHeavyRuntimeKind(filename) {
@@ -280,11 +265,11 @@ function checkShellOnlyAssets(assetsDir, distGraph, errors) {
   }
 }
 
-function deriveExpectedToolPackageByPageFromGraph(distGraph, tools = TOOLS) {
+export function deriveExpectedToolPackageByPageFromGraph(distGraph, tools = TOOLS) {
   const map = {};
   for (const tool of tools) {
     const htmlFile = routeToHtmlFile(tool.route);
-    map[htmlFile] = distGraph?.toolPackagesByRoute?.[tool.route] ?? tool.id;
+    map[htmlFile] = distGraph.toolPackagesByRoute[tool.route] ?? tool.id;
   }
   return map;
 }
@@ -297,9 +282,17 @@ function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
 
   const shellOnlyPages = new Set(['index.html', 'about.html']);
   const expectedToolPackageByPage = deriveExpectedToolPackageByPageFromGraph(distGraph, TOOLS);
-  const allToolPkgNames = Object.values(expectedToolPackageByPage);
   const shellEntryChunkNames = new Set();
   const checkedAppChunks = new Set();
+
+  const toolPkgByAsset = new Map();
+  for (const [chunkName, info] of Object.entries(distGraph.chunks)) {
+    if (!info.toolPackage) continue;
+    toolPkgByAsset.set(chunkName, info.toolPackage);
+    for (const cssName of info.importedCss) {
+      toolPkgByAsset.set(cssName, info.toolPackage);
+    }
+  }
 
   console.log('Shell bundle budget report (/, /about, and empty Tool routes before heavy libs):');
 
@@ -331,13 +324,12 @@ function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
       if (/^engine-.*\.(?:js|css)$/i.test(baseName)) {
         errors.push(`Page ${page} eagerly references lazy Engine chunk: ${assetPath}`);
       }
-      if (/^tool-.*\.(?:js|css)$/i.test(baseName)) {
+      const chunkToolPkg = toolPkgByAsset.get(baseName) ?? null;
+      if (chunkToolPkg !== null || /^tool-.*\.(?:js|css)$/i.test(baseName)) {
         if (isShellOnlyPage) {
           errors.push(`Shell page ${page} eagerly references Tool chunk: ${assetPath}`);
-        } else if (allowedPkg) {
-          if (!matchesToolChunkForPackage(baseName, allowedPkg, allToolPkgNames)) {
-            errors.push(`Tool page ${page} references sibling Tool chunk: ${assetPath}`);
-          }
+        } else if (allowedPkg && chunkToolPkg !== allowedPkg) {
+          errors.push(`Tool page ${page} references sibling Tool chunk: ${assetPath}`);
         }
       }
       if (assetPath.endsWith('.js')) {
@@ -589,9 +581,10 @@ async function main() {
   const assetsDir = path.join(distDir, 'assets');
   const distGraph = readDistGraph(distGraphPath);
   if (!distGraph) {
-    errors.push(
+    console.error(
       `Missing or invalid Rolldown build graph at ${path.relative(repoRoot, distGraphPath)}. Run "pnpm build" first.`,
     );
+    process.exit(1);
   }
 
   if (process.argv.includes('--shell-only')) {

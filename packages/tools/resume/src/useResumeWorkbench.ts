@@ -1,11 +1,5 @@
 import { computed, ref, shallowRef } from 'vue';
-import {
-  detectDeviceProfile,
-  evaluateGuardrails,
-  toExactArrayBuffer,
-  triggerBrowserDownload,
-  type GuardrailPolicy,
-} from '@tools/core';
+import { toExactArrayBuffer, triggerBrowserDownload, type GuardrailPolicy } from '@tools/core';
 import {
   cmdKeyShortcut,
   escapeKeyShortcut,
@@ -75,32 +69,27 @@ export const RESUME_GUARDRAIL_POLICY: GuardrailPolicy = {
 };
 
 export function useResumeWorkbench() {
+  const doc = shallowRef<ResumeDocument>(createBlankResume());
+  const mobilePane = ref<'edit' | 'preview'>('edit');
+  const isDraggingJson = ref(false);
+  let lastJsonUrl = '';
+
+  const layoutPlan = computed(() => planResumeLayout(doc.value));
   const base = useWorkbenchBase({
     toolId: 'resume',
+    guardrailPolicy: RESUME_GUARDRAIL_POLICY,
+    guardrailMetrics: () => ({ pageCount: layoutPlan.value.pages.length }),
     defaultStatus: 'Generating ATS-clean PDF locally…',
     defaultErrorCode: 'PDF_EXPORT_FAILED',
     intake: { preventDropNavigation: () => true },
   });
 
-  const doc = shallowRef<ResumeDocument>(createBlankResume());
-  const mobilePane = ref<'edit' | 'preview'>('edit');
-  const isDraggingJson = ref(false);
-  const atsPageWarningAccepted = ref(false);
-  let lastJsonUrl = '';
-
-  const layoutPlan = computed(() => planResumeLayout(doc.value));
   const emptyResume = computed(() => isResumeEmpty(doc.value));
   const unsupportedGlyphs = computed(() => detectUnsupportedResumeGlyphs(doc.value));
   const headerMeta = computed(() => {
     const n = layoutPlan.value.pages.length;
     return `${n === 1 ? '1 page' : `${n} pages`} · ${TEMPLATE_LABELS[doc.value.template]} · ${doc.value.pageSize === 'a4' ? 'A4' : 'US Letter'} · Stays on your device`;
   });
-  const guardrailResult = computed(() =>
-    evaluateGuardrails(RESUME_GUARDRAIL_POLICY, {
-      device: detectDeviceProfile(),
-      pageCount: layoutPlan.value.pages.length,
-    }),
-  );
 
   function updateDocument(next: ResumeDocument): void {
     doc.value = next;
@@ -126,7 +115,7 @@ export function useResumeWorkbench() {
   function handleLoadSample(): void {
     doc.value = createSampleResume();
     base.clearError();
-    atsPageWarningAccepted.value = false;
+    base.guardrails.reset();
     base.session.markDirty();
     base.toast.show('Sample resume loaded locally.', 'success');
   }
@@ -139,7 +128,7 @@ export function useResumeWorkbench() {
     }
     try {
       doc.value = parseResumeJson(await file.text(), file.size);
-      atsPageWarningAccepted.value = false;
+      base.guardrails.reset();
       base.session.markDirty();
       base.toast.show('Imported .resume.json locally.', 'success');
     } catch (err: unknown) {
@@ -205,7 +194,7 @@ export function useResumeWorkbench() {
 
   function handleReset(): void {
     doc.value = createBlankResume();
-    atsPageWarningAccepted.value = false;
+    base.guardrails.reset();
     lastJsonUrl = '';
     base.resetBase();
     base.toast.show('Resume fields reset.', 'default');
@@ -231,12 +220,10 @@ export function useResumeWorkbench() {
     doc,
     mobilePane,
     isDraggingJson,
-    atsPageWarningAccepted,
     layoutPlan,
     emptyResume,
     unsupportedGlyphs,
     headerMeta,
-    guardrailResult,
     updateDocument,
     setTemplate,
     setPageSize,

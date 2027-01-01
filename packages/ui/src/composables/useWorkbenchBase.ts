@@ -9,15 +9,44 @@ import {
   type ToolId,
   type ToolMeta,
 } from '@tools/core';
-import { useGuardrails, type GuardrailsController } from './useGuardrails.ts';
+import {
+  useGuardrails,
+  type GuardrailMetricsInput,
+  type GuardrailsController,
+} from './useGuardrails.ts';
 import { isPrimaryModifier, type ShortcutDefinition } from './useKeyboardShortcuts.ts';
 import { useToast, type ToastController, type ToastTone } from './useToast.ts';
 import { useToolSession } from './useToolSession.ts';
 import { useWindowFileIntake, type UseWindowFileIntakeOptions } from './useWindowFileIntake.ts';
 
+export type {
+  GuardrailMetricsInput,
+  GuardrailsController,
+  ToastController,
+  ToastTone,
+  UseWindowFileIntakeOptions,
+};
+
+export interface WorkbenchTaskErrorResult {
+  readonly message: string;
+  readonly code?: string;
+  readonly diagnostics?: boolean;
+}
+
+export interface WorkbenchTaskOptions {
+  readonly status?: string;
+  readonly initialProgress?: number | null;
+  readonly fallbackMessage?: string;
+  readonly fallbackCode?: string;
+  readonly cancelToast?: string;
+  readonly mapError?: (error: unknown) => WorkbenchTaskErrorResult | 'cancel' | null | undefined;
+  readonly onError?: (error: unknown) => void;
+}
+
 export interface UseWorkbenchBaseOptions {
   readonly toolId: ToolId;
   readonly guardrailPolicy?: GuardrailPolicy;
+  readonly guardrailMetrics?: () => GuardrailMetricsInput | null;
   readonly defaultStatus?: string;
   readonly defaultErrorCode?: string;
   readonly toastTone?: ToastTone;
@@ -50,6 +79,10 @@ export interface WorkbenchBaseController {
   readonly isAborted: (signal: AbortSignal) => boolean;
   readonly isCurrentOp: (signal: AbortSignal) => boolean;
   readonly requestCancel: () => void;
+  readonly runTask: <T>(
+    options: WorkbenchTaskOptions,
+    task: (signal: AbortSignal) => Promise<T>,
+  ) => Promise<T | undefined>;
   readonly resetBase: () => void;
   readonly shortcutsToggleDef: (canToggle?: () => boolean) => ShortcutDefinition;
 }
@@ -103,7 +136,9 @@ export function useWorkbenchBase(options: UseWorkbenchBaseOptions): WorkbenchBas
   const tool = getToolById(options.toolId);
   const session = useToolSession(options.sessionOptions);
   const toast = useToast(options.toastTone ?? 'default');
-  const guardrails = useGuardrails(options.guardrailPolicy ?? { rules: [] });
+  const guardrails = useGuardrails(options.guardrailPolicy ?? { rules: [] }, {
+    metrics: options.guardrailMetrics,
+  });
   const isWindowDragOver = options.intake
     ? useWindowFileIntake(options.intake).isWindowDragOver
     : computed(() => false);
@@ -123,6 +158,7 @@ export function useWorkbenchBase(options: UseWorkbenchBaseOptions): WorkbenchBas
   const exportedFile = shallowRef<File | null>(null);
 
   const abortOpCtrl = createAbortableOp();
+  let activeTaskSeq = 0;
 
   function clearExport(): void {
     if (exportedUrl.value) {
@@ -157,7 +193,43 @@ export function useWorkbenchBase(options: UseWorkbenchBaseOptions): WorkbenchBas
     showDiagnostics.value = diagnostics;
   }
 
+  async function runTask<T>(
+    taskOpts: WorkbenchTaskOptions,
+    task: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T | undefined> {
+    clearError();
+    const myTaskSeq = ++activeTaskSeq;
+    const signal = abortOpCtrl.begin();
+    processing.value = true;
+    processingProgress.value = taskOpts.initialProgress ?? null;
+    statusLabel.value = taskOpts.status ?? defaultStatus;
+    try {
+      return await task(signal);
+    } catch (error: unknown) {
+      if (myTaskSeq !== activeTaskSeq) return undefined;
+      const mapped = taskOpts.mapError?.(error);
+      if (signal.aborted || mapped === 'cancel') {
+        if (taskOpts.cancelToast) toast.show(taskOpts.cancelToast, 'default');
+        return undefined;
+      }
+      taskOpts.onError?.(error);
+      const message = mapped?.message ?? taskOpts.fallbackMessage ?? 'Operation failed.';
+      setError(
+        message,
+        mapped?.code ?? taskOpts.fallbackCode ?? defaultCode,
+        mapped?.diagnostics ?? true,
+      );
+      return undefined;
+    } finally {
+      if (myTaskSeq === activeTaskSeq) {
+        processing.value = false;
+        processingProgress.value = null;
+      }
+    }
+  }
+
   function resetBase(): void {
+    activeTaskSeq += 1;
     abortOpCtrl.abort();
     clearExport();
     clearError();
@@ -199,6 +271,7 @@ export function useWorkbenchBase(options: UseWorkbenchBaseOptions): WorkbenchBas
     isAborted: (signal) => signal.aborted,
     isCurrentOp: (signal) => abortOpCtrl.signal() === signal,
     requestCancel: () => abortOpCtrl.abort(),
+    runTask,
     resetBase,
     shortcutsToggleDef: (canToggle?: () => boolean) =>
       plainKeyShortcut(

@@ -43,20 +43,6 @@ export function detectLogoMime(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 
   return null;
 }
 
-export function computeClampedLogoDimensions(
-  naturalWidth: number,
-  naturalHeight: number,
-  maxWidth: number = LOGO_MAX_WIDTH_PX,
-  maxHeight: number = LOGO_MAX_HEIGHT_PX,
-): { readonly width: number; readonly height: number } {
-  if (naturalWidth <= 0 || naturalHeight <= 0) return { width: 1, height: 1 };
-  const scale = Math.min(1, maxWidth / naturalWidth, maxHeight / naturalHeight);
-  return {
-    width: Math.max(1, Math.round(naturalWidth * scale)),
-    height: Math.max(1, Math.round(naturalHeight * scale)),
-  };
-}
-
 /**
  * Validates a PNG/JPEG logo file and re-encodes it via lazy `@tools/engine-image` as a clean,
  * EXIF/eXIf-free PNG at clamped dimensions, immediately zeroing canvas memory.
@@ -69,8 +55,7 @@ export async function processLogoImage(
   const detectedMime = detectLogoMime(inputBytes);
   if (!detectedMime) throw new Error('Logo must be a valid PNG or JPEG image.');
 
-  const { computeAspectFitDimensions, encodeCanvasToCleanImage } =
-    await import('@tools/engine-image');
+  const { computeAspectFitDimensions, encodeCleanImage } = await import('@tools/engine-image');
   const tempUrl = URL.createObjectURL(new Blob([inputBytes], { type: detectedMime }));
   const canvas = options.createCanvas ? options.createCanvas() : document.createElement('canvas');
 
@@ -95,7 +80,7 @@ export async function processLogoImage(
     ctx.drawImage(image, 0, 0, width, height);
 
     try {
-      const encoded = await encodeCanvasToCleanImage(canvas, { format: 'png' });
+      const encoded = await encodeCleanImage({ canvas, format: 'png' });
       return { bytes: encoded.bytes, mime: 'image/png', width, height };
     } catch (error: unknown) {
       throw new Error('Could not re-encode logo as clean PNG.', { cause: error });

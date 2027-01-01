@@ -43,27 +43,18 @@ const STAT_ROWS: readonly (readonly [string, keyof ReconstructStats])[] = [
 <template>
   <ToolIntakeStage
     v-if="!doc"
-    :title="wb.tool.name"
+    :workbench="wb"
     description="Convert PDFs into clean, structured Markdown with headings, lists, and GFM tables."
     drop-title="Drop a PDF to convert to Markdown"
     formats="PDF"
     accept=".pdf,application/pdf"
     button-label="Choose PDF"
-    :processing
-    :status-label="wb.statusLabel.value"
-    :progress="wb.processingProgress.value"
-    :error-message="wb.errorMessage.value"
     @files="wb.handleFilesPicked"
     @cancel="wb.handleCancel"
   />
 
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <WorkbenchHeader
-      v-model:shortcuts-open="wb.showShortcuts.value"
-      :title="wb.tool.name"
-      :shortcuts="PDF_TO_MD_SHORTCUTS"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-    >
+    <WorkbenchHeader :workbench="wb" :shortcuts="PDF_TO_MD_SHORTCUTS">
       <template #meta>
         {{ doc.totalPages }} {{ doc.totalPages === 1 ? 'page' : 'pages' }} ·
         {{ formatByteSize(doc.size) }}
@@ -89,21 +80,12 @@ const STAT_ROWS: readonly (readonly [string, keyof ReconstructStats])[] = [
     </WorkbenchHeader>
 
     <ToolFeedbackRegion
-      tool-id="pdf-to-md"
-      :processing
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
-      :warnings="guardrails.warnings.value"
-      :override-accepted="guardrails.overrideAccepted.value"
-      :error-message="wb.errorMessage.value"
-      :error-code="wb.errorCode.value || 'LOAD_FAILED'"
-      :show-diagnostics="wb.showDiagnostics.value"
+      :workbench="wb"
       fallback-error="Could not extract PDF text locally."
       file-mime="application/pdf"
       :file-size-bytes="doc.size"
       @cancel="wb.handleCancel"
       @override="wb.handleOverrideGuardrail"
-      @dismiss-error="wb.clearError"
     />
 
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row">

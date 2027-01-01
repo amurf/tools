@@ -3,7 +3,6 @@ import '@tools/ui/styles/workbench.css';
 import { ref } from 'vue';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
   InspectorPanel,
   SegmentedControl,
   ToolFeedbackRegion,
@@ -29,7 +28,7 @@ const wb = usePassportWorkbench({ stageRef });
   <section class="flex w-full flex-1 flex-col">
     <ToolIntakeStage
       v-if="!wb.workingSource.value"
-      :title="wb.tool.name"
+      :workbench="wb"
       description="Shoot against a plain light wall in even light."
       drop-title="Drop a portrait photo here"
       drop-description="Frame official biometric dimensions, hit portal KB targets, and tile 300 DPI print sheets."
@@ -37,34 +36,13 @@ const wb = usePassportWorkbench({ stageRef });
       accept="image/*"
       button-label="Choose photo"
       footnote="Stays on your device · Zero uploads · Zero EXIF"
+      :file-mime="wb.sourceFile.value?.type"
+      :file-size-bytes="wb.sourceFile.value?.size"
       @files="wb.handleFiles"
-    >
-      <template #error>
-        <DiagnosticsBanner
-          v-if="wb.showDiagnostics.value && wb.errorMessage.value"
-          class="mt-4 w-full"
-          variant="error"
-          :description="wb.errorMessage.value"
-          :input="{
-            toolId: 'passport',
-            errorCode: 'PASSPORT_LOAD_FAILED',
-            fileMime: wb.sourceFile.value?.type,
-            fileSizeBytes: wb.sourceFile.value?.size,
-          }"
-          @dismiss="wb.clearError"
-        />
-      </template>
-    </ToolIntakeStage>
+    />
 
     <div v-else class="flex flex-1 flex-col gap-3 py-1">
-      <WorkbenchHeader
-        :title="wb.tool.name"
-        :meta="wb.headerMeta.value"
-        :shortcuts="PASSPORT_SHORTCUTS"
-        :shortcuts-open="wb.showShortcuts.value"
-        @open-settings="wb.mobileInspectorOpen.value = true"
-        @update:shortcuts-open="wb.showShortcuts.value = $event"
-      >
+      <WorkbenchHeader :workbench="wb" :meta="wb.headerMeta.value" :shortcuts="PASSPORT_SHORTCUTS">
         <template #actions>
           <SegmentedControl
             :model-value="wb.mode.value"
@@ -77,19 +55,10 @@ const wb = usePassportWorkbench({ stageRef });
       </WorkbenchHeader>
 
       <ToolFeedbackRegion
-        tool-id="passport"
-        :processing="wb.processing.value"
-        status-label="Rendering 300 DPI passport output locally…"
+        :workbench="wb"
         :cancellable="false"
-        :warnings="wb.guardrails.warnings.value"
-        :override-accepted="wb.guardrails.overrideAccepted.value"
-        :error-message="wb.errorMessage.value"
-        error-code="PASSPORT_EXPORT_FAILED"
-        :show-diagnostics="wb.showDiagnostics.value && Boolean(wb.errorMessage.value)"
         :file-mime="wb.sourceFile.value?.type"
         :file-size-bytes="wb.sourceFile.value?.size"
-        @override="wb.guardrails.acceptOverride"
-        @dismiss-error="wb.clearError"
       />
 
       <div class="flex flex-1 flex-col gap-3 md:flex-row md:items-start">

@@ -85,7 +85,6 @@ export const DIAGNOSTIC_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   PASSPORT_EXPORT_FAILED: 'Could not export the passport photo locally.',
   PASSPORT_LOAD_FAILED: 'Could not open this photo locally.',
   PAYLOAD_TOO_LARGE: 'The input exceeds the maximum supported size.',
-  PDF_ENCRYPTED: 'This PDF is password-protected or encrypted.',
   PDF_EXPORT_FAILED: 'Could not generate the PDF locally.',
   PDF_FAILED: 'Local PDF processing failed to complete.',
   PDF_LOAD_FAILED: 'Could not open this PDF file locally.',

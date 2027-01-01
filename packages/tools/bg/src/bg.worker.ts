@@ -1,5 +1,4 @@
 import {
-  HeavyAssetLoadError,
   bindEphemeralWorkerHandler,
   isRecord,
   loadCachedAssetBytes,
@@ -74,13 +73,6 @@ bindEphemeralWorkerHandler<BgWorkerRequest, BgWorkerResult>({
   validate: isBgWorkerRequest,
   invalidRequestMessage: 'Invalid segmentation worker request.',
   defaultErrorMessage: 'Local background segmentation failed.',
-  mapError: (err) =>
-    err instanceof HeavyAssetLoadError
-      ? {
-          code: err.code === 'OFFLINE_UNCACHED' ? 'OFFLINE_UNCACHED' : 'HEAVY_ASSET_UNAVAILABLE',
-          message: err.message,
-        }
-      : { message: err instanceof Error ? err.message : 'Local background segmentation failed.' },
   handle: async (req, ctx) => {
     const data = await runSegmentation(req, ctx.reportProgress);
     return { data, transfer: [data.mask.buffer] };

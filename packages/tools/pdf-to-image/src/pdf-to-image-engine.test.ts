@@ -91,18 +91,16 @@ function hasExifOrMetadataMarkers(bytes: Uint8Array, format: 'png' | 'jpeg' | 'w
 
 describe('pdf-to-image engine', () => {
   it('classifies password-protected PDF errors cleanly and destroys the ephemeral session', async () => {
+    const { PdfEngineError } = await import('@tools/core');
     const pwdErr = new Error('No password given');
     pwdErr.name = 'PasswordException';
-    const classified = classifyPdfError(pwdErr);
+    const classified = classifyPdfError(new PdfEngineError('ENCRYPTED_PDF', 'No password given'));
     expect(classified).toBeInstanceOf(PdfToImageError);
     expect(classified.code).toBe('ENCRYPTED_PDF');
 
-    const codedErr = Object.assign(new Error('Password required'), { code: 1 });
-    expect(classifyPdfError(codedErr).code).toBe('ENCRYPTED_PDF');
-
-    const invalidErr = new Error('Invalid PDF structure');
-    invalidErr.name = 'InvalidPDFException';
-    expect(classifyPdfError(invalidErr).code).toBe('INVALID_PDF');
+    expect(classifyPdfError(new PdfEngineError('INVALID_PDF', 'Invalid PDF structure')).code).toBe(
+      'INVALID_PDF',
+    );
 
     const destroySpy = vi.fn(async () => undefined);
 

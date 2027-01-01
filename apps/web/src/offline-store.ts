@@ -1,21 +1,27 @@
 import { computed, getCurrentInstance, ref, type App } from 'vue';
 import {
-  HEAVY_ASSET_CACHE_NAME,
   HeavyAssetLoadError,
   TOOL_PAGES_CACHE_NAME,
-  cacheValidatedAsset,
-  isValidCachedAssetResponse,
+  inspectCachedOfflineEntries,
+  isHeavyAssetAbortError,
+  isHtmlContentType,
+  isValidCachedPageResponse,
   parseOfflineAssetsManifest,
+  putCachedJson,
+  readCachedJson,
   serializeOfflineAssetsManifest,
   subscribeAssetCacheChanges,
+  warmOfflineEntries,
   type HeavyToolOfflineEntry,
   type OfflineAssetEntry,
   type OfflineAssetsManifest,
+  type OfflineWarmupProgress,
   type ToolOfflineEntry,
 } from '@tools/core';
 
 export {
   TOOL_PAGES_CACHE_NAME,
+  isValidCachedPageResponse,
   parseOfflineAssetsManifest,
   serializeOfflineAssetsManifest,
   type HeavyToolOfflineEntry,
@@ -31,12 +37,7 @@ export type ToolOfflineProgress = Readonly<{
   done: number;
   total: number;
 }>;
-export type WarmupProgress = Readonly<{
-  completed: number;
-  total: number;
-  completedBytes: number;
-  totalBytes: number;
-}>;
+export type WarmupProgress = OfflineWarmupProgress;
 export type WarmupOptions = Readonly<{
   signal?: AbortSignal;
   onProgress?: (progress: WarmupProgress) => void;
@@ -66,25 +67,12 @@ function requireCaches(override?: CacheStorage): CacheStorage {
   return cs;
 }
 
-const openCaches = (cs: CacheStorage): Promise<[Cache, Cache]> =>
-  Promise.all([cs.open(TOOL_PAGES_CACHE_NAME), cs.open(HEAVY_ASSET_CACHE_NAME)]);
-
-const isAbortError = (error: unknown): boolean =>
-  (error instanceof DOMException && error.name === 'AbortError') ||
-  (error instanceof HeavyAssetLoadError && error.code === 'ABORTED');
-
-const isHtmlContentType = (headers: Headers): boolean =>
-  (headers.get('content-type') ?? '').trim().toLowerCase().startsWith('text/html');
-
-export const isValidCachedPageResponse = (response: Response | undefined): boolean =>
-  Boolean(response && response.ok && !response.redirected && isHtmlContentType(response.headers));
-
 async function readCachedManifest(cs: CacheStorage | null): Promise<OfflineAssetsManifest | null> {
   if (!cs) return null;
+  const raw = await readCachedJson(OFFLINE_MANIFEST_URL, { cacheStorage: cs });
+  if (raw === null) return null;
   try {
-    const cached = await (await cs.open(TOOL_PAGES_CACHE_NAME)).match(OFFLINE_MANIFEST_URL);
-    if (!cached?.ok || cached.redirected || isHtmlContentType(cached.headers)) return null;
-    return parseOfflineAssetsManifest(await cached.json());
+    return parseOfflineAssetsManifest(raw);
   } catch {
     return null;
   }
@@ -117,18 +105,15 @@ export async function fetchOfflineAssetsManifest(
     }
     const manifest = parseOfflineAssetsManifest(await res.json());
     if (cs) {
-      const resp = new Response(JSON.stringify(serializeOfflineAssetsManifest(manifest)), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-      await cs
-        .open(TOOL_PAGES_CACHE_NAME)
-        .then((c) => c.put(OFFLINE_MANIFEST_URL, resp))
-        .catch(() => {});
+      await putCachedJson(
+        OFFLINE_MANIFEST_URL,
+        JSON.stringify(serializeOfflineAssetsManifest(manifest)),
+        { cacheStorage: cs },
+      );
     }
     return manifest;
   } catch (error: unknown) {
-    if (options.signal?.aborted || isAbortError(error)) throw error;
+    if (options.signal?.aborted || isHeavyAssetAbortError(error)) throw error;
     const cached = await readCachedManifest(cs);
     if (cached) return cached;
     throw error;
@@ -152,86 +137,34 @@ export async function getCachedToolIds(
   tools: readonly ToolOfflineEntry[],
   options: Readonly<{ cacheStorage?: CacheStorage }> = {},
 ): Promise<ReadonlySet<string>> {
-  const cs = getOptionalCaches(options.cacheStorage);
-  if (!tools.length || !cs) return new Set();
-  try {
-    const [pagesCache, assetsCache] = await openCaches(cs);
-    const routes = [...new Set(tools.map((t) => t.route))];
-    const assets = [...new Set(tools.flatMap((t) => t.assets.map((a) => a.url)))];
-    const [routeHits, assetHits] = await Promise.all([
-      Promise.all(
-        routes.map(async (r) => {
-          const hit = await pagesCache.match(r);
-          if (!hit) return null;
-          if (!isValidCachedPageResponse(hit) || (await hit.arrayBuffer()).byteLength === 0) {
-            await pagesCache.delete(r).catch(() => false);
-            return null;
-          }
-          return r;
-        }),
-      ),
-      Promise.all(
-        assets.map(async (u) =>
-          isValidCachedAssetResponse(await assetsCache.match(u)) ? u : null,
-        ),
-      ),
-    ]);
-    const validRoutes = new Set(routeHits);
-    const validAssets = new Set(assetHits);
-    return new Set(
-      tools
-        .filter((t) => validRoutes.has(t.route) && t.assets.every((a) => validAssets.has(a.url)))
-        .map((t) => t.toolId),
-    );
-  } catch {
-    return new Set();
-  }
+  if (!tools.length) return new Set();
+  const routes = [...new Set(tools.map((t) => t.route))];
+  const assetUrls = [...new Set(tools.flatMap((t) => t.assets.map((a) => a.url)))];
+  const { validRoutes, validAssets } = await inspectCachedOfflineEntries({
+    routes,
+    assetUrls,
+    cacheStorage: options.cacheStorage,
+  });
+  return new Set(
+    tools
+      .filter((t) => validRoutes.has(t.route) && t.assets.every((a) => validAssets.has(a.url)))
+      .map((t) => t.toolId),
+  );
 }
 
-async function warmEntries(
+const warmEntries = (
   routes: readonly string[],
   assets: readonly OfflineAssetEntry[],
-  { cacheStorage, fetchImpl = globalThis.fetch, signal, onProgress }: WarmupOptions,
-): Promise<ToolWarmupResult> {
-  const [pagesCache, assetsCache] = await openCaches(requireCaches(cacheStorage));
-  const uniqueRoutes = [...new Set(routes)];
-  const uniqueAssets = [...new Map(assets.map((a) => [a.url, a])).values()];
-  const total = uniqueRoutes.length + uniqueAssets.length;
-  const totalBytes = uniqueAssets.reduce((sum, a) => sum + a.bytes, 0);
-  let completed = 0;
-  let completedBytes = 0;
-  const report = () => onProgress?.({ completed, total, completedBytes, totalBytes });
-  report();
-
-  for (const url of uniqueRoutes) {
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const res = await fetchImpl(url, { cache: 'no-cache', signal });
-    if (!isValidCachedPageResponse(res)) throw new Error(`Failed to download ${url}`);
-    const bytes = await res.arrayBuffer();
-    if (bytes.byteLength === 0) throw new Error(`Failed to download ${url}: empty response`);
-    const headers = new Headers(res.headers);
-    headers.delete('content-encoding');
-    headers.delete('content-length');
-    await pagesCache.put(
-      url,
-      new Response(bytes, { status: res.status, statusText: res.statusText, headers }),
-    );
-    completed += 1;
-    report();
-  }
-  for (const asset of uniqueAssets) {
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    await cacheValidatedAsset(assetsCache, asset.url, {
-      fetchImpl,
-      signal,
-      isOffline: () => false,
-    });
-    completed += 1;
-    completedBytes += asset.bytes;
-    report();
-  }
-  return { cachedCount: total, totalBytes };
-}
+  options: WarmupOptions,
+): Promise<ToolWarmupResult> =>
+  warmOfflineEntries({
+    routes,
+    assets,
+    cacheStorage: options.cacheStorage,
+    fetchImpl: options.fetchImpl,
+    signal: options.signal,
+    onProgress: options.onProgress,
+  });
 
 export async function warmUpStandardTools(
   options: StandardWarmupOptions = {},
@@ -357,7 +290,7 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}) {
         );
         state.value = 'ready';
       } catch (error: unknown) {
-        state.value = isAbortError(error) ? 'cancelled' : 'error';
+        state.value = isHeavyAssetAbortError(error) ? 'cancelled' : 'error';
       }
     };
     return { state, done, total, run, cancel: () => abortCtrls.get(key)?.abort() };
@@ -463,7 +396,7 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}) {
       markToolsReady([tool]);
       if (allStandardReady.value) std.state.value = 'ready';
     } catch (error: unknown) {
-      setTool(toolId, isAbortError(error) ? 'cancelled' : 'error');
+      setTool(toolId, isHeavyAssetAbortError(error) ? 'cancelled' : 'error');
     }
   }
 

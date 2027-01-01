@@ -431,6 +431,7 @@ describe('heavy-assets core helper', () => {
     const backfilled = store.get('/assets/ort-wasm-simd.wasm');
     expect(backfilled?.headers.has('content-encoding')).toBe(false);
     expect(backfilled?.headers.has('content-length')).toBe(false);
+    expect(backfilled?.headers.get('x-tools-byte-length')).toBe(String(validWasm.byteLength));
 
     // Subsequent call reads directly from Cache Storage without calling fetch
     const cachedAgain = await loadCachedAssetBytes('/assets/ort-wasm-simd.wasm', {

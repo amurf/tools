@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   buildCompressedFilename,
   formatByteSavings,
-  makeUniqueZipNames,
   resolveOutputFormat,
 } from './compress-utils.ts';
 
@@ -19,18 +18,12 @@ describe('Image Compress utilities', () => {
     expect(buildCompressedFilename('portrait.jpeg', 'jpeg')).toBe('portrait.jpg');
   });
 
-  it('computes byte deltas and unique ZIP filenames', () => {
+  it('computes byte deltas cleanly', () => {
     expect(formatByteSavings(1000, 400)).toEqual({ deltaPercent: -60, label: '-60%', saved: true });
     expect(formatByteSavings(1000, 1200)).toEqual({
       deltaPercent: 20,
       label: '+20%',
       saved: false,
     });
-    expect(makeUniqueZipNames(['photo.jpg', 'photo.jpg', 'Photo.JPG', 'banner.webp'])).toEqual([
-      'photo.jpg',
-      'photo-2.jpg',
-      'Photo-3.JPG',
-      'banner.webp',
-    ]);
   });
 });

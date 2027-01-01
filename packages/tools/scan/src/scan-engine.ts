@@ -175,8 +175,8 @@ export const encodeRgbaToCleanImage = (
   quality: number,
 ): Promise<EncodedImageResult> =>
   wrapError('EXPORT_FAILED', 'Could not encode scanned image.', async () => {
-    const { encodeRgbaWithNativeCanvas } = await import('@tools/engine-image');
-    return encodeRgbaWithNativeCanvas(rgba, width, height, format, quality);
+    const { encodeCleanImage } = await import('@tools/engine-image');
+    return encodeCleanImage({ rgba, width, height, format, quality });
   });
 
 const PDF_PAGE_SIZES: Readonly<Record<'a4' | 'letter', readonly [number, number]>> = {

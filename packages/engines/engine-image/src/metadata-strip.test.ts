@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import {
-  stripImageMetadataLossless,
-  stripJpegMetadata,
-  stripPngMetadata,
-  stripWebpMetadata,
-} from './metadata-strip.ts';
+import { stripImageMetadataLossless } from './metadata-strip.ts';
 
 function makeJpegSegment(marker: number, payload: Uint8Array): Uint8Array {
   const length = payload.byteLength + 2;
@@ -110,7 +105,7 @@ describe('metadata-strip', () => {
     expect(ascii).toContain('Adobe');
 
     // Already-clean JPEG returns exact input reference
-    expect(stripJpegMetadata(result.bytes)).toBe(result.bytes);
+    expect(stripImageMetadataLossless(result.bytes).bytes).toBe(result.bytes);
   });
 
   it('strips PNG eXIf, tEXt, iTXt, zTXt, and tIME chunks while preserving IHDR, IDAT, and IEND bit-for-bit', () => {
@@ -138,7 +133,7 @@ describe('metadata-strip', () => {
     expect(ascii).not.toContain('Private User');
 
     // Already-clean PNG returns exact input reference
-    expect(stripPngMetadata(result.bytes)).toBe(result.bytes);
+    expect(stripImageMetadataLossless(result.bytes).bytes).toBe(result.bytes);
   });
 
   it('strips WebP EXIF and XMP chunks and clears VP8X metadata flags while preserving VP8 payload', () => {
@@ -170,7 +165,7 @@ describe('metadata-strip', () => {
     expect(text).toContain('VP8 ');
 
     // Already-clean WebP returns exact input reference
-    expect(stripWebpMetadata(result.bytes)).toBe(result.bytes);
+    expect(stripImageMetadataLossless(result.bytes).bytes).toBe(result.bytes);
   });
 
   it('returns non-matching or truncated buffers untouched without throwing', () => {
@@ -181,17 +176,13 @@ describe('metadata-strip', () => {
       strippedBytes: 0,
       strippedSegments: [],
     });
-    expect(stripJpegMetadata(notImage)).toBe(notImage);
-    expect(stripPngMetadata(notImage)).toBe(notImage);
-    expect(stripWebpMetadata(notImage)).toBe(notImage);
-
     const truncatedJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x50, 0x01]);
-    expect(stripJpegMetadata(truncatedJpeg)).toBe(truncatedJpeg);
+    expect(stripImageMetadataLossless(truncatedJpeg).bytes).toBe(truncatedJpeg);
 
     const truncatedPng = new Uint8Array([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0xff, 0x65, 0x58, 0x49,
       0x66,
     ]);
-    expect(stripPngMetadata(truncatedPng)).toBe(truncatedPng);
+    expect(stripImageMetadataLossless(truncatedPng).bytes).toBe(truncatedPng);
   });
 });

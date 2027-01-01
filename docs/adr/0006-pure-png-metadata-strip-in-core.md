@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0010
 ---
 
 # Pure PNG metadata stripping in `@tools/core` to preserve ADR-0003's zero cross-Engine rule

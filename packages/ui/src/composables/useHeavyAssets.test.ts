@@ -227,4 +227,58 @@ describe('useHeavyAssets', () => {
       expect(controller.state.value).toBe('offline-uncached');
     });
   });
+
+  it('ensureReady downloads uncached assets and handleError classifies WorkerRunnerError heavy-asset codes', async () => {
+    const { WorkerRunnerError } = await import('@tools/core');
+    const { cacheStorage } = createMemoryCacheStorage();
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      return new Response(new Uint8Array(64).fill(7), {
+        status: 200,
+        headers: { 'Content-Type': 'application/octet-stream' },
+      });
+    });
+
+    let offline = false;
+    let controller!: UseHeavyAssetsController;
+    const Host = defineComponent({
+      setup() {
+        controller = useHeavyAssets(DESCRIPTORS, {
+          cacheStorage,
+          fetchImpl,
+          checkOnMount: false,
+          isOffline: () => offline,
+        });
+        return () => h('div', controller.state.value);
+      },
+    });
+    render(Host);
+
+    expect(await controller.ensureReady()).toBe(true);
+    expect(controller.state.value).toBe('ready');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    // WorkerRunnerError with OFFLINE_UNCACHED moves state to offline-uncached
+    expect(
+      controller.handleError(
+        new WorkerRunnerError('WORKER_RUNTIME_ERROR', 'Model missing offline', 'OFFLINE_UNCACHED'),
+      ),
+    ).toBe(true);
+    expect(controller.state.value).toBe('offline-uncached');
+
+    // Online NETWORK_ERROR moves state to error; non-asset error returns false
+    expect(
+      controller.handleError(
+        new WorkerRunnerError('WORKER_RUNTIME_ERROR', 'CDN unavailable', 'NETWORK_ERROR'),
+      ),
+    ).toBe(true);
+    expect(controller.state.value).toBe('error');
+    expect(controller.errorMessage.value).toBe('CDN unavailable');
+
+    offline = true;
+    expect(
+      controller.handleError(
+        new WorkerRunnerError('WORKER_RUNTIME_ERROR', 'Unrelated failure', 'OTHER'),
+      ),
+    ).toBe(false);
+  });
 });

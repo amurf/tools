@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import { useHasEventListener } from '../composables/vnode-listener.ts';
+import type { WorkbenchBaseController } from '../composables/useWorkbenchBase.ts';
+import DiagnosticsBanner from './DiagnosticsBanner.vue';
 import FileDropzone from './FileDropzone.vue';
 import ProcessingGuardrailStrip from './ProcessingGuardrailStrip.vue';
 
 const {
-  title,
+  workbench,
+  title = undefined,
   description,
   dropTitle = 'Drop files here',
   dropDescription = '',
@@ -13,13 +17,13 @@ const {
   multiple = false,
   footnote = undefined,
   disabled = false,
-  processing = false,
-  statusLabel = 'Working locally…',
-  progress = null,
-  errorMessage = '',
   maxWidthClass = 'max-w-md',
+  fileMime = undefined,
+  fileSizeBytes = undefined,
+  errorHeading = undefined,
 } = defineProps<{
-  title: string;
+  workbench: WorkbenchBaseController;
+  title?: string;
   description: string;
   dropTitle?: string;
   dropDescription?: string;
@@ -29,17 +33,23 @@ const {
   multiple?: boolean;
   footnote?: string;
   disabled?: boolean;
-  processing?: boolean;
-  statusLabel?: string;
-  progress?: number | null;
-  errorMessage?: string;
   maxWidthClass?: string;
+  fileMime?: string;
+  fileSizeBytes?: number;
+  errorHeading?: string;
 }>();
 
 const emit = defineEmits<{
   files: [files: File[]];
   cancel: [];
 }>();
+
+const hasListener = useHasEventListener();
+
+const handleCancel = (): void => {
+  if (hasListener('onCancel')) emit('cancel');
+  else workbench.requestCancel();
+};
 </script>
 
 <template>
@@ -48,7 +58,9 @@ const emit = defineEmits<{
     :class="maxWidthClass"
   >
     <header class="mb-6 text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">{{ title }}</h1>
+      <h1 class="text-xl font-medium tracking-tight text-ink">
+        {{ title ?? workbench.tool.name }}
+      </h1>
       <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">{{ description }}</p>
     </header>
 
@@ -62,27 +74,41 @@ const emit = defineEmits<{
       :multiple
       :button-label
       :footnote
-      :disabled="disabled || processing"
+      :disabled="disabled || workbench.processing.value"
       @files="emit('files', $event)"
     />
 
     <slot name="after-dropzone" />
 
     <ProcessingGuardrailStrip
-      :active="processing"
-      :status-label
-      :progress
+      :active="workbench.processing.value"
+      :status-label="workbench.statusLabel.value"
+      :progress="workbench.processingProgress.value"
       class="mt-4 w-full"
-      @cancel="emit('cancel')"
+      @cancel="handleCancel"
     />
 
     <slot name="error">
+      <DiagnosticsBanner
+        v-if="workbench.showDiagnostics.value && workbench.errorMessage.value"
+        variant="error"
+        :heading="errorHeading"
+        :description="workbench.errorMessage.value"
+        :input="{
+          toolId: workbench.tool.id,
+          errorCode: workbench.errorCode.value || 'TOOL_ERROR',
+          fileMime,
+          fileSizeBytes,
+        }"
+        class="mt-4 w-full"
+        @dismiss="workbench.clearError"
+      />
       <div
-        v-if="errorMessage"
+        v-else-if="workbench.errorMessage.value"
         role="alert"
         class="mt-4 w-full rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
       >
-        <p class="font-medium text-danger">{{ errorMessage }}</p>
+        <p class="font-medium text-danger">{{ workbench.errorMessage.value }}</p>
       </div>
     </slot>
   </section>

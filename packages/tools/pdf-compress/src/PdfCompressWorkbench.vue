@@ -22,29 +22,19 @@ const wb = usePdfCompressWorkbench();
 <template>
   <ToolIntakeStage
     v-if="wb.items.value.length === 0"
-    :title="wb.tool.name"
+    :workbench="wb"
     description="Shrink PDFs with lossless structural compaction, image downsampling, and portal size caps."
     drop-title="Drop PDF files here"
     formats="PDF"
     accept=".pdf,application/pdf"
     button-label="Choose PDFs"
     multiple
-    :processing="wb.processing.value"
-    :status-label="wb.statusLabel.value"
-    :progress="wb.processingProgress.value"
-    :error-message="wb.errorMessage.value"
     @files="wb.handleFilesPicked"
     @cancel="wb.cancelActiveProcessing"
   />
 
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <WorkbenchHeader
-      v-model:shortcuts-open="wb.showShortcuts.value"
-      :title="wb.tool.name"
-      :meta="wb.headerSummary.value"
-      :shortcuts="wb.shortcutsList"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-    >
+    <WorkbenchHeader :workbench="wb" :meta="wb.headerSummary.value" :shortcuts="wb.shortcutsList">
       <template #actions>
         <input
           ref="addInputRef"
@@ -67,21 +57,13 @@ const wb = usePdfCompressWorkbench();
     </WorkbenchHeader>
 
     <ToolFeedbackRegion
-      tool-id="pdf-compress"
-      :processing="wb.processing.value"
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
-      :warnings="wb.guardrails.warnings.value"
-      :override-accepted="wb.guardrails.overrideAccepted.value"
-      :error-message="wb.wasmUnavailableOffline.value ? '' : wb.errorMessage.value"
-      :error-code="wb.errorCode.value || 'PROCESSING_FAILED'"
-      :show-diagnostics="!wb.wasmUnavailableOffline.value && wb.showDiagnostics.value"
+      :workbench="wb"
+      :suppress-error="wb.wasmUnavailableOffline.value"
       fallback-error="Local PDF compression failed to complete."
       file-mime="application/pdf"
       :file-size-bytes="wb.totalOriginalBytes.value"
       @cancel="wb.cancelActiveProcessing"
       @override="wb.acceptGuardrailOverride"
-      @dismiss-error="wb.clearError"
     >
       <template #error-actions>
         <UiButton variant="ghost" compact @click="wb.showDiagnostics.value = true"

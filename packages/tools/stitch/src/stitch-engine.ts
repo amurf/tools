@@ -15,7 +15,6 @@ import {
 } from './stitch-layout.ts';
 
 const MAX_PDF_PAGE_PT = 14_400;
-const PNG_META_CHUNKS = new Set(['eXIf', 'tEXt', 'iTXt', 'zTXt']);
 
 export const BACKGROUND_HEX: Readonly<Record<Exclude<StitchBackground, 'transparent'>, string>> = {
   white: '#ffffff',
@@ -88,48 +87,6 @@ export function computePdfPageDimensionsPt(
     width: Math.max(1, Number(widthPt.toFixed(2))),
     height: Math.max(1, Number(heightPt.toFixed(2))),
   };
-}
-
-export function hasExifOrTextMetadataMarkers(bytes: Uint8Array): boolean {
-  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
-    let offset = 2;
-    while (offset + 3 < bytes.length && bytes[offset] === 0xff) {
-      const marker = bytes[offset + 1] ?? 0;
-      if (marker === 0xd9 || marker === 0xda) break;
-      const segLen = ((bytes[offset + 2] ?? 0) << 8) | (bytes[offset + 3] ?? 0);
-      if (segLen < 2) break;
-      if (marker === 0xe1 || marker === 0xfe) return true;
-      offset += 2 + segLen;
-    }
-    return false;
-  }
-
-  if (
-    bytes.length >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47
-  ) {
-    let offset = 8;
-    while (offset + 8 <= bytes.length) {
-      const length =
-        ((bytes[offset] ?? 0) << 24) |
-        ((bytes[offset + 1] ?? 0) << 16) |
-        ((bytes[offset + 2] ?? 0) << 8) |
-        (bytes[offset + 3] ?? 0);
-      const chunk = String.fromCharCode(
-        bytes[offset + 4] ?? 0,
-        bytes[offset + 5] ?? 0,
-        bytes[offset + 6] ?? 0,
-        bytes[offset + 7] ?? 0,
-      );
-      if (PNG_META_CHUNKS.has(chunk)) return true;
-      if (chunk === 'IEND') break;
-      offset += 12 + Math.max(0, length);
-    }
-  }
-  return false;
 }
 
 function drawPlacedImage(
@@ -260,7 +217,7 @@ export async function exportStitchedImage(
   format: 'png' | 'jpeg',
   qualityPercent = 92,
 ): Promise<ExportedStitchImage> {
-  const { encodeCanvasToCleanImage } = await import('@tools/engine-image');
+  const { encodeCleanImage } = await import('@tools/engine-image');
   const canvas = document.createElement('canvas');
   try {
     const plan = renderStitchedCanvas(canvas, items, imagesById, {
@@ -269,7 +226,8 @@ export async function exportStitchedImage(
       maxPreviewEdgePx: undefined,
     });
     if (plan.width <= 0 || plan.height <= 0) throw new Error('No images available to export.');
-    const encoded = await encodeCanvasToCleanImage(canvas, {
+    const encoded = await encodeCleanImage({
+      canvas,
       format,
       quality: clampNumber(qualityPercent, 40, 100),
     });

@@ -20,7 +20,6 @@ import {
   buildCompressedFilename,
   createPendingCompressItem,
   formatByteSavings,
-  makeUniqueZipNames,
   QUALITY_PRESET_VALUES,
   resolveOutputFormat,
   type CompressQueueItem,
@@ -308,10 +307,9 @@ export function useCompressWorkbench(options: UseCompressWorkbenchOptions = {}) 
     if (ready.length < 2 || zipBuilding.value) return;
     zipBuilding.value = true;
     try {
-      const uniqueNames = makeUniqueZipNames(ready.map((it) => it.outputName));
       const zipBlob = await buildSafeZipBlob(
-        ready.map((it, i) => ({
-          name: uniqueNames[i] ?? it.outputName,
+        ready.map((it) => ({
+          name: it.outputName,
           input: it.outputBlob ?? new Blob(),
         })),
       );

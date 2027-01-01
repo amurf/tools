@@ -1,6 +1,8 @@
+import { defineComponent, h } from 'vue';
 import { cleanup, render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { useWorkbenchBase, type WorkbenchBaseController } from '../composables/useWorkbenchBase.ts';
 import WorkbenchHeader from './WorkbenchHeader.vue';
 
 afterEach(() => {
@@ -13,19 +15,28 @@ const SAMPLE_SHORTCUTS = [
 ] as const;
 
 describe('WorkbenchHeader', () => {
-  it('renders heading, metadata, contextual actions, mobile Settings trigger, and shortcuts popover', async () => {
+  it('binds heading, mobile Settings trigger, and shortcuts popover directly to useWorkbenchBase', async () => {
     const user = userEvent.setup();
-    const view = render(WorkbenchHeader, {
-      props: {
-        title: 'Compress Images',
-        meta: 'photo.jpg · 2.4 MB → 420 KB',
-        shortcuts: SAMPLE_SHORTCUTS,
-        shortcutsOpen: false,
-      },
-      slots: {
-        actions: '<button type="button">Undo</button>',
+    let wb!: WorkbenchBaseController;
+    const Host = defineComponent({
+      setup() {
+        wb = useWorkbenchBase({ toolId: 'compress' });
+        return () =>
+          h(
+            WorkbenchHeader,
+            {
+              workbench: wb,
+              title: 'Compress Images',
+              meta: 'photo.jpg · 2.4 MB → 420 KB',
+              shortcuts: SAMPLE_SHORTCUTS,
+            },
+            {
+              actions: () => h('button', { type: 'button' }, 'Undo'),
+            },
+          );
       },
     });
+    render(Host);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Compress Images' })).toBeTruthy();
     const header = screen.getByRole('banner');
@@ -38,39 +49,37 @@ describe('WorkbenchHeader', () => {
     expect(metaEl.className).toContain('tabular-nums');
     expect(metaEl.className).toContain('text-ink-secondary');
     const undoBtn = screen.getByRole('button', { name: 'Undo' });
-    expect(undoBtn).toBeTruthy();
     expect(undoBtn.parentElement?.className).toContain('col-span-full');
     expect(undoBtn.parentElement?.className).toContain('empty:hidden');
 
+    expect(wb.mobileInspectorOpen.value).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    expect(view.emitted().openSettings).toHaveLength(1);
+    expect(wb.mobileInspectorOpen.value).toBe(true);
 
     const shortcutsTrigger = screen.getByRole('button', { name: /toggle keyboard shortcuts/i });
     await user.click(shortcutsTrigger);
-    expect(view.emitted()['update:shortcutsOpen']).toEqual([[true]]);
-
-    await view.rerender({
-      title: 'Compress Images',
-      meta: 'photo.jpg · 2.4 MB → 420 KB',
-      shortcuts: SAMPLE_SHORTCUTS,
-      shortcutsOpen: true,
-    });
-
+    expect(wb.showShortcuts.value).toBe(true);
     expect(screen.getByRole('dialog', { name: /keyboard shortcuts/i })).toBeTruthy();
+
     await user.click(screen.getByRole('button', { name: /close shortcuts/i }));
-    expect(view.emitted()['update:shortcutsOpen']).toEqual([[true], [false]]);
+    expect(wb.showShortcuts.value).toBe(false);
   });
 
-  it('supports rich metadata via #meta slot and hides Settings or shortcuts when disabled', () => {
-    render(WorkbenchHeader, {
-      props: {
-        title: 'Secret Locker',
-        showSettings: false,
-      },
-      slots: {
-        meta: '<span>3 pages</span> · <span>1.2 MB</span>',
+  it('defaults title from workbench.tool.name, supports #meta slot, and hides Settings or shortcuts when disabled', () => {
+    const Host = defineComponent({
+      setup() {
+        const wb = useWorkbenchBase({ toolId: 'lock' });
+        return () =>
+          h(
+            WorkbenchHeader,
+            { workbench: wb, showSettings: false },
+            {
+              meta: () => [h('span', '3 pages'), ' · ', h('span', '1.2 MB')],
+            },
+          );
       },
     });
+    render(Host);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Secret Locker' })).toBeTruthy();
     expect(screen.getByRole('banner').className).toContain('grid-cols-1');

@@ -37,32 +37,24 @@ const SWITCHES = [
 <template>
   <ToolIntakeStage
     v-if="!source"
-    :title="wb.tool.name"
+    :workbench="wb"
     description="Extract English text locally from screenshots, photos, and scanned PDFs."
     drop-title="Drop or paste an image or scanned PDF"
     drop-description="English text only"
     formats="PNG · JPEG · WEBP · PDF · PASTE ⌘/Ctrl+V"
     accept="image/png,image/jpeg,image/webp,application/pdf"
     button-label="Choose image or PDF"
-    :processing
-    :status-label="wb.statusLabel.value"
-    :progress="wb.processingProgress.value"
-    :error-message="wb.errorMessage.value"
     @files="wb.handleFilesPicked"
     @cancel="wb.handleCancel"
   >
     <template #after-dropzone>
       <div class="mt-4 w-full">
         <HeavyAssetCue
+          :controller="heavyAssets"
           asset-label="English OCR engine & language data"
-          :total-bytes="wb.OCR_TOTAL_DISPLAY_BYTES"
-          :state="heavyAssets.state.value"
-          :progress="heavyAssets.progress.value"
-          :error-message="heavyAssets.errorMessage.value"
           action-label="Download OCR engine"
           variant="outline"
           @download="wb.downloadAssetsAndRun()"
-          @cancel="heavyAssets.cancel"
           @retry="wb.downloadAssetsAndRun(true)"
         />
       </div>
@@ -70,13 +62,7 @@ const SWITCHES = [
   </ToolIntakeStage>
 
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <WorkbenchHeader
-      v-model:shortcuts-open="wb.showShortcuts.value"
-      :title="wb.tool.name"
-      :meta="wb.sourceSummary.value"
-      :shortcuts="OCR_SHORTCUTS"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-    >
+    <WorkbenchHeader :workbench="wb" :meta="wb.sourceSummary.value" :shortcuts="OCR_SHORTCUTS">
       <template #actions>
         <div class="xl:hidden">
           <SegmentedControl
@@ -91,33 +77,20 @@ const SWITCHES = [
     </WorkbenchHeader>
 
     <HeavyAssetCue
+      :controller="heavyAssets"
       asset-label="English OCR engine & language data"
-      :total-bytes="wb.OCR_TOTAL_DISPLAY_BYTES"
-      :state="heavyAssets.state.value"
-      :progress="heavyAssets.progress.value"
-      :error-message="heavyAssets.errorMessage.value"
       action-label="Download OCR & extract"
       @download="wb.downloadAssetsAndRun()"
-      @cancel="heavyAssets.cancel"
       @retry="wb.downloadAssetsAndRun(true)"
     />
 
     <ToolFeedbackRegion
-      tool-id="ocr"
-      :processing
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
-      :warnings="guardrails.warnings.value"
-      :override-accepted="guardrails.overrideAccepted.value"
-      :error-message="wb.errorMessage.value"
-      :error-code="wb.errorCode.value || 'PROCESSING_FAILED'"
-      :show-diagnostics="wb.showDiagnostics.value"
+      :workbench="wb"
       fallback-error="Local OCR failed to complete."
       :file-mime="source.mime || undefined"
       :file-size-bytes="source.size"
       @cancel="wb.handleCancel"
       @override="wb.handleOverrideGuardrail"
-      @dismiss-error="wb.clearError"
     >
       <template #error-actions>
         <UiButton variant="outline" compact @click="wb.handleWipe">Choose another file</UiButton>

@@ -1,5 +1,4 @@
 import {
-  HeavyAssetLoadError,
   WorkerCodedError,
   bindEphemeralWorkerHandler,
   isRecord,
@@ -63,15 +62,6 @@ bindEphemeralWorkerHandler<OcrWorkerRequest, OcrRecognitionResult>({
   validate: isOcrWorkerRequest,
   invalidRequestMessage: 'Invalid OCR worker request.',
   defaultErrorMessage: 'OCR recognition failed in Web Worker.',
-  mapError: (error) => {
-    if (error instanceof HeavyAssetLoadError) {
-      return { code: 'HEAVY_ASSET_UNAVAILABLE', message: error.message };
-    }
-    if (error instanceof WorkerCodedError) return { code: error.code, message: error.message };
-    return {
-      message: error instanceof Error ? error.message : 'OCR recognition failed in Web Worker.',
-    };
-  },
   handle: async ({ rgba, width, height, wasmUrl, trainedDataUrl, dpi }, ctx) => {
     const [wasmBinary, trainedData] = await Promise.all([
       loadCachedAssetBytes(wasmUrl, { label: 'OCR WebAssembly engine' }),
