@@ -252,7 +252,7 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     if (!img || base.guardrails.isBlocked.value) return;
     const myPickSeq = pickSeq;
     const mySegSeq = ++segSeq;
-    if (heavyAssets.state.value !== 'ready' && !(await heavyAssets.download())) return;
+    if (!(await heavyAssets.ensureReady())) return;
     if (myPickSeq !== pickSeq || mySegSeq !== segSeq || source.value?.decoded !== img) return;
 
     base.processing.value = true;
@@ -287,8 +287,11 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
       }
       if (err instanceof BgInferenceError) {
         if (err.code === 'CANCELLED') base.toast.show('Background removal cancelled.', 'default');
-        else if (err.code === 'OFFLINE_UNCACHED') heavyAssets.markOfflineUncached();
-        else base.setError(BG_ERROR_MESSAGES[err.code], err.code, true);
+        else if (err.code === 'OFFLINE_UNCACHED' || heavyAssets.handleError(err)) {
+          if (err.code === 'OFFLINE_UNCACHED') heavyAssets.markOfflineUncached();
+        } else {
+          base.setError(BG_ERROR_MESSAGES[err.code], err.code, true);
+        }
       } else {
         base.setError('Unexpected error removing background locally.', 'BG_SEGMENT_FAILED', true);
       }

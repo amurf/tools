@@ -229,11 +229,8 @@ export function useOcrWorkbench(downloadAnchorRef?: ShallowRef<HTMLAnchorElement
 
   function handleOcrError(error: unknown, fallback: string): void {
     if (error instanceof OcrEngineError) {
-      if (error.code === 'HEAVY_ASSET_UNAVAILABLE') {
+      if (heavyAssets.handleError(error)) {
         base.errorCode.value = error.code;
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          heavyAssets.markOfflineUncached(error.message);
-        } else heavyAssets.markError(error.message);
         return;
       }
       base.setError(error.message, error.code, error.code === 'PROCESSING_FAILED');
@@ -254,10 +251,8 @@ export function useOcrWorkbench(downloadAnchorRef?: ShallowRef<HTMLAnchorElement
       base.errorMessage.value = pageSelection.value.error;
       return;
     }
-    if (heavyAssets.state.value !== 'ready' && !(await heavyAssets.checkCache())) {
-      base.errorMessage.value = '';
-      if (!(await heavyAssets.download())) return;
-    }
+    base.errorMessage.value = '';
+    if (!(await heavyAssets.ensureReady())) return;
 
     base.clearError();
     userEditedText = false;
