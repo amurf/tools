@@ -163,7 +163,7 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
 
     // Trigger Copy Markdown button and verify copied clipboard payload + UI confirmation
     await page.getByRole('button', { name: /copy markdown/i }).click();
-    await expect(page.getByRole('button', { name: /copied ✓/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^copied$/i })).toBeVisible();
     const copiedMd = await page.evaluate(() => window.toolsCopiedMd ?? '');
     expect(copiedMd).toContain('# Product Spec');
     expect(copiedMd).toContain('| Metric | Budget |');
