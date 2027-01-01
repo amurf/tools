@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, shallowRef, useId, type Component } from 'vue';
+import { RouterLink } from 'vue-router';
 import { TOOLS_NAME, TOOLS_REPO_URL, TOOLS_SPONSORS_URL } from '@tools/core';
 import { usePwaState } from '../pwa.ts';
 
@@ -160,5 +161,8 @@ async function openWarmup(auto: boolean): Promise<void> {
         </button>
       </div>
     </div>
+    <p class="mt-6 text-center text-xs">
+      <RouterLink to="/" class="ui-link">Browse all tools</RouterLink>
+    </p>
   </article>
 </template>

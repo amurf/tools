@@ -44,6 +44,8 @@ const TOOL_ROUTES_REGEX = new RegExp(
 
 const HTML_TITLE_RE = /<title>[\s\S]*?<\/title>/;
 const HTML_META_DESCRIPTION_RE = /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i;
+const HOME_DESC =
+  'Free, private, local-only browser tools for PDFs, images, documents, video, and encrypted links. Zero uploads, zero accounts, works offline.';
 const ABOUT_DESC =
   'How amrf/Tools runs 100% locally in your browser with zero accounts, zero analytics, strict CSP, and MIT open-source code.';
 const OG_IMAGE_URL = `${TOOLS_ORIGIN}/og-image.png`;
@@ -60,7 +62,7 @@ const EXCLUDED_CORE_MODULES_RE =
 
 const normalizeId = (id: string): string => id.replace(/\\/g, '/');
 const escAttr = (s: string): string => s.replace(/[&"<>]/g, (c) => ESC[c] ?? c);
-const meta = (attr: 'name' | 'property', key: string, val: string): string =>
+const meta = (attr: 'name' | 'property' | 'itemprop', key: string, val: string): string =>
   `<meta ${attr}="${key}" content="${escAttr(val)}">`;
 
 function replaceHtmlTitle(html: string, title: string): string {
@@ -89,8 +91,8 @@ function injectRouteHeadMeta(html: string, route: string): string {
     route === '/about'
       ? ABOUT_DESC
       : tool
-        ? `${TOOL_COPY[tool.id].summary}. Runs 100% locally in your browser.`
-        : TOOLS_TAGLINE;
+        ? `${TOOL_COPY[tool.id].summary}. Free, private, works offline — runs 100% locally in your browser with zero uploads.`
+        : HOME_DESC;
   const fontHref = resolveShellFontHref();
   const og: Record<string, string | null> = {
     type: 'website',
@@ -104,6 +106,26 @@ function injectRouteHeadMeta(html: string, route: string): string {
   };
   const tw = { card: 'summary_large_image', title, description: desc, image: OG_IMAGE_URL };
 
+  const schemaType =
+    route === '/'
+      ? 'https://schema.org/WebSite'
+      : tool
+        ? 'https://schema.org/WebApplication'
+        : null;
+  const microdata =
+    route === '/'
+      ? [meta('itemprop', 'name', TOOLS_NAME), meta('itemprop', 'url', canonicalUrl)]
+      : tool
+        ? [
+            meta('itemprop', 'name', tool.name),
+            meta('itemprop', 'description', desc),
+            meta('itemprop', 'url', canonicalUrl),
+            meta('itemprop', 'applicationCategory', 'UtilitiesApplication'),
+            meta('itemprop', 'operatingSystem', 'Any'),
+            meta('itemprop', 'isAccessibleForFree', 'true'),
+          ]
+        : [];
+
   const tags = [
     fontHref &&
       `<link rel="preload" as="font" type="font/woff2" crossorigin href="${escAttr(fontHref)}">`,
@@ -111,6 +133,7 @@ function injectRouteHeadMeta(html: string, route: string): string {
     noIndex
       ? meta('name', 'robots', 'noindex')
       : `<link rel="canonical" href="${escAttr(canonicalUrl)}">`,
+    ...microdata,
     ...Object.entries(og).flatMap(([k, v]) => (v ? [meta('property', `og:${k}`, v)] : [])),
     ...Object.entries(tw).map(([k, v]) => meta('name', `twitter:${k}`, v)),
   ]
@@ -118,8 +141,11 @@ function injectRouteHeadMeta(html: string, route: string): string {
     .join('');
 
   const withTitle = replaceHtmlTitle(html, title).replace(HTML_META_DESCRIPTION_RE, '');
-  if (!withTitle.includes('</head>')) throw new Error(`Expected </head> for "${route}"`);
-  return withTitle.replace('</head>', () => `${tags}</head>`);
+  const withHtmlScope = schemaType
+    ? withTitle.replace('<html lang="en">', `<html lang="en" itemscope itemtype="${schemaType}">`)
+    : withTitle;
+  if (!withHtmlScope.includes('</head>')) throw new Error(`Expected </head> for "${route}"`);
+  return withHtmlScope.replace('</head>', () => `${tags}</head>`);
 }
 
 function writeOfflineAssetsManifest(): void {
@@ -139,7 +165,10 @@ function writeOfflineAssetsManifest(): void {
 
 function writeSitemapXml(): void {
   if (!existsSync(distDir)) return;
-  const urls = TOOLS_ROUTES.map((r) => `  <url><loc>${TOOLS_ORIGIN}${r}</loc></url>`).join('\n');
+  const lastmod = new Date().toISOString().slice(0, 10);
+  const urls = TOOLS_ROUTES.map(
+    (r) => `  <url><loc>${TOOLS_ORIGIN}${r}</loc><lastmod>${lastmod}</lastmod></url>`,
+  ).join('\n');
   writeFileSync(
     path.join(distDir, 'sitemap.xml'),
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`,
@@ -176,10 +205,8 @@ const toolsPlugins: Plugin[] = [
   {
     name: 'tools-html-metadata',
     transformIndexHtml: (html) => ({
-      html: replaceHtmlTitle(html, TOOLS_NAME),
-      tags: [
-        { tag: 'meta', attrs: { name: 'description', content: TOOLS_TAGLINE }, injectTo: 'head' },
-      ],
+      html: replaceHtmlTitle(html, getRouteTitle('/')),
+      tags: [{ tag: 'meta', attrs: { name: 'description', content: HOME_DESC }, injectTo: 'head' }],
     }),
   },
   {

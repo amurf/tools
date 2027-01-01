@@ -2,32 +2,74 @@ import type { ToolId } from '@tools/core';
 
 export type ToolIndexCopy = Readonly<{ summary: string; label?: string }>;
 
-const copy = (summary: string, label?: string): ToolIndexCopy =>
-  label ? { label, summary } : { summary };
-
 export const TOOL_COPY: Record<ToolId, ToolIndexCopy> = {
-  pdf: copy('Merge, reorder, split, strip metadata, and permanently redact', 'Organize & Redact'),
-  'pdf-compress': copy('Shrink losslessly or downsample images for portal caps', 'Compress'),
-  'pdf-to-image': copy('Render pages to PNG, JPEG, or WebP with ZIP export', 'To Image'),
-  'pdf-to-md': copy('Convert into structured Markdown with headings and tables', 'To Markdown'),
-  sign: copy('Draw, type, or stamp ink signatures and dates', 'Sign & Stamp'),
-  fill: copy('Fill forms, type text, place marks, and sign', 'Fill Forms'),
-  invoice: copy('Build vector PDF invoices and receipts with JSON templates', 'Invoice & Receipt'),
-  resume: copy('Build ATS-clean PDF resumes with portable JSON files', 'Resume / CV'),
-  ocr: copy('Extract English text from images and scanned PDFs'),
-  compress: copy('Batch compress, resize, convert formats, and strip EXIF', 'Compress & Convert'),
-  edit: copy(
-    'Redact, annotate, crop, inspect, and losslessly strip photo metadata',
-    'Edit & Redact',
-  ),
-  passport: copy(
-    'Frame passport photos, hit KB limits, and tile 4×6 sheets',
-    'Passport & ID Sheet',
-  ),
-  stitch: copy('Stitch screenshots, photo grids, or ID sheets', 'Screenshot Stitcher'),
-  scan: copy('Dewarp document photos, clean shadows, and export PDFs', 'Document Scanner'),
-  bg: copy('Cut out portraits and objects to transparent PNG'),
-  gif: copy('Trim clips into GIFs or EXIF-free still frames', 'To GIF & Frames'),
-  video: copy('Trim, resize, mute, and compress MP4 clips', 'Trim & Compress'),
-  lock: copy('Encrypt text into #fragment links or lock .enc files'),
+  pdf: {
+    label: 'Organize & Redact',
+    summary: 'Merge, reorder, split, strip metadata, and permanently redact',
+  },
+  'pdf-compress': {
+    label: 'Compress',
+    summary: 'Shrink losslessly or downsample images for portal caps',
+  },
+  'pdf-to-image': {
+    label: 'To Image',
+    summary: 'Render pages to PNG, JPEG, or WebP with ZIP export',
+  },
+  'pdf-to-md': {
+    label: 'To Markdown',
+    summary: 'Convert into structured Markdown with headings and tables',
+  },
+  sign: {
+    label: 'Sign & Stamp',
+    summary: 'Draw, type, or stamp ink signatures and dates',
+  },
+  fill: {
+    label: 'Fill Forms',
+    summary: 'Fill forms, type text, place marks, and sign',
+  },
+  invoice: {
+    label: 'Invoice & Receipt',
+    summary: 'Build vector PDF invoices and receipts with JSON templates',
+  },
+  resume: {
+    label: 'Resume / CV',
+    summary: 'Build ATS-clean PDF resumes with portable JSON files',
+  },
+  ocr: {
+    summary: 'Extract English text from images and scanned PDFs',
+  },
+  compress: {
+    label: 'Compress & Convert',
+    summary: 'Batch compress, resize, convert formats, and strip EXIF',
+  },
+  edit: {
+    label: 'Edit & Redact',
+    summary: 'Redact, annotate, crop, inspect, and losslessly strip photo metadata',
+  },
+  passport: {
+    label: 'Passport & ID Sheet',
+    summary: 'Frame passport photos, hit KB limits, and tile 4×6 sheets',
+  },
+  stitch: {
+    label: 'Screenshot Stitcher',
+    summary: 'Stitch screenshots, photo grids, or ID sheets',
+  },
+  scan: {
+    label: 'Document Scanner',
+    summary: 'Dewarp document photos, clean shadows, and export PDFs',
+  },
+  bg: {
+    summary: 'Cut out portraits and objects to transparent PNG',
+  },
+  gif: {
+    label: 'To GIF & Frames',
+    summary: 'Trim clips into GIFs or EXIF-free still frames',
+  },
+  video: {
+    label: 'Trim & Compress',
+    summary: 'Trim, resize, mute, and compress MP4 clips',
+  },
+  lock: {
+    summary: 'Encrypt text into #fragment links or lock .enc files',
+  },
 };
