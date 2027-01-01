@@ -124,11 +124,15 @@ function injectRouteHeadMeta(html: string, route: string): string {
 
 function writeOfflineAssetsManifest(): void {
   if (!existsSync(path.join(distDir, 'assets'))) return;
+  const distGraph = capturedDistGraph ?? readDistGraph(distGraphPath);
+  if (!distGraph) {
+    throw new Error(`Missing Rolldown build graph at ${distGraphPath}.`);
+  }
   const manifest = buildTwoTierOfflineManifest({
     distDir,
     tools: TOOLS,
     heavyAssetsManifest: readHeavyAssetsManifest(),
-    distGraph: capturedDistGraph ?? readDistGraph(distGraphPath),
+    distGraph,
   });
   writeFileSync(path.join(distDir, 'offline-assets.json'), JSON.stringify(manifest));
 }

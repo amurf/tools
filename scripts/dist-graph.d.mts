@@ -33,24 +33,18 @@ export declare function readDistGraph(graphPath: string): DistGraph | null;
 export declare function collectTransitiveStaticJsFiles(
   entryFilePaths: Iterable<string>,
   assetsDir: string,
-  options?: {
+  options: {
     readonly excludeNames?: ReadonlySet<string>;
-    readonly graph?: DistGraph | null;
+    readonly graph: DistGraph;
   },
 ): Set<string>;
 export declare function collectReachableToolAssets(
   entryChunks: readonly string[],
   options: {
-    readonly assetsDir: string;
     readonly assetSizes: ReadonlyMap<string, number>;
     readonly shellEntryChunks: ReadonlySet<string>;
-    readonly graph?: DistGraph | null;
+    readonly graph: DistGraph;
   },
 ): Set<string>;
-export declare function getToolEntryChunksFromGraph(
-  graph: DistGraph | null | undefined,
-  pkgName: string,
-): string[];
-export declare function getSharedToolHelperChunksFromGraph(
-  graph: DistGraph | null | undefined,
-): string[];
+export declare function getToolEntryChunksFromGraph(graph: DistGraph, pkgName: string): string[];
+export declare function getSharedToolHelperChunksFromGraph(graph: DistGraph): string[];
