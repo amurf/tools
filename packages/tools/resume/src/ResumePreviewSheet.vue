@@ -45,9 +45,9 @@ const sectionSpacingClass = computed(() =>
     aria-label="Live resume preview"
     class="flex min-h-0 flex-1 flex-col rounded-lg border border-border bg-surface"
   >
-    <div class="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2 text-xs">
+    <div class="flex items-center justify-between gap-2 border-b border-border px-4 py-2 text-xs">
       <span class="font-medium text-ink">Print preview</span>
-      <span class="font-mono text-[11px] text-ink-muted tabular-nums">
+      <span class="font-mono text-xs text-ink-muted tabular-nums">
         {{ plan.pages.length }} {{ plan.pages.length === 1 ? 'page' : 'pages' }} ·
         {{ plan.pageSize === 'a4' ? 'A4' : 'US Letter' }}
       </span>

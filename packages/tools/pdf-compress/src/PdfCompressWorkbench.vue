@@ -23,7 +23,7 @@ const wb = usePdfCompressWorkbench();
   <ToolIntakeStage
     v-if="wb.items.value.length === 0"
     :workbench="wb"
-    description="Shrink PDFs with lossless structural compaction, image downsampling, and portal size caps."
+    description="Shrink PDFs with lossless structural compaction, image downsampling, and portal size caps"
     drop-title="Drop PDF files here"
     formats="PDF"
     accept=".pdf,application/pdf"
@@ -33,7 +33,7 @@ const wb = usePdfCompressWorkbench();
     @cancel="wb.cancelActiveProcessing"
   />
 
-  <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
+  <section v-else class="flex w-full flex-1 flex-col gap-4 py-1">
     <WorkbenchHeader :workbench="wb" :meta="wb.headerSummary.value" :shortcuts="wb.shortcutsList">
       <template #actions>
         <input
@@ -75,7 +75,7 @@ const wb = usePdfCompressWorkbench();
     <div
       v-if="wb.signedItems.value.length > 0"
       role="alert"
-      class="rounded-lg border border-warning/35 bg-surface px-3 py-2.5 text-xs text-warning"
+      class="rounded-lg border border-warning/35 bg-surface px-3 py-2 text-xs text-warning"
     >
       <p class="font-medium tabular-nums">
         Digital signature detected ({{ wb.signedItems.value.length }}
@@ -99,7 +99,7 @@ const wb = usePdfCompressWorkbench();
     <div
       v-if="wb.wasmUnavailableOffline.value"
       role="alert"
-      class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/35 bg-surface px-3 py-2.5 text-xs"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/35 bg-surface px-3 py-2 text-xs"
     >
       <div class="min-w-0 flex-1">
         <p class="font-medium text-warning">PDF compression isn't saved for offline use yet.</p>
@@ -119,7 +119,7 @@ const wb = usePdfCompressWorkbench();
           <li
             v-for="(item, idx) in wb.items.value"
             :key="item.id"
-            class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
+            class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
             :class="idx === wb.activeIndex.value ? 'bg-surface-subtle/70' : ''"
           >
             <button
@@ -128,7 +128,7 @@ const wb = usePdfCompressWorkbench();
               @click="wb.selectItem(idx)"
             >
               <span class="truncate font-medium text-ink max-w-full">{{ item.file.name }}</span>
-              <span class="mt-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
+              <span class="mt-0.5 font-mono text-xs text-ink-muted tabular-nums">
                 {{ item.inspection.pageCount }}
                 {{ item.inspection.pageCount === 1 ? 'page' : 'pages' }}
                 <template v-if="item.inspection.embeddedImageCount > 0">
@@ -147,18 +147,18 @@ const wb = usePdfCompressWorkbench();
                 </span>
                 <span
                   v-if="item.telemetry.keptOriginal"
-                  class="rounded border border-border px-1.5 py-0.5 text-[11px] text-ink-muted"
+                  class="rounded border border-border px-1.5 py-0.5 text-xs text-ink-muted"
                 >
                   Already optimal
                 </span>
                 <span
                   v-else
-                  class="rounded px-1.5 py-0.5 text-[11px] font-medium"
+                  class="rounded px-1.5 py-0.5 text-xs font-medium"
                   :class="item.telemetry.savedBytes > 0 ? 'text-success' : 'text-ink-secondary'"
                 >
                   {{ item.telemetry.percentLabel }}
                 </span>
-                <span v-if="item.telemetry.meetsTarget === false" class="text-[11px] text-warning"
+                <span v-if="item.telemetry.meetsTarget === false" class="text-xs text-warning"
                   >Above target</span
                 >
               </template>
@@ -172,7 +172,7 @@ const wb = usePdfCompressWorkbench();
                 v-if="wb.items.value.length > 1 && item.outputUrl"
                 :href="item.outputUrl"
                 :download="item.outputName"
-                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2.5 text-xs text-ink-secondary hover:border-border-strong hover:text-ink md:min-h-7 md:min-w-0 md:px-2 md:text-[11px]"
+                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded border border-border px-2.5 text-xs text-ink-secondary hover:border-border-strong hover:text-ink md:min-h-7 md:min-w-0 md:px-2"
                 :aria-label="`Download ${item.outputName}`"
                 @click="wb.markExported('downloaded')"
               >
@@ -181,11 +181,21 @@ const wb = usePdfCompressWorkbench();
               <button
                 v-if="wb.items.value.length > 1"
                 type="button"
-                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-xs text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:min-w-7 md:text-[11px]"
+                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer md:min-h-7 md:min-w-7"
                 :aria-label="`Remove ${item.file.name}`"
                 @click="wb.removeItem(idx)"
               >
-                ×
+                <svg
+                  class="h-4 w-4"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4.5 4.5l7 7m0-7l-7 7" />
+                </svg>
               </button>
             </div>
           </li>

@@ -3,6 +3,7 @@ const {
   variant = 'outline',
   type = 'button',
   disabled = false,
+  selected = false,
   shortcut = '',
   compact = false,
   ariaLabel = undefined,
@@ -10,6 +11,7 @@ const {
   variant?: 'primary' | 'outline' | 'ghost' | 'destructive';
   type?: 'button' | 'submit' | 'reset';
   disabled?: boolean;
+  selected?: boolean;
   shortcut?: string;
   compact?: boolean;
   ariaLabel?: string;
@@ -33,10 +35,12 @@ const buttonVariantClasses: Record<'primary' | 'outline' | 'ghost' | 'destructiv
     :type
     :disabled
     :aria-label
-    class="inline-flex min-w-11 items-center justify-center gap-1.5 rounded-md border text-xs font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 md:min-w-0"
+    class="inline-flex min-w-11 items-center justify-center gap-2 rounded-md border text-xs font-medium cursor-pointer active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100 md:min-w-0"
     :class="[
-      compact ? 'min-h-11 px-2.5 py-1 md:min-h-7' : 'min-h-11 px-3.5 py-1.5 md:min-h-8',
-      buttonVariantClasses[variant],
+      compact ? 'min-h-11 px-3 py-1 md:min-h-7' : 'min-h-11 px-4 py-1 md:min-h-8',
+      selected
+        ? 'border-border-strong bg-surface-subtle text-ink shadow-2xs'
+        : buttonVariantClasses[variant],
     ]"
     @click="emit('click', $event)"
   >

@@ -64,7 +64,7 @@ const TONE_DOT: Record<ToastTone, string> = {
     v-if="activeMessage"
     role="status"
     aria-live="polite"
-    class="fixed inset-x-4 bottom-5 z-50 mx-auto flex w-fit max-w-md items-center gap-2.5 rounded-lg border bg-surface px-3.5 py-2 text-xs font-medium text-ink shadow-sm md:left-auto md:right-5 md:mx-0"
+    class="fixed inset-x-4 bottom-5 z-50 mx-auto flex w-fit max-w-md items-center gap-2 rounded-lg border bg-surface px-3 py-2 text-xs font-medium text-ink shadow-sm md:left-auto md:right-5 md:mx-0"
     :class="TONE_BORDER[activeTone]"
   >
     <span
@@ -75,11 +75,21 @@ const TONE_DOT: Record<ToastTone, string> = {
     <span>{{ activeMessage }}</span>
     <button
       type="button"
-      class="ml-1 text-ink-muted hover:text-ink cursor-pointer"
+      class="ml-1 inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
       aria-label="Dismiss notification"
       @click="dismiss"
     >
-      ×
+      <svg
+        class="h-3.5 w-3.5"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+        aria-hidden="true"
+      >
+        <path d="M4.5 4.5l7 7m0-7l-7 7" />
+      </svg>
     </button>
   </div>
 </template>

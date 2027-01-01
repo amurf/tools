@@ -23,7 +23,7 @@ const wb = useStitchWorkbench(previewCanvasRef);
     <ToolIntakeStage
       v-if="wb.items.value.length === 0"
       :workbench="wb"
-      description="Stitch screenshots with seam overlap trim, build clean photo grids, or center front & back ID cards on a print-ready sheet."
+      description="Stitch screenshots with seam overlap trim, build clean photo grids, or center front & back ID cards on a print-ready sheet"
       drop-title="Drop, pick, or paste (⌘/Ctrl + V) 2+ images"
       formats="PNG · JPEG · WEBP"
       accept=".jpg,.jpeg,.png,.webp,image/*"
@@ -32,7 +32,7 @@ const wb = useStitchWorkbench(previewCanvasRef);
       @files="wb.handleFilesPicked"
     />
 
-    <div v-else class="flex w-full flex-1 flex-col gap-3 py-1">
+    <div v-else class="flex w-full flex-1 flex-col gap-4 py-1">
       <WorkbenchHeader :workbench="wb" :shortcuts="wb.shortcutsList">
         <template #meta>
           {{ wb.items.value.length }} {{ wb.items.value.length === 1 ? 'image' : 'images' }} ·
@@ -115,8 +115,21 @@ const wb = useStitchWorkbench(previewCanvasRef);
               :disabled="wb.processing.value || wb.guardrails.isBlocked.value"
               @click="wb.handleCopyImage"
             >
+              <svg
+                v-if="wb.copiedImage.value"
+                class="h-4 w-4 text-success"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3.5 8.5l3 3 6-7" />
+              </svg>
               <span :class="wb.copiedImage.value ? 'text-success' : ''">
-                {{ wb.copiedImage.value ? 'Copied ✓' : 'Copy image' }}
+                {{ wb.copiedImage.value ? 'Copied' : 'Copy image' }}
               </span>
             </UiButton>
           </ActionExportBar>

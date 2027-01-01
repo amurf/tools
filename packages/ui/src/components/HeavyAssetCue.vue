@@ -47,7 +47,7 @@ const formattedSize = computed(() => formatByteSize(controller.totalBytes.value)
 <template>
   <div
     v-if="controller.state.value !== 'ready'"
-    class="rounded-md border border-border bg-surface-subtle p-3.5"
+    class="rounded-md border border-border bg-surface-subtle p-4"
   >
     <div
       v-if="controller.state.value === 'idle'"

@@ -41,20 +41,29 @@ function toggle(): void {
       @click="toggle"
     >
       <span class="font-medium">{{ label }}</span>
-      <span class="flex shrink-0 items-center gap-1.5">
+      <span class="flex shrink-0 items-center gap-2">
         <span
           v-if="$slots.summary || summary"
-          class="font-mono text-[11px] text-ink-muted tabular-nums"
+          class="font-mono text-xs text-ink-muted tabular-nums"
         >
           <slot name="summary">{{ summary }}</slot>
         </span>
-        <span class="font-mono text-[11px] text-ink-muted" aria-hidden="true">
-          {{ isOpen ? '▾' : '▸' }}
-        </span>
+        <svg
+          class="h-4 w-4 shrink-0 text-ink-muted"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path :d="isOpen ? 'M4 6l4 4 4-4' : 'M6 4l4 4-4 4'" />
+        </svg>
       </span>
     </button>
 
-    <div v-if="isOpen" :id="panelId" class="mt-2.5 space-y-3">
+    <div v-if="isOpen" :id="panelId" class="mt-3 space-y-3">
       <slot />
     </div>
   </div>

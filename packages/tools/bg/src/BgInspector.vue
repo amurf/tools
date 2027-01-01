@@ -40,7 +40,7 @@ const isFormat = (v: string): v is BgOutputFormat => v === 'png' || v === 'webp'
 
 <template>
   <div class="space-y-2">
-    <span class="block text-[11px] font-medium text-ink-secondary">Backdrop</span>
+    <span class="block text-xs font-medium text-ink-secondary">Backdrop</span>
     <SegmentedControl
       :model-value="wb.backdrop.value"
       :options="BACKDROP_OPTIONS"
@@ -73,7 +73,7 @@ const isFormat = (v: string): v is BgOutputFormat => v === 'png' || v === 'webp'
   </div>
 
   <div class="space-y-1.5">
-    <span class="block text-[11px] font-medium text-ink-secondary">Export format</span>
+    <span class="block text-xs font-medium text-ink-secondary">Export format</span>
     <SegmentedControl
       :model-value="wb.format.value"
       :options="formatOptions"
@@ -120,7 +120,7 @@ const isFormat = (v: string): v is BgOutputFormat => v === 'png' || v === 'webp'
       :disabled="wb.busy.value"
       @files="wb.handleFilesPicked"
     />
-    <p class="mt-2.5 text-[11px] leading-relaxed text-ink-muted">
+    <p class="mt-3 text-xs leading-relaxed text-ink-muted">
       EXIF &amp; GPS metadata are stripped automatically on export.
     </p>
   </div>

@@ -36,7 +36,7 @@ const wb = useVideoWorkbench({ detectCapabilities, createEngine, stageRef });
       class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-6 py-8"
     >
       <header class="text-center">
-        <h1 class="text-xl font-medium tracking-tight text-ink">{{ wb.tool.name }}</h1>
+        <h1 class="text-xl font-medium text-ink">{{ wb.tool.name }}</h1>
         <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">
           Trim, resize, mute, and compress MP4, MOV, or WebM videos locally.
         </p>
@@ -57,9 +57,9 @@ const wb = useVideoWorkbench({ detectCapabilities, createEngine, stageRef });
     <ToolIntakeStage
       v-else-if="!wb.sourceFile.value"
       :workbench="wb"
-      description="Trim, resize, mute, and compress MP4, MOV, or WebM videos locally."
+      description="Trim, resize, mute, and compress MP4, MOV, or WebM videos locally"
       drop-title="Drop a video to trim or compress"
-      drop-description="Hardware-accelerated local MP4 export — strips GPS and device metadata automatically."
+      drop-description="Hardware-accelerated local MP4 export — strips GPS and device metadata automatically"
       formats="MP4 · MOV · M4V · WEBM · MKV"
       accept="video/*,.mp4,.mov,.m4v,.webm,.mkv"
       button-label="Choose video"

@@ -101,14 +101,14 @@ const onDpi = (v: string) => {
     @update:mobile-open="emit('update:mobileOpen', $event)"
   >
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-secondary">Output format</span>
+      <span class="block text-xs font-medium text-ink-secondary">Output format</span>
       <SegmentedControl
         :model-value="format"
         :options="formatOptions"
         label="Output image format"
         @update:model-value="onFormat"
       />
-      <p class="text-[11px] leading-relaxed text-ink-muted">{{ FORMAT_COPY[format] }}</p>
+      <p class="text-xs leading-relaxed text-ink-muted">{{ FORMAT_COPY[format] }}</p>
     </div>
 
     <UiSlider
@@ -125,8 +125,8 @@ const onDpi = (v: string) => {
 
     <div class="space-y-1.5">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-[11px] font-medium text-ink-secondary">Resolution</span>
-        <span class="font-mono text-[11px] text-ink-muted">{{ DPI_CAPTION[dpi] }}</span>
+        <span class="text-xs font-medium text-ink-secondary">Resolution</span>
+        <span class="font-mono text-xs text-ink-muted">{{ DPI_CAPTION[dpi] }}</span>
       </div>
       <SegmentedControl
         :model-value="String(dpi)"
@@ -134,12 +134,12 @@ const onDpi = (v: string) => {
         label="Resolution preset"
         @update:model-value="onDpi"
       />
-      <p v-if="activeDimensions" class="font-mono text-[11px] text-ink-secondary tabular-nums">
+      <p v-if="activeDimensions" class="font-mono text-xs text-ink-secondary tabular-nums">
         Page {{ activePageNumber }}: {{ activeDimensions.width }} × {{ activeDimensions.height }} px
       </p>
       <p
         v-if="activeDimensions?.wasClamped"
-        class="text-[11px] leading-relaxed text-warning tabular-nums"
+        class="text-xs leading-relaxed text-warning tabular-nums"
       >
         Clamped to ≤ 16 MP for mobile memory (~{{ activeDimensions.effectiveDpi }} DPI).
       </p>
@@ -150,7 +150,7 @@ const onDpi = (v: string) => {
         v-if="format !== 'jpeg'"
         :model-value="transparentBackground"
         label="Transparent background"
-        description="Off uses a white paper backdrop."
+        description="Off uses a white paper backdrop"
         :disabled
         @update:model-value="emit('update:transparentBackground', $event)"
       />
@@ -168,13 +168,13 @@ const onDpi = (v: string) => {
             <button
               type="submit"
               :disabled
-              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2 text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-40 md:min-h-7 md:min-w-0 md:px-1.5 md:text-[11px]"
+              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2 text-xs font-medium text-ink-secondary hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-40 md:min-h-7 md:min-w-0 md:px-1.5"
             >
               Apply
             </button>
           </template>
         </UiInput>
-        <p v-if="rangeError" role="alert" class="text-[11px] text-danger">{{ rangeError }}</p>
+        <p v-if="rangeError" role="alert" class="text-xs text-danger">{{ rangeError }}</p>
       </form>
 
       <div class="flex gap-1.5">

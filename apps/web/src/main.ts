@@ -7,7 +7,14 @@ import { routes } from './routes.ts';
 
 export const createApp = ViteSSG(
   App,
-  { routes },
+  {
+    routes,
+    scrollBehavior: (to, from, savedPosition) => {
+      if (savedPosition) return savedPosition;
+      if (to.path === from.path) return false;
+      return { top: 0, left: 0 };
+    },
+  },
   ({ app }) => {
     app.provide(PWA_STATE_KEY, createPwaState());
   },

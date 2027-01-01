@@ -211,13 +211,13 @@ defineExpose({
             :alt="`Captured frame at ${formatTimestamp(item.timestampSeconds)}`"
             class="aspect-video w-full rounded border border-border/60 object-contain"
           />
-          <div class="flex items-center justify-between gap-2 text-[11px]">
+          <div class="flex items-center justify-between gap-2 text-xs">
             <span class="truncate font-mono text-ink-secondary tabular-nums">
               {{ formatTimestamp(item.timestampSeconds) }} · {{ formatByteSize(item.bytes) }}
             </span>
             <button
               type="button"
-              class="min-h-11 shrink-0 rounded border border-border px-3 text-[11px] font-medium text-ink transition-opacity hover:bg-surface-subtle cursor-pointer md:min-h-7 md:px-2 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+              class="min-h-11 shrink-0 rounded border border-border px-3 text-xs font-medium text-ink transition-opacity hover:bg-surface-subtle cursor-pointer md:min-h-7 md:px-2 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
               @click="emit('downloadStill', item)"
             >
               Save

@@ -85,4 +85,24 @@ describe('tokens.css WCAG AA contrast', () => {
       }
     }
   });
+
+  it('keeps apps/web/index.html light and dark theme-color meta tags synced with --ui-canvas', () => {
+    const lightTokens = parseHexTokens(lightMatch?.[1] ?? '');
+    const darkTokens = parseHexTokens(darkMatch?.[1] ?? '');
+    const indexHtml = readFileSync(
+      path.resolve(import.meta.dirname, '../../../../apps/web/index.html'),
+      'utf8',
+    );
+    const lightMeta =
+      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*light\)"\s+content="(#[0-9a-f]{6})"/i.exec(
+        indexHtml,
+      )?.[1];
+    const darkMeta =
+      /<meta\s+name="theme-color"\s+media="\(prefers-color-scheme:\s*dark\)"\s+content="(#[0-9a-f]{6})"/i.exec(
+        indexHtml,
+      )?.[1];
+
+    expect(lightMeta?.toLowerCase()).toBe(lightTokens['--ui-canvas']);
+    expect(darkMeta?.toLowerCase()).toBe(darkTokens['--ui-canvas']);
+  });
 });

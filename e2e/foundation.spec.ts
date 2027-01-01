@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   TOOLS_NAME,
@@ -21,6 +23,26 @@ import {
   requireBaseOrigin,
   setOfflineMode,
 } from './helpers/privacy.ts';
+
+function hexToRgb(hex: string): string {
+  return `rgb(${Number.parseInt(hex.slice(1, 3), 16)}, ${Number.parseInt(hex.slice(3, 5), 16)}, ${Number.parseInt(hex.slice(5, 7), 16)})`;
+}
+
+function readCanvasRgbFromTokens(): { light: string; dark: string } {
+  const css = readFileSync(
+    path.resolve(import.meta.dirname, '../packages/ui/src/styles/tokens.css'),
+    'utf8',
+  );
+  const lightBlock = /:root\s*\{([\s\S]*?)\}/.exec(css)?.[1] ?? '';
+  const darkBlock =
+    /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([\s\S]*?)\}/.exec(css)?.[1] ?? '';
+  const lightHex = /--ui-canvas:\s*(#[0-9a-f]{6})/i.exec(lightBlock)?.[1];
+  const darkHex = /--ui-canvas:\s*(#[0-9a-f]{6})/i.exec(darkBlock)?.[1];
+  if (!lightHex || !darkHex) {
+    throw new Error('Could not parse --ui-canvas tokens from packages/ui/src/styles/tokens.css');
+  }
+  return { light: hexToRgb(lightHex), dark: hexToRgb(darkHex) };
+}
 
 test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
   test('enforces strict Cloudflare Pages security headers across routes and static assets', async ({
@@ -258,8 +280,9 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const lightRecord = await attachPrivacyMonitors(lightPage, baseOrigin);
     await lightPage.goto('/');
 
+    const expectedCanvas = readCanvasRgbFromTokens();
     const lightBg = await lightPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(lightBg).toBe('rgb(250, 250, 250)');
+    expect(lightBg).toBe(expectedCanvas.light);
 
     // Check touch target sizes >= 44px on mobile (footer link, search input, and clear button)
     const aboutBox = await lightPage.getByRole('link', { name: 'About' }).boundingBox();
@@ -303,7 +326,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await darkPage.goto('/about');
 
     const darkBg = await darkPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(darkBg).toBe('rgb(14, 15, 17)');
+    expect(darkBg).toBe(expectedCanvas.dark);
 
     const mobileWarmupBox = await darkPage
       .getByRole('button', { name: /download all tools for offline use/i })
@@ -440,5 +463,32 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(robotsMeta).toBe('noindex');
 
     await assertZeroStorageAndNoInlineScripts(page, record, { allowExpectedNotFoundError: true });
+  });
+
+  test('scrolls to top on forward navigation from scrolled / to a tool and preserves zero storage', async ({
+    page,
+    baseURL,
+  }) => {
+    const baseOrigin = requireBaseOrigin(baseURL);
+    const record = await attachPrivacyMonitors(page, baseOrigin);
+
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
+
+    const scrolledY = await page.evaluate(() => {
+      window.scrollTo(0, 320);
+      return window.scrollY;
+    });
+    expect(scrolledY).toBeGreaterThan(200);
+
+    await page.getByRole('link', { name: /\/resume(?:\s|$)/ }).click();
+    await expect(page).toHaveURL(/\/resume$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: /Resume \/ CV Builder/i }),
+    ).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+
+    await assertZeroStorageAndNoInlineScripts(page, record);
   });
 });

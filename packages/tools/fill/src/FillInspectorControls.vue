@@ -138,7 +138,7 @@ const onTyped = (p: { readonly text: string; readonly inkColor: SignatureInkColo
     <p
       v-if="wb.unsupportedChars.value.length > 0"
       role="status"
-      class="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-[11px] leading-relaxed text-warning"
+      class="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs leading-relaxed text-warning"
     >
       Standard PDF fonts support Latin characters. Unsupported glyphs ({{
         wb.unsupportedChars.value.slice(0, 6).join(' ')
@@ -146,14 +146,14 @@ const onTyped = (p: { readonly text: string; readonly inkColor: SignatureInkColo
     </p>
 
     <div v-if="wb.inspectorTab.value === 'fields' && fields.length > 0" class="space-y-3">
-      <p class="text-[11px] leading-relaxed text-ink-muted">
+      <p class="text-xs leading-relaxed text-ink-muted">
         Click any highlighted field on the page or step through fields below with Tab.
       </p>
-      <div class="max-h-96 space-y-2.5 overflow-y-auto pr-0.5">
+      <div class="max-h-96 space-y-3 overflow-y-auto pr-0.5">
         <div
           v-for="(field, idx) in fields"
           :key="field.name"
-          class="rounded-md border p-2.5 transition-colors"
+          class="rounded-md border p-3 transition-colors"
           :class="
             wb.selectedFieldName.value === field.name
               ? 'border-border-strong bg-surface-subtle'
@@ -233,15 +233,15 @@ const onTyped = (p: { readonly text: string; readonly inkColor: SignatureInkColo
     </div>
 
     <div v-else-if="wb.inspectorTab.value === 'annotate'" class="space-y-3">
-      <p v-if="!sel" class="text-[11px] leading-relaxed text-ink-muted">
+      <p v-if="!sel" class="text-xs leading-relaxed text-ink-muted">
         Choose Text or Mark in the toolbar, then click anywhere on the page to place an annotation.
       </p>
       <div
         v-if="sel"
-        class="space-y-3 rounded-md border border-border-strong bg-surface-subtle p-2.5"
+        class="space-y-3 rounded-md border border-border-strong bg-surface-subtle p-3"
       >
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-medium text-ink">{{ SELECTED_LABELS[sel.kind] }}</span>
+          <span class="text-xs font-medium text-ink">{{ SELECTED_LABELS[sel.kind] }}</span>
           <UiButton
             variant="ghost"
             compact
@@ -256,7 +256,7 @@ const onTyped = (p: { readonly text: string; readonly inkColor: SignatureInkColo
           :model-value="textSel.text"
           label="Annotation text"
           :rows="2"
-          placeholder="Type text to stamp on PDF…"
+          placeholder="Type text to stamp on PDF"
           :disabled="wb.processing.value"
           @update:model-value="patchText({ text: $event }, true)"
         />
@@ -274,7 +274,7 @@ const onTyped = (p: { readonly text: string; readonly inkColor: SignatureInkColo
           @update:model-value="setFontSize"
         />
         <div class="space-y-1.5">
-          <span class="block text-[11px] font-medium text-ink-secondary">Ink color</span>
+          <span class="block text-xs font-medium text-ink-secondary">Ink color</span>
           <SegmentedControl
             :model-value="activeInkColor"
             :options="INK_OPTIONS"
@@ -283,7 +283,7 @@ const onTyped = (p: { readonly text: string; readonly inkColor: SignatureInkColo
           />
         </div>
         <div class="space-y-1.5">
-          <span class="block text-[11px] font-medium text-ink-secondary">Font weight</span>
+          <span class="block text-xs font-medium text-ink-secondary">Font weight</span>
           <SegmentedControl
             :model-value="activeFontWeight"
             :options="WEIGHT_OPTIONS"
@@ -309,13 +309,13 @@ const onTyped = (p: { readonly text: string; readonly inkColor: SignatureInkColo
       <UiSwitch
         v-model="wb.flattenForm.value"
         label="Flatten form fields"
-        description="Bakes filled values into the page so recipients cannot alter them."
+        description="Bakes filled values into the page so recipients cannot alter them"
         :disabled="wb.processing.value"
       />
       <UiSwitch
         v-model="wb.stripMetadata.value"
         label="Strip PDF metadata"
-        description="Removes document metadata on export."
+        description="Removes document metadata on export"
         :disabled="wb.processing.value"
       />
     </InspectorDisclosure>

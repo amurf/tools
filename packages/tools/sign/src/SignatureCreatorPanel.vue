@@ -148,7 +148,7 @@ defineExpose({ clearInkPad });
 <template>
   <div class="space-y-3">
     <div class="space-y-1.5">
-      <p class="text-[11px] font-medium text-ink-secondary">Add stamp</p>
+      <p class="text-xs font-medium text-ink-secondary">Add stamp</p>
       <SegmentedControl
         :model-value="mode"
         :options="MODE_OPTIONS"
@@ -186,14 +186,14 @@ defineExpose({ clearInkPad });
       >
         Choose signature PNG / JPG
       </label>
-      <p class="text-[11px] leading-relaxed text-ink-muted">
+      <p class="text-xs leading-relaxed text-ink-muted">
         Metadata is stripped locally before embedding.
       </p>
     </div>
 
-    <div v-else class="space-y-2.5">
+    <div v-else class="space-y-3">
       <div class="space-y-1.5">
-        <p class="text-[11px] font-medium text-ink-secondary">Ink color</p>
+        <p class="text-xs font-medium text-ink-secondary">Ink color</p>
         <SegmentedControl
           :model-value="inkColor"
           :options="INK_OPTIONS"
@@ -231,8 +231,8 @@ defineExpose({ clearInkPad });
       </UiButton>
     </div>
 
-    <div v-if="wb.sessionAssets.value.length > 0" class="space-y-1.5 border-t border-border pt-2.5">
-      <p class="text-[11px] font-medium text-ink-secondary">Session stamps (in-memory only)</p>
+    <div v-if="wb.sessionAssets.value.length > 0" class="space-y-1.5 border-t border-border pt-3">
+      <p class="text-xs font-medium text-ink-secondary">Session stamps (in-memory only)</p>
       <ul class="space-y-1.5">
         <li
           v-for="asset in wb.sessionAssets.value"
@@ -246,8 +246,8 @@ defineExpose({ clearInkPad });
               :alt="asset.label"
               class="h-6 max-w-14 shrink-0 rounded bg-paper object-contain px-0.5"
             />
-            <span v-else class="truncate font-mono text-[11px] text-ink">{{ asset.text }}</span>
-            <span v-if="asset.kind === 'image'" class="truncate text-[11px] text-ink-secondary">
+            <span v-else class="truncate font-mono text-xs text-ink">{{ asset.text }}</span>
+            <span v-if="asset.kind === 'image'" class="truncate text-xs text-ink-secondary">
               {{ asset.label }}
             </span>
           </div>
@@ -263,6 +263,6 @@ defineExpose({ clearInkPad });
       </ul>
     </div>
 
-    <p class="text-[11px] leading-relaxed text-ink-muted">{{ NON_PKI_DISCLOSURE }}</p>
+    <p class="text-xs leading-relaxed text-ink-muted">{{ NON_PKI_DISCLOSURE }}</p>
   </div>
 </template>

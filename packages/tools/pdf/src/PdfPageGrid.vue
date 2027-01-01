@@ -64,7 +64,7 @@ function onDropOnPage(targetIndex: number): void {
           />
           <span>{{ idx + 1 }}</span>
         </label>
-        <span class="truncate font-mono text-[11px] text-ink-muted tabular-nums">
+        <span class="truncate font-mono text-xs text-ink-muted tabular-nums">
           <template v-if="page.redactions.length > 0"
             >{{ page.redactions.length }} redacted</template
           >
@@ -128,7 +128,18 @@ function onDropOnPage(targetIndex: number): void {
             :class="[CARD_BTN, 'px-1.5 text-ink-secondary hover:text-ink md:min-w-7']"
             @click.stop="emit('rotate', idx)"
           >
-            ↻
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12.5 8a4.5 4.5 0 1 1-1.3-3.2L13 6.5M13 3.5v3h-3" />
+            </svg>
           </button>
           <button
             type="button"
@@ -136,7 +147,17 @@ function onDropOnPage(targetIndex: number): void {
             :class="[CARD_BTN, 'px-1.5 text-danger md:min-w-7']"
             @click.stop="emit('delete', idx)"
           >
-            ×
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4.5 4.5l7 7m0-7l-7 7" />
+            </svg>
           </button>
         </div>
       </div>

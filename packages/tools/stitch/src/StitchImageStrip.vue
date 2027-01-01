@@ -61,9 +61,9 @@ const ACTION_BTN_CLASS =
 
 <template>
   <section aria-label="Loaded images" class="rounded-lg border border-border bg-surface p-3">
-    <div class="mb-2.5 flex items-center justify-between gap-2">
+    <div class="mb-3 flex items-center justify-between gap-2">
       <h2 class="text-xs font-medium tabular-nums text-ink">Images ({{ items.length }})</h2>
-      <p class="text-[11px] text-ink-muted">
+      <p class="text-xs text-ink-muted">
         Drag or use arrows to reorder · Paste (⌘/Ctrl + V) to append
       </p>
     </div>
@@ -73,7 +73,7 @@ const ACTION_BTN_CLASS =
         v-for="(item, index) in items"
         :key="item.id"
         :draggable="!disabled"
-        class="group flex items-center gap-2.5 rounded-md border bg-canvas p-2 transition-colors"
+        class="group flex items-center gap-3 rounded-md border bg-canvas p-2 transition-colors"
         :class="
           dropIndex === index
             ? 'border-accent bg-surface-subtle'
@@ -100,7 +100,7 @@ const ACTION_BTN_CLASS =
 
         <div class="min-w-0 flex-1">
           <p class="truncate text-xs font-medium text-ink">{{ item.name }}</p>
-          <p class="mt-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
+          <p class="mt-0.5 font-mono text-xs text-ink-muted tabular-nums">
             {{ itemDims(item) }}
           </p>
         </div>
@@ -133,7 +133,18 @@ const ACTION_BTN_CLASS =
             :class="[ACTION_BTN_CLASS, 'hover:text-ink']"
             @click="emit('rotate', item.id)"
           >
-            ↻
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12.5 8a4.5 4.5 0 1 1-1.3-3.2L13 6.5M13 3.5v3h-3" />
+            </svg>
           </button>
           <button
             type="button"
@@ -142,7 +153,17 @@ const ACTION_BTN_CLASS =
             :class="[ACTION_BTN_CLASS, 'hover:text-danger']"
             @click="emit('remove', item.id)"
           >
-            ×
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4.5 4.5l7 7m0-7l-7 7" />
+            </svg>
           </button>
         </div>
       </li>
@@ -150,14 +171,14 @@ const ACTION_BTN_CLASS =
 
     <div
       v-if="mode === 'vertical' && items.length >= 3"
-      class="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5"
+      class="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border pt-3"
     >
-      <span class="text-[11px] font-medium text-ink-secondary">Active seam:</span>
+      <span class="text-xs font-medium text-ink-secondary">Active seam:</span>
       <button
         v-for="seamIdx in items.length - 1"
         :key="seamIdx"
         type="button"
-        class="ui-touch-target inline-flex items-center justify-center rounded border px-2 font-mono text-[11px] tabular-nums cursor-pointer md:min-h-7"
+        class="ui-touch-target inline-flex items-center justify-center rounded border px-2 font-mono text-xs tabular-nums cursor-pointer md:min-h-7"
         :class="
           activeSeamIndex === seamIdx - 1
             ? 'border-border-strong bg-surface-subtle font-medium text-ink'

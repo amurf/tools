@@ -40,9 +40,9 @@ async function copyDebugInfo(): Promise<void> {
   const ok = await copyTextToClipboard(markdown.value);
   if (ok) {
     copied.value = true;
-    toastMessage.value = 'Scrubbed debug info copied.';
+    toastMessage.value = 'Scrubbed debug info copied';
   } else {
-    toastMessage.value = 'Copy blocked by browser—select the block above to copy.';
+    toastMessage.value = 'Copy blocked by browser—select the block above to copy';
   }
 }
 </script>
@@ -81,16 +81,29 @@ async function copyDebugInfo(): Promise<void> {
     <div class="mt-3 flex flex-wrap items-center gap-2">
       <button
         type="button"
-        class="ui-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-accent px-3.5 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer"
+        class="ui-touch-target inline-flex items-center justify-center gap-2 rounded-md border border-transparent bg-accent px-4 text-xs font-medium text-accent-ink hover:bg-accent-hover active:scale-[0.98] cursor-pointer md:min-h-8"
         @click="copyDebugInfo"
       >
-        {{ copied ? 'Copied ✓' : 'Copy debug info' }}
+        <svg
+          v-if="copied"
+          class="h-4 w-4 text-success"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M3.5 8.5l3 3 6-7" />
+        </svg>
+        <span>{{ copied ? 'Copied' : 'Copy debug info' }}</span>
       </button>
       <a
         :href="githubUrl"
         target="_blank"
         rel="noopener noreferrer"
-        class="ui-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-surface px-3.5 text-xs font-medium text-ink hover:bg-surface-subtle"
+        class="ui-touch-target inline-flex items-center justify-center rounded-md border border-border-strong bg-surface px-4 text-xs font-medium text-ink hover:bg-surface-subtle active:scale-[0.98] md:min-h-8"
       >
         Report on GitHub ↗
       </a>

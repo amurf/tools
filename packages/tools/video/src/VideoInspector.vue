@@ -100,15 +100,15 @@ function patchPick<K extends 'sizePreset' | 'resolutionPreset'>(
     @update:mobile-open="emit('update:mobileOpen', $event)"
   >
     <div class="space-y-1.5">
-      <p class="text-[11px] font-medium text-ink-secondary">Target size</p>
+      <p class="text-xs font-medium text-ink-secondary">Target size</p>
       <SegmentedControl
         :model-value="settings.sizePreset"
         :options="SIZE_OPTS"
         label="Target size preset"
         @update:model-value="patchPick('sizePreset', SIZE_VALUES, $event)"
       />
-      <p class="font-mono text-[11px] text-ink-muted tabular-nums">{{ presetHint }}</p>
-      <p v-if="bitratePlan.hitMinimumFloor" class="text-[11px] text-warning">
+      <p class="font-mono text-xs text-ink-muted tabular-nums">{{ presetHint }}</p>
+      <p v-if="bitratePlan.hitMinimumFloor" class="text-xs text-warning">
         Clip is long for this cap; using minimum safe bitrate. Trim or choose 480p to shrink
         further.
       </p>
@@ -127,8 +127,8 @@ function patchPick<K extends 'sizePreset' | 'resolutionPreset'>(
 
     <div class="space-y-1.5">
       <div class="flex items-center justify-between gap-2">
-        <p class="text-[11px] font-medium text-ink-secondary">Resolution</p>
-        <span class="font-mono text-[11px] text-ink-muted tabular-nums">
+        <p class="text-xs font-medium text-ink-secondary">Resolution</p>
+        <span class="font-mono text-xs text-ink-muted tabular-nums">
           {{ outputDimensions.width }}×{{ outputDimensions.height }}
         </span>
       </div>
@@ -152,7 +152,7 @@ function patchPick<K extends 'sizePreset' | 'resolutionPreset'>(
       <UiSwitch
         :model-value="settings.loopTrimRange"
         label="Loop trimmed range"
-        description="Keep preview playback inside Start and End markers."
+        description="Keep preview playback inside Start and End markers"
         :disabled
         @update:model-value="emit('patch', { loopTrimRange: $event })"
       />
@@ -168,7 +168,7 @@ function patchPick<K extends 'sizePreset' | 'resolutionPreset'>(
       />
 
       <p
-        class="rounded-md border border-border bg-surface-subtle px-2.5 py-2 text-[11px] text-ink-secondary"
+        class="rounded-md border border-border bg-surface-subtle px-2.5 py-2 text-xs text-ink-secondary"
       >
         Exported MP4s automatically strip GPS coordinates, camera tags, and creation timestamps<span
           v-if="metadataTagCount > 0"

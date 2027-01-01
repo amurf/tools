@@ -58,10 +58,10 @@ const handleCancel = (): void => {
     :class="maxWidthClass"
   >
     <header class="mb-6 text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">
+      <h1 class="text-xl font-medium text-ink">
         {{ title ?? workbench.tool.name }}
       </h1>
-      <p class="mt-1.5 text-sm leading-relaxed text-ink-secondary">{{ description }}</p>
+      <p class="mt-2 text-sm leading-relaxed text-ink-secondary">{{ description }}</p>
     </header>
 
     <slot name="before-dropzone" />
@@ -106,7 +106,7 @@ const handleCancel = (): void => {
       <div
         v-else-if="workbench.errorMessage.value"
         role="alert"
-        class="mt-4 w-full rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
+        class="mt-4 w-full rounded-md border border-danger bg-surface-subtle px-4 py-3 text-xs text-ink"
       >
         <p class="font-medium text-danger">{{ workbench.errorMessage.value }}</p>
       </div>

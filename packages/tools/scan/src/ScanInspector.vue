@@ -44,7 +44,7 @@ const radioCls = (active: boolean): string =>
     @update:mobile-open="wb.mobileInspectorOpen.value = $event"
   >
     <div>
-      <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Scan filter</p>
+      <p class="mb-1.5 text-xs font-medium text-ink-secondary">Scan filter</p>
       <div role="radiogroup" aria-label="Scan filter" class="grid grid-cols-2 gap-1.5">
         <button
           v-for="[value, label] in FILTER_OPTIONS"
@@ -63,7 +63,7 @@ const radioCls = (active: boolean): string =>
     </div>
 
     <div>
-      <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Export format</p>
+      <p class="mb-1.5 text-xs font-medium text-ink-secondary">Export format</p>
       <SegmentedControl
         :model-value="wb.exportFormat.value"
         :options="EXPORT_FORMAT_OPTIONS"
@@ -76,7 +76,7 @@ const radioCls = (active: boolean): string =>
 
     <InspectorDisclosure label="Advanced" summary="Page ratio, contrast">
       <div>
-        <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">Page ratio</p>
+        <p class="mb-1.5 text-xs font-medium text-ink-secondary">Page ratio</p>
         <div role="radiogroup" aria-label="Page ratio preset" class="grid grid-cols-2 gap-1.5">
           <button
             v-for="[value, label] in ASPECT_PRESETS"
@@ -95,7 +95,7 @@ const radioCls = (active: boolean): string =>
       </div>
 
       <div v-if="wb.exportFormat.value === 'pdf'">
-        <p class="mb-1.5 text-[11px] font-medium text-ink-secondary">PDF page size</p>
+        <p class="mb-1.5 text-xs font-medium text-ink-secondary">PDF page size</p>
         <SegmentedControl
           :model-value="wb.pdfPageSize.value"
           :options="PDF_SIZE_OPTIONS"
@@ -131,7 +131,7 @@ const radioCls = (active: boolean): string =>
       />
     </InspectorDisclosure>
 
-    <p class="text-[11px] leading-relaxed text-ink-muted">
+    <p class="text-xs leading-relaxed text-ink-muted">
       Photo location and document metadata are stripped automatically on export.
     </p>
   </InspectorPanel>

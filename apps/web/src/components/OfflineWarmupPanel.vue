@@ -10,9 +10,9 @@ const store = useOfflineStore();
 const showStandardTools = ref(!autoStart);
 
 const BTN_PRI =
-  'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong bg-accent px-3 text-xs font-medium text-accent-ink hover:bg-accent-hover cursor-pointer md:min-h-8';
+  'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-transparent bg-accent px-4 text-xs font-medium text-accent-ink hover:bg-accent-hover active:scale-[0.98] cursor-pointer md:min-h-8';
 const BTN_SEC =
-  'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong px-2.5 text-xs text-ink hover:bg-surface-subtle cursor-pointer md:min-h-7';
+  'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-border-strong px-3 text-xs text-ink hover:bg-surface-subtle active:scale-[0.98] cursor-pointer md:min-h-7';
 
 const stdSize = computed(() => formatByteSize(store.standardTotalBytes.value));
 const heavySize = computed(() => formatByteSize(store.heavyTotalBytes.value));
@@ -127,7 +127,7 @@ onBeforeUnmount(store.cancelAll);
       </ul>
     </div>
 
-    <div v-if="store.heavyTools.value.length > 0" class="space-y-2.5 border-t border-border pt-3">
+    <div v-if="store.heavyTools.value.length > 0" class="space-y-3 border-t border-border pt-3">
       <div class="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div class="min-w-0 flex-1 space-y-0.5">
           <p class="text-xs font-medium text-ink">Optional heavy offline tools</p>
