@@ -231,19 +231,12 @@ const wb = useLockWorkbench({
 
         <div v-if="wb.hasFeedback.value" class="mt-4 space-y-2.5">
           <ToolFeedbackRegion
-            tool-id="lock"
-            :processing="wb.processing.value"
-            :status-label="wb.statusLabel.value"
-            :warnings="wb.targetKind.value === 'file' ? wb.guardrails.warnings.value : []"
-            :override-accepted="wb.guardrails.overrideAccepted.value"
-            :error-message="wb.errorMessage.value"
-            :error-code="wb.errorCode.value || 'CRYPTO_FAILED'"
-            :show-diagnostics="wb.showDiagnostics.value"
+            :workbench="wb"
+            :hide-warnings="wb.targetKind.value !== 'file'"
             fallback-error="Secret Locker operation failed."
             :file-mime="wb.selectedFile.value?.type"
             :file-size-bytes="wb.selectedFile.value?.size"
             @cancel="wb.handleCancelWork"
-            @override="wb.guardrails.acceptOverride"
             @dismiss-error="wb.clearStatus"
           >
             <template #error-actions>

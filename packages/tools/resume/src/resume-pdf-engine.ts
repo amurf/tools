@@ -1,3 +1,4 @@
+import { normalizeWinAnsiText } from '@tools/core';
 import { planResumeLayout, type ResumeFontVariant, type ResumeTextTone } from './resume-layout.ts';
 import { preNormalizePastedBullets, type ResumeDocument } from './resume-schema.ts';
 
@@ -12,13 +13,15 @@ const TEXT_TONE_RGB: Readonly<Record<ResumeTextTone, readonly [number, number, n
   muted: [0.45, 0.48, 0.53],
 };
 
+const normalizeText = (raw: string): string => normalizeWinAnsiText(preNormalizePastedBullets(raw));
+
 /**
  * Dynamically loads `@tools/engine-pdf` (`@cantoo/pdf-lib`) and renders an ATS-clean,
  * selectable-text single-column PDF with clickable mailto/URL link annotations and
  * zero Info/XMP metadata.
  */
 export async function generateResumePdf(doc: ResumeDocument): Promise<GeneratedResumePdf> {
-  const { loadPdfLib, normalizeWinAnsiText, stripPdfMetadata } = await import('@tools/engine-pdf');
+  const { loadPdfLib, stripPdfMetadata } = await import('@tools/engine-pdf');
   const { PDFDocument, PDFName, PDFString, StandardFonts, rgb } = await loadPdfLib();
 
   const pdfDoc = await PDFDocument.create();
@@ -33,8 +36,6 @@ export async function generateResumePdf(doc: ResumeDocument): Promise<GeneratedR
     ),
   };
 
-  const normalizeText = (raw: string): string =>
-    normalizeWinAnsiText(preNormalizePastedBullets(raw));
   const measureTextWidth = (text: string, fontSize: number, variant: ResumeFontVariant): number =>
     fonts[variant].widthOfTextAtSize(normalizeText(text).replace(/\n/g, ' '), fontSize);
 

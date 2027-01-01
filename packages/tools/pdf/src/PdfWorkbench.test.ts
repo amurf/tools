@@ -1,6 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
-import { BYTES_PER_MB, evaluateGuardrails, IOS_MAX_CANVAS_PIXELS } from '@tools/core';
+import {
+  BYTES_PER_MB,
+  PdfEngineError,
+  evaluateGuardrails,
+  IOS_MAX_CANVAS_PIXELS,
+} from '@tools/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import type * as PdfEngineModule from './pdf-engine.ts';
 import { PDF_GUARDRAIL_POLICY } from './usePdfWorkbench.ts';
@@ -111,7 +116,10 @@ describe('PdfWorkbench', () => {
 
   it('maps encrypted/password PDF errors to a fixed calm message without leaking raw err.message', async () => {
     mockGetPageCount.mockRejectedValueOnce(
-      new Error('Encrypted PDF secret-contract.pdf requires password XYZ'),
+      new PdfEngineError(
+        'ENCRYPTED_PDF',
+        'Encrypted PDF secret-contract.pdf requires password XYZ',
+      ),
     );
     render(PdfWorkbench);
 

@@ -16,7 +16,7 @@ import {
   useWorkbenchBase,
   type ShortcutDefinition,
 } from '@tools/ui';
-import { createGifEncoderRunner, GifEncodeError } from './gif-runner.ts';
+import { createGifEncoderRunner, GifEncodeError } from './gif-encoder.ts';
 import * as scheduleMod from './gif-schedule.ts';
 import type {
   GifFps,
@@ -339,35 +339,38 @@ export function useGifWorkbench(
     },
     task: (signal: AbortSignal) => Promise<void>,
   ): Promise<void> {
-    base.clearError();
     videoEl.value?.pause();
-    const signal = base.beginOp();
-    base.processing.value = true;
-    base.statusLabel.value = opts.status;
-    base.processingProgress.value = opts.progress ?? null;
-    try {
-      await task(signal);
-    } catch (err: unknown) {
-      if (!base.isCurrentOp(signal)) return;
-      if (isCancelled(err)) {
-        if (opts.cancelToast) base.toast.show(opts.cancelToast, 'default');
-        return;
-      }
-      lastErrorFile.value = { mime: opts.file.type || 'video/unknown', size: opts.file.size };
-      base.setError(
-        opts.errMsg,
-        err instanceof GifEncodeError || err instanceof VideoFrameError
-          ? err.code
-          : opts.fallbackCode,
-        true,
-      );
-    } finally {
-      if (base.isCurrentOp(signal)) {
-        releaseOffscreenVideo();
-        base.processing.value = false;
-        base.processingProgress.value = null;
-      }
-    }
+    await base.runTask(
+      {
+        status: opts.status,
+        initialProgress: opts.progress ?? null,
+        cancelToast: opts.cancelToast,
+        fallbackCode: opts.fallbackCode,
+        fallbackMessage: opts.errMsg,
+        mapError: (err) => {
+          if (isCancelled(err)) return 'cancel';
+          lastErrorFile.value = {
+            mime: opts.file.type || 'video/unknown',
+            size: opts.file.size,
+          };
+          return {
+            message: opts.errMsg,
+            code:
+              err instanceof GifEncodeError || err instanceof VideoFrameError
+                ? err.code
+                : opts.fallbackCode,
+            diagnostics: true,
+          };
+        },
+      },
+      async (signal) => {
+        try {
+          await task(signal);
+        } finally {
+          if (base.isCurrentOp(signal)) releaseOffscreenVideo();
+        }
+      },
+    );
   }
 
   async function prepareExtractionVideo(signal: AbortSignal): Promise<HTMLVideoElement> {

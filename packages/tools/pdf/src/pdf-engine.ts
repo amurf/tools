@@ -74,12 +74,12 @@ export async function getPdfPageCount(pdfBytes: Uint8Array): Promise<number> {
 
 export async function renderPdfThumbnailsSequential(
   pdfBytes: Uint8Array,
-  pageIndices: readonly number[],
-  onThumbnail: (pageIndex: number, blob: Blob) => void,
+  pageNumbers: readonly number[],
+  onThumbnail: (pageNumber: number, blob: Blob) => void,
   opts: { readonly shouldCancel?: () => boolean; readonly signal?: AbortSignal } = {},
 ): Promise<void> {
   const { renderPdfThumbnailsSequential: render } = await import('@tools/engine-pdf');
-  await render(pdfBytes, pageIndices, onThumbnail, opts);
+  await render(pdfBytes, pageNumbers, onThumbnail, opts);
 }
 
 function paintRedactions(

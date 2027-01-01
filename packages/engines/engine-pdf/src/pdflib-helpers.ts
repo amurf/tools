@@ -8,26 +8,24 @@ import type {
   PDFPage,
   PDFRef,
 } from '@cantoo/pdf-lib';
-import { clampNumber, isRecord, type NormalizedBox } from '@tools/core';
+import {
+  PdfEngineError,
+  clampNumber,
+  isRecord,
+  normalizeWinAnsiText,
+  type NormalizedBox,
+} from '@tools/core';
 import {
   getPageGeometryFromPdfLibPage,
   normalizedVisualRectToPdfPlacement,
   type PdfStampPlacement,
 } from './geometry.ts';
-import { normalizeWinAnsiText } from './winansi.ts';
 
 export type PdfLibModule = typeof PdfLibNs;
 
-export class PdfEncryptedError extends Error {
-  readonly code = 'PDF_ENCRYPTED' as const;
-  constructor(
-    message = 'This PDF is password-protected or encrypted. Remove encryption before opening it locally.',
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.name = 'PdfEncryptedError';
-  }
-}
+const ENCRYPTED_PDF_MESSAGE =
+  'This PDF is password-protected or encrypted. Remove encryption before opening it locally.';
+const INVALID_PDF_MESSAGE = 'Could not open this PDF locally. Ensure the file is a valid PDF.';
 
 export type PdfSignatureDetectionResult = {
   readonly hasSignatures: boolean;
@@ -85,13 +83,15 @@ export async function loadUnencryptedPdfDocument(bytes: Uint8Array): Promise<PDF
   try {
     doc = await Doc.load(bytes, { ignoreEncryption: false, updateMetadata: false });
   } catch (error: unknown) {
+    if (error instanceof PdfEngineError) throw error;
     if (/encrypt|password/i.test(error instanceof Error ? error.message : String(error))) {
-      throw new PdfEncryptedError(undefined, { cause: error });
+      throw new PdfEngineError('ENCRYPTED_PDF', ENCRYPTED_PDF_MESSAGE, { cause: error });
     }
-    throw error;
+    throw new PdfEngineError('INVALID_PDF', INVALID_PDF_MESSAGE, { cause: error });
   }
-  if (doc.isEncrypted || doc.context.trailerInfo.Encrypt !== undefined)
-    throw new PdfEncryptedError();
+  if (doc.isEncrypted || doc.context.trailerInfo.Encrypt !== undefined) {
+    throw new PdfEngineError('ENCRYPTED_PDF', ENCRYPTED_PDF_MESSAGE);
+  }
   return doc;
 }
 

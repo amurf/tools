@@ -1,10 +1,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, type ComputedRef, type Ref } from 'vue';
 import {
+  classifyHeavyAssetWorkerCode,
   ensureHeavyAssetsCached,
   getHeavyAssetsTotalBytes,
   HeavyAssetLoadError,
   isHeavyAssetSetCached,
   subscribeAssetCacheChanges,
+  WorkerRunnerError,
   type HeavyAssetDescriptor,
   type HeavyAssetLoadState,
 } from '@tools/core';
@@ -23,8 +25,10 @@ export interface UseHeavyAssetsController {
   readonly errorMessage: Ref<string>;
   readonly totalBytes: ComputedRef<number>;
   readonly checkCache: () => Promise<boolean>;
+  readonly ensureReady: () => Promise<boolean>;
   readonly download: (opts?: { readonly forceRefresh?: boolean }) => Promise<boolean>;
   readonly cancel: () => void;
+  readonly handleError: (error: unknown, fallbackMessage?: string) => boolean;
   readonly markOfflineUncached: (message?: string) => void;
   readonly markError: (message: string) => void;
 }
@@ -55,7 +59,7 @@ export function useHeavyAssets(
       const cached = await isHeavyAssetSetCached(descriptors, {
         cacheStorage: options.cacheStorage,
       });
-      if (seq !== opSeq) return cached;
+      if (seq !== opSeq) return false;
       state.value = cached ? 'ready' : idleState();
       if (cached) errorMessage.value = '';
       return cached;
@@ -135,14 +139,53 @@ export function useHeavyAssets(
     cancel();
   });
 
+  async function ensureReady(): Promise<boolean> {
+    if (state.value === 'ready') return true;
+    if (await checkCache()) return true;
+    return download();
+  }
+
+  function handleError(error: unknown, fallbackMessage?: string): boolean {
+    if (error instanceof HeavyAssetLoadError) {
+      if (error.code === 'ABORTED') return false;
+      if (error.code === 'OFFLINE_UNCACHED' || isOffline()) {
+        state.value = 'offline-uncached';
+        errorMessage.value = error.message;
+      } else {
+        state.value = 'error';
+        errorMessage.value = error.message || (fallbackMessage ?? fallbackMsg);
+      }
+      return true;
+    }
+    const rawCode =
+      error instanceof WorkerRunnerError
+        ? error.workerCode
+        : typeof error === 'object' && error !== null && 'code' in error
+          ? String(Reflect.get(error, 'code'))
+          : undefined;
+    const kind = classifyHeavyAssetWorkerCode(rawCode);
+    if (!kind) return false;
+    const msg = (error instanceof Error && error.message) || (fallbackMessage ?? fallbackMsg);
+    if (kind === 'offline-uncached' || isOffline()) {
+      state.value = 'offline-uncached';
+      errorMessage.value = msg;
+    } else {
+      state.value = 'error';
+      errorMessage.value = msg;
+    }
+    return true;
+  }
+
   return {
     state,
     progress,
     errorMessage,
     totalBytes,
     checkCache,
+    ensureReady,
     download,
     cancel,
+    handleError,
     markOfflineUncached(msg) {
       state.value = 'offline-uncached';
       if (msg !== undefined) errorMessage.value = msg;

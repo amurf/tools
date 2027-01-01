@@ -84,24 +84,21 @@ async function openPdfDoc(
     return await session.openDocument(bytes).promise;
   } catch (err: unknown) {
     if (isCancelled()) throw new PdfToMdError('CANCELLED', cancelMsg);
-    if (err instanceof Error) {
-      if (err.name === 'PasswordException' || /password/i.test(err.message)) {
-        throw new PdfToMdError(
-          'ENCRYPTED_PDF',
-          'This PDF is password-protected. Remove password protection before converting to Markdown.',
-        );
-      }
-      if (
-        err.name === 'InvalidPDFException' ||
-        err.name === 'FormatError' ||
-        /invalid pdf|corrupt/i.test(err.message)
-      ) {
-        throw new PdfToMdError(
-          'INVALID_PDF',
-          'This file does not appear to be a valid PDF document.',
-        );
-      }
+    const { classifyPdfJsError } = await import('@tools/engine-pdf');
+    const classified = classifyPdfJsError(err);
+    if (classified.code === 'ENCRYPTED_PDF') {
+      throw new PdfToMdError(
+        'ENCRYPTED_PDF',
+        'This PDF is password-protected. Remove password protection before converting to Markdown.',
+      );
     }
+    if (classified.code === 'INVALID_PDF') {
+      throw new PdfToMdError(
+        'INVALID_PDF',
+        'This file does not appear to be a valid PDF document.',
+      );
+    }
+    if (classified.code === 'CANCELLED') throw new PdfToMdError('CANCELLED', cancelMsg);
     throw new PdfToMdError(
       'LOAD_FAILED',
       'Could not open PDF locally (if offline, download tools in About while online).',

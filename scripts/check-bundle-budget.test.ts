@@ -5,10 +5,11 @@ import { afterEach, describe, expect, it } from 'vite-plus/test';
 import {
   HEAVY_RUNTIME_LEDGER_THRESHOLD_BYTES,
   collectHeavyRuntimeLedger,
-  deriveExpectedToolPrefixByPage,
+  deriveExpectedToolPackageByPageFromGraph,
   detectHeavyShellVueExports,
   formatHeavyRuntimeLedger,
 } from './check-bundle-budget.mjs';
+import { extractDistGraphFromBundle } from './dist-graph.mjs';
 
 const tempDirs: string[] = [];
 
@@ -30,7 +31,7 @@ afterEach(() => {
   }
 });
 
-describe('check-bundle-budget Heavy Runtime Ledger & route prefix derivation', () => {
+describe('check-bundle-budget Heavy Runtime Ledger & dist-graph package derivation', () => {
   it('collects only lazy assets > 200 KB raw, classifies kinds, and sorts deterministically', () => {
     const dir = createTempAssetsDir({
       'app-entry.js': Buffer.alloc(250 * 1024, 0x61), // excluded as Shell entry
@@ -64,45 +65,30 @@ describe('check-bundle-budget Heavy Runtime Ledger & route prefix derivation', (
     expect(table).toContain('Model/Data');
   });
 
-  it('derives expectedToolPrefixByPage dynamically from routes.ts and TOOLS', () => {
-    const routesSource = `
-      export const routes = [
-        { path: '/', component: () => import('./pages/IndexPage.vue') },
-        { path: '/pdf', component: () => import('@tools/pdf') },
-        { path: '/compress', component: () => import('@tools/image-compress') },
-        { path: '/sign', component: () => import('@tools/sign') },
-      ];
-    `;
+  it('derives expectedToolPackageByPage directly from distGraph.toolPackagesByRoute', () => {
+    const graph = extractDistGraphFromBundle(
+      {},
+      {
+        toolPackagesByRoute: {
+          '/pdf': 'pdf',
+          '/pdf-compress': 'pdf-compress',
+          '/compress': 'image-compress',
+        },
+      },
+    );
 
-    const map = deriveExpectedToolPrefixByPage(routesSource, [
+    const map = deriveExpectedToolPackageByPageFromGraph(graph, [
       { id: 'pdf', route: '/pdf' },
+      { id: 'pdf-compress', route: '/pdf-compress' },
       { id: 'compress', route: '/compress' },
       { id: 'sign', route: '/sign' },
     ]);
 
     expect(map).toEqual({
-      'pdf.html': 'tool-pdf-',
-      'compress.html': 'tool-image-compress-',
-      'sign.html': 'tool-sign-',
-    });
-
-    const loaderMapSource = `
-      const TOOL_LOADERS = {
-        pdf: () => import('@tools/pdf'),
-        'pdf-compress': () => import('@tools/pdf-compress'),
-        compress: () => import('@tools/image-compress'),
-      };
-    `;
-    expect(
-      deriveExpectedToolPrefixByPage(loaderMapSource, [
-        { id: 'pdf', route: '/pdf' },
-        { id: 'pdf-compress', route: '/pdf-compress' },
-        { id: 'compress', route: '/compress' },
-      ]),
-    ).toEqual({
-      'pdf.html': 'tool-pdf-',
-      'pdf-compress.html': 'tool-pdf-compress-',
-      'compress.html': 'tool-image-compress-',
+      'pdf.html': 'pdf',
+      'pdf-compress.html': 'pdf-compress',
+      'compress.html': 'image-compress',
+      'sign.html': 'sign',
     });
   });
 

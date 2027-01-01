@@ -1,4 +1,5 @@
 import {
+  classifyHeavyAssetWorkerCode,
   createEphemeralWorkerRunner,
   isRecord,
   WorkerRunnerError,
@@ -69,7 +70,7 @@ function mapSegmentError(err: unknown): BgInferenceError {
     if (err.code === 'WORKER_CANCELLED' || err.code === 'WORKER_DISPOSED') {
       return new BgInferenceError('CANCELLED', 'Background removal cancelled.');
     }
-    if (err.workerCode === 'OFFLINE_UNCACHED' || err.workerCode === 'HEAVY_ASSET_UNAVAILABLE') {
+    if (classifyHeavyAssetWorkerCode(err.workerCode) !== null) {
       return new BgInferenceError(
         'OFFLINE_UNCACHED',
         'Background removal model needs a one-time download while online.',

@@ -1,4 +1,4 @@
-import { clampNumber, type NormalizedBox } from '@tools/core';
+import { clampNumber, normalizeWinAnsiText, type NormalizedBox } from '@tools/core';
 import type * as PdfEngineNs from '@tools/engine-pdf';
 import type {
   PdfPageGeometry,
@@ -102,8 +102,6 @@ export interface ExportFilledPdfOptions {
   readonly signal?: AbortSignal;
 }
 
-const ENCRYPTED_MSG =
-  'This PDF is password-protected or encrypted. Remove password protection before filling it locally.';
 const loadPdfEngine = (): Promise<typeof PdfEngineNs> => import('@tools/engine-pdf');
 const clampUnit = (v: number): number => (Number.isFinite(v) ? clampNumber(v, 0, 1) : 0);
 const mapAlignment = (raw: number | undefined): FillTextAlignment =>
@@ -141,20 +139,10 @@ function pdfRectToVisual(
 
 export async function inspectPdfForm(bytes: Uint8Array): Promise<PdfFormInspection> {
   const engine = await loadPdfEngine();
-  const lib = await engine.loadPdfLib();
-
-  let doc: Awaited<ReturnType<typeof lib.PDFDocument.load>>;
-  try {
-    doc = await lib.PDFDocument.load(bytes, { ignoreEncryption: false, updateMetadata: false });
-  } catch (error: unknown) {
-    if (/encrypt|password/i.test(error instanceof Error ? error.message : String(error))) {
-      throw new engine.PdfEncryptedError(ENCRYPTED_MSG);
-    }
-    throw error;
-  }
-  if (doc.isEncrypted || doc.context.trailerInfo.Encrypt !== undefined) {
-    throw new engine.PdfEncryptedError(ENCRYPTED_MSG);
-  }
+  const [lib, doc] = await Promise.all([
+    engine.loadPdfLib(),
+    engine.loadUnencryptedPdfDocument(bytes),
+  ]);
 
   const pages = doc.getPages();
   const pageGeometries = pages.map((p) => engine.getPageGeometryFromPdfLibPage(p));
@@ -282,7 +270,7 @@ export async function exportFilledPdf(
         if (!Object.hasOwn(options.fieldValues, name)) continue;
         const val = options.fieldValues[name];
         if (field instanceof lib.PDFTextField && typeof val === 'string') {
-          const norm = engine.normalizeWinAnsiText(val);
+          const norm = normalizeWinAnsiText(val);
           const max = field.getMaxLength();
           field.setText(typeof max === 'number' && max > 0 ? norm.slice(0, max) : norm);
         } else if (field instanceof lib.PDFCheckBox && typeof val === 'boolean') {
@@ -361,7 +349,7 @@ export async function exportFilledPdf(
         page.drawCircle({ x: c.x, y: c.y, size: Math.max(2, minDim * 0.28), color });
       }
     } else {
-      const lines = engine.normalizeWinAnsiText(ann.text).split(/\r?\n/);
+      const lines = normalizeWinAnsiText(ann.text).split(/\r?\n/);
       const font = ann.fontWeight === 'bold' ? await getBoldFont() : regularFont;
       const size = clampNumber(ann.fontSize, 8, 24);
       const [r, g, b] = engine.SIGNATURE_INK_STYLES[ann.inkColor].rgb;

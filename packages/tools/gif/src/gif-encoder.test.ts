@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vite-plus/test';
 import type { WorkerErrorEventLike, WorkerLike, WorkerMessageEventLike } from '@tools/core';
-import { encodeRgbaFramesToGif } from './gif-encoder.ts';
-import { GifEncodeError, createGifEncoderRunner } from './gif-runner.ts';
+import { GifEncodeError, createGifEncoderRunner, encodeRgbaFramesToGif } from './gif-encoder.ts';
 
 function makeSolidRgbaFrame(
   width: number,

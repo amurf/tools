@@ -1,14 +1,14 @@
 import { moveOverlayRect } from '@tools/core';
 import { describe, expect, it } from 'vite-plus/test';
-import type { AcroFormFieldDescriptor, FillAnnotation } from './fill-engine.ts';
+import type { AcroFormFieldDescriptor } from './fill-engine.ts';
 import {
   buildFilledFilename,
   createClickAnnotationRect,
   FILL_OVERLAY_BOUNDS,
-  hitTestFillPage,
+  hitTestAcroFormFields,
 } from './fill-state.ts';
 
-describe('fill-state geometry, hit-testing, and filename helpers', () => {
+describe('fill-state geometry, AcroForm hit-testing, and filename helpers', () => {
   it('builds safe <name>-filled.pdf filenames', () => {
     expect(buildFilledFilename('W-9 Tax Form.pdf')).toBe('W-9 Tax Form-filled.pdf');
     expect(buildFilledFilename('lease.PDF')).toBe('lease-filled.pdf');
@@ -37,20 +37,8 @@ describe('fill-state geometry, hit-testing, and filename helpers', () => {
     expect(nudged.y).toBeCloseTo(0.18, 5);
   });
 
-  it('maps overlay hits to fill-specific targets and falls back to AcroForm widget hit-testing', () => {
+  it('hit-tests AcroForm widgets on the current page and returns radio optionValue', () => {
     const viewport = { width: 600, height: 800 };
-    const annotations: readonly FillAnnotation[] = [
-      {
-        id: 'ann-1',
-        kind: 'text',
-        pageIndex: 0,
-        rect: { x: 0.2, y: 0.2, width: 0.3, height: 0.08 },
-        text: 'Hello',
-        fontSize: 12,
-        inkColor: 'black',
-        fontWeight: 'regular',
-      },
-    ];
     const fields: readonly AcroFormFieldDescriptor[] = [
       {
         kind: 'radio',
@@ -74,62 +62,33 @@ describe('fill-state geometry, hit-testing, and filename helpers', () => {
     ];
 
     expect(
-      hitTestFillPage({
-        pageIndex: 0,
-        point: { x: 0.5, y: 0.2 },
-        viewport,
-        annotations,
-        selectedAnnotationId: 'ann-1',
-        fields,
-      }),
-    ).toEqual({ kind: 'annotation-delete', annotationId: 'ann-1' });
-
-    expect(
-      hitTestFillPage({
-        pageIndex: 0,
-        point: { x: 0.5, y: 0.28 },
-        viewport,
-        annotations,
-        selectedAnnotationId: 'ann-1',
-        fields,
-      }),
-    ).toEqual({ kind: 'annotation-resize', annotationId: 'ann-1' });
-
-    expect(
-      hitTestFillPage({
-        pageIndex: 0,
-        point: { x: 0.3, y: 0.24 },
-        viewport,
-        annotations,
-        selectedAnnotationId: 'ann-1',
-        fields,
-      }),
-    ).toEqual({ kind: 'annotation-move', annotationId: 'ann-1' });
-
-    // Second radio widget -> field hit with optionValue 'llc'
-    expect(
-      hitTestFillPage({
+      hitTestAcroFormFields({
         pageIndex: 0,
         point: { x: 0.32, y: 0.615 },
         viewport,
-        annotations,
-        selectedAnnotationId: null,
         fields,
       }),
     ).toEqual({
-      kind: 'field',
       fieldName: 'filing_status',
       optionValue: 'llc',
     });
 
+    // Wrong page -> null
+    expect(
+      hitTestAcroFormFields({
+        pageIndex: 1,
+        point: { x: 0.32, y: 0.615 },
+        viewport,
+        fields,
+      }),
+    ).toBeNull();
+
     // Empty area -> null
     expect(
-      hitTestFillPage({
+      hitTestAcroFormFields({
         pageIndex: 0,
         point: { x: 0.9, y: 0.9 },
         viewport,
-        annotations,
-        selectedAnnotationId: null,
         fields,
       }),
     ).toBeNull();

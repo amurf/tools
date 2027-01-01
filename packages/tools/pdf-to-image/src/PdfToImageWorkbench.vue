@@ -21,27 +21,18 @@ const wb = usePdfToImageWorkbench();
 <template>
   <ToolIntakeStage
     v-if="wb.pages.value.length === 0"
-    :title="wb.tool.name"
+    :workbench="wb"
     description="Render PDF pages to high-DPI PNG, JPEG, or WebP images locally."
     drop-title="Drop a PDF to convert to images"
     formats="PDF"
     accept=".pdf,application/pdf"
     button-label="Choose PDF"
-    :processing="wb.processing.value"
-    :status-label="wb.statusLabel.value"
-    :progress="wb.processingProgress.value"
-    :error-message="wb.errorMessage.value"
     @files="wb.handleFilesPicked"
     @cancel="wb.handleCancel"
   />
 
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <WorkbenchHeader
-      v-model:shortcuts-open="wb.showShortcuts.value"
-      :title="wb.tool.name"
-      :shortcuts="wb.shortcutsList"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-    >
+    <WorkbenchHeader :workbench="wb" :shortcuts="wb.shortcutsList">
       <template #meta>
         {{ wb.pages.value.length }} {{ wb.pages.value.length === 1 ? 'page' : 'pages' }} ·
         {{ formatByteSize(wb.inputBytes.value) }} ·
@@ -60,21 +51,11 @@ const wb = usePdfToImageWorkbench();
     </WorkbenchHeader>
 
     <ToolFeedbackRegion
-      tool-id="pdf-to-image"
-      :processing="wb.processing.value"
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
-      :warnings="wb.guardrails.warnings.value"
-      :override-accepted="wb.guardrails.overrideAccepted.value"
-      :error-message="wb.errorMessage.value"
-      :error-code="wb.errorCode.value || 'PDF_TO_IMAGE_FAILED'"
-      :show-diagnostics="wb.showDiagnostics.value"
+      :workbench="wb"
       fallback-error="PDF to Image conversion failed."
       file-mime="application/pdf"
       :file-size-bytes="wb.inputBytes.value"
       @cancel="wb.handleCancel"
-      @override="wb.guardrails.acceptOverride"
-      @dismiss-error="wb.clearError"
     >
       <template #error-actions>
         <template v-if="wb.errorCode.value === 'WEBP_OFFLINE_UNAVAILABLE'">

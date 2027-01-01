@@ -3,7 +3,6 @@ import '@tools/ui/styles/workbench.css';
 import { ref, useId } from 'vue';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
   SegmentedControl,
   StagePreviewFrame,
   ToolFeedbackRegion,
@@ -35,7 +34,7 @@ function onCameraChange(e: Event): void {
   <section class="flex w-full flex-1 flex-col">
     <ToolIntakeStage
       v-if="wb.pages.value.length === 0"
-      :title="wb.tool.name"
+      :workbench="wb"
       description="Dewarp paper documents and receipts, remove shadows, and export clean multi-page PDFs."
       drop-title="Drop document or receipt photos"
       drop-description="Paste, pick from gallery, or add multiple pages for one PDF."
@@ -43,9 +42,8 @@ function onCameraChange(e: Event): void {
       accept=".jpg,.jpeg,.png,.webp,image/*"
       multiple
       button-label="Choose photos"
-      :processing="wb.processing.value"
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
+      error-heading="Could not load photo"
+      :file-mime="wb.primaryFileMime.value"
       @files="wb.handleIncomingFiles"
       @cancel="wb.cancelPendingWork"
     >
@@ -71,33 +69,10 @@ function onCameraChange(e: Event): void {
           </UiButton>
         </div>
       </template>
-
-      <template #error>
-        <DiagnosticsBanner
-          v-if="wb.showDiagnostics.value && wb.errorMessage.value"
-          class="mt-4 w-full"
-          variant="error"
-          heading="Could not load photo"
-          :description="wb.errorMessage.value"
-          :input="{
-            toolId: 'scan',
-            errorCode: wb.errorCode.value || 'DECODE_FAILED',
-            fileMime: wb.primaryFileMime.value,
-          }"
-          @dismiss="wb.clearError"
-        />
-      </template>
     </ToolIntakeStage>
 
     <div v-else class="flex flex-1 flex-col gap-3 py-1">
-      <WorkbenchHeader
-        :title="wb.tool.name"
-        :meta="wb.headerSummary.value"
-        :shortcuts="SCAN_SHORTCUTS"
-        :shortcuts-open="wb.showShortcuts.value"
-        @open-settings="wb.mobileInspectorOpen.value = true"
-        @update:shortcuts-open="wb.showShortcuts.value = $event"
-      >
+      <WorkbenchHeader :workbench="wb" :meta="wb.headerSummary.value" :shortcuts="SCAN_SHORTCUTS">
         <template #actions>
           <SegmentedControl
             :model-value="wb.viewMode.value"
@@ -110,20 +85,10 @@ function onCameraChange(e: Event): void {
       </WorkbenchHeader>
 
       <ToolFeedbackRegion
-        tool-id="scan"
-        :processing="wb.processing.value"
-        :status-label="wb.statusLabel.value"
-        :progress="wb.processingProgress.value"
-        :warnings="wb.guardrails.warnings.value"
-        :override-accepted="wb.guardrails.overrideAccepted.value"
-        :error-message="wb.errorMessage.value"
-        :error-code="wb.errorCode.value || 'PROCESS_FAILED'"
-        :show-diagnostics="wb.showDiagnostics.value && Boolean(wb.errorMessage.value)"
+        :workbench="wb"
         :file-mime="wb.primaryFileMime.value"
         :file-size-bytes="wb.totalInputBytes.value"
         @cancel="wb.cancelPendingWork"
-        @override="wb.guardrails.acceptOverride"
-        @dismiss-error="wb.clearError"
       />
 
       <div class="flex flex-1 flex-col gap-3 md:flex-row md:items-start">

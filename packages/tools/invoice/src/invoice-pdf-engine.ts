@@ -1,3 +1,4 @@
+import { findUnsupportedWinAnsiChars, normalizeWinAnsiText } from '@tools/core';
 import type { ProcessedLogoAsset } from './invoice-logo.ts';
 import { calculateInvoiceTotals, formatCents } from './invoice-math.ts';
 import {
@@ -81,19 +82,18 @@ export async function generateInvoicePdf(
   let hadWinAnsiSubstitutions = false;
   const clean = (raw: string): string => {
     if (!raw) return '';
-    if (pdfEngine.findUnsupportedWinAnsiChars(raw).length > 0) hadWinAnsiSubstitutions = true;
-    return pdfEngine.normalizeWinAnsiText(raw);
+    if (findUnsupportedWinAnsiChars(raw).length > 0) hadWinAnsiSubstitutions = true;
+    return normalizeWinAnsiText(raw);
   };
 
-  const symBad =
-    pdfEngine.findUnsupportedWinAnsiChars(draft.currencySymbol.trim() || '$').length > 0;
+  const symBad = findUnsupportedWinAnsiChars(draft.currencySymbol.trim() || '$').length > 0;
   if (symBad) hadWinAnsiSubstitutions = true;
   const safeCode = clean(draft.currencyCode.trim());
   const curSym = symBad
     ? safeCode
       ? `${safeCode} `
       : ''
-    : pdfEngine.normalizeWinAnsiText(draft.currencySymbol || '$');
+    : normalizeWinAnsiText(draft.currencySymbol || '$');
 
   const totals = calculateInvoiceTotals(draft);
   const pdfDoc = await PDFDocument.create();

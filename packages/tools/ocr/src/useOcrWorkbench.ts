@@ -7,6 +7,7 @@ import {
   detectDeviceProfile,
   formatByteSize,
   isImageFile,
+  isPdfEngineError,
   isPdfFile,
   loadHtmlImage,
   rotateClockwise90,
@@ -27,7 +28,6 @@ import {
   type ShortcutDisplayItem,
   type WorkbenchBaseController,
 } from '@tools/ui';
-import type { PdfEngineError } from '@tools/engine-pdf';
 import { renderSourceToOcrRgba } from './image-preprocess.ts';
 import { getOcrHeavyAssetDescriptors, OCR_TOTAL_DISPLAY_BYTES } from './ocr-assets.ts';
 import { createOcrRunner, OcrEngineError } from './ocr-runner.ts';
@@ -97,9 +97,6 @@ interface OcrSource {
   readonly pdfTotalPages: number;
   readonly pdfPreviewPage: number;
 }
-
-const isPdfEngineError = (error: unknown): error is PdfEngineError =>
-  error instanceof Error && error.name === 'PdfEngineError' && 'code' in error;
 
 function mapPdfEngineError(error: unknown): OcrEngineError {
   if (error instanceof OcrEngineError) return error;
@@ -229,11 +226,8 @@ export function useOcrWorkbench(downloadAnchorRef?: ShallowRef<HTMLAnchorElement
 
   function handleOcrError(error: unknown, fallback: string): void {
     if (error instanceof OcrEngineError) {
-      if (error.code === 'HEAVY_ASSET_UNAVAILABLE') {
+      if (heavyAssets.handleError(error)) {
         base.errorCode.value = error.code;
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          heavyAssets.markOfflineUncached(error.message);
-        } else heavyAssets.markError(error.message);
         return;
       }
       base.setError(error.message, error.code, error.code === 'PROCESSING_FAILED');
@@ -254,10 +248,9 @@ export function useOcrWorkbench(downloadAnchorRef?: ShallowRef<HTMLAnchorElement
       base.errorMessage.value = pageSelection.value.error;
       return;
     }
-    if (heavyAssets.state.value !== 'ready' && !(await heavyAssets.checkCache())) {
-      base.errorMessage.value = '';
-      if (!(await heavyAssets.download())) return;
-    }
+    base.errorMessage.value = '';
+    if (!(await heavyAssets.ensureReady())) return;
+    if (source.value !== s) return;
 
     base.clearError();
     userEditedText = false;

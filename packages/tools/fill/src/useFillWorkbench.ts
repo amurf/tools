@@ -1,16 +1,14 @@
 import { computed, ref, shallowRef } from 'vue';
 import {
   STANDARD_PDF_GUARDRAIL_POLICY,
+  findUnsupportedWinAnsiChars,
   formatByteSize,
   formatTodayIso,
+  isPdfEngineError,
   isPdfFile,
   loadHtmlImage,
-  moveOverlayRect,
   nextLocalId,
   toExactArrayBuffer,
-  type NormalizedBox,
-  type OverlayPoint,
-  type OverlayViewportSize,
 } from '@tools/core';
 import type * as PdfEngineNs from '@tools/engine-pdf';
 import type { RenderedSignatureAsset, SignatureInkColor } from '@tools/engine-pdf';
@@ -19,10 +17,8 @@ import {
   escapeKeyShortcut,
   plainKeyShortcut,
   useKeyboardShortcuts,
-  useOverlayHistory,
-  usePdfPagePreview,
+  usePdfOverlayEditor,
   useWorkbenchBase,
-  type PdfOverlayPointerAction,
   type SegmentedOption,
   type ShortcutDefinition,
   type ShortcutDisplayItem,
@@ -39,7 +35,7 @@ import {
   buildFilledFilename,
   createClickAnnotationRect,
   FILL_OVERLAY_BOUNDS,
-  hitTestFillPage,
+  hitTestAcroFormFields,
   type FillToolMode,
 } from './fill-state.ts';
 
@@ -74,16 +70,12 @@ export const FILL_TOOLBAR_GROUP_OPTIONS: readonly SegmentedOption[] = [
 
 const PLACEABLE = new Set<string>(['text', 'check', 'cross', 'bullet', 'date']);
 const isPlaceable = (m: string): m is 'text' | FillMarkToolMode => PLACEABLE.has(m);
-const cloneAnns = (list: readonly FillAnnotation[]): FillAnnotation[] =>
-  list.map((ann) => ({ ...ann, rect: { ...ann.rect } }));
 const nudgeStep = (e: KeyboardEvent): number => (e.shiftKey ? 0.02 : 0.005);
 
 export function useFillWorkbench() {
   const doc = shallowRef<LoadedFillDocument | null>(null);
-  const currentPageIndex = ref(0);
   const fieldValues = ref<Record<string, string | boolean>>({});
   const selectedFieldName = ref<string | null>(null);
-  const selectedAnnotationId = ref<string | null>(null);
   const signatureImageMap = shallowRef<Map<string, HTMLImageElement>>(new Map());
   const toolMode = ref<FillToolMode>('select');
   const lastMarkMode = ref<FillMarkToolMode>('check');
@@ -112,20 +104,72 @@ export function useFillWorkbench() {
     },
   });
 
-  const preview = usePdfPagePreview({
-    urls: base.session.urls,
-    renderPage: async (bytes, idx, signal) =>
-      (await loadPdfEngine()).renderSinglePdfPagePreview(bytes, idx, { signal }),
-    onError: (msg) => base.setError(msg, 'PDF_RENDER_FAILED'),
-  });
-  const history = useOverlayHistory<FillAnnotation>({ clone: cloneAnns });
-  const annotations = history.items;
+  function refreshUnsupportedChars(): void {
+    const texts = [
+      ...Object.values(fieldValues.value).filter(
+        (v): v is string => typeof v === 'string' && v.length > 0,
+      ),
+      ...editor.items.value.flatMap((a) =>
+        (a.kind === 'text' || a.kind === 'date') && a.text.length > 0 ? [a.text] : [],
+      ),
+    ];
+    unsupportedChars.value = findUnsupportedWinAnsiChars(texts.join('\n'));
+  }
 
-  const selectedAnnotation = computed(
-    () => annotations.value.find((a) => a.id === selectedAnnotationId.value) ?? null,
-  );
+  function markEdited(checkWinAnsi = false): void {
+    base.clearExport();
+    base.session.markDirty();
+    if (checkWinAnsi) refreshUnsupportedChars();
+  }
+
+  const editor = usePdfOverlayEditor<FillAnnotation>({
+    urls: base.session.urls,
+    document: () => doc.value,
+    bounds: FILL_OVERLAY_BOUNDS,
+    renderPage: async (bytes, pageNumber, signal) =>
+      (await loadPdfEngine()).renderPdfPageToBlob(bytes, pageNumber, {
+        maxWidthPx: 1120,
+        background: '#ffffff',
+        mime: 'image/png',
+        signal,
+      }),
+    getHitPadPx: (ann) => (ann.kind === 'mark' ? 10 : 6),
+    getDragSpec: (ann) => ({
+      aspectRatio: ann.kind === 'signature' ? ann.aspectRatio : 1,
+      lockAspect: ann.kind === 'signature' || ann.kind === 'mark',
+    }),
+    onMissPointerDown: (point, viewport, pageIndex) => {
+      if (isPlaceable(toolMode.value)) {
+        handleCanvasPlaceAtPoint(point);
+        return true;
+      }
+      const fieldHit = hitTestAcroFormFields({
+        pageIndex,
+        point,
+        viewport,
+        fields: doc.value?.fields ?? [],
+      });
+      if (fieldHit) {
+        selectedFieldName.value = fieldHit.fieldName;
+        inspectorTab.value = 'fields';
+        const field = doc.value?.fields.find((e) => e.name === fieldHit.fieldName);
+        if (field && !field.readOnly) {
+          if (field.kind === 'checkbox')
+            updateFieldValue(field.name, fieldValues.value[field.name] !== true);
+          else if (field.kind === 'radio' && fieldHit.optionValue)
+            updateFieldValue(field.name, fieldHit.optionValue);
+        }
+      }
+      return false;
+    },
+    onMutate: (reason) => {
+      markEdited(reason === 'add' || reason === 'delete' || reason === 'undo' || reason === 'redo');
+    },
+    onRenderError: (msg) => base.setError(msg, 'PDF_RENDER_FAILED'),
+  });
+
   const currentPageVisualSize = computed(() => {
-    const g = doc.value?.pageGeometries[currentPageIndex.value];
+    const g = doc.value?.pageGeometries[editor.currentPageIndex.value];
     if (!g) return { w: 612, h: 792 };
     const swap = g.rotation === 90 || g.rotation === 270;
     return {
@@ -148,51 +192,33 @@ export function useFillWorkbench() {
   const headerMeta = computed(() => {
     const d = doc.value;
     if (!d) return '';
-    const [pc, fc, ac] = [d.pageCount, d.fields.length, annotations.value.length];
+    const [pc, fc, ac] = [d.pageCount, d.fields.length, editor.items.value.length];
     return `${d.name} · ${formatByteSize(d.size)} · ${pc} ${pc === 1 ? 'page' : 'pages'} · ${fc} ${fc === 1 ? 'field' : 'fields'} · ${ac} ${ac === 1 ? 'stamp' : 'stamps'}`;
   });
-
-  function markEdited(checkWinAnsi = false): void {
-    base.clearExport();
-    base.session.markDirty();
-    if (!checkWinAnsi || !cachedEngine) return;
-    const texts = [
-      ...Object.values(fieldValues.value).filter(
-        (v): v is string => typeof v === 'string' && v.length > 0,
-      ),
-      ...annotations.value.flatMap((a) =>
-        (a.kind === 'text' || a.kind === 'date') && a.text.length > 0 ? [a.text] : [],
-      ),
-    ];
-    unsupportedChars.value = cachedEngine.findUnsupportedWinAnsiChars(texts.join('\n'));
-  }
-
-  function stepHistory(dir: 'undo' | 'redo'): void {
-    if (!(dir === 'undo' ? history.undo() : history.redo())) return;
-    if (
-      selectedAnnotationId.value &&
-      !annotations.value.some((a) => a.id === selectedAnnotationId.value)
-    ) {
-      selectedAnnotationId.value = null;
-    }
-    markEdited(true);
-  }
-  const undo = () => stepHistory('undo');
-  const redo = () => stepHistory('redo');
-  const renderCurrentPage = async () => {
-    if (doc.value) await preview.loadPage(doc.value.bytes, currentPageIndex.value);
-  };
+  const canvasAriaLabel = computed(() => {
+    const idx = editor.currentPageIndex.value;
+    const f = (doc.value?.fields ?? []).filter((x) =>
+      x.widgets.some((w) => w.pageIndex === idx),
+    ).length;
+    const a = editor.currentPageItems.value.length;
+    return `PDF page ${idx + 1} form canvas with ${f} form field${f === 1 ? '' : 's'} and ${a} annotation${a === 1 ? '' : 's'}`;
+  });
+  const canvasExtraDeps = computed(
+    () =>
+      [
+        doc.value?.fields,
+        fieldValues.value,
+        selectedFieldName.value,
+        signatureImageMap.value.size,
+      ] as const,
+  );
 
   function wipeAllState(): void {
-    preview.cancel();
-    preview.release();
-    signatureImageMap.value = new Map();
     doc.value = null;
-    currentPageIndex.value = 0;
+    editor.reset();
+    signatureImageMap.value = new Map();
     fieldValues.value = {};
     selectedFieldName.value = null;
-    history.reset();
-    selectedAnnotationId.value = null;
     toolMode.value = 'select';
     lastMarkMode.value = 'check';
     inspectorTab.value = 'annotate';
@@ -227,14 +253,14 @@ export function useFillWorkbench() {
       inspectorTab.value = info.fields.length > 0 ? 'fields' : 'annotate';
       base.guardrails.evaluate({ totalBytes: file.size, pageCount: info.pageCount });
       base.session.markDirty();
-      await renderCurrentPage();
+      await editor.renderCurrentPage();
     } catch (error: unknown) {
-      const encrypted = error instanceof Error && error.name === 'PdfEncryptedError';
+      const encrypted = isPdfEngineError(error) && error.code === 'ENCRYPTED_PDF';
       base.setError(
         encrypted
           ? 'This PDF is password-protected or encrypted. Remove password protection before filling it locally.'
           : 'Could not open this PDF. Confirm it is a valid, unencrypted PDF document.',
-        encrypted ? 'PDF_ENCRYPTED' : 'PDF_LOAD_FAILED',
+        encrypted ? 'ENCRYPTED_PDF' : 'PDF_LOAD_FAILED',
         !encrypted,
       );
     } finally {
@@ -253,25 +279,11 @@ export function useFillWorkbench() {
     else if (next !== 'select') inspectorTab.value = 'annotate';
   }
 
-  function goToPage(nextIndex: number): void {
-    if (
-      !doc.value ||
-      nextIndex < 0 ||
-      nextIndex >= doc.value.pageCount ||
-      nextIndex === currentPageIndex.value
-    ) {
-      return;
-    }
-    currentPageIndex.value = nextIndex;
-    selectedAnnotationId.value = null;
-    void renderCurrentPage();
-  }
-
   function focusField(fieldName: string): void {
     selectedFieldName.value = fieldName;
-    selectedAnnotationId.value = null;
+    editor.select(null);
     const p = doc.value?.fields.find((e) => e.name === fieldName)?.widgets[0]?.pageIndex;
-    if (p !== undefined && p !== currentPageIndex.value) goToPage(p);
+    if (p !== undefined) editor.goToPage(p);
   }
 
   function updateFieldValue(name: string, value: string | boolean): void {
@@ -283,13 +295,12 @@ export function useFillWorkbench() {
     const mode = toolMode.value;
     if (!isPlaceable(mode)) return;
     const id = nextLocalId('ann');
-    history.pushSnapshot(annotations.value);
     const next: FillAnnotation =
       mode === 'text' || mode === 'date'
         ? {
             id,
             kind: mode,
-            pageIndex: currentPageIndex.value,
+            pageIndex: editor.currentPageIndex.value,
             rect: createClickAnnotationRect(point, mode),
             text: mode === 'date' ? formatTodayIso() : '',
             fontSize: defaultFontSize.value,
@@ -300,16 +311,14 @@ export function useFillWorkbench() {
             id,
             kind: 'mark',
             markSymbol: mode,
-            pageIndex: currentPageIndex.value,
+            pageIndex: editor.currentPageIndex.value,
             rect: createClickAnnotationRect(point, 'mark'),
             inkColor: defaultInkColor.value,
           };
-    annotations.value = [...annotations.value, next];
-    selectedAnnotationId.value = id;
+    editor.addItem(next);
     selectedFieldName.value = null;
     inspectorTab.value = 'annotate';
     if (mode === 'text') toolMode.value = 'select';
-    markEdited(true);
   }
 
   async function handlePlaceSignature(asset: RenderedSignatureAsset): Promise<void> {
@@ -324,147 +333,44 @@ export function useFillWorkbench() {
     }
     signatureImageMap.value = new Map(signatureImageMap.value).set(id, img);
     const { w, h } = currentPageVisualSize.value;
-    history.pushSnapshot(annotations.value);
-    annotations.value = [
-      ...annotations.value,
-      {
-        id,
-        kind: 'signature',
-        pageIndex: currentPageIndex.value,
-        rect: createClickAnnotationRect({ x: 0.5, y: 0.78 }, 'signature', {
-          aspectRatio: asset.aspectRatio,
-          pageAspectRatio: w / Math.max(1, h),
-        }),
-        imageBytes: asset.bytes,
-        mime: asset.mime,
+    editor.addItem({
+      id,
+      kind: 'signature',
+      pageIndex: editor.currentPageIndex.value,
+      rect: createClickAnnotationRect({ x: 0.5, y: 0.78 }, 'signature', {
         aspectRatio: asset.aspectRatio,
-      },
-    ];
-    selectedAnnotationId.value = id;
+        pageAspectRatio: w / Math.max(1, h),
+      }),
+      imageBytes: asset.bytes,
+      mime: asset.mime,
+      aspectRatio: asset.aspectRatio,
+    });
     selectedFieldName.value = null;
     toolMode.value = 'select';
-    markEdited();
     base.toast.show('Signature placed on page.', 'success');
-  }
-
-  const updateRect = (id: string, rect: NormalizedBox, commit: boolean): void => {
-    if (commit) history.commitDrag();
-    else history.beginDrag();
-    annotations.value = annotations.value.map((a) => (a.id === id ? { ...a, rect } : a));
-    if (commit) markEdited();
-  };
-  const handlePreviewRect = (p: { readonly id: string; readonly rect: NormalizedBox }) =>
-    updateRect(p.id, p.rect, false);
-  const handleCommitRect = (p: { readonly id: string; readonly rect: NormalizedBox }) =>
-    updateRect(p.id, p.rect, true);
-
-  function deleteAnnotation(annotationId: string): void {
-    if (!annotations.value.some((a) => a.id === annotationId)) return;
-    history.pushSnapshot(annotations.value);
-    annotations.value = annotations.value.filter((a) => a.id !== annotationId);
-    if (selectedAnnotationId.value === annotationId) selectedAnnotationId.value = null;
-    markEdited(true);
   }
 
   function patchSelectedAnnotation(
     patch: (ann: FillAnnotation) => FillAnnotation,
     checkWinAnsi = false,
   ): void {
-    const id = selectedAnnotationId.value;
-    if (!id) return;
-    annotations.value = annotations.value.map((a) => (a.id === id ? patch(a) : a));
-    markEdited(checkWinAnsi);
+    editor.patchSelected(patch);
+    if (checkWinAnsi) refreshUnsupportedChars();
   }
-
-  function nudgeSelected(dx: number, dy: number): void {
-    const sel = selectedAnnotation.value;
-    if (!sel) return;
-    history.pushSnapshot(annotations.value);
-    const rect = moveOverlayRect(sel.rect, dx, dy, FILL_OVERLAY_BOUNDS);
-    annotations.value = annotations.value.map((a) => (a.id === sel.id ? { ...a, rect } : a));
-    markEdited();
-  }
-
-  const canvasAriaLabel = computed(() => {
-    const idx = currentPageIndex.value;
-    const f = (doc.value?.fields ?? []).filter((x) =>
-      x.widgets.some((w) => w.pageIndex === idx),
-    ).length;
-    const a = annotations.value.filter((x) => x.pageIndex === idx).length;
-    return `PDF page ${idx + 1} form canvas with ${f} form field${f === 1 ? '' : 's'} and ${a} annotation${a === 1 ? '' : 's'}`;
-  });
-  const canvasRenderKey = computed(
-    () =>
-      [
-        currentPageIndex.value,
-        doc.value?.fields,
-        fieldValues.value,
-        selectedFieldName.value,
-        annotations.value,
-        selectedAnnotationId.value,
-        signatureImageMap.value.size,
-      ] as const,
-  );
 
   function drawFillCanvas(canvas: HTMLCanvasElement, pageImage: HTMLImageElement): void {
     drawFillStageCanvas({
       canvas,
       pageImage,
-      pageIndex: currentPageIndex.value,
+      pageIndex: editor.currentPageIndex.value,
       pageVisualHeightPt: currentPageVisualSize.value.h,
       fields: doc.value?.fields ?? [],
       fieldValues: fieldValues.value,
       selectedFieldName: selectedFieldName.value,
-      annotations: annotations.value,
-      selectedAnnotationId: selectedAnnotationId.value,
+      annotations: editor.items.value,
+      selectedAnnotationId: editor.selectedId.value,
       signatureImages: signatureImageMap.value,
     });
-  }
-
-  function handleFillPointerDown(
-    point: OverlayPoint,
-    viewport: OverlayViewportSize,
-  ): PdfOverlayPointerAction {
-    const hit = hitTestFillPage({
-      pageIndex: currentPageIndex.value,
-      point,
-      viewport,
-      annotations: annotations.value,
-      selectedAnnotationId: selectedAnnotationId.value,
-      fields: doc.value?.fields ?? [],
-    });
-    if (hit?.kind === 'annotation-delete') {
-      deleteAnnotation(hit.annotationId);
-    } else if (hit?.kind === 'annotation-move' || hit?.kind === 'annotation-resize') {
-      const ann = annotations.value.find((e) => e.id === hit.annotationId);
-      if (ann) {
-        selectedAnnotationId.value = ann.id;
-        return {
-          kind: 'drag',
-          mode: hit.kind === 'annotation-resize' ? 'resize' : 'move',
-          id: ann.id,
-          startRect: ann.rect,
-          aspectRatio: ann.kind === 'signature' ? ann.aspectRatio : 1,
-          lockAspect: ann.kind === 'signature' || ann.kind === 'mark',
-        };
-      }
-    } else if (isPlaceable(toolMode.value)) {
-      handleCanvasPlaceAtPoint(point);
-    } else if (hit?.kind === 'field') {
-      selectedFieldName.value = hit.fieldName;
-      selectedAnnotationId.value = null;
-      inspectorTab.value = 'fields';
-      const field = doc.value?.fields.find((e) => e.name === hit.fieldName);
-      if (field && !field.readOnly) {
-        if (field.kind === 'checkbox')
-          updateFieldValue(field.name, fieldValues.value[field.name] !== true);
-        else if (field.kind === 'radio' && hit.optionValue)
-          updateFieldValue(field.name, hit.optionValue);
-      }
-    } else {
-      selectedAnnotationId.value = null;
-    }
-    return { kind: 'handled' };
   }
 
   async function exportPdf(): Promise<void> {
@@ -481,7 +387,7 @@ export function useFillWorkbench() {
     try {
       const outBytes = await exportFilledPdf(d.bytes, {
         fieldValues: fieldValues.value,
-        annotations: annotations.value,
+        annotations: editor.items.value,
         flattenForm: flattenForm.value,
         stripMetadata: stripMetadata.value,
         signal,
@@ -526,7 +432,7 @@ export function useFillWorkbench() {
   }
 
   useKeyboardShortcuts(() => {
-    const selId = selectedAnnotationId.value;
+    const selId = editor.selectedId.value;
     const d = doc.value;
     const defs: ShortcutDefinition[] = [];
     if (
@@ -539,7 +445,7 @@ export function useFillWorkbench() {
         escapeKeyShortcut(() => {
           if (base.showShortcuts.value) base.showShortcuts.value = false;
           else if (base.mobileInspectorOpen.value) base.mobileInspectorOpen.value = false;
-          else if (selectedAnnotationId.value) selectedAnnotationId.value = null;
+          else if (editor.selectedId.value) editor.select(null);
           else toolMode.value = 'select';
         }, 'Deselect / return to select'),
       );
@@ -548,8 +454,8 @@ export function useFillWorkbench() {
       defs.push(
         base.shortcutsToggleDef(),
         cmdKeyShortcut('fill-export', 's', 'Export filled PDF', () => void exportPdf()),
-        cmdKeyShortcut('fill-undo', 'z', 'Undo annotation', undo),
-        cmdKeyShortcut('fill-redo', 'z', 'Redo annotation', redo, { shift: true }),
+        cmdKeyShortcut('fill-undo', 'z', 'Undo annotation', () => editor.undo()),
+        cmdKeyShortcut('fill-redo', 'z', 'Redo annotation', () => editor.redo(), { shift: true }),
         plainKeyShortcut('fill-text', 't', 'Place text mode', () => setToolMode('text')),
         plainKeyShortcut('fill-check', 'x', 'Checkmark mode', () => setToolMode('check')),
       );
@@ -558,14 +464,16 @@ export function useFillWorkbench() {
       for (const k of ['Delete', 'Backspace']) {
         defs.push(
           plainKeyShortcut(`fill-${k}`, k, 'Remove selected annotation', () =>
-            deleteAnnotation(selId),
+            editor.deleteSelected(),
           ),
         );
       }
       defs.push(
-        plainKeyShortcut('fill-up', 'ArrowUp', 'Nudge up', (e) => nudgeSelected(0, -nudgeStep(e))),
+        plainKeyShortcut('fill-up', 'ArrowUp', 'Nudge up', (e) =>
+          editor.nudgeSelected(0, -nudgeStep(e)),
+        ),
         plainKeyShortcut('fill-down', 'ArrowDown', 'Nudge down', (e) =>
-          nudgeSelected(0, nudgeStep(e)),
+          editor.nudgeSelected(0, nudgeStep(e)),
         ),
       );
     }
@@ -573,13 +481,13 @@ export function useFillWorkbench() {
       ['ArrowLeft', -1],
       ['ArrowRight', 1],
     ] as const) {
-      const canPage =
-        d !== null &&
-        (dir < 0 ? currentPageIndex.value > 0 : currentPageIndex.value < d.pageCount - 1);
+      const canPage = d !== null && (dir < 0 ? editor.canGoPrev.value : editor.canGoNext.value);
       if (selId || canPage) {
         defs.push(
           plainKeyShortcut(`fill-${key}`, key, 'Page or nudge', (e) =>
-            selId ? nudgeSelected(dir * nudgeStep(e), 0) : goToPage(currentPageIndex.value + dir),
+            selId
+              ? editor.nudgeSelected(dir * nudgeStep(e), 0)
+              : editor.goToPage(editor.currentPageIndex.value + dir),
           ),
         );
       }
@@ -592,13 +500,11 @@ export function useFillWorkbench() {
   return {
     ...base,
     doc,
-    preview,
-    history,
-    currentPageIndex,
+    editor,
     fieldValues,
     selectedFieldName,
-    annotations,
-    selectedAnnotation,
+    annotations: editor.items,
+    selectedAnnotation: editor.selectedItem,
     toolMode,
     activeToolbarGroup,
     inspectorTab,
@@ -611,23 +517,17 @@ export function useFillWorkbench() {
     unsupportedChars,
     headerMeta,
     canvasAriaLabel,
-    canvasRenderKey,
+    canvasExtraDeps,
     exportButtonLabel,
     drawFillCanvas,
-    handleFillPointerDown,
-    undo,
-    redo,
     wipeAllState,
     handlePdfFiles,
     setToolMode,
-    goToPage,
     focusField,
     updateFieldValue,
     handleCanvasPlaceAtPoint,
     handlePlaceSignature,
-    handlePreviewRect,
-    handleCommitRect,
-    deleteAnnotation,
+    deleteAnnotation: editor.deleteItem,
     patchSelectedAnnotation,
     exportPdf,
     cancelActiveOperation,

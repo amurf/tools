@@ -21,7 +21,7 @@ Judgement-call conventions and non-obvious invariants not already enforced by Ox
 - Define canonical **amrf/Tools** names, routes, and page titles once in `@tools/core` (`TOOLS_NAME`, `TOOLS_ROUTES`, `TOOLS`, `getRouteTitle`); import from `@tools/core` rather than duplicating route lists or reaching into internal package files.
 - Co-locate each Tool's declarative `GuardrailPolicy` inside its own workbench composable and pass it to `@tools/core`'s `evaluateGuardrails(policy, input)` rather than maintaining a centralized per-Tool policy switch in `@tools/core`.
 - Define expected CSP and HTTP security header assertions once in `scripts/headers.mjs` and reuse them across unit tests and Playwright E2E tests.
-- Extract shared byte/media/geometry helpers (`canvasToBlob`, `useToast`, `SignaturePad`) into `@tools/core` / `@tools/ui` rather than duplicating helpers across Tools.
+- Extract shared byte/media/geometry helpers (`canvasToBlob`, `useWorkbenchBase`, `SignaturePad`) into `@tools/core` / `@tools/ui` rather than duplicating helpers across Tools.
 
 ## Dependency-Pin & Architecture Invariants
 

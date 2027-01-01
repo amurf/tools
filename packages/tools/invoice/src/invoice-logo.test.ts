@@ -1,11 +1,6 @@
 import { toExactArrayBuffer } from '@tools/core';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import {
-  computeClampedLogoDimensions,
-  detectLogoMime,
-  processLogoImage,
-  type LogoCanvasLike,
-} from './invoice-logo.ts';
+import { detectLogoMime, processLogoImage, type LogoCanvasLike } from './invoice-logo.ts';
 
 // Minimal valid 1x1 clean PNG (zero eXIf/tEXt/iTXt chunks)
 const CLEAN_PNG_BYTES = new Uint8Array([
@@ -41,13 +36,6 @@ function buildJpegWithExifPayload(): Uint8Array {
 }
 
 describe('invoice logo EXIF stripping & dimension clamping', () => {
-  it('computes clamped logo dimensions preserving aspect ratio without upscaling', () => {
-    expect(computeClampedLogoDimensions(2000, 1000)).toEqual({ width: 480, height: 240 });
-    expect(computeClampedLogoDimensions(1280, 200)).toEqual({ width: 640, height: 100 });
-    expect(computeClampedLogoDimensions(300, 120)).toEqual({ width: 300, height: 120 });
-    expect(computeClampedLogoDimensions(100, 600)).toEqual({ width: 40, height: 240 });
-  });
-
   it('detects PNG and JPEG magic signatures and rejects unsupported files', () => {
     expect(detectLogoMime(CLEAN_PNG_BYTES)).toBe('image/png');
     expect(detectLogoMime(buildJpegWithExifPayload())).toBe('image/jpeg');

@@ -3,16 +3,18 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   PDF_MAX_THUMBNAIL_PIXELS,
   PDF_MOBILE_MAX_RASTER_PIXELS,
-  PdfEncryptedError,
   PdfEngineError,
   classifyPdfJsError,
   computePdfPreviewScale,
   computePdfRasterScale,
   computePdfThumbnailScale,
+  createMultiDocPdfRasterizer,
   forEachPdfPageRasterized,
   loadPdfLib,
   loadUnencryptedPdfDocument,
-  type PdfRasterSessionLike,
+  renderPdfPageToBlob,
+  renderPdfThumbnailsSequential,
+  type PdfRenderSession,
 } from './index.ts';
 
 afterEach(() => {
@@ -94,7 +96,7 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
     });
   });
 
-  it('loadUnencryptedPdfDocument loads valid PDFs and rejects encrypted PDFs with PdfEncryptedError', async () => {
+  it('loadUnencryptedPdfDocument loads valid PDFs and rejects encrypted PDFs with PdfEngineError', async () => {
     const { PDFDocument, PDFString } = await loadPdfLib();
     const validDoc = await PDFDocument.create();
     validDoc.addPage([300, 400]);
@@ -116,7 +118,10 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
     encDoc.context.trailerInfo.Encrypt = encDoc.context.register(encryptDict);
     const encBytes = await encDoc.save();
 
-    await expect(loadUnencryptedPdfDocument(encBytes)).rejects.toBeInstanceOf(PdfEncryptedError);
+    await expect(loadUnencryptedPdfDocument(encBytes)).rejects.toMatchObject({
+      name: 'PdfEngineError',
+      code: 'ENCRYPTED_PDF',
+    });
   });
 
   it('forEachPdfPageRasterized fills #ffffff by default, cleans up canvas/page/session, and isolates onPage errors', async () => {
@@ -142,7 +147,7 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
       },
     });
 
-    const fakeSession: PdfRasterSessionLike = {
+    const fakeSession: PdfRenderSession = {
       openDocument: () => ({
         promise: Promise.resolve({
           numPages: 1,
@@ -194,7 +199,7 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
       expect(cleanupMock).toHaveBeenCalledTimes(1);
 
       // Verify PDF open errors DO get mapped to PdfEngineError
-      const badSession: PdfRasterSessionLike = {
+      const badSession: PdfRenderSession = {
         openDocument: () => ({
           promise: Promise.reject(Object.assign(new Error('bad'), { name: 'InvalidPDFException' })),
         }),
@@ -210,6 +215,70 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
       ).rejects.toSatisfy(
         (err: unknown) => err instanceof PdfEngineError && err.code === 'INVALID_PDF',
       );
+      // Verify unified session port covers renderPdfPageToBlob, 1-based renderPdfThumbnailsSequential, and createMultiDocPdfRasterizer
+      const origToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
+      Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+        configurable: true,
+        value(cb: BlobCallback, type?: string) {
+          cb(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: type ?? 'image/jpeg' }));
+        },
+      });
+      try {
+        const renderedPages: number[] = [];
+        const multiSession: PdfRenderSession = {
+          openDocument: () => ({
+            promise: Promise.resolve({
+              numPages: 2,
+              getPage: async (pageNumber) => {
+                renderedPages.push(pageNumber);
+                return {
+                  rotate: 0,
+                  getViewport: ({ scale }) => ({ width: 40 * scale, height: 60 * scale }),
+                  render: renderSpy,
+                  cleanup: cleanupMock,
+                };
+              },
+            }),
+          }),
+          destroy: destroyMock,
+        };
+
+        const blobRes = await renderPdfPageToBlob(new Uint8Array([1]), 2, {
+          mime: 'image/jpeg',
+          createSession: async () => multiSession,
+        });
+        expect(blobRes?.blob.type).toBe('image/jpeg');
+        expect(renderedPages).toEqual([2]);
+
+        const thumbs: number[] = [];
+        await renderPdfThumbnailsSequential(
+          new Uint8Array([1]),
+          [1, 2],
+          (pageNumber) => thumbs.push(pageNumber),
+          { createSession: async () => multiSession },
+        );
+        expect(thumbs).toEqual([1, 2]);
+
+        const multi = await createMultiDocPdfRasterizer(undefined, async () => multiSession);
+        try {
+          const width = await multi.withRasterizedPage(
+            'doc-1',
+            new Uint8Array([1]),
+            1,
+            { isMobile: false, dpi: 72 },
+            (ctx) => ctx.width,
+          );
+          expect(width).toBe(40);
+        } finally {
+          await multi.cleanup();
+        }
+      } finally {
+        if (origToBlob) {
+          Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', origToBlob);
+        } else {
+          Reflect.deleteProperty(HTMLCanvasElement.prototype, 'toBlob');
+        }
+      }
     } finally {
       if (origGetContext) {
         Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', origGetContext);

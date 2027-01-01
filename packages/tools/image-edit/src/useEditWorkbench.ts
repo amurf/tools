@@ -432,8 +432,8 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     redrawCanvas();
     if (canvas.width <= 0 || canvas.height <= 0) throw new Error('Canvas is empty.');
     try {
-      const { encodeCanvasToCleanImage } = await import('@tools/engine-image');
-      return (await encodeCanvasToCleanImage(canvas, { format, quality: 92 })).blob;
+      const { encodeCleanImage } = await import('@tools/engine-image');
+      return (await encodeCleanImage({ canvas, format, quality: 92 })).blob;
     } finally {
       draftCropRect.value = savedCrop;
       redrawCanvas();

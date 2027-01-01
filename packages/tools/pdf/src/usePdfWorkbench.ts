@@ -5,6 +5,7 @@ import {
   createPdfPagesGuardrailRule,
   detectDeviceProfile,
   formatByteSize,
+  isPdfEngineError,
   isPdfFile,
   loadHtmlImage,
   nextLocalId,
@@ -243,9 +244,9 @@ export function usePdfWorkbench() {
         base.statusLabel.value = 'Rendering page thumbnails…';
         await renderPdfThumbnailsSequential(
           task.bytes,
-          Array.from(task.pageIds.keys()),
-          (idx, blob) => {
-            const it = pages.value.find((p) => p.id === task.pageIds.get(idx));
+          Array.from(task.pageIds.keys(), (idx) => idx + 1),
+          (pageNumber, blob) => {
+            const it = pages.value.find((p) => p.id === task.pageIds.get(pageNumber - 1));
             if (it) it.thumbnailUrl = base.session.urls.create(blob);
             rendered += 1;
             base.processingProgress.value = Math.round((rendered / totalPdf) * 100);
@@ -255,7 +256,7 @@ export function usePdfWorkbench() {
       }
       lastFailed = null;
     } catch (err: unknown) {
-      if (/encrypt|password/i.test(err instanceof Error ? err.message : '')) {
+      if (isPdfEngineError(err) && err.code === 'ENCRYPTED_PDF') {
         base.setError('This PDF is password-protected or encrypted. Unlock it before loading.');
         lastFailed = null;
       } else {

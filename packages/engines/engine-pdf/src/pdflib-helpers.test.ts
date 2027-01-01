@@ -1,8 +1,9 @@
-import { degrees, PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
+import { degrees, PDFDocument, PDFName, PDFString, StandardFonts } from '@cantoo/pdf-lib';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   detectPdfSignatures,
+  normalizeWinAnsiText,
   stampImageOnPdfPage,
   stampTextOnPdfPage,
   stripPdfMetadata,
@@ -151,6 +152,25 @@ describe('engine-pdf metadata stripping, /Sig detection, and stamping helpers', 
       expect(opList.fnArray).toContain(OPS.paintImageXObject);
     } finally {
       await loadingTask.destroy();
+    }
+  });
+
+  it('produces WinAnsi-normalized strings guaranteed to encode without error in StandardFonts.Helvetica', async () => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+
+    const trickySamples = [
+      'Invoice #42 — €1,250.00 • Café\u0301',
+      'Status: ✓ Approved → Shipped (≤ 2 days)',
+      'Zero\u200Bwidth\uFEFF & non\u202Fbreaking\u3000spaces',
+      'Unicode: Łukasz, 日本語, 😀, 🇺🇸, \u0007control',
+      'Windows-1252 extras: ‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ',
+    ];
+
+    for (const sample of trickySamples) {
+      const normalized = normalizeWinAnsiText(sample);
+      const singleLine = normalized.replace(/\n/g, ' ');
+      expect(() => font.encodeText(singleLine)).not.toThrow();
     }
   });
 });

@@ -328,8 +328,8 @@ export async function captureStillFrame(
         await canvas.toBlob(mime, clampNumber((options.quality ?? 90) / 100, 0.1, 1))
       ).arrayBuffer(),
     );
-    const { stripJpegMetadata, stripPngMetadata } = await import('@tools/engine-image');
-    const bytes = options.format === 'jpeg' ? stripJpegMetadata(raw) : stripPngMetadata(raw);
+    const { stripImageMetadataLossless } = await import('@tools/engine-image');
+    const bytes = stripImageMetadataLossless(raw).bytes;
     return {
       timestampSeconds: video.currentTime,
       width,

@@ -1,14 +1,11 @@
 import {
-  OVERLAY_HANDLE_TOUCH_SIZE_CSS_PX,
   clampNumber,
   clampOverlayRect,
-  hitTestOverlayRects,
   type NormalizedBox,
   type OverlayBoxBounds,
 } from '@tools/core';
 import type { SignatureInkColor } from '@tools/engine-pdf';
 
-export const HANDLE_TOUCH_SIZE_CSS_PX = OVERLAY_HANDLE_TOUCH_SIZE_CSS_PX;
 export const MIN_STAMP_WIDTH_NORM = 0.06;
 export const MIN_STAMP_HEIGHT_NORM = 0.025;
 export const STAMP_OVERLAY_BOUNDS: OverlayBoxBounds = {
@@ -47,32 +44,9 @@ export interface PlacedStamp {
   readonly text?: string;
   readonly inkColor?: SignatureInkColor;
 }
-export interface CanvasHitResult {
-  readonly stampId: string;
-  readonly target: 'move' | 'resize' | 'delete';
-}
-export interface ViewportSize {
-  readonly width: number;
-  readonly height: number;
-}
 
 export const clampStampRect = (rect: NormalizedBox): NormalizedBox =>
   clampOverlayRect(rect, STAMP_OVERLAY_BOUNDS);
-
-export function hitTestPageStamps(
-  pageStamps: readonly PlacedStamp[],
-  selectedStampId: string | null,
-  point: { readonly x: number; readonly y: number },
-  viewport: ViewportSize,
-): CanvasHitResult | null {
-  const hit = hitTestOverlayRects({
-    items: pageStamps,
-    selectedId: selectedStampId,
-    point,
-    viewport,
-  });
-  return hit ? { stampId: hit.id, target: hit.target } : null;
-}
 
 export function createCenteredStampRect(
   aspectRatio: number,

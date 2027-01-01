@@ -14,4 +14,4 @@ Both `scripts/offline-manifest.mjs` and `scripts/check-bundle-budget.mjs` need e
 ## Consequences
 
 - `apps/web/.cache/dist-graph.json` is gitignored and never deployed to Cloudflare Pages, keeping `dist/` strictly runtime-only.
-- `scripts/offline-manifest.mjs` and `scripts/check-bundle-budget.mjs` share one `scripts/dist-graph.mjs` query module so offline caching and size-budget gates always agree on every **Shell** and **Tool** asset.
+- `scripts/offline-manifest.mjs` and `scripts/check-bundle-budget.mjs` require `distGraph` via `scripts/dist-graph.mjs` with zero legacy `__vite__mapDeps` or `routes.ts` regex fallbacks, so production builds and script unit tests cross the exact same seam.

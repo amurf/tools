@@ -2,7 +2,6 @@
 import '@tools/ui/styles/workbench.css';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
   InspectorDisclosure,
   InspectorPanel,
   PdfOverlayCanvas,
@@ -16,7 +15,6 @@ import {
   WorkbenchHeader,
 } from '@tools/ui';
 import SignatureCreatorPanel from './SignatureCreatorPanel.vue';
-import { STAMP_OVERLAY_BOUNDS } from './sign-types.ts';
 import { SIGN_FLATTEN_OPTIONS, SIGN_SHORTCUTS, useSignWorkbench } from './useSignWorkbench.ts';
 
 const wb = useSignWorkbench();
@@ -25,47 +23,26 @@ const wb = useSignWorkbench();
 <template>
   <ToolIntakeStage
     v-if="!wb.doc.value"
-    :title="wb.tool.name"
+    :workbench="wb"
     description="Draw, type, or upload ink signatures and date stamps onto PDFs locally."
     drop-title="Drop a PDF to sign"
     formats="PDF"
     accept="application/pdf,.pdf"
     button-label="Choose PDF"
-    :processing="wb.processing.value"
-    :status-label="wb.statusLabel.value"
-    :progress="wb.processingProgress.value"
-    :error-message="wb.showDiagnostics.value ? '' : wb.errorMessage.value"
+    file-mime="application/pdf"
     @files="wb.handlePdfFiles"
     @cancel="wb.cancelProcessing"
-  >
-    <template #after-dropzone>
-      <DiagnosticsBanner
-        v-if="wb.showDiagnostics.value && wb.errorMessage.value"
-        :description="wb.errorMessage.value"
-        :input="{ toolId: 'sign', errorCode: wb.errorCode.value, fileMime: 'application/pdf' }"
-        variant="error"
-        class="mt-4 w-full"
-        @dismiss="wb.clearError"
-      />
-    </template>
-  </ToolIntakeStage>
+  />
 
   <section v-else class="flex min-h-0 flex-1 flex-col gap-3 py-1">
-    <WorkbenchHeader
-      :title="wb.tool.name"
-      :meta="wb.headerMeta.value"
-      :shortcuts="SIGN_SHORTCUTS"
-      :shortcuts-open="wb.showShortcuts.value"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-      @update:shortcuts-open="wb.showShortcuts.value = $event"
-    >
+    <WorkbenchHeader :workbench="wb" :meta="wb.headerMeta.value" :shortcuts="SIGN_SHORTCUTS">
       <template #actions>
         <UiButton
           variant="ghost"
           compact
           shortcut="⌘Z"
-          :disabled="!wb.history.canUndo.value || wb.processing.value"
-          @click="wb.undo"
+          :disabled="!wb.editor.canUndo.value || wb.processing.value"
+          @click="wb.editor.undo"
         >
           Undo
         </UiButton>
@@ -73,8 +50,8 @@ const wb = useSignWorkbench();
           variant="ghost"
           compact
           shortcut="⇧⌘Z"
-          :disabled="!wb.history.canRedo.value || wb.processing.value"
-          @click="wb.redo"
+          :disabled="!wb.editor.canRedo.value || wb.processing.value"
+          @click="wb.editor.redo"
         >
           Redo
         </UiButton>
@@ -91,20 +68,10 @@ const wb = useSignWorkbench();
     </div>
 
     <ToolFeedbackRegion
-      tool-id="sign"
-      :processing="wb.processing.value"
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
-      :warnings="wb.guardrails.warnings.value"
-      :override-accepted="wb.guardrails.overrideAccepted.value"
-      :error-message="wb.errorMessage.value"
-      :error-code="wb.errorCode.value"
-      :show-diagnostics="wb.showDiagnostics.value"
+      :workbench="wb"
       file-mime="application/pdf"
       :file-size-bytes="wb.doc.value.size"
       @cancel="wb.cancelProcessing"
-      @override="wb.guardrails.acceptOverride"
-      @dismiss-error="wb.clearError"
     >
       <template #error-actions>
         <UiButton variant="ghost" compact @click="wb.showDiagnostics.value = true">
@@ -116,52 +83,47 @@ const wb = useSignWorkbench();
     <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
       <div class="flex min-w-0 flex-1 flex-col gap-3">
         <div
-          v-if="wb.doc.value.pageCount > 1 || wb.selectedStamp.value"
+          v-if="wb.doc.value.pageCount > 1 || wb.editor.selectedItem.value"
           class="flex flex-wrap items-center justify-between gap-2"
         >
           <div v-if="wb.doc.value.pageCount > 1" class="flex items-center gap-1.5">
             <UiButton
               variant="outline"
               compact
-              :disabled="wb.currentPageIndex.value <= 0"
-              @click="wb.goToPage(wb.currentPageIndex.value - 1)"
+              :disabled="!wb.editor.canGoPrev.value"
+              @click="wb.editor.goToPage(wb.editor.currentPageIndex.value - 1)"
             >
               Prev page
             </UiButton>
             <span class="px-1.5 font-mono text-xs tabular-nums text-ink-secondary">
-              Page {{ wb.currentPageIndex.value + 1 }} of {{ wb.doc.value.pageCount }}
+              Page {{ wb.editor.currentPageNumber.value }} of {{ wb.doc.value.pageCount }}
             </span>
             <UiButton
               variant="outline"
               compact
-              :disabled="wb.currentPageIndex.value >= wb.doc.value.pageCount - 1"
-              @click="wb.goToPage(wb.currentPageIndex.value + 1)"
+              :disabled="!wb.editor.canGoNext.value"
+              @click="wb.editor.goToPage(wb.editor.currentPageIndex.value + 1)"
             >
               Next page
             </UiButton>
           </div>
 
           <UiButton
-            v-if="wb.selectedStamp.value"
+            v-if="wb.editor.selectedItem.value"
             variant="destructive"
             compact
             class="ml-auto"
-            @click="wb.deleteStampById(wb.selectedStamp.value.id)"
+            @click="wb.editor.deleteSelected"
           >
             Remove selected
           </UiButton>
         </div>
 
         <PdfOverlayCanvas
-          :page-image="wb.preview.pageImage.value"
+          :editor="wb.editor"
           :aria-label="wb.canvasAriaLabel.value"
-          :loading="wb.preview.pageLoading.value"
-          :render-key="wb.canvasRenderKey.value"
-          :bounds="STAMP_OVERLAY_BOUNDS"
+          :redraw-deps="wb.stampImageCount.value"
           :draw="wb.drawSignCanvas"
-          :on-pointer-down-hit="wb.handleSignPointerDown"
-          @preview-rect="wb.updateStampRect($event, false)"
-          @commit-rect="wb.updateStampRect($event, true)"
         />
 
         <ActionExportBar

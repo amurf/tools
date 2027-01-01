@@ -37,26 +37,21 @@ const wb = useBgWorkbench({
 <template>
   <ToolIntakeStage
     v-if="!wb.source.value"
-    :title="wb.tool.name"
+    :workbench="wb"
     description="Cut out portraits and objects locally with instant edge feathering and transparent PNG export."
     drop-title="Drop an image to remove its background"
     formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
     accept="image/jpeg,image/png,image/webp"
     button-label="Choose image"
-    :error-message="wb.errorMessage.value"
     @files="wb.handleFilesPicked"
   >
     <template #after-dropzone>
       <div v-if="wb.heavyAssets.state.value !== 'ready'" class="mt-4 w-full">
         <HeavyAssetCue
+          :controller="wb.heavyAssets"
           asset-label="Background removal model"
-          :total-bytes="wb.heavyAssets.totalBytes.value"
-          :state="wb.heavyAssets.state.value"
-          :progress="wb.heavyAssets.progress.value"
-          :error-message="wb.heavyAssets.errorMessage.value"
           variant="outline"
           @download="wb.downloadAssets()"
-          @cancel="wb.heavyAssets.cancel"
           @retry="wb.downloadAssets(true)"
         />
       </div>
@@ -64,12 +59,7 @@ const wb = useBgWorkbench({
   </ToolIntakeStage>
 
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <WorkbenchHeader
-      v-model:shortcuts-open="wb.showShortcuts.value"
-      :title="wb.tool.name"
-      :shortcuts="wb.shortcutsList"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-    >
+    <WorkbenchHeader :workbench="wb" :shortcuts="wb.shortcutsList">
       <template #meta>
         {{ wb.source.value.file.name }} ·
         {{ wb.preview.value?.width ?? wb.source.value.decoded.width }}×{{
@@ -83,32 +73,19 @@ const wb = useBgWorkbench({
     </WorkbenchHeader>
 
     <HeavyAssetCue
+      :controller="wb.heavyAssets"
       asset-label="Background removal model"
-      :total-bytes="wb.heavyAssets.totalBytes.value"
-      :state="wb.heavyAssets.state.value"
-      :progress="wb.heavyAssets.progress.value"
-      :error-message="wb.heavyAssets.errorMessage.value"
       @download="wb.downloadAssets()"
-      @cancel="wb.heavyAssets.cancel"
       @retry="wb.downloadAssets(true)"
     />
 
     <ToolFeedbackRegion
-      tool-id="bg"
-      :processing="wb.processing.value"
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
-      :warnings="wb.guardrails.warnings.value"
-      :override-accepted="wb.guardrails.overrideAccepted.value"
-      :error-message="wb.errorMessage.value"
-      :error-code="wb.errorCode.value || 'BG_SEGMENT_FAILED'"
-      :show-diagnostics="wb.showDiagnostics.value"
+      :workbench="wb"
       fallback-error="Local background removal failed to complete."
       :file-mime="wb.source.value.file.type"
       :file-size-bytes="wb.source.value.file.size"
       @cancel="wb.handleCancelProcessing"
       @override="wb.handleAcceptGuardrail"
-      @dismiss-error="wb.clearError"
     >
       <template #error-actions>
         <UiButton variant="outline" compact @click="wb.runSegmentationForCurrentImage">

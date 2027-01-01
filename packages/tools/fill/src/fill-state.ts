@@ -1,17 +1,18 @@
 import {
   clampNumber,
-  hitTestOverlayRects,
   type NormalizedBox,
   type OverlayBoxBounds,
+  type OverlayPoint,
+  type OverlayViewportSize,
 } from '@tools/core';
-import type { AcroFormFieldDescriptor, FillAnnotation } from './fill-engine.ts';
+import type { AcroFormFieldDescriptor } from './fill-engine.ts';
 
 export type FillToolMode = 'select' | 'text' | 'check' | 'cross' | 'bullet' | 'date' | 'sign';
-export type FillPageHitTarget =
-  | { readonly kind: 'annotation-delete'; readonly annotationId: string }
-  | { readonly kind: 'annotation-resize'; readonly annotationId: string }
-  | { readonly kind: 'annotation-move'; readonly annotationId: string }
-  | { readonly kind: 'field'; readonly fieldName: string; readonly optionValue?: string };
+
+export interface AcroFormFieldHit {
+  readonly fieldName: string;
+  readonly optionValue?: string;
+}
 
 export const FILL_OVERLAY_BOUNDS: OverlayBoxBounds = { minWidth: 0.03, minHeight: 0.02 };
 
@@ -49,25 +50,13 @@ export function createClickAnnotationRect(
   };
 }
 
-export function hitTestFillPage(params: {
+export function hitTestAcroFormFields(params: {
   readonly pageIndex: number;
-  readonly point: { readonly x: number; readonly y: number };
-  readonly viewport: { readonly width: number; readonly height: number };
-  readonly annotations: readonly FillAnnotation[];
-  readonly selectedAnnotationId: string | null;
+  readonly point: OverlayPoint;
+  readonly viewport: OverlayViewportSize;
   readonly fields: readonly AcroFormFieldDescriptor[];
-}): FillPageHitTarget | null {
-  const { pageIndex, point, viewport, annotations, selectedAnnotationId, fields } = params;
-  const hit = hitTestOverlayRects({
-    items: annotations
-      .filter((a) => a.pageIndex === pageIndex)
-      .map((a) => ({ id: a.id, rect: a.rect, hitPadPx: a.kind === 'mark' ? 10 : 6 })),
-    selectedId: selectedAnnotationId,
-    point,
-    viewport,
-  });
-  if (hit) return { kind: `annotation-${hit.target}`, annotationId: hit.id };
-
+}): AcroFormFieldHit | null {
+  const { pageIndex, point, viewport, fields } = params;
   const px = point.x * viewport.width;
   const py = point.y * viewport.height;
   for (const field of fields) {
@@ -80,7 +69,6 @@ export function hitTestFillPage(params: {
         py <= (w.rect.y + w.rect.height) * viewport.height + 4
       ) {
         return {
-          kind: 'field',
           fieldName: field.name,
           ...(w.optionValue !== undefined ? { optionValue: w.optionValue } : {}),
         };

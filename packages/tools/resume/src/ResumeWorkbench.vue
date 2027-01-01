@@ -56,14 +56,7 @@ const INSPECTOR_GROUPS = [
     @dragleave.self="wb.isDraggingJson.value = false"
     @drop.prevent="wb.onWorkbenchDrop"
   >
-    <WorkbenchHeader
-      :title="wb.tool.name"
-      :meta="wb.headerMeta.value"
-      :shortcuts="RESUME_SHORTCUTS"
-      :shortcuts-open="wb.showShortcuts.value"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-      @update:shortcuts-open="wb.showShortcuts.value = $event"
-    >
+    <WorkbenchHeader :workbench="wb" :meta="wb.headerMeta.value" :shortcuts="RESUME_SHORTCUTS">
       <template #actions>
         <label
           :for="importInputId"
@@ -91,19 +84,10 @@ const INSPECTOR_GROUPS = [
     </WorkbenchHeader>
 
     <ToolFeedbackRegion
-      tool-id="resume"
-      :processing="wb.processing.value"
-      status-label="Generating ATS-clean PDF locally…"
+      :workbench="wb"
       :cancellable="false"
-      :warnings="wb.guardrailResult.value.softWarnings"
-      :override-accepted="wb.atsPageWarningAccepted.value"
-      :error-message="wb.errorMessage.value"
-      :error-code="wb.errorCode.value"
-      :show-diagnostics="wb.showDiagnostics.value"
       fallback-error="Could not generate resume PDF locally."
       file-mime="application/pdf"
-      @override="wb.atsPageWarningAccepted.value = true"
-      @dismiss-error="wb.clearError"
     >
       <template #error-actions>
         <UiButton variant="ghost" compact @click="wb.clearError">Dismiss</UiButton>
