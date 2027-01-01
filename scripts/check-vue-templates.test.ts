@@ -397,4 +397,46 @@ describe('Vue template CSP/XSS guardrail', () => {
     `;
     expect(checkVueTemplateSource(compliant, 'packages/tools/demo/src/DemoForm.vue')).toEqual([]);
   });
+
+  it('rejects primary UiButton inside role="toolbar", sub-12px micro-text outside kbd/print sheets, and off-grid half-step spacing', () => {
+    const violating = `
+      <template>
+        <div role="toolbar" class="p-3.5">
+          <UiButton variant="primary" compact>Box</UiButton>
+          <UiButton :variant="active ? 'primary' : 'ghost'" compact>Crop</UiButton>
+        </div>
+        <p class="mt-2.5 text-[11px] text-ink-muted">Tiny caption</p>
+      </template>
+    `;
+    const violations = checkVueTemplateSource(
+      violating,
+      'packages/tools/demo/src/DemoWorkbench.vue',
+    );
+    expect(violations).toHaveLength(5);
+    expect(violations.some((v) => v.includes('p-3.5'))).toBe(true);
+    expect(violations.filter((v) => v.includes('role="toolbar"'))).toHaveLength(2);
+    expect(violations.some((v) => v.includes('mt-2.5'))).toBe(true);
+    expect(violations.some((v) => v.includes('text-[11px]'))).toBe(true);
+
+    const compliant = `
+      <template>
+        <div role="toolbar" class="p-3">
+          <UiButton variant="ghost" :selected="active" compact>Box</UiButton>
+        </div>
+        <kbd class="font-mono text-[11px]">/</kbd>
+        <p class="mt-3 text-xs text-ink-muted">Readable caption</p>
+      </template>
+    `;
+    expect(checkVueTemplateSource(compliant, 'packages/tools/demo/src/DemoWorkbench.vue')).toEqual(
+      [],
+    );
+
+    // Print preview sheets keep miniature paper typography and spacing exemptions
+    expect(
+      checkVueTemplateSource(
+        '<template><div class="pb-2.5 text-[11px]">A4 sheet text</div></template>',
+        'packages/tools/resume/src/ResumePreviewSheet.vue',
+      ),
+    ).toEqual([]);
+  });
 });

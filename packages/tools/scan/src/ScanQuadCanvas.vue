@@ -77,11 +77,16 @@ function drawZoomLoupe(
   const cy = r + margin;
   const span = Math.max(48, Math.min(img.naturalWidth, img.naturalHeight) * 0.16);
 
+  const canvasBg =
+    typeof document !== 'undefined'
+      ? getComputedStyle(document.documentElement).getPropertyValue('--ui-canvas').trim()
+      : '';
+
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.clip();
-  ctx.fillStyle = '#101012';
+  ctx.fillStyle = canvasBg || '#101012';
   ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   ctx.drawImage(
     img,
@@ -94,7 +99,7 @@ function drawZoomLoupe(
     r * 2,
     r * 2,
   );
-  strokeDouble(ctx, 'rgba(14, 15, 17, 0.85)', 3, 1.5, () => {
+  strokeDouble(ctx, 'rgba(16, 16, 18, 0.85)', 3, 1.5, () => {
     ctx.moveTo(cx - 14, cy);
     ctx.lineTo(cx + 14, cy);
     ctx.moveTo(cx, cy - 14);

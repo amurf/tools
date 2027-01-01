@@ -263,6 +263,27 @@ function checkShellOnlyAssets(assetsDir, distGraph, errors) {
       );
     }
   }
+
+  // Catch SSR HTML / Shell precache raw bloat early before running a full PWA build.
+  const precacheFiles = [
+    ...['index.html', 'about.html', 'favicon.svg']
+      .map((name) => path.join(distDir, name))
+      .filter((file) => existsSync(file)),
+    ...findMatchingAssets(
+      assetsDir,
+      /^(?:app|IndexPage|AboutPage|DiagnosticsBanner|toolRoute|keyboard|geist).*\.(?:js|css|woff2)$/,
+    ),
+  ];
+  const rawPrecache = precacheFiles.reduce((sum, file) => sum + statSync(file).size, 0);
+  const rawHeadroom = MAX_PRECACHE_RAW_BYTES - rawPrecache;
+  console.log(
+    `  SW precache raw estimate (${precacheFiles.length} files): ${formatKB(rawPrecache)} (<= ${formatKB(MAX_PRECACHE_RAW_BYTES)}, ${rawHeadroom >= 0 ? '+' : ''}${rawHeadroom} B headroom)`,
+  );
+  if (rawPrecache > MAX_PRECACHE_RAW_BYTES) {
+    errors.push(
+      `Estimated Service Worker precache exceeds raw sanity limit: ${formatKB(rawPrecache)} > ${formatKB(MAX_PRECACHE_RAW_BYTES)}`,
+    );
+  }
 }
 
 export function deriveExpectedToolPackageByPageFromGraph(distGraph, tools = TOOLS) {
