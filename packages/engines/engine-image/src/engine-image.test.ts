@@ -6,7 +6,7 @@ import {
   clampCanvasDimensions,
   computeAspectFitDimensions,
   createImageCodecRunner,
-  encodeCanvasToCleanImage,
+  encodeCleanImage,
   hasWebpSignature,
   imageFormatToExtension,
   imageFormatToMime,
@@ -302,7 +302,7 @@ describe('engine-image ephemeral codec worker adapter', () => {
     runtimeErrRunner.dispose();
   });
 
-  it('encodeCanvasToCleanImage strips Safari-injected PNG eXIf chunks and optionally releases canvas', async () => {
+  it('encodeCleanImage strips Safari-injected PNG eXIf chunks, honors AbortSignal, and releases canvas', async () => {
     const enc = new TextEncoder();
     const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const ihdr = makePngChunk('IHDR', new Uint8Array(13));
@@ -326,7 +326,8 @@ describe('engine-image ephemeral codec worker adapter', () => {
       },
     };
 
-    const encoded = await encodeCanvasToCleanImage(fakeCanvas, {
+    const encoded = await encodeCleanImage({
+      canvas: fakeCanvas,
       format: 'png',
       releaseAfter: true,
     });
@@ -339,5 +340,19 @@ describe('engine-image ephemeral codec worker adapter', () => {
     const ascii = new TextDecoder('latin1').decode(encoded.bytes);
     expect(ascii).not.toContain('eXIf');
     expect(ascii).not.toContain('SAFARI_EXIF');
+
+    const ctrl = new AbortController();
+    ctrl.abort();
+    await expect(
+      encodeCleanImage({
+        rgba: new Uint8ClampedArray(16),
+        width: 2,
+        height: 2,
+        format: 'webp',
+        signal: ctrl.signal,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof ImageEngineError && err.code === 'CANCELLED',
+    );
   });
 });

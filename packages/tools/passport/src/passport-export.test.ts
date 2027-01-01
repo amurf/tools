@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { getPrintSheetById } from './passport-presets.ts';
-import {
-  encodeJpegToTargetBytes,
-  exportPrintSheetPdf,
-  hasJpegExifOrGps,
-} from './passport-export.ts';
+import { encodeJpegToTargetBytes, exportPrintSheetPdf } from './passport-export.ts';
 
 /**
  * Builds a minimal syntactically valid JPEG stream with APP0 (JFIF), APP1 (Exif + GPS + Make),
@@ -114,19 +110,20 @@ describe('binary-search JPEG portal KB targeting', () => {
 
 describe('zero EXIF/GPS JPEG stripping', () => {
   it('strips APP1 EXIF/GPS and COM segments while keeping valid JPEG structure', async () => {
-    const { stripJpegMetadata } = await import('@tools/engine-image');
+    const { stripImageMetadataLossless } = await import('@tools/engine-image');
     const dirty = buildSyntheticJpegWithExif();
-    expect(hasJpegExifOrGps(dirty)).toBe(true);
     expect(new TextDecoder('latin1').decode(dirty)).toContain('TestCamera');
     expect(new TextDecoder('latin1').decode(dirty)).toContain('GPSLatitude');
     expect(new TextDecoder('latin1').decode(dirty)).toContain('PrivateComment');
 
-    const clean = stripJpegMetadata(dirty);
+    const stripped = stripImageMetadataLossless(dirty);
+    expect(stripped.strippedSegments.length).toBeGreaterThan(0);
+    const clean = stripped.bytes;
     expect(clean[0]).toBe(0xff);
     expect(clean[1]).toBe(0xd8);
     expect(clean[clean.length - 2]).toBe(0xff);
     expect(clean[clean.length - 1]).toBe(0xd9);
-    expect(hasJpegExifOrGps(clean)).toBe(false);
+    expect(stripImageMetadataLossless(clean).strippedSegments).toEqual([]);
 
     const cleanAscii = new TextDecoder('latin1').decode(clean);
     expect(cleanAscii).toContain('JFIF');

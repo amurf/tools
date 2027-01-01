@@ -195,10 +195,12 @@ async function createBrowserRasterizer(pdfBytes: Uint8Array, signal?: AbortSigna
         async ({ canvas, ctx, width, height, wasClamped }) => {
           if (opts.format === 'webp')
             return { width, height, wasClamped, rgba: ctx.getImageData(0, 0, width, height).data };
-          const { encodeCanvasToCleanImage } = await import('@tools/engine-image');
-          const enc = await encodeCanvasToCleanImage(canvas, {
+          const { encodeCleanImage } = await import('@tools/engine-image');
+          const enc = await encodeCleanImage({
+            canvas,
             format: opts.format,
             quality: opts.quality,
+            signal: opts.signal,
           });
           return { width, height, wasClamped, bytes: enc.bytes, mime: enc.mime };
         },
@@ -243,6 +245,7 @@ async function encodePageBytes(
             height: raster.height,
             format: 'webp',
             quality: opts.quality,
+            signal: opts.signal,
             allowNativeFallback: false,
           })
         ).bytes;
@@ -284,8 +287,6 @@ export async function exportPdfPagesToImages(
     webpBox.current ??= (await import('@tools/engine-image')).createImageCodecRunner();
     return webpBox.current;
   };
-  const onAbort = (): void => webpBox.current?.cancel();
-  opts.signal?.addEventListener('abort', onAbort, { once: true });
 
   const entries: { readonly name: string; readonly input: Uint8Array }[] = [];
   const filenames: string[] = [];
@@ -312,13 +313,8 @@ export async function exportPdfPagesToImages(
 
       let bytes = await encodePageBytes(raster, opts, expectedMime, getWebp);
       if (customEnc) {
-        const imgMod = await import('@tools/engine-image');
-        bytes =
-          opts.format === 'webp'
-            ? imgMod.stripWebpMetadata(bytes)
-            : opts.format === 'png'
-              ? imgMod.stripPngMetadata(bytes)
-              : imgMod.stripJpegMetadata(bytes);
+        const { stripImageMetadataLossless } = await import('@tools/engine-image');
+        bytes = stripImageMetadataLossless(bytes).bytes;
       }
       const name = formatPageFilename(sourceFileName, pageNumber, totalPages, opts.format);
       filenames.push(name);
@@ -360,7 +356,6 @@ export async function exportPdfPagesToImages(
   } catch (err: unknown) {
     throw classifyPdfError(err, opts.signal);
   } finally {
-    opts.signal?.removeEventListener('abort', onAbort);
     webpBox.current?.dispose();
     if (browser) await browser.cleanup();
   }

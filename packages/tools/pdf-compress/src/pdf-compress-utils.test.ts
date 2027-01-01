@@ -6,7 +6,6 @@ import {
   computeDownsampledImageDimensions,
   getDefaultModeSettings,
   getTargetSizeBytes,
-  makeUniquePdfZipNames,
 } from './pdf-compress-utils.ts';
 
 describe('pdf-compress-utils', () => {
@@ -88,13 +87,9 @@ describe('pdf-compress-utils', () => {
     expect(small.height).toBe(240);
   });
 
-  it('builds safe -compressed.pdf filenames and deduplicates batch ZIP entries', () => {
+  it('builds safe -compressed.pdf filenames', () => {
     expect(buildCompressedPdfName('tax-return-2026.pdf')).toBe('tax-return-2026-compressed.pdf');
     expect(buildCompressedPdfName('VISA PACKET.PDF')).toBe('VISA PACKET-compressed.pdf');
     expect(buildCompressedPdfName('report')).toBe('report-compressed.pdf');
-
-    expect(
-      makeUniquePdfZipNames(['scan-compressed.pdf', 'scan-compressed.pdf', 'notes-compressed.pdf']),
-    ).toEqual(['scan-compressed.pdf', 'scan-compressed-2.pdf', 'notes-compressed.pdf']);
   });
 });
