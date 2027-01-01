@@ -1,6 +1,6 @@
 # Product & Architecture Spec: amrf/Tools (v1)
 
-> **Status**: v1.0.0 OSS release specification (MIT open-source, 18 Stateless Tools)
+> **Status**: v1.0.0 OSS release specification (MIT open-source, Stateless Tools)
 > **Domain Vocabulary**: Canonical terms (**amrf/Tools**, **Shell**, **Tool**, **Workbench**, **Stateless Tool**, **Stateful Tool**, **Tool Category**, **Engine**, **Heavy Asset**) are defined in [GLOSSARY.md](../GLOSSARY.md).
 > **Brand & Origin**: Publicly branded **amrf/Tools** on `tools.amrf.dev`, source at `https://github.com/amurf/tools`.
 
@@ -35,30 +35,11 @@ Every **Tool** added to **amrf/Tools** must satisfy all four criteria:
 
 ---
 
-## 2. V1 Tool Lineup & Per-Tool Specifications
+## 2. Tool Execution Stack & Foundational Specifications
 
-v1.0.0 ships **18 Stateless Tools** across five **Tool Categories** on a zero-`SharedArrayBuffer` execution stack: **Native Browser APIs (`0 KB`) → Lightweight JS → Lazy Single-Threaded WASM / ONNX in ephemeral Web Workers** (see [docs/HEAVY_RUNTIMES.md](HEAVY_RUNTIMES.md) for measured payloads and [ADR-0003](adr/0003-lazy-shared-engine-packages.md) / [ADR-0004](adr/0004-heavy-assets-warmup-and-sourcing.md) for shared **Engines** and opt-in **Heavy Assets**).
+**amrf/Tools** ships **Stateless Tools** organized by **Tool Category** on a zero-`SharedArrayBuffer` execution stack: **Native Browser APIs (`0 KB`) → Lightweight JS → Lazy Single-Threaded WASM / ONNX in ephemeral Web Workers** (see [docs/HEAVY_RUNTIMES.md](HEAVY_RUNTIMES.md) for measured payloads and [ADR-0003](adr/0003-lazy-shared-engine-packages.md) / [ADR-0004](adr/0004-heavy-assets-warmup-and-sourcing.md) for shared **Engines** and opt-in **Heavy Assets**).
 
-| Route | Tool | Category | Core Job | Execution Stack | Heavy Asset? |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `/pdf` | **PDF Organizer & Redactor** | PDF | Merge, reorder, rotate, split, metadata-strip, and true rasterized redact | `@tools/engine-pdf` (`@cantoo/pdf-lib`, lazy `pdfjs-dist` Worker), native Canvas, `client-zip` | No |
-| `/pdf-compress` | **PDF Size Compressor** | PDF | Lossless structural compaction or image downsampling for portal caps | `@tools/engine-pdf` + lazy `@neslinesli93/qpdf-wasm` Worker + `client-zip` | No |
-| `/pdf-to-image` | **PDF to Image** | PDF | Render PDF pages to PNG, JPEG, or WebP with ZIP export | `@tools/engine-pdf` + `@tools/engine-image` + `client-zip` | No |
-| `/pdf-to-md` | **PDF to Markdown** | PDF | Convert text-based PDFs into structured Markdown with headings and tables | `@tools/engine-pdf` (`pdfjs-dist` positional text runs) | No |
-| `/sign` | **PDF Signer & Date Stamper** | PDF | Draw, type, or stamp ink signatures and dates onto PDFs | `@tools/engine-pdf` + native Canvas | No |
-| `/fill` | **PDF Form Filler** | PDF | Fill AcroForm fields, type text, place checkmarks, and sign | `@tools/engine-pdf` + native Canvas | No |
-| `/invoice` | **Invoice & Receipt Generator** | Documents & Text | Build vector PDF invoices and receipts with portable JSON templates | `@tools/engine-pdf` | No |
-| `/resume` | **Resume / CV Builder** | Documents & Text | Author ATS-clean PDF resumes with portable JSON files | `@tools/engine-pdf` | No |
-| `/ocr` | **Image & PDF OCR** | Documents & Text | Extract English text from images and scanned PDFs locally | Lazy `tesseract.js-core` LSTM WASM + `eng_fast.traineddata` + `@tools/engine-pdf` | Yes (~6.8 MB raw) |
-| `/compress` | **Image Compress & Convert** | Images & Photos | Batch optimize, resize, format-convert, and strip EXIF | Native Canvas + `@tools/engine-image` (`@jsquash/{jpeg,oxipng,webp}`) + `client-zip` | No |
-| `/edit` | **Image Editor & Redactor** | Images & Photos | Screenshot crop/redact/markup + EXIF inspect/strip | Native Canvas, lazy `exifr`, `< 3 KB` lossless binary EXIF/XMP/PNG stripper | No |
-| `/passport` | **Passport & ID Photo Sheet Maker** | Images & Photos | Frame passport/ID photos, hit KB caps, and tile 4×6 sheets | Native Canvas + `@tools/engine-image` + `@tools/engine-pdf` | No |
-| `/stitch` | **Screenshot Stitcher & ID Sheet** | Images & Photos | Stitch scrolling screenshots, photo grids, or ID sheets | Native Canvas + `@tools/engine-pdf` | No |
-| `/scan` | **Document & Receipt Scanner** | Images & Photos | Perspective-dewarp document photos, clean shadows, and export PDFs | Native Canvas + `@tools/engine-pdf` + `client-zip` | No |
-| `/bg` | **Background Remover** | Images & Photos | Cut out portraits and objects to transparent PNG | Lazy single-threaded `onnxruntime-web` SIMD WASM + `u2netp.onnx` | Yes (~16.5 MB raw) |
-| `/gif` | **Video to GIF & Frames** | Video | Trim clips into GIFs or EXIF-free still frames | Native `<video>` + Canvas + lazy `gifenc` + `client-zip` | No |
-| `/video` | **Video Trimmer & Compressor** | Video | Trim, resize, mute, and compress MP4 clips | Hardware WebCodecs + lazy `mediabunny` ephemeral Worker (graceful fallback) | No |
-| `/lock` | **Secret Locker** | Privacy & Security | Passphrase-encrypted `#fragment` text links, armored blocks & `.enc` files | Native Web Crypto (`AES-256-GCM`), `CompressionStream`, lazy `hash-wasm` Argon2id Worker | No |
+The canonical **Tool** registry lives in [packages/core/src/tools.ts](../packages/core/src/tools.ts), and the human-facing **Tool** overview lives in [README.md](../README.md#whats-inside) — do not duplicate per-**Tool** catalog tables or hardcoded **Tool** counts here. Sections 2.1–2.4 record the foundational **Tool** contracts (including `/lock`'s frozen `SLK1` v1 envelope).
 
 ### 2.1 PDF Organizer & Redactor (`/pdf`)
 - **Input**: 1+ local `.pdf` files, plus optional JPEG/PNG images appended as pages.
@@ -104,7 +85,7 @@ v1.0.0 ships **18 Stateless Tools** across five **Tool Categories** on a zero-`S
 ### 2.5 Deferred Post-v1.0.0 Candidates (v1.1+)
 - Open backlog proposals are tracked transparently in GitHub Issues (`amurf/tools#18`–`#76`, including Static QR Code Maker `/qr`, File Checksum Verifier `/hash`, and Audio/Text **Tools**).
 
-*(Note: Once `v1.0.0` launches, all 18 shipped routes and `/lock`'s `SLK1` v1 envelope—documented in [ADR-0005](adr/0005-secret-locker-v1-envelope.md)—are permanently stable commitments.)*
+*(Note: Once `v1.0.0` launches, all shipped routes and `/lock`'s `SLK1` v1 envelope—documented in [ADR-0005](adr/0005-secret-locker-v1-envelope.md)—are permanently stable commitments.)*
 
 ---
 
@@ -177,10 +158,7 @@ Direct TypeScript/Vue source exports (`"./src/index.ts"` compiled by `apps/web`'
 │   ├── core/                   # Zero-UI Shell-safe utilities: ephemeral Worker runner, lazy WASM loader, file I/O + ObjectURL registry, diagnostics builder
 │   ├── engines/                # Lazy-only shared Engines (e.g. @tools/engine-pdf, @tools/engine-image; ADR-0003)
 │   └── tools/
-│       ├── pdf/                # /pdf (@tools/pdf)
-│       ├── image-compress/     # /compress (@tools/image-compress)
-│       ├── image-edit/         # /edit (@tools/image-edit)
-│       └── secret-locker/      # /lock (@tools/secret-locker)
+│       └── <tool>/             # Standalone Tool packages registered in @tools/core (see README.md)
 ├── docs/
 │   └── SPEC.md                 # This specification
 └── GLOSSARY.md                 # Canonical domain vocabulary
@@ -287,7 +265,7 @@ iOS Safari enforces a hard `16,777,216 px` (`4096×4096`) single-canvas limit, a
 
 ## 7. Solo-Builder MVP Milestone Roadmap
 
-All 18 **Tools** launch publicly together at `v1.0.0` (Cloudflare Pages preview deploys ran from Milestone 1, expanding from the initial 4 core **Tools** to the full 18-**Tool** lineup prior to `v1.0.0`).
+All shipped **Tools** launch publicly together at `v1.0.0` (Cloudflare Pages preview deploys ran from Milestone 1, expanding from the initial core **Tools** to the full shipped lineup prior to `v1.0.0`).
 
 ### Milestone 1 — Foundation + Secret Locker (`/`, `/about`, `/lock`)
 - **Build**: 4-tier `pnpm` monorepo, `vite-ssg` (zero inline scripts), `vite-plugin-pwa` (`registerType: 'prompt'`), Tailwind CSS v4 monochrome light/dark tokens, self-hosted variable font, core **Shell** + scrubbed manual diagnostics, `public/_headers` (CSP/COOP/COEP), Cloudflare Pages preview deploy, CI privacy/CSP/license/bundle gates, and complete **Secret Locker** (`/lock`).
@@ -302,9 +280,9 @@ All 18 **Tools** launch publicly together at `v1.0.0` (Cloudflare Pages preview 
 - **Exit criteria**: PDF redact-and-flatten unit tests confirm zero hidden text leaks; all shipped **Tools** pass automated Playwright + privacy gates; prioritized real-device iOS Safari / Android Chrome / Firefox QA checklist passes cleanly.
 
 ### Milestone 4 — OSS Launch Readiness (`v1.0.0`)
-- **Pre-launch gate**: Finalize PWA icon/wordmark, 404/SEO/Open Graph metadata, `/lock` v1 freeze ([ADR-0005](adr/0005-secret-locker-v1-envelope.md)), OSS launch copy, and `v1.0.0` release readiness across all 18 shipped **Tools** (brand **amrf/Tools**, domain `tools.amrf.dev`, repo `https://github.com/amurf/tools`).
+- **Pre-launch gate**: Finalize PWA icon/wordmark, 404/SEO/Open Graph metadata, `/lock` v1 freeze ([ADR-0005](adr/0005-secret-locker-v1-envelope.md)), OSS launch copy, and `v1.0.0` release readiness across all shipped **Tools** (brand **amrf/Tools**, domain `tools.amrf.dev`, repo `https://github.com/amurf/tools`).
 - **Build**: Ship `LICENSE` (**MIT**), `THIRD_PARTY_NOTICES.md`, `README.md` with *"How to verify zero-cloud"* guide, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, GitHub issue templates matching the scrubbed diagnostics Markdown block, static `404.html` / `robots.txt` / `sitemap.xml`, and live GitHub Sponsors link.
-- **Exit criteria**: Production Cloudflare Pages deploy on `tools.amrf.dev` passes the live smoke suite + prioritized real-device QA gate (`#14`), `v1.0.0` tagged, and all 18 **Tools** launch publicly together.
+- **Exit criteria**: Production Cloudflare Pages deploy on `tools.amrf.dev` passes the live smoke suite + prioritized real-device QA gate (`#14`), `v1.0.0` tagged, and all shipped **Tools** launch publicly together.
 
 ---
 

@@ -183,8 +183,9 @@ describe('unified offline-store & v3 manifest codec', () => {
     const fetchImpl = makeFetchForManifest(SAMPLE_MANIFEST, fetchedUrls);
 
     const std = await warmUpStandardTools({ cacheStorage, fetchImpl });
-    expect(std.standardToolCount).toBe(2);
+    expect(std.manifest.standard.routes).toEqual(['/pdf', '/compress']);
     expect(pages.has('/pdf')).toBe(true);
+    expect(pages.has('/compress')).toBe(true);
     expect(assets.has('/assets/mozjpeg-1.wasm')).toBe(true);
     expect(fetchedUrls.some((u) => u.includes('u2netp') || u.includes('tesseract'))).toBe(false);
 

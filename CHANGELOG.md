@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Initial public open-source release candidate of **amrf/Tools** (`https://tools.amrf.dev`) shipping **18 zero-cloud, offline-ready Stateless Tools** across five categories:
+- Initial public open-source release candidate of **amrf/Tools** (`https://tools.amrf.dev`) shipping zero-cloud, offline-ready **Stateless Tools**:
   - **PDF**: `/pdf`, `/pdf-compress`, `/pdf-to-image`, `/pdf-to-md`, `/sign`, `/fill`
   - **Documents & Text**: `/invoice`, `/resume`, `/ocr`
   - **Images & Photos**: `/compress`, `/edit`, `/passport`, `/stitch`, `/scan`, `/bg`

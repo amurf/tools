@@ -46,8 +46,7 @@ export type WarmupOptions = Readonly<{
 }>;
 export type StandardWarmupOptions = WarmupOptions & Readonly<{ manifest?: OfflineAssetsManifest }>;
 export type ToolWarmupResult = Readonly<{ cachedCount: number; totalBytes: number }>;
-export type StandardWarmupResult = ToolWarmupResult &
-  Readonly<{ standardToolCount: number; manifest: OfflineAssetsManifest }>;
+export type StandardWarmupResult = ToolWarmupResult & Readonly<{ manifest: OfflineAssetsManifest }>;
 export type CreateOfflineStoreOptions = Readonly<{
   cacheStorage?: CacheStorage;
   fetchImpl?: typeof fetch;
@@ -183,7 +182,6 @@ export async function warmUpStandardTools(
   });
   return {
     cachedCount,
-    standardToolCount: manifest.standard.routes.length,
     totalBytes: manifest.standard.totalBytes,
     manifest,
   };
@@ -228,7 +226,6 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}) {
     () => manifest.value?.standard.tools ?? [],
   );
   const heavyTools = computed<readonly HeavyToolOfflineEntry[]>(() => manifest.value?.heavy ?? []);
-  const standardToolCount = computed(() => manifest.value?.standard.routes.length ?? 0);
   const standardTotalBytes = computed(() => manifest.value?.standard.totalBytes ?? 0);
   const heavyTotalBytes = computed(() => heavyTools.value.reduce((s, e) => s + e.totalBytes, 0));
   const areAllReady = (tools: readonly ToolOfflineEntry[]): boolean =>
@@ -466,7 +463,6 @@ export function createOfflineStore(options: CreateOfflineStoreOptions = {}) {
       toolStates,
       standardTools,
       heavyTools,
-      standardToolCount,
       standardTotalBytes,
       heavyTotalBytes,
       allStandardReady,

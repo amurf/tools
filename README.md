@@ -4,7 +4,7 @@ Private, local-only browser tools — **100% client-side, zero cloud, zero accou
 
 Live at **[tools.amrf.dev](https://tools.amrf.dev)**.
 
-## What's Inside (18 Stateless Tools)
+## What's Inside
 
 Every **Tool** runs directly in your browser on a standalone route with no tool-switcher clutter, no ads, and no file uploads.
 

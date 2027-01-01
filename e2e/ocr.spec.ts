@@ -117,7 +117,7 @@ test.describe('Offline Image & Scanned PDF OCR (/ocr)', () => {
 
     await page.getByRole('button', { name: /download all tools for offline use/i }).click();
     await expect(
-      page.getByText(/all \d+ standard tools are saved locally for offline use/i),
+      page.getByText(/all standard tools are saved locally for offline use/i),
     ).toBeVisible({ timeout: 30_000 });
 
     await expect(page.getByText('Optional heavy offline tools')).toBeVisible();

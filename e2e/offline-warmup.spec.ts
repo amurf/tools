@@ -72,7 +72,7 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     await warmupBtn.click();
 
     await expect(
-      page.getByText(/all \d+ (?:standard )?tools are saved locally for offline use/i),
+      page.getByText(/all (?:standard )?tools are saved locally for offline use/i),
     ).toBeVisible({ timeout: 30_000 });
 
     expect(await page.evaluate(() => window.toolsPersistCalled)).toBe(false);

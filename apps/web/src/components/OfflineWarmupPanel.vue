@@ -67,8 +67,7 @@ onBeforeUnmount(store.cancelAll);
       role="status"
       class="text-xs font-medium text-success"
     >
-      All {{ store.standardToolCount.value
-      }}{{ store.heavyTools.value.length > 0 ? ' standard' : '' }} tools are saved locally for
+      All {{ store.heavyTools.value.length > 0 ? 'standard ' : '' }}tools are saved locally for
       offline use.
     </p>
 
@@ -82,11 +81,7 @@ onBeforeUnmount(store.cancelAll);
       class="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between"
     >
       <div class="min-w-0 flex-1 space-y-0.5">
-        <p class="text-xs font-medium text-ink">
-          Standard offline tools (<span class="tabular-nums">{{
-            store.standardToolCount.value
-          }}</span>)
-        </p>
+        <p class="text-xs font-medium text-ink">Standard offline tools</p>
         <p class="text-xs text-ink-secondary">
           Save individual tools below or download all standard tools (<span
             class="font-mono tabular-nums"
@@ -113,13 +108,11 @@ onBeforeUnmount(store.cancelAll);
         v-if="autoStart"
         type="button"
         :aria-expanded="showStandardTools"
-        class="inline-flex min-h-11 items-center text-xs font-medium tabular-nums text-ink-secondary underline-offset-4 hover:text-ink hover:underline cursor-pointer md:min-h-7"
+        class="inline-flex min-h-11 items-center text-xs font-medium text-ink-secondary underline-offset-4 hover:text-ink hover:underline cursor-pointer md:min-h-7"
         @click="showStandardTools = !showStandardTools"
       >
         {{
-          showStandardTools
-            ? 'Hide individual standard tools'
-            : `Show individual standard tools (${store.standardTools.value.length})`
+          showStandardTools ? 'Hide individual standard tools' : 'Show individual standard tools'
         }}
       </button>
       <ul v-if="showStandardTools" class="space-y-2">

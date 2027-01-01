@@ -150,7 +150,7 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
 
     await page.getByRole('button', { name: /Download all tools for offline use/i }).click();
     await expect(
-      page.getByText(/all \d+ (?:standard )?tools are saved locally for offline use/i),
+      page.getByText(/all (?:standard )?tools are saved locally for offline use/i),
     ).toBeVisible({ timeout: 30_000 });
 
     // Prepare synthetic images before going offline

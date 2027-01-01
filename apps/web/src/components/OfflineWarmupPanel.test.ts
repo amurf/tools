@@ -38,7 +38,7 @@ describe('OfflineWarmupPanel', () => {
     render(OfflineWarmupPanel);
 
     await waitFor(() => {
-      expect(screen.getByText(/all 4 tools are saved locally for offline use/i)).toBeTruthy();
+      expect(screen.getByText(/all tools are saved locally for offline use/i)).toBeTruthy();
     });
     expect(screen.queryByText(/optional heavy offline tools/i)).toBeNull();
   });
@@ -85,7 +85,7 @@ describe('OfflineWarmupPanel', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/all 4 standard tools are saved locally for offline use/i),
+        screen.getByText(/all standard tools are saved locally for offline use/i),
       ).toBeTruthy();
     });
 
@@ -353,7 +353,7 @@ describe('OfflineWarmupPanel', () => {
     render(OfflineWarmupPanel, { props: { autoStart: true } });
 
     const toggleBtn = await screen.findByRole('button', {
-      name: /show individual standard tools \(1\)/i,
+      name: /^show individual standard tools$/i,
     });
     expect(toggleBtn.className).toContain('min-h-11');
     expect(toggleBtn.className).toContain('md:min-h-7');
