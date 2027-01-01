@@ -52,23 +52,17 @@ const TRIM_ACTIONS = [
 <template>
   <ToolIntakeStage
     v-if="!wb.sourceFile.value"
-    :title="wb.tool.name"
+    :workbench="wb"
     description="Redact, annotate, crop, inspect, and losslessly strip photo EXIF metadata."
     drop-title="Drop an image to edit or redact"
     formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
     accept=".jpg,.jpeg,.png,.webp,image/*"
     button-label="Choose image"
-    :error-message="wb.errorMessage.value"
     @files="wb.handleFilesPicked"
   />
 
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <WorkbenchHeader
-      v-model:shortcuts-open="wb.showShortcuts.value"
-      :title="wb.tool.name"
-      :shortcuts="wb.shortcutsList"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-    >
+    <WorkbenchHeader :workbench="wb" :shortcuts="wb.shortcutsList">
       <template #meta>
         {{ wb.sourceFile.value.name }} · {{ formatByteSize(wb.sourceFile.value.size) }}
         <span v-if="wb.canvasMeta.value.width > 0">
@@ -105,17 +99,10 @@ const TRIM_ACTIONS = [
     </WorkbenchHeader>
 
     <ToolFeedbackRegion
-      tool-id="edit"
-      :warnings="wb.guardrails.warnings.value"
-      :override-accepted="wb.guardrails.overrideAccepted.value"
-      :error-message="wb.errorMessage.value"
-      error-code="EDIT_FAILED"
-      :show-diagnostics="wb.showDiagnostics.value"
+      :workbench="wb"
       fallback-error="Image export failed."
       :file-mime="wb.sourceFile.value.type"
       :file-size-bytes="wb.sourceFile.value.size"
-      @override="wb.guardrails.acceptOverride"
-      @dismiss-error="wb.clearError"
     >
       <template #error-actions>
         <UiButton variant="outline" compact @click="wb.handleExport">Retry</UiButton>

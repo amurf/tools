@@ -1,27 +1,36 @@
 <script setup lang="ts">
+import { getCurrentInstance } from 'vue';
+import type { WorkbenchBaseController } from '../composables/useWorkbenchBase.ts';
 import ShortcutsPopover, { type ShortcutDisplayItem } from './ShortcutsPopover.vue';
 import UiButton from './UiButton.vue';
 
 const {
-  title,
+  workbench,
+  title = undefined,
   meta = '',
   showSettings = true,
   shortcuts = [],
-  shortcutsOpen = false,
   shortcutsTitle = 'Keyboard shortcuts',
 } = defineProps<{
-  title: string;
+  workbench: WorkbenchBaseController;
+  title?: string;
   meta?: string;
   showSettings?: boolean;
   shortcuts?: readonly ShortcutDisplayItem[];
-  shortcutsOpen?: boolean;
   shortcutsTitle?: string;
 }>();
 
 const emit = defineEmits<{
   openSettings: [];
-  'update:shortcutsOpen': [open: boolean];
 }>();
+
+const instance = getCurrentInstance();
+
+const handleOpenSettings = (): void => {
+  const props = instance?.vnode.props;
+  if (props && typeof props['onOpenSettings'] === 'function') emit('openSettings');
+  else workbench.mobileInspectorOpen.value = true;
+};
 </script>
 
 <template>
@@ -33,7 +42,7 @@ const emit = defineEmits<{
       class="col-start-1 row-start-1 flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2.5 md:flex-1"
     >
       <h1 class="text-sm leading-snug font-medium tracking-tight text-ink sm:shrink-0">
-        {{ title }}
+        {{ title ?? workbench.tool.name }}
       </h1>
       <template v-if="$slots.meta || meta">
         <span class="hidden h-3.5 w-px shrink-0 bg-border sm:inline-block" aria-hidden="true" />
@@ -52,7 +61,7 @@ const emit = defineEmits<{
         variant="outline"
         compact
         class="col-start-2 row-start-1 justify-self-end md:hidden"
-        @click="emit('openSettings')"
+        @click="handleOpenSettings"
       >
         Settings
       </UiButton>
@@ -64,11 +73,11 @@ const emit = defineEmits<{
       </div>
       <ShortcutsPopover
         v-if="shortcuts.length > 0"
-        :open="shortcutsOpen"
+        :open="workbench.showShortcuts.value"
         :shortcuts
         :title="shortcutsTitle"
-        @toggle="emit('update:shortcutsOpen', !shortcutsOpen)"
-        @close="emit('update:shortcutsOpen', false)"
+        @toggle="workbench.showShortcuts.value = !workbench.showShortcuts.value"
+        @close="workbench.showShortcuts.value = false"
       />
     </div>
   </header>

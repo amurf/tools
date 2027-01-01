@@ -27,7 +27,7 @@ const wb = useCompressWorkbench({ downloadAnchorRef });
 <template>
   <ToolIntakeStage
     v-if="wb.items.value.length === 0"
-    :title="wb.tool.name"
+    :workbench="wb"
     description="Batch optimize, resize, convert between JPEG, PNG, and WebP, and strip EXIF metadata."
     drop-title="Drop images to optimize or convert"
     formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
@@ -38,12 +38,7 @@ const wb = useCompressWorkbench({ downloadAnchorRef });
   />
 
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <WorkbenchHeader
-      v-model:shortcuts-open="wb.showShortcuts.value"
-      :title="wb.tool.name"
-      :shortcuts="wb.shortcutsList"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-    >
+    <WorkbenchHeader :workbench="wb" :shortcuts="wb.shortcutsList">
       <template #meta>
         <template v-if="wb.activeItem.value">
           {{ wb.activeItem.value.file.name }} · {{ formatByteSize(wb.activeItem.value.file.size) }}
@@ -64,22 +59,13 @@ const wb = useCompressWorkbench({ downloadAnchorRef });
     </WorkbenchHeader>
 
     <ToolFeedbackRegion
-      tool-id="compress"
-      :processing="wb.processing.value"
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
-      :warnings="wb.guardrails.warnings.value"
-      :override-accepted="wb.guardrails.overrideAccepted.value"
+      :workbench="wb"
       :fatal-message="wb.fatalGuardrailMessage.value"
-      :error-message="wb.errorMessage.value"
-      :error-code="wb.errorCode.value || 'COMPRESS_FAILED'"
-      :show-diagnostics="wb.showDiagnostics.value"
       fallback-error="Image compression failed."
       :file-mime="wb.activeItem.value?.file.type"
       :file-size-bytes="wb.activeItem.value?.file.size"
       @cancel="wb.handleCancel"
       @override="wb.handleAcceptGuardrail"
-      @dismiss-error="wb.clearError"
     >
       <template #error-actions>
         <UiButton variant="outline" compact @click="wb.compressAllItems">Retry</UiButton>

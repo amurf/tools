@@ -3,7 +3,6 @@ import '@tools/ui/styles/workbench.css';
 import { ref } from 'vue';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
   SegmentedControl,
   ToolFeedbackRegion,
   ToolIntakeStage,
@@ -57,7 +56,7 @@ const wb = useVideoWorkbench({ detectCapabilities, createEngine, stageRef });
 
     <ToolIntakeStage
       v-else-if="!wb.sourceFile.value"
-      :title="wb.tool.name"
+      :workbench="wb"
       description="Trim, resize, mute, and compress MP4, MOV, or WebM videos locally."
       drop-title="Drop a video to trim or compress"
       drop-description="Hardware-accelerated local MP4 export — strips GPS and device metadata automatically."
@@ -65,33 +64,13 @@ const wb = useVideoWorkbench({ detectCapabilities, createEngine, stageRef });
       accept="video/*,.mp4,.mov,.m4v,.webm,.mkv"
       button-label="Choose video"
       :disabled="!wb.capabilitiesChecked.value"
-      :processing="wb.processing.value"
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
+      error-heading="Could not open video"
       @files="wb.handleFiles"
       @cancel="wb.handleCancel"
-    >
-      <template #error>
-        <DiagnosticsBanner
-          v-if="wb.showDiagnostics.value && wb.errorMessage.value"
-          heading="Could not open video"
-          variant="error"
-          class="mt-4 w-full"
-          :description="wb.errorMessage.value"
-          :input="{ toolId: 'video', errorCode: wb.errorCode.value || 'INVALID_INPUT' }"
-          @dismiss="wb.clearError"
-        />
-      </template>
-    </ToolIntakeStage>
+    />
 
     <div v-else class="flex min-h-0 flex-1 flex-col gap-3 py-1">
-      <WorkbenchHeader
-        v-model:shortcuts-open="wb.showShortcuts.value"
-        :title="wb.tool.name"
-        :meta="wb.headerSummary.value"
-        :shortcuts="wb.shortcutsList"
-        @open-settings="wb.mobileInspectorOpen.value = true"
-      >
+      <WorkbenchHeader :workbench="wb" :meta="wb.headerSummary.value" :shortcuts="wb.shortcutsList">
         <template #actions>
           <SegmentedControl
             v-if="wb.exportedUrl.value"
@@ -105,21 +84,11 @@ const wb = useVideoWorkbench({ detectCapabilities, createEngine, stageRef });
       </WorkbenchHeader>
 
       <ToolFeedbackRegion
-        tool-id="video"
-        :processing="wb.processing.value"
-        :status-label="wb.statusLabel.value"
-        :progress="wb.processingProgress.value"
-        :warnings="wb.guardrails.warnings.value"
-        :override-accepted="wb.guardrails.overrideAccepted.value"
-        :error-message="wb.errorMessage.value"
-        :error-code="wb.errorCode.value || 'TRANSCODE_FAILED'"
-        :show-diagnostics="wb.showDiagnostics.value && Boolean(wb.errorMessage.value)"
+        :workbench="wb"
         fallback-error="Video encoding failed in this browser."
         :file-mime="wb.sourceFile.value.type || undefined"
         :file-size-bytes="wb.sourceFile.value.size"
         @cancel="wb.handleCancel"
-        @override="wb.guardrails.acceptOverride"
-        @dismiss-error="wb.clearError"
       />
 
       <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">

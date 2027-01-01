@@ -25,28 +25,19 @@ const wb = usePdfWorkbench();
 <template>
   <ToolIntakeStage
     v-if="wb.pages.value.length === 0"
-    :title="wb.tool.name"
+    :workbench="wb"
     description="Merge, reorder, rotate, split, strip metadata, and permanently redact PDFs."
     drop-title="Drop PDFs or images to organize or redact"
     formats="PDF · JPEG · PNG"
     accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
     button-label="Choose PDFs or images"
     multiple
-    :processing="wb.processing.value"
-    :status-label="wb.statusLabel.value"
-    :progress="wb.processingProgress.value"
-    :error-message="wb.errorMessage.value"
     @files="wb.handleFilesPicked"
     @cancel="wb.handleCancel"
   />
 
   <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
-    <WorkbenchHeader
-      v-model:shortcuts-open="wb.showShortcuts.value"
-      :title="wb.tool.name"
-      :shortcuts="wb.shortcutsList"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-    >
+    <WorkbenchHeader :workbench="wb" :shortcuts="wb.shortcutsList">
       <template #meta>
         {{ wb.pages.value.length }} {{ wb.pages.value.length === 1 ? 'page' : 'pages' }} ·
         {{ formatByteSize(wb.totalInputBytes.value) }}
@@ -71,21 +62,11 @@ const wb = usePdfWorkbench();
     </WorkbenchHeader>
 
     <ToolFeedbackRegion
-      tool-id="pdf"
-      :processing="wb.processing.value"
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
-      :warnings="wb.guardrails.warnings.value"
-      :override-accepted="wb.guardrails.overrideAccepted.value"
-      :error-message="wb.errorMessage.value"
-      error-code="PDF_FAILED"
-      :show-diagnostics="wb.showDiagnostics.value"
+      :workbench="wb"
       fallback-error="PDF operation failed."
       file-mime="application/pdf"
       :file-size-bytes="wb.totalInputBytes.value"
       @cancel="wb.handleCancel"
-      @override="wb.guardrails.acceptOverride"
-      @dismiss-error="wb.clearError"
     >
       <template #error-actions>
         <UiButton variant="outline" compact @click="wb.handleRetryFailedAction">Retry</UiButton>

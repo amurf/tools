@@ -2,7 +2,6 @@
 import '@tools/ui/styles/workbench.css';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
   InspectorDisclosure,
   InspectorPanel,
   PdfOverlayCanvas,
@@ -25,40 +24,19 @@ const wb = useSignWorkbench();
 <template>
   <ToolIntakeStage
     v-if="!wb.doc.value"
-    :title="wb.tool.name"
+    :workbench="wb"
     description="Draw, type, or upload ink signatures and date stamps onto PDFs locally."
     drop-title="Drop a PDF to sign"
     formats="PDF"
     accept="application/pdf,.pdf"
     button-label="Choose PDF"
-    :processing="wb.processing.value"
-    :status-label="wb.statusLabel.value"
-    :progress="wb.processingProgress.value"
-    :error-message="wb.showDiagnostics.value ? '' : wb.errorMessage.value"
+    file-mime="application/pdf"
     @files="wb.handlePdfFiles"
     @cancel="wb.cancelProcessing"
-  >
-    <template #after-dropzone>
-      <DiagnosticsBanner
-        v-if="wb.showDiagnostics.value && wb.errorMessage.value"
-        :description="wb.errorMessage.value"
-        :input="{ toolId: 'sign', errorCode: wb.errorCode.value, fileMime: 'application/pdf' }"
-        variant="error"
-        class="mt-4 w-full"
-        @dismiss="wb.clearError"
-      />
-    </template>
-  </ToolIntakeStage>
+  />
 
   <section v-else class="flex min-h-0 flex-1 flex-col gap-3 py-1">
-    <WorkbenchHeader
-      :title="wb.tool.name"
-      :meta="wb.headerMeta.value"
-      :shortcuts="SIGN_SHORTCUTS"
-      :shortcuts-open="wb.showShortcuts.value"
-      @open-settings="wb.mobileInspectorOpen.value = true"
-      @update:shortcuts-open="wb.showShortcuts.value = $event"
-    >
+    <WorkbenchHeader :workbench="wb" :meta="wb.headerMeta.value" :shortcuts="SIGN_SHORTCUTS">
       <template #actions>
         <UiButton
           variant="ghost"
@@ -91,20 +69,10 @@ const wb = useSignWorkbench();
     </div>
 
     <ToolFeedbackRegion
-      tool-id="sign"
-      :processing="wb.processing.value"
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
-      :warnings="wb.guardrails.warnings.value"
-      :override-accepted="wb.guardrails.overrideAccepted.value"
-      :error-message="wb.errorMessage.value"
-      :error-code="wb.errorCode.value"
-      :show-diagnostics="wb.showDiagnostics.value"
+      :workbench="wb"
       file-mime="application/pdf"
       :file-size-bytes="wb.doc.value.size"
       @cancel="wb.cancelProcessing"
-      @override="wb.guardrails.acceptOverride"
-      @dismiss-error="wb.clearError"
     >
       <template #error-actions>
         <UiButton variant="ghost" compact @click="wb.showDiagnostics.value = true">
