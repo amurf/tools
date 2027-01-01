@@ -89,7 +89,7 @@ function injectRouteHeadMeta(html: string, route: string): string {
     route === '/about'
       ? ABOUT_DESC
       : tool
-        ? `${TOOL_COPY[tool.id].summary} Runs 100% locally in your browser.`
+        ? `${TOOL_COPY[tool.id].summary}. Runs 100% locally in your browser.`
         : TOOLS_TAGLINE;
   const fontHref = resolveShellFontHref();
   const og: Record<string, string | null> = {

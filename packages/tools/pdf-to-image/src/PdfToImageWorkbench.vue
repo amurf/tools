@@ -22,7 +22,7 @@ const wb = usePdfToImageWorkbench();
   <ToolIntakeStage
     v-if="wb.pages.value.length === 0"
     :workbench="wb"
-    description="Render PDF pages to high-DPI PNG, JPEG, or WebP images locally."
+    description="Render PDF pages to high-DPI PNG, JPEG, or WebP images locally"
     drop-title="Drop a PDF to convert to images"
     formats="PDF"
     accept=".pdf,application/pdf"
@@ -31,7 +31,7 @@ const wb = usePdfToImageWorkbench();
     @cancel="wb.handleCancel"
   />
 
-  <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
+  <section v-else class="flex w-full flex-1 flex-col gap-4 py-1">
     <WorkbenchHeader :workbench="wb" :shortcuts="wb.shortcutsList">
       <template #meta>
         {{ wb.pages.value.length }} {{ wb.pages.value.length === 1 ? 'page' : 'pages' }} ·
@@ -76,7 +76,7 @@ const wb = usePdfToImageWorkbench();
       <div class="flex min-w-0 flex-1 flex-col gap-3">
         <div
           v-if="wb.viewMode.value === 'preview' && wb.activePage.value"
-          class="flex flex-1 flex-col gap-2.5"
+          class="flex flex-1 flex-col gap-3"
         >
           <div
             class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs"
@@ -157,7 +157,7 @@ const wb = usePdfToImageWorkbench();
                 />
                 <span>{{ page.pageNumber }}</span>
               </label>
-              <span class="truncate font-mono text-[11px] text-ink-muted tabular-nums">
+              <span class="truncate font-mono text-xs text-ink-muted tabular-nums">
                 {{ wb.getPageDimensions(page).width }}×{{ wb.getPageDimensions(page).height }}
               </span>
             </div>

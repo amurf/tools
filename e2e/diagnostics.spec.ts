@@ -46,7 +46,7 @@ test.describe('Manual Scrubbed Diagnostics (/about)', () => {
     await expect(region).toContainText('- errorCode: MANUAL_REPORT');
 
     await page.getByRole('button', { name: /copy debug info/i }).click();
-    await expect(page.getByRole('status')).toContainText('Scrubbed debug info copied.');
+    await expect(page.getByRole('status')).toContainText('Scrubbed debug info copied');
 
     const copied = await page.evaluate(() => window.toolsLastCopied ?? '');
     expect(copied).toContain('- toolsVersion:');

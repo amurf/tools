@@ -81,7 +81,7 @@ function drawZoomLoupe(
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.clip();
-  ctx.fillStyle = '#0e0f11';
+  ctx.fillStyle = '#101012';
   ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   ctx.drawImage(
     img,
@@ -285,10 +285,10 @@ defineExpose({ cancelActiveDrag: () => finishDrag(true) });
       <span class="text-xs font-medium tabular-nums text-ink">
         Page {{ pageNumber }} · Drag corners to match paper edges
       </span>
-      <span v-if="invalidHint" role="status" class="text-[11px] text-warning">
+      <span v-if="invalidHint" role="status" class="text-xs text-warning">
         {{ invalidHint }}
       </span>
-      <span v-else class="hidden font-mono text-[11px] text-ink-muted sm:inline">
+      <span v-else class="hidden font-mono text-xs text-ink-muted sm:inline">
         Zoom loupe appears while dragging
       </span>
     </div>

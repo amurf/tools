@@ -134,7 +134,7 @@ async function onRemoveItem(index: number): Promise<void> {
   <div class="space-y-4">
     <section class="space-y-3 rounded-lg border border-border bg-surface p-4">
       <div class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-secondary">Document type</span>
+        <span class="block text-xs font-medium text-ink-secondary">Document type</span>
         <SegmentedControl
           :model-value="draft.mode"
           :options="MODE_OPTIONS"
@@ -185,7 +185,7 @@ async function onRemoveItem(index: number): Promise<void> {
         class="flex items-center justify-between gap-3 rounded-md border border-border bg-surface-subtle px-3 py-2"
       >
         <img :src="logoUrl" alt="Uploaded sender logo" class="max-h-8 w-auto object-contain" />
-        <span class="font-mono text-[11px] text-ink-muted tabular-nums">{{ logoInfo }}</span>
+        <span class="font-mono text-xs text-ink-muted tabular-nums">{{ logoInfo }}</span>
       </div>
       <UiInput
         :model-value="draft.from.name"
@@ -263,16 +263,16 @@ async function onRemoveItem(index: number): Promise<void> {
         </UiButton>
       </div>
 
-      <div class="space-y-2.5">
+      <div class="space-y-3">
         <div
           v-for="(item, index) in draft.lineItems"
           :key="item.id"
-          class="space-y-2.5 rounded-md border border-border bg-surface-subtle p-3"
+          class="space-y-3 rounded-md border border-border bg-surface-subtle p-3"
         >
           <div>
             <label
               :for="`${idPrefix}-desc-${item.id}`"
-              class="mb-1 block text-[11px] font-medium text-ink-secondary"
+              class="mb-1 block text-xs font-medium text-ink-secondary"
             >
               Description
             </label>
@@ -298,7 +298,7 @@ async function onRemoveItem(index: number): Promise<void> {
             <div v-for="nf in lineNumericFields" :key="nf.key">
               <label
                 :for="`${idPrefix}-${nf.id}-${item.id}`"
-                class="mb-1 block text-[11px] font-medium text-ink-secondary"
+                class="mb-1 block text-xs font-medium text-ink-secondary"
               >
                 {{ nf.label }}
               </label>
@@ -317,7 +317,7 @@ async function onRemoveItem(index: number): Promise<void> {
             <div
               class="col-span-full flex min-h-8 items-center justify-between gap-2 pt-0.5 sm:col-span-1 sm:justify-end sm:pl-2 sm:pt-0"
             >
-              <span class="text-[11px] text-ink-muted sm:hidden">Line total</span>
+              <span class="text-xs text-ink-muted sm:hidden">Line total</span>
               <span class="font-mono text-xs font-medium text-ink tabular-nums">
                 {{ formatCents(totals.lines[index]?.lineTotalCents ?? 0, draft.currencySymbol) }}
               </span>

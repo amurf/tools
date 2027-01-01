@@ -28,10 +28,10 @@ const wb = useLockWorkbench({
   <section class="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center py-6 sm:py-10">
     <header class="mb-5 flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <h1 class="text-xl font-medium tracking-tight text-ink">{{ wb.tool.name }}</h1>
+        <h1 class="text-xl font-medium text-ink">{{ wb.tool.name }}</h1>
         <p class="mt-1 text-sm leading-relaxed text-ink-secondary">{{ wb.headerSubtitle.value }}</p>
       </div>
-      <div class="flex shrink-0 items-center gap-1.5">
+      <div class="flex shrink-0 items-center gap-2">
         <UiButton
           variant="outline"
           compact
@@ -49,7 +49,7 @@ const wb = useLockWorkbench({
     </header>
 
     <div class="overflow-hidden rounded-lg border border-border bg-surface">
-      <div class="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+      <div class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <span class="text-xs font-medium text-ink">{{ wb.cardTitle.value }}</span>
         <SegmentedControl
           v-if="!wb.isFragmentAutoUnlock.value && !wb.isFileAutoUnlock.value"
@@ -72,7 +72,7 @@ const wb = useLockWorkbench({
             v-model="wb.plaintext.value"
             label="Secret text"
             :rows="4"
-            placeholder="Paste an API key, recovery code, or note…"
+            placeholder="Paste an API key, recovery code, or note"
             :hint="
               wb.willUseArmoredBlock.value
                 ? 'Over 4 KB — outputs a copyable armored block so messaging apps never truncate it.'
@@ -126,7 +126,7 @@ const wb = useLockWorkbench({
 
           <div
             v-if="wb.lockedOutput.value"
-            class="space-y-2.5 rounded-md border border-border bg-surface-subtle p-3.5"
+            class="space-y-3 rounded-md border border-border bg-surface-subtle p-4"
           >
             <span class="block text-xs font-medium text-ink">
               {{
@@ -137,7 +137,7 @@ const wb = useLockWorkbench({
             </span>
             <output
               aria-label="Encrypted secret output"
-              class="block max-h-36 overflow-auto rounded border border-border bg-surface p-2.5 font-mono text-xs break-all whitespace-pre-wrap text-ink"
+              class="block max-h-36 overflow-auto rounded border border-border bg-surface p-3 font-mono text-xs break-all whitespace-pre-wrap text-ink"
             >
               {{ wb.lockedOutput.value }}
             </output>
@@ -206,7 +206,7 @@ const wb = useLockWorkbench({
 
           <div
             v-if="wb.decryptedText.value"
-            class="space-y-2.5 rounded-md border border-border bg-surface-subtle p-3.5"
+            class="space-y-3 rounded-md border border-border bg-surface-subtle p-4"
           >
             <span class="block text-xs font-medium text-success">Decrypted secret</span>
             <output
@@ -229,7 +229,7 @@ const wb = useLockWorkbench({
         <!-- FILE (.enc) LOCK OR UNLOCK MODE -->
         <LockFileForm v-else ref="fileFormRef" :wb />
 
-        <div v-if="wb.hasFeedback.value" class="mt-4 space-y-2.5">
+        <div v-if="wb.hasFeedback.value" class="mt-4 space-y-3">
           <ToolFeedbackRegion
             :workbench="wb"
             :hide-warnings="wb.targetKind.value !== 'file'"
@@ -254,7 +254,7 @@ const wb = useLockWorkbench({
       </div>
     </div>
 
-    <p class="mt-3 text-center text-[11px] text-ink-muted">
+    <p class="mt-3 text-center text-xs text-ink-muted">
       Stays on your device · Original filenames are encrypted inside .enc files
     </p>
 

@@ -48,10 +48,10 @@
     background-color: transparent;
     margin: 0;
     transition:
-      color 140ms ease-out,
-      background-color 140ms ease-out,
-      border-color 140ms ease-out,
-      opacity 140ms ease-out;
+      color 150ms var(--ui-ease),
+      background-color 150ms var(--ui-ease),
+      border-color 150ms var(--ui-ease),
+      opacity 150ms var(--ui-ease);
   }
 
   img,

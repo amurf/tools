@@ -38,10 +38,10 @@ const SWITCHES = [
   <ToolIntakeStage
     v-if="!source"
     :workbench="wb"
-    description="Extract English text locally from screenshots, photos, and scanned PDFs."
+    description="Extract English text locally from screenshots, photos, and scanned PDFs"
     drop-title="Drop or paste an image or scanned PDF"
     drop-description="English text only"
-    formats="PNG · JPEG · WEBP · PDF · PASTE ⌘/Ctrl+V"
+    formats="PNG · JPEG · WEBP · PDF · Paste ⌘/Ctrl+V"
     accept="image/png,image/jpeg,image/webp,application/pdf"
     button-label="Choose image or PDF"
     @files="wb.handleFilesPicked"
@@ -61,7 +61,7 @@ const SWITCHES = [
     </template>
   </ToolIntakeStage>
 
-  <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
+  <section v-else class="flex w-full flex-1 flex-col gap-4 py-1">
     <WorkbenchHeader :workbench="wb" :meta="wb.sourceSummary.value" :shortcuts="OCR_SHORTCUTS">
       <template #actions>
         <div class="xl:hidden">
@@ -142,7 +142,7 @@ const SWITCHES = [
 
           <div
             :class="[
-              'flex min-h-64 flex-col rounded-lg border border-border bg-surface p-3.5',
+              'flex min-h-64 flex-col rounded-lg border border-border bg-surface p-4',
               wb.mobileTab.value === 'text' ? 'flex' : 'hidden xl:flex',
             ]"
           >
@@ -163,7 +163,7 @@ const SWITCHES = [
               <template #label-action>
                 <span
                   v-if="wb.ocrPages.value !== null"
-                  class="font-mono text-[11px] text-ink-muted tabular-nums"
+                  class="font-mono text-xs text-ink-muted tabular-nums"
                 >
                   {{ wb.textStats.value.words.toLocaleString() }} words ·
                   {{ wb.textStats.value.characters.toLocaleString() }} chars
@@ -236,7 +236,7 @@ const SWITCHES = [
           Rotate 90°
         </UiButton>
 
-        <div class="space-y-2.5">
+        <div class="space-y-3">
           <UiSwitch
             v-for="[model, label, description] in SWITCHES"
             :key="label"
@@ -249,7 +249,7 @@ const SWITCHES = [
 
         <InspectorDisclosure v-model="wb.showAdvanced.value" label="Advanced">
           <div class="space-y-1.5">
-            <p class="text-[11px] font-medium text-ink-secondary">Export format</p>
+            <p class="text-xs font-medium text-ink-secondary">Export format</p>
             <SegmentedControl
               :model-value="wb.exportFormat.value"
               :options="OCR_EXPORT_FORMAT_OPTIONS"
@@ -259,7 +259,7 @@ const SWITCHES = [
           </div>
 
           <div class="space-y-1.5">
-            <p class="text-[11px] font-medium text-ink-secondary">Text font</p>
+            <p class="text-xs font-medium text-ink-secondary">Text font</p>
             <SegmentedControl
               :model-value="wb.editorFont.value"
               :options="OCR_EDITOR_FONT_OPTIONS"

@@ -30,7 +30,7 @@ const wb = useGifWorkbench(loadMetadata, stageRef);
     <ToolIntakeStage
       v-if="!wb.hasVideo.value"
       :workbench="wb"
-      description="Trim local clips into palette-optimized GIFs or grab EXIF-free PNG/JPEG still frames."
+      description="Trim local clips into palette-optimized GIFs or grab EXIF-free PNG/JPEG still frames"
       drop-title="Drop a video clip here"
       drop-description="Or pick a browser-playable video from your device"
       formats="MP4 · MOV · M4V · WEBM · MKV"

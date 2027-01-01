@@ -246,7 +246,7 @@ describe('StitchWorkbench', () => {
 
     // Clipboard failure shows non-success severity toast tone (not green success)
     writeSpy.mockRejectedValueOnce(new Error('Clipboard denied'));
-    await user.click(screen.getByRole('button', { name: /(?:Copy image|Copied ✓)/i }));
+    await user.click(screen.getByRole('button', { name: /(?:Copy image|Copied)/i }));
     await waitFor(() => {
       expect(screen.getByText(/Could not copy image to clipboard/i)).toBeTruthy();
     });

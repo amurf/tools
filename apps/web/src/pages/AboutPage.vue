@@ -37,12 +37,12 @@ async function openWarmup(auto: boolean): Promise<void> {
 <template>
   <article class="mx-auto w-full max-w-xl py-2 sm:py-6">
     <header class="mb-6">
-      <h1 class="text-2xl font-medium tracking-tight text-ink">About {{ TOOLS_NAME }}</h1>
+      <h1 class="text-2xl font-medium text-ink">About {{ TOOLS_NAME }}</h1>
       <p class="mt-2 text-sm leading-relaxed text-ink-secondary">
-        Local-only browser tools with no accounts, no analytics, and no remote servers.
+        Local-only browser tools with no accounts, no analytics, and no remote servers
       </p>
     </header>
-    <div class="flex flex-col gap-3">
+    <div class="flex flex-col gap-4">
       <section
         :aria-labelledby="`${idPrefix}-privacy`"
         class="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
@@ -153,7 +153,7 @@ async function openWarmup(auto: boolean): Promise<void> {
         </div>
         <button
           type="button"
-          class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-subtle cursor-pointer md:min-h-7"
+          class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-subtle active:scale-[0.98] cursor-pointer md:min-h-8"
           @click="promptInstall"
         >
           Install {{ TOOLS_NAME }}

@@ -303,7 +303,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await darkPage.goto('/about');
 
     const darkBg = await darkPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    expect(darkBg).toBe('rgb(14, 15, 17)');
+    expect(darkBg).toBe('rgb(16, 16, 18)');
 
     const mobileWarmupBox = await darkPage
       .getByRole('button', { name: /download all tools for offline use/i })
@@ -440,5 +440,32 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(robotsMeta).toBe('noindex');
 
     await assertZeroStorageAndNoInlineScripts(page, record, { allowExpectedNotFoundError: true });
+  });
+
+  test('scrolls to top on forward navigation from scrolled / to a tool and preserves zero storage', async ({
+    page,
+    baseURL,
+  }) => {
+    const baseOrigin = requireBaseOrigin(baseURL);
+    const record = await attachPrivacyMonitors(page, baseOrigin);
+
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
+
+    const scrolledY = await page.evaluate(() => {
+      window.scrollTo(0, 320);
+      return window.scrollY;
+    });
+    expect(scrolledY).toBeGreaterThan(200);
+
+    await page.getByRole('link', { name: /\/resume(?:\s|$)/ }).click();
+    await expect(page).toHaveURL(/\/resume$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: /Resume \/ CV Builder/i }),
+    ).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+
+    await assertZeroStorageAndNoInlineScripts(page, record);
   });
 });

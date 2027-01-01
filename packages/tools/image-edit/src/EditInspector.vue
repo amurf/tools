@@ -64,7 +64,7 @@ function setExportFormat(next: string): void {
 <template>
   <div v-if="activeGroup === 'markup'" class="space-y-3">
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-secondary">Color</span>
+      <span class="block text-xs font-medium text-ink-secondary">Color</span>
       <div class="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Markup color">
         <button
           v-for="swatch in CURATED_MARKUP_COLORS"
@@ -92,7 +92,7 @@ function setExportFormat(next: string): void {
     </div>
 
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-secondary">Stroke</span>
+      <span class="block text-xs font-medium text-ink-secondary">Stroke</span>
       <SegmentedControl
         :model-value="String(markupThickness)"
         :options="THICKNESS_OPTIONS"
@@ -112,7 +112,7 @@ function setExportFormat(next: string): void {
 
   <div class="space-y-1.5">
     <template v-if="hasVisualEdits">
-      <span class="block text-[11px] font-medium text-ink-secondary">Format</span>
+      <span class="block text-xs font-medium text-ink-secondary">Format</span>
       <SegmentedControl
         :model-value="exportFormat"
         :options="EXPORT_FORMAT_OPTIONS"
@@ -166,7 +166,7 @@ function setExportFormat(next: string): void {
 
     <p
       v-else
-      class="rounded-md border border-border bg-surface-subtle p-2.5 text-xs text-ink-secondary"
+      class="rounded-md border border-border bg-surface-subtle p-3 text-xs text-ink-secondary"
     >
       No EXIF or GPS metadata detected in this image.
     </p>

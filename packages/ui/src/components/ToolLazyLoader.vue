@@ -56,7 +56,7 @@ watch(
     class="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center py-8"
   >
     <header class="mb-6 text-center">
-      <h1 class="text-xl font-medium tracking-tight text-ink">
+      <h1 class="text-xl font-medium text-ink">
         {{ tool.name }}
       </h1>
     </header>

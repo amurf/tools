@@ -86,9 +86,9 @@ function onKeydown(event: KeyboardEvent, index: number): void {
       :tabindex="modelValue === option.value ? 0 : -1"
       :aria-checked="modelValue === option.value"
       :disabled="option.disabled"
-      class="inline-flex items-center justify-center truncate rounded px-2 text-xs font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+      class="inline-flex items-center justify-center truncate rounded text-xs font-medium cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
       :class="[
-        compact ? 'min-h-11 px-2.5 md:min-h-[22px]' : 'min-h-11 md:min-h-7',
+        compact ? 'min-h-11 px-3 md:min-h-6' : 'min-h-11 px-2 md:min-h-7',
         modelValue === option.value
           ? 'border border-border bg-surface text-ink shadow-2xs'
           : 'border border-transparent text-ink-secondary hover:text-ink',

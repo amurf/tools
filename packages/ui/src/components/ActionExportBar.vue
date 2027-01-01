@@ -93,12 +93,25 @@ onBeforeUnmount(() => {
     class="flex flex-wrap items-center gap-2"
     :class="
       framed
-        ? 'sticky bottom-0 z-20 -mx-5 border-t border-border-strong bg-surface px-5 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2.5'
+        ? 'sticky bottom-0 z-20 -mx-5 border-t border-border-strong bg-surface px-5 py-3 md:static md:mx-0 md:rounded-lg md:border md:border-border md:p-2'
         : ''
     "
   >
     <UiButton v-if="copyText" variant="primary" :disabled shortcut="⌘C" @click="handleCopy">
-      <span :class="copied ? 'text-success' : ''">{{ copied ? 'Copied ✓' : copyLabel }}</span>
+      <svg
+        v-if="copied"
+        class="h-4 w-4 text-success"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3.5 8.5l3 3 6-7" />
+      </svg>
+      <span :class="copied ? 'text-success' : ''">{{ copied ? 'Copied' : copyLabel }}</span>
     </UiButton>
 
     <a
@@ -107,8 +120,10 @@ onBeforeUnmount(() => {
       :download="safeDownloadName"
       :aria-disabled="disabled ? 'true' : undefined"
       :tabindex="disabled ? -1 : undefined"
-      class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-transparent bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-ink md:min-h-8"
-      :class="disabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-accent-hover'"
+      class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-transparent bg-accent px-4 py-1 text-xs font-medium text-accent-ink md:min-h-8"
+      :class="
+        disabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-accent-hover active:scale-[0.98]'
+      "
       @click="disabled ? $event.preventDefault() : emit('downloaded')"
     >
       {{ downloadLabel }}
@@ -122,11 +137,11 @@ onBeforeUnmount(() => {
       :download="safeDownloadName"
       :aria-disabled="disabled ? 'true' : undefined"
       :tabindex="disabled ? -1 : undefined"
-      class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-ink md:min-h-8"
+      class="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-border bg-surface px-4 py-1 text-xs font-medium text-ink md:min-h-8"
       :class="
         disabled
           ? 'cursor-not-allowed opacity-50'
-          : 'hover:border-border-strong hover:bg-surface-subtle'
+          : 'hover:border-border-strong hover:bg-surface-subtle active:scale-[0.98]'
       "
       @click="disabled ? $event.preventDefault() : emit('downloaded')"
     >

@@ -27,7 +27,7 @@ function toggle(): void {
 </script>
 
 <template>
-  <div class="py-2.5" :class="disabled ? 'opacity-50' : ''">
+  <div class="py-2" :class="disabled ? 'opacity-50' : ''">
     <div class="flex items-center justify-between gap-3">
       <label :for="switchId" class="min-w-0 flex-1 text-xs text-ink-secondary cursor-pointer">
         {{ label }}
@@ -38,7 +38,7 @@ function toggle(): void {
         role="switch"
         :aria-checked="modelValue"
         :disabled
-        class="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed md:min-h-8"
+        class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md border px-3 text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed md:min-h-8"
         :class="
           modelValue
             ? 'border-border-strong bg-surface-subtle text-ink'
@@ -54,7 +54,7 @@ function toggle(): void {
         <span>{{ modelValue ? 'On' : 'Off' }}</span>
       </button>
     </div>
-    <p v-if="description" class="mt-1 text-[11px] leading-relaxed text-ink-muted">
+    <p v-if="description" class="mt-1 text-xs leading-relaxed text-ink-muted">
       {{ description }}
     </p>
   </div>
