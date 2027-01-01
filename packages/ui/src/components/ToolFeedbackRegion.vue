@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { getCurrentInstance } from 'vue';
+import { useHasEventListener } from '../composables/vnode-listener.ts';
 import type { WorkbenchBaseController } from '../composables/useWorkbenchBase.ts';
 import DiagnosticsBanner from './DiagnosticsBanner.vue';
 import ProcessingGuardrailStrip from './ProcessingGuardrailStrip.vue';
@@ -30,12 +30,7 @@ const emit = defineEmits<{
   dismissError: [];
 }>();
 
-const instance = getCurrentInstance();
-
-function hasListener(propName: string): boolean {
-  const props = instance?.vnode.props;
-  return Boolean(props && typeof props[propName] === 'function');
-}
+const hasListener = useHasEventListener();
 
 const handleCancel = (): void => {
   if (hasListener('onCancel')) emit('cancel');

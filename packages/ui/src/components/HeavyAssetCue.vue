@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance } from 'vue';
+import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import { formatByteSize } from '@tools/core';
 import type { UseHeavyAssetsController } from '../composables/useHeavyAssets.ts';
+import { useHasEventListener } from '../composables/vnode-listener.ts';
 import UiButton from './UiButton.vue';
 
 const {
@@ -25,12 +26,7 @@ const emit = defineEmits<{
   retry: [];
 }>();
 
-const instance = getCurrentInstance();
-
-function hasListener(propName: string): boolean {
-  const props = instance?.vnode.props;
-  return Boolean(props && typeof props[propName] === 'function');
-}
+const hasListener = useHasEventListener();
 
 const handleDownload = (): void => {
   if (hasListener('onDownload')) emit('download');

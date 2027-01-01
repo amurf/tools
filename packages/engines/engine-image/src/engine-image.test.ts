@@ -354,5 +354,51 @@ describe('engine-image ephemeral codec worker adapter', () => {
     ).rejects.toSatisfy(
       (err: unknown) => err instanceof ImageEngineError && err.code === 'CANCELLED',
     );
+
+    // Mid-encode abort on native PNG path rejects with CANCELLED and releases canvas
+    const midAbort = new AbortController();
+    const midAbortCanvas = {
+      width: 32,
+      height: 16,
+      toBlob(cb: BlobCallback, type?: string) {
+        midAbort.abort();
+        cb(new Blob([dirtyPng], { type: type ?? 'image/png' }));
+      },
+    };
+    await expect(
+      encodeCleanImage({
+        canvas: midAbortCanvas,
+        format: 'png',
+        releaseAfter: true,
+        signal: midAbort.signal,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof ImageEngineError && err.code === 'CANCELLED',
+    );
+    expect(midAbortCanvas.width).toBe(0);
+    expect(midAbortCanvas.height).toBe(0);
+
+    // Canvas with releaseAfter: true is zeroed even if extractRgba throws before worker run
+    const brokenCanvas = {
+      width: 48,
+      height: 24,
+      toBlob(cb: BlobCallback) {
+        cb(null);
+      },
+      getContext() {
+        return null;
+      },
+    };
+    const runner = createImageCodecRunner({ createWorker: () => new MockCodecWorker(() => {}) });
+    await expect(
+      runner.encode({
+        canvas: brokenCanvas,
+        format: 'webp',
+        releaseAfter: true,
+      }),
+    ).rejects.toMatchObject({ code: 'ENCODE_FAILED' });
+    expect(brokenCanvas.width).toBe(0);
+    expect(brokenCanvas.height).toBe(0);
+    runner.dispose();
   });
 });

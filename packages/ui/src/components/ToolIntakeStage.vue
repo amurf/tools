@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { getCurrentInstance } from 'vue';
+import { useHasEventListener } from '../composables/vnode-listener.ts';
 import type { WorkbenchBaseController } from '../composables/useWorkbenchBase.ts';
 import DiagnosticsBanner from './DiagnosticsBanner.vue';
 import FileDropzone from './FileDropzone.vue';
@@ -44,11 +44,10 @@ const emit = defineEmits<{
   cancel: [];
 }>();
 
-const instance = getCurrentInstance();
+const hasListener = useHasEventListener();
 
 const handleCancel = (): void => {
-  const props = instance?.vnode.props;
-  if (props && typeof props['onCancel'] === 'function') emit('cancel');
+  if (hasListener('onCancel')) emit('cancel');
   else workbench.requestCancel();
 };
 </script>

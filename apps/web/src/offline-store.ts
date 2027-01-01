@@ -4,6 +4,7 @@ import {
   TOOL_PAGES_CACHE_NAME,
   inspectCachedOfflineEntries,
   isHeavyAssetAbortError,
+  isHtmlContentType,
   isValidCachedPageResponse,
   parseOfflineAssetsManifest,
   putCachedJson,
@@ -14,6 +15,7 @@ import {
   type HeavyToolOfflineEntry,
   type OfflineAssetEntry,
   type OfflineAssetsManifest,
+  type OfflineWarmupProgress,
   type ToolOfflineEntry,
 } from '@tools/core';
 
@@ -35,12 +37,7 @@ export type ToolOfflineProgress = Readonly<{
   done: number;
   total: number;
 }>;
-export type WarmupProgress = Readonly<{
-  completed: number;
-  total: number;
-  completedBytes: number;
-  totalBytes: number;
-}>;
+export type WarmupProgress = OfflineWarmupProgress;
 export type WarmupOptions = Readonly<{
   signal?: AbortSignal;
   onProgress?: (progress: WarmupProgress) => void;
@@ -103,7 +100,7 @@ export async function fetchOfflineAssetsManifest(
       cache: 'no-cache',
       signal: options.signal,
     });
-    if (!res.ok || res.redirected || isValidCachedPageResponse(res)) {
+    if (!res.ok || res.redirected || isHtmlContentType(res.headers)) {
       throw new Error('Could not load offline asset list.');
     }
     const manifest = parseOfflineAssetsManifest(await res.json());

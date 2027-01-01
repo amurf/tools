@@ -111,6 +111,14 @@ describe('usePdfOverlayEditor', () => {
     });
     expect(errors[0]).toMatch(/one-time download while online/i);
 
+    // Retrying renderCurrentPage() after a failed render must re-invoke renderPage (not return cached failure)
+    const retryPromise = editor.renderCurrentPage();
+    expect(renderPage).toHaveBeenCalledTimes(4);
+    expect(pending[3]?.pageNumber).toBe(3);
+    pending[3]?.resolve({ blob: new Blob(['p3'], { type: 'image/png' }) });
+    await retryPromise;
+    expect(editor.pageImage.value).not.toBeNull();
+
     editor.reset();
     scope.stop();
   });

@@ -98,12 +98,22 @@ function finishPointer(): void {
   if (finished.moved) editor.commitDragRect(finished.id, finished.latestRect);
 }
 
+watch(canvasRef, (_next, prev) => {
+  if (prev) releaseCanvas(prev);
+});
+watch(
+  () => [editor.pageImage.value, editor.pageLoading.value] as const,
+  () => {
+    dragState = null;
+  },
+);
 watch(
   () => [editor.pageImage.value, editor.renderState.value, redrawDeps, canvasRef.value] as const,
   redraw,
   { deep: true, immediate: true, flush: 'post' },
 );
 onBeforeUnmount(() => {
+  dragState = null;
   if (canvasRef.value) releaseCanvas(canvasRef.value);
 });
 defineExpose({ redraw });

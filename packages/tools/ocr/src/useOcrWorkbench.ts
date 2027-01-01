@@ -250,6 +250,7 @@ export function useOcrWorkbench(downloadAnchorRef?: ShallowRef<HTMLAnchorElement
     }
     base.errorMessage.value = '';
     if (!(await heavyAssets.ensureReady())) return;
+    if (source.value !== s) return;
 
     base.clearError();
     userEditedText = false;

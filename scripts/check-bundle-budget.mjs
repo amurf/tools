@@ -285,6 +285,15 @@ function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
   const shellEntryChunkNames = new Set();
   const checkedAppChunks = new Set();
 
+  const toolPkgByAsset = new Map();
+  for (const [chunkName, info] of Object.entries(distGraph.chunks)) {
+    if (!info.toolPackage) continue;
+    toolPkgByAsset.set(chunkName, info.toolPackage);
+    for (const cssName of info.importedCss) {
+      toolPkgByAsset.set(cssName, info.toolPackage);
+    }
+  }
+
   console.log('Shell bundle budget report (/, /about, and empty Tool routes before heavy libs):');
 
   for (const page of requiredPages) {
@@ -315,7 +324,7 @@ function checkShellBudgets(requiredPages, assetsDir, distGraph, errors) {
       if (/^engine-.*\.(?:js|css)$/i.test(baseName)) {
         errors.push(`Page ${page} eagerly references lazy Engine chunk: ${assetPath}`);
       }
-      const chunkToolPkg = distGraph.chunks[baseName]?.toolPackage ?? null;
+      const chunkToolPkg = toolPkgByAsset.get(baseName) ?? null;
       if (chunkToolPkg !== null || /^tool-.*\.(?:js|css)$/i.test(baseName)) {
         if (isShellOnlyPage) {
           errors.push(`Shell page ${page} eagerly references Tool chunk: ${assetPath}`);

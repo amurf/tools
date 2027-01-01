@@ -68,32 +68,38 @@ describe('useWorkbenchBase contract (session, guardrails, runTask, toast, intake
     expect(wb.errorMessage.value).toBe('');
     expect(wb.processing.value).toBe(false);
 
-    // Cancellation via mapError('cancel') shows cancelToast without setting error
-    await wb.runTask(
+    // Cancellation via requestCancel() during an in-flight runTask must clear processing and show cancelToast
+    let rejectCancelled!: (err: unknown) => void;
+    const cancelledPromise = wb.runTask(
       {
         status: 'Encoding…',
         cancelToast: 'Encoding cancelled.',
-        mapError: () => 'cancel',
       },
-      async () => {
-        throw new Error('aborted');
-      },
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectCancelled = rej;
+        }),
     );
+    expect(wb.processing.value).toBe(true);
+    wb.requestCancel();
+    rejectCancelled(new Error('Worker aborted'));
+    await cancelledPromise;
+    expect(wb.processing.value).toBe(false);
     expect(wb.toast.message.value).toBe('Encoding cancelled.');
     expect(wb.errorMessage.value).toBe('');
 
-    // Non-cancel error sets errorMessage, errorCode, and diagnostics
+    // Non-cancel error NEVER leaks raw error.message into DiagnosticsBanner (CODING_STANDARDS.md)
     await wb.runTask(
       {
         status: 'Encoding…',
         fallbackCode: 'ENCODE_FAILED',
-        fallbackMessage: 'Failed.',
+        fallbackMessage: 'Failed to encode locally.',
       },
       async () => {
-        throw new Error('Codec rejected frame');
+        throw new Error('/Users/secret/private-file.mov failed at byte 42');
       },
     );
-    expect(wb.errorMessage.value).toBe('Codec rejected frame');
+    expect(wb.errorMessage.value).toBe('Failed to encode locally.');
     expect(wb.errorCode.value).toBe('ENCODE_FAILED');
     expect(wb.showDiagnostics.value).toBe(true);
 
