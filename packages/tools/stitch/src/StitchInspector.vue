@@ -138,18 +138,18 @@ function setField(field: string, v: string): void {
   >
     <div class="space-y-3">
       <div class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-secondary">Layout mode</span>
+        <span class="block text-xs font-medium text-ink-secondary">Layout mode</span>
         <SegmentedControl
           :model-value="settings.mode"
           :options="MODE_OPTIONS"
           label="Layout mode"
           @update:model-value="setField('mode', $event)"
         />
-        <p class="text-[11px] leading-relaxed text-ink-muted">{{ MODE_CAPTIONS[settings.mode] }}</p>
+        <p class="text-xs leading-relaxed text-ink-muted">{{ MODE_CAPTIONS[settings.mode] }}</p>
       </div>
 
       <div v-if="settings.mode === 'grid'" class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-secondary">Grid columns</span>
+        <span class="block text-xs font-medium text-ink-secondary">Grid columns</span>
         <SegmentedControl
           :model-value="String(settings.gridColumns)"
           :options="GRID_COL_OPTIONS"
@@ -160,7 +160,7 @@ function setField(field: string, v: string): void {
 
       <template v-if="settings.mode === 'id-sheet'">
         <div class="space-y-1.5">
-          <span class="block text-[11px] font-medium text-ink-secondary">Paper size</span>
+          <span class="block text-xs font-medium text-ink-secondary">Paper size</span>
           <SegmentedControl
             :model-value="settings.idSheetPaper"
             :options="PAPER_OPTIONS"
@@ -169,7 +169,7 @@ function setField(field: string, v: string): void {
           />
         </div>
         <div class="space-y-1.5">
-          <span class="block text-[11px] font-medium text-ink-secondary">Card proportions</span>
+          <span class="block text-xs font-medium text-ink-secondary">Card proportions</span>
           <SegmentedControl
             :model-value="settings.idSheetSizing"
             :options="ID_SIZING_OPTIONS"
@@ -180,15 +180,15 @@ function setField(field: string, v: string): void {
       </template>
     </div>
 
-    <div v-if="hasVerticalSeamTrim" class="space-y-2.5">
+    <div v-if="hasVerticalSeamTrim" class="space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-[11px] font-medium tabular-nums text-ink-secondary">
+        <span class="text-xs font-medium tabular-nums text-ink-secondary">
           Seam {{ activeSeamIndex + 1 }}–{{ activeSeamIndex + 2 }} trim
         </span>
         <button
           v-if="activeSeam.overlapPx > 0 || activeSeam.topTrimPx > 0 || activeSeam.bottomTrimPx > 0"
           type="button"
-          class="inline-flex min-h-11 items-center rounded px-2 text-[11px] text-ink-muted hover:text-ink cursor-pointer md:min-h-7"
+          class="inline-flex min-h-11 items-center rounded px-2 text-xs text-ink-muted hover:text-ink cursor-pointer md:min-h-7"
           @click="emit('resetSeam')"
         >
           Reset seam
@@ -228,9 +228,9 @@ function setField(field: string, v: string): void {
       @update:model-value="emit('patchSettings', { gapPx: $event })"
     />
 
-    <div class="space-y-2.5">
+    <div class="space-y-3">
       <div class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-secondary">Export format</span>
+        <span class="block text-xs font-medium text-ink-secondary">Export format</span>
         <SegmentedControl
           :model-value="settings.exportFormat"
           :options="FORMAT_OPTIONS"
@@ -252,7 +252,7 @@ function setField(field: string, v: string): void {
       />
 
       <div v-if="settings.exportFormat === 'pdf'" class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-secondary">PDF page size</span>
+        <span class="block text-xs font-medium text-ink-secondary">PDF page size</span>
         <SegmentedControl
           :model-value="settings.pdfPageSize"
           :options="PDF_PAGE_OPTIONS"
@@ -261,7 +261,7 @@ function setField(field: string, v: string): void {
         />
       </div>
 
-      <p class="text-[11px] leading-relaxed text-ink-muted">
+      <p class="text-xs leading-relaxed text-ink-muted">
         All EXIF/GPS &amp; PDF metadata is stripped automatically on export.
       </p>
     </div>
@@ -294,7 +294,7 @@ function setField(field: string, v: string): void {
       />
 
       <div v-if="settings.mode !== 'id-sheet'" class="space-y-1.5">
-        <span class="block text-[11px] font-medium text-ink-secondary">Background</span>
+        <span class="block text-xs font-medium text-ink-secondary">Background</span>
         <SegmentedControl
           :model-value="settings.background"
           :options="backgroundOptions"

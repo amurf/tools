@@ -53,15 +53,15 @@ const TRIM_ACTIONS = [
   <ToolIntakeStage
     v-if="!wb.sourceFile.value"
     :workbench="wb"
-    description="Redact, annotate, crop, inspect, and losslessly strip photo EXIF metadata."
+    description="Redact, annotate, crop, inspect, and losslessly strip photo EXIF metadata"
     drop-title="Drop an image to edit or redact"
-    formats="JPEG · PNG · WEBP · PASTE ⌘/Ctrl+V"
+    formats="JPEG · PNG · WEBP · Paste ⌘/Ctrl+V"
     accept=".jpg,.jpeg,.png,.webp,image/*"
     button-label="Choose image"
     @files="wb.handleFilesPicked"
   />
 
-  <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
+  <section v-else class="flex w-full flex-1 flex-col gap-4 py-1">
     <WorkbenchHeader :workbench="wb" :shortcuts="wb.shortcutsList">
       <template #meta>
         {{ wb.sourceFile.value.name }} · {{ formatByteSize(wb.sourceFile.value.size) }}
@@ -112,7 +112,7 @@ const TRIM_ACTIONS = [
     <div
       role="toolbar"
       aria-label="Editor tools"
-      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2"
     >
       <SegmentedControl
         :model-value="wb.activeGroup.value"
@@ -126,9 +126,11 @@ const TRIM_ACTIONS = [
         <UiButton
           v-for="item in GROUP_TOOLS[wb.activeGroup.value]"
           :key="item.mode"
-          :variant="wb.activeTool.value === item.mode ? 'primary' : 'ghost'"
+          variant="ghost"
           compact
+          :selected="wb.activeTool.value === item.mode"
           :shortcut="item.shortcut"
+          :aria-pressed="wb.activeTool.value === item.mode"
           @click="wb.selectTool(item.mode)"
         >
           {{ item.label }}
@@ -137,9 +139,11 @@ const TRIM_ACTIONS = [
 
       <div v-else class="flex flex-wrap items-center gap-1">
         <UiButton
-          :variant="wb.activeTool.value === 'crop' ? 'primary' : 'ghost'"
+          variant="ghost"
           compact
+          :selected="wb.activeTool.value === 'crop'"
           shortcut="C"
+          :aria-pressed="wb.activeTool.value === 'crop'"
           @click="wb.selectTool('crop')"
         >
           Crop
@@ -163,7 +167,7 @@ const TRIM_ACTIONS = [
         wb.draftCropRect.value &&
         wb.draftCropRect.value.width > 0.02
       "
-      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-strong bg-surface-subtle px-3.5 py-2 text-xs"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-strong bg-surface-subtle px-4 py-2 text-xs"
     >
       <span class="text-ink-secondary">Crop selection ready.</span>
       <div class="flex items-center gap-2">
@@ -181,7 +185,7 @@ const TRIM_ACTIONS = [
         <UiInput
           v-model="wb.textDraft.value"
           label="Text label"
-          placeholder="Type annotation text…"
+          placeholder="Type annotation text"
         />
       </div>
       <UiButton type="submit" variant="primary" compact>Place text</UiButton>

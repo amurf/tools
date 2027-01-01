@@ -206,13 +206,13 @@ defineExpose({ releaseCanvas: releaseCanvasEl });
       </p>
 
       <div class="flex flex-wrap items-center gap-2">
-        <span v-if="wb.scaledForMobile.value" class="font-mono text-[11px] text-ink-muted">
+        <span v-if="wb.scaledForMobile.value" class="font-mono text-xs text-ink-muted">
           Scaled for mobile memory
         </span>
         <button
           v-if="wb.mode.value === 'single' && hasLightingAdjustments(wb.lighting.value)"
           type="button"
-          class="inline-flex min-h-11 items-center rounded border border-border bg-surface px-2.5 text-[11px] font-medium text-ink-secondary hover:border-border-strong hover:text-ink cursor-pointer md:min-h-7"
+          class="inline-flex min-h-11 items-center rounded border border-border bg-surface px-2.5 text-xs font-medium text-ink-secondary hover:border-border-strong hover:text-ink cursor-pointer md:min-h-7"
           @pointerdown="wb.comparingOriginal.value = true"
           @pointerup="wb.comparingOriginal.value = false"
           @pointerleave="wb.comparingOriginal.value = false"

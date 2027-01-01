@@ -44,7 +44,7 @@ const STAT_ROWS: readonly (readonly [string, keyof ReconstructStats])[] = [
   <ToolIntakeStage
     v-if="!doc"
     :workbench="wb"
-    description="Convert PDFs into clean, structured Markdown with headings, lists, and GFM tables."
+    description="Convert PDFs into clean, structured Markdown with headings, lists, and GFM tables"
     drop-title="Drop a PDF to convert to Markdown"
     formats="PDF"
     accept=".pdf,application/pdf"
@@ -53,7 +53,7 @@ const STAT_ROWS: readonly (readonly [string, keyof ReconstructStats])[] = [
     @cancel="wb.handleCancel"
   />
 
-  <section v-else class="flex w-full flex-1 flex-col gap-3.5 py-1">
+  <section v-else class="flex w-full flex-1 flex-col gap-4 py-1">
     <WorkbenchHeader :workbench="wb" :shortcuts="PDF_TO_MD_SHORTCUTS">
       <template #meta>
         {{ doc.totalPages }} {{ doc.totalPages === 1 ? 'page' : 'pages' }} ·
@@ -123,7 +123,7 @@ const STAT_ROWS: readonly (readonly [string, keyof ReconstructStats])[] = [
             :disabled="processing"
             spellcheck="false"
             class="min-h-72 w-full flex-1 resize-none rounded-lg bg-transparent p-4 font-mono text-sm leading-relaxed text-ink outline-none placeholder:text-ink-muted md:text-xs"
-            placeholder="Converted Markdown will appear here…"
+            placeholder="Converted Markdown appears here"
             @input="wb.handleMarkdownEdited"
           />
         </div>
@@ -163,7 +163,7 @@ const STAT_ROWS: readonly (readonly [string, keyof ReconstructStats])[] = [
           :hint="wb.pageRangeError.value || `1–${Math.max(1, doc.totalPages)} pages`"
         />
 
-        <div class="space-y-2.5">
+        <div class="space-y-3">
           <UiSwitch
             v-for="[model, label, description] in SWITCHES"
             :key="label"
@@ -188,7 +188,7 @@ const STAT_ROWS: readonly (readonly [string, keyof ReconstructStats])[] = [
 
           <dl
             v-if="isContentReady"
-            class="grid grid-cols-2 gap-x-2 gap-y-1 rounded border border-border bg-surface-subtle p-2.5 font-mono text-[11px] tabular-nums"
+            class="grid grid-cols-2 gap-x-2 gap-y-1 rounded border border-border bg-surface-subtle p-3 font-mono text-xs tabular-nums"
           >
             <template v-for="[label, key] in STAT_ROWS" :key>
               <dt class="text-ink-muted">{{ label }}</dt>

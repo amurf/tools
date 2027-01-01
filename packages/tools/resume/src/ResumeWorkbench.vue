@@ -50,7 +50,7 @@ const INSPECTOR_GROUPS = [
 
 <template>
   <section
-    class="flex w-full flex-1 flex-col gap-3.5 py-1"
+    class="flex w-full flex-1 flex-col gap-4 py-1"
     :class="wb.isDraggingJson.value ? 'ring-2 ring-border-strong rounded-lg' : ''"
     @dragover.prevent="wb.isDraggingJson.value = true"
     @dragleave.self="wb.isDraggingJson.value = false"
@@ -108,7 +108,7 @@ const INSPECTOR_GROUPS = [
       <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
         <div
           v-if="wb.emptyResume.value"
-          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-surface-subtle px-3.5 py-2.5 text-xs text-ink-secondary"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-surface-subtle px-4 py-2 text-xs text-ink-secondary"
         >
           <span>
             Start typing below, drop a <span class="font-mono">.resume.json</span> file, or load a
@@ -166,7 +166,7 @@ const INSPECTOR_GROUPS = [
         @update:mobile-open="wb.mobileInspectorOpen.value = $event"
       >
         <div v-for="g in INSPECTOR_GROUPS" :key="g.label" class="space-y-1.5">
-          <p class="text-[11px] font-medium text-ink-secondary">{{ g.label }}</p>
+          <p class="text-xs font-medium text-ink-secondary">{{ g.label }}</p>
           <SegmentedControl
             :model-value="g.get()"
             :options="g.options"
@@ -176,7 +176,7 @@ const INSPECTOR_GROUPS = [
         </div>
 
         <div class="space-y-2">
-          <p class="text-[11px] font-medium text-ink-secondary">Visible sections</p>
+          <p class="text-xs font-medium text-ink-secondary">Visible sections</p>
           <UiSwitch
             v-for="k in wb.doc.value.sectionOrder"
             :key="`vis-${k}`"

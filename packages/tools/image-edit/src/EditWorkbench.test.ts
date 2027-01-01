@@ -394,7 +394,7 @@ describe('EditWorkbench runtime fixes', () => {
     // Markup inspector: Color label matches standard typography & swatches have >=44px mobile target
     await user.click(screen.getByRole('radio', { name: 'Markup' }));
     const colorLabel = screen.getByText('Color');
-    expect(colorLabel.className).toContain('text-[11px]');
+    expect(colorLabel.className).toContain('text-xs');
     expect(colorLabel.className).toContain('font-medium');
     const redSwatch = screen.getByRole('radio', { name: 'Red' });
     expect(redSwatch.className).toContain('h-11');

@@ -38,7 +38,7 @@ describe('DiagnosticsBanner', () => {
     const copiedText = writeText.mock.calls[0]?.[0] ?? '';
     expect(copiedText).toContain('- toolId: about');
     expect(copiedText).toContain('- errorCode: MANUAL_REPORT');
-    expect(screen.getByRole('status').textContent).toContain('Scrubbed debug info copied.');
+    expect(screen.getByRole('status').textContent).toContain('Scrubbed debug info copied');
 
     const githubLink = screen.getByRole('link', { name: /report on github/i });
     const href = githubLink.getAttribute('href') ?? '';

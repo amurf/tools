@@ -86,16 +86,16 @@ const toggleOpt = (k: 'projects' | 'certifications') => {
 </script>
 
 <template>
-  <div class="space-y-3.5">
+  <div class="space-y-4">
     <section
       :aria-labelledby="`${idPrefix}-header`"
-      class="rounded-lg border border-border bg-surface p-3.5"
+      class="rounded-lg border border-border bg-surface p-4"
     >
       <div class="mb-3 flex items-center justify-between border-b border-border pb-2">
         <h2 :id="`${idPrefix}-header`" class="text-xs font-medium text-ink">Header & Contact</h2>
         <UiButton variant="outline" compact @click="addLink">+ Link</UiButton>
       </div>
-      <div class="grid gap-2.5 sm:grid-cols-2">
+      <div class="grid gap-3 sm:grid-cols-2">
         <div v-for="f in BASICS_FIELDS" :key="f.key" :class="f.span">
           <UiInput
             :model-value="doc.basics[f.key]"
@@ -105,7 +105,7 @@ const toggleOpt = (k: 'projects' | 'certifications') => {
           />
         </div>
       </div>
-      <div v-if="doc.basics.links.length > 0" class="mt-3 space-y-2 border-t border-border pt-2.5">
+      <div v-if="doc.basics.links.length > 0" class="mt-3 space-y-2 border-t border-border pt-3">
         <div
           v-for="(link, idx) in doc.basics.links"
           :key="link.id"
@@ -132,7 +132,17 @@ const toggleOpt = (k: 'projects' | 'certifications') => {
             :aria-label="`Remove link ${idx + 1}`"
             @click="updateBasics({ links: doc.basics.links.filter((l) => l.id !== link.id) })"
           >
-            ×
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M4.5 4.5l7 7m0-7l-7 7" />
+            </svg>
           </UiButton>
         </div>
       </div>
@@ -142,7 +152,7 @@ const toggleOpt = (k: 'projects' | 'certifications') => {
       v-for="(sec, sIdx) in doc.sectionOrder"
       :key="sec"
       :aria-labelledby="`${idPrefix}-sec-${sec}`"
-      class="rounded-lg border border-border bg-surface p-3.5"
+      class="rounded-lg border border-border bg-surface p-4"
       :class="doc.sectionVisibility[sec] ? '' : 'opacity-60'"
     >
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
@@ -150,17 +160,29 @@ const toggleOpt = (k: 'projects' | 'certifications') => {
           <h2 :id="`${idPrefix}-sec-${sec}`" class="text-xs font-medium text-ink">
             {{ RESUME_SECTION_LABELS[sec] }}
           </h2>
-          <span v-if="!doc.sectionVisibility[sec]" class="font-mono text-[11px] text-ink-muted">
+          <span v-if="!doc.sectionVisibility[sec]" class="font-mono text-xs text-ink-muted">
             Hidden
           </span>
           <button
             v-if="sec === 'projects' || sec === 'certifications'"
             type="button"
-            class="ui-touch-target inline-flex items-center rounded px-1.5 text-[11px] text-ink-muted hover:text-ink cursor-pointer md:min-h-6"
+            class="ui-touch-target inline-flex items-center gap-1 rounded px-2 text-xs text-ink-muted hover:text-ink cursor-pointer md:min-h-6"
             :aria-expanded="isOpen(sec)"
             @click="toggleOpt(sec)"
           >
-            {{ isOpen(sec) ? 'Collapse ▾' : 'Expand ▸' }}
+            <span>{{ isOpen(sec) ? 'Collapse' : 'Expand' }}</span>
+            <svg
+              class="h-4 w-4 shrink-0"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path :d="isOpen(sec) ? 'M4 6l4 4 4-4' : 'M6 4l4 4-4 4'" />
+            </svg>
           </button>
         </div>
         <div class="flex items-center gap-1">
@@ -183,7 +205,7 @@ const toggleOpt = (k: 'projects' | 'certifications') => {
           :model-value="doc.summary"
           label="Summary text"
           :rows="3"
-          placeholder="Concise 2–3 sentence summary of your impact, domain focus, and core strengths…"
+          placeholder="Concise 2–3 sentence summary of your impact, domain focus, and core strengths"
           @update:model-value="patchDoc({ summary: $event })"
         />
       </div>

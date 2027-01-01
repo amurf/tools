@@ -38,7 +38,7 @@ const CUSTOM_CURRENCY_FIELDS = [
 
 <template>
   <section
-    class="flex w-full flex-1 flex-col gap-3.5 py-1"
+    class="flex w-full flex-1 flex-col gap-4 py-1"
     :class="wb.isDraggingJson.value ? 'ring-2 ring-border-strong rounded-lg' : ''"
     @dragover.prevent="wb.isDraggingJson.value = true"
     @dragleave.self="wb.isDraggingJson.value = false"
@@ -80,7 +80,7 @@ const CUSTOM_CURRENCY_FIELDS = [
     <div
       v-if="wb.unsupportedWinAnsiChars.value.length > 0"
       role="status"
-      class="rounded-lg border border-warning/40 bg-surface px-4 py-2.5 text-xs text-warning"
+      class="rounded-lg border border-warning/40 bg-surface px-4 py-2 text-xs text-warning"
     >
       Some characters ({{ wb.unsupportedWinAnsiChars.value.slice(0, 6).join(' ') }}) are outside
       standard PDF fonts and will be normalized on PDF export.
@@ -154,7 +154,7 @@ const CUSTOM_CURRENCY_FIELDS = [
         @update:mobile-open="wb.mobileInspectorOpen.value = $event"
       >
         <div class="space-y-1.5">
-          <span class="block text-[11px] font-medium text-ink-secondary">Page size</span>
+          <span class="block text-xs font-medium text-ink-secondary">Page size</span>
           <SegmentedControl
             :model-value="wb.draft.value.pageSize"
             :options="INVOICE_PAGE_SIZE_OPTIONS"
@@ -164,7 +164,7 @@ const CUSTOM_CURRENCY_FIELDS = [
         </div>
 
         <div class="space-y-2">
-          <label :for="currencySelectId" class="block text-[11px] font-medium text-ink-secondary">
+          <label :for="currencySelectId" class="block text-xs font-medium text-ink-secondary">
             Currency preset
           </label>
           <select
@@ -191,9 +191,9 @@ const CUSTOM_CURRENCY_FIELDS = [
           </div>
         </div>
 
-        <div class="space-y-2.5">
+        <div class="space-y-3">
           <div class="space-y-1.5">
-            <span class="block text-[11px] font-medium text-ink-secondary">Tax mode</span>
+            <span class="block text-xs font-medium text-ink-secondary">Tax mode</span>
             <SegmentedControl
               :model-value="wb.draft.value.taxMode"
               :options="INVOICE_TAX_MODE_OPTIONS"
@@ -217,9 +217,9 @@ const CUSTOM_CURRENCY_FIELDS = [
           />
         </div>
 
-        <div class="space-y-2.5">
+        <div class="space-y-3">
           <div class="space-y-1.5">
-            <span class="block text-[11px] font-medium text-ink-secondary">Discount</span>
+            <span class="block text-xs font-medium text-ink-secondary">Discount</span>
             <SegmentedControl
               :model-value="wb.draft.value.discountType"
               :options="INVOICE_DISCOUNT_TYPE_OPTIONS"

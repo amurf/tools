@@ -89,25 +89,25 @@ const onTarget = (v: string) => {
     @update:mobile-open="emit('update:mobileOpen', $event)"
   >
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-secondary">Mode</span>
+      <span class="block text-xs font-medium text-ink-secondary">Mode</span>
       <SegmentedControl
         :model-value="mode"
         :options="modeOptions"
         label="Compression mode"
         @update:model-value="onMode"
       />
-      <p class="text-[11px] leading-relaxed text-ink-muted">{{ MODE_COPY[mode] }}</p>
+      <p class="text-xs leading-relaxed text-ink-muted">{{ MODE_COPY[mode] }}</p>
     </div>
 
     <div class="space-y-1.5">
-      <span class="block text-[11px] font-medium text-ink-secondary">Portal target cap</span>
+      <span class="block text-xs font-medium text-ink-secondary">Portal target cap</span>
       <SegmentedControl
         :model-value="targetPreset"
         :options="targetOptions"
         label="Target file size preset"
         @update:model-value="onTarget"
       />
-      <p v-if="embeddedImageCount === 0 && mode !== 'lossless'" class="text-[11px] text-ink-muted">
+      <p v-if="embeddedImageCount === 0 && mode !== 'lossless'" class="text-xs text-ink-muted">
         No embedded images found — lossless compression will be used.
       </p>
     </div>

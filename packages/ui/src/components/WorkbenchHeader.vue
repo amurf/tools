@@ -34,13 +34,13 @@ const handleOpenSettings = (): void => {
 
 <template>
   <header
-    class="grid items-center gap-x-3 gap-y-2 border-b border-border pb-2.5 md:flex md:items-center md:justify-between md:gap-3"
+    class="grid items-center gap-x-3 gap-y-2 border-b border-border pb-3 md:flex md:items-center md:justify-between md:gap-3"
     :class="showSettings ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-1'"
   >
     <div
-      class="col-start-1 row-start-1 flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2.5 md:flex-1"
+      class="col-start-1 row-start-1 flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2 md:flex-1"
     >
-      <h1 class="text-sm leading-snug font-medium tracking-tight text-ink sm:shrink-0">
+      <h1 class="text-sm leading-snug font-medium text-ink sm:shrink-0">
         {{ title ?? workbench.tool.name }}
       </h1>
       <template v-if="$slots.meta || meta">
@@ -53,7 +53,7 @@ const handleOpenSettings = (): void => {
 
     <div
       v-if="$slots.actions || showSettings || shortcuts.length > 0"
-      class="contents md:flex md:shrink-0 md:items-center md:gap-1.5"
+      class="contents md:flex md:shrink-0 md:items-center md:gap-2"
     >
       <UiButton
         v-if="showSettings"
@@ -66,7 +66,7 @@ const handleOpenSettings = (): void => {
       </UiButton>
       <div
         v-if="$slots.actions"
-        class="col-span-full row-start-2 flex flex-wrap items-center gap-1.5 empty:hidden md:flex-nowrap"
+        class="col-span-full row-start-2 flex flex-wrap items-center gap-2 empty:hidden md:flex-nowrap"
       >
         <slot name="actions" />
       </div>
