@@ -16,7 +16,7 @@ import {
   useWorkbenchBase,
   type ShortcutDefinition,
 } from '@tools/ui';
-import { createGifEncoderRunner, GifEncodeError } from './gif-runner.ts';
+import { createGifEncoderRunner, GifEncodeError } from './gif-encoder.ts';
 import * as scheduleMod from './gif-schedule.ts';
 import type {
   GifFps,

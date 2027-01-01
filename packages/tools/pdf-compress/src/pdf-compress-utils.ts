@@ -121,16 +121,3 @@ export function computeDownsampledImageDimensions(
 
 export const buildCompressedPdfName = (name: string): string =>
   `${(name.trim() || 'document').replace(/\.pdf$/i, '').trim() || 'document'}-compressed.pdf`;
-
-export function makeUniquePdfZipNames(names: readonly string[]): string[] {
-  const seen = new Map<string, number>();
-  return names.map((raw) => {
-    const clean = raw.trim() || 'document-compressed.pdf';
-    const key = clean.toLowerCase();
-    const n = seen.get(key) ?? 0;
-    seen.set(key, n + 1);
-    if (n === 0) return clean;
-    const dot = clean.lastIndexOf('.');
-    return dot > 0 ? `${clean.slice(0, dot)}-${n + 1}${clean.slice(dot)}` : `${clean}-${n + 1}`;
-  });
-}

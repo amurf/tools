@@ -11,7 +11,6 @@ import {
   computeCompressionTelemetry,
   computeDownsampledImageDimensions,
   getTargetSizeBytes,
-  makeUniquePdfZipNames,
   type CompressionSettings,
   type CompressionTelemetry,
   type ImagePassConfig,
@@ -573,8 +572,7 @@ export async function renderPdfFirstPagePreview(
 }
 
 export async function buildCompressedBatchZip(entries: readonly BatchZipEntry[]): Promise<Blob> {
-  const uniqueNames = makeUniquePdfZipNames(entries.map((e) => e.name));
   return buildSafeZipBlob(
-    entries.map((e, i) => ({ name: uniqueNames[i] ?? e.name, input: toExactArrayBuffer(e.bytes) })),
+    entries.map((e) => ({ name: e.name, input: toExactArrayBuffer(e.bytes) })),
   );
 }

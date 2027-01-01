@@ -6,7 +6,6 @@ import {
   computePdfPageDimensionsPt,
   exportStitchedImage,
   exportStitchedPdf,
-  hasExifOrTextMetadataMarkers,
   resolveEffectiveBackground,
 } from './stitch-engine.ts';
 
@@ -29,31 +28,8 @@ const MINIMAL_CLEAN_JPEG = new Uint8Array([
   0x00, 0x01, 0x00, 0x00, 0xff, 0xd9,
 ]);
 
-function encodeAscii(text: string): Uint8Array {
-  const bytes = new Uint8Array(text.length);
-  for (let i = 0; i < text.length; i++) {
-    bytes[i] = text.charCodeAt(i) & 0xff;
-  }
-  return bytes;
-}
-
 function decodeLatin1(bytes: Uint8Array): string {
   return new TextDecoder('latin1').decode(bytes);
-}
-
-function injectExifApp1(jpeg: Uint8Array): Uint8Array {
-  const payload = encodeAscii('Exif\0\0II*\0TestCamGPS');
-  const app1 = new Uint8Array(4 + payload.length);
-  app1[0] = 0xff;
-  app1[1] = 0xe1;
-  app1[2] = ((payload.length + 2) >> 8) & 0xff;
-  app1[3] = (payload.length + 2) & 0xff;
-  app1.set(payload, 4);
-  const out = new Uint8Array(jpeg.length + app1.length);
-  out.set(jpeg.subarray(0, 2), 0);
-  out.set(app1, 2);
-  out.set(jpeg.subarray(2), 2 + app1.length);
-  return out;
 }
 
 describe('stitch engine export, EXIF hygiene, and metadata-free PDF output', () => {
@@ -81,12 +57,6 @@ describe('stitch engine export, EXIF hygiene, and metadata-free PDF output', () 
     const huge = computePdfPageDimensionsPt(1200, 30000, 'match-canvas');
     expect(huge.height).toBeLessThanOrEqual(14_400);
     expect(Math.abs(huge.width / huge.height - 1200 / 30000)).toBeLessThan(0.001);
-  });
-
-  it('detects EXIF APP1 / PNG metadata markers vs clean Canvas outputs', () => {
-    expect(hasExifOrTextMetadataMarkers(MINIMAL_1X1_PNG)).toBe(false);
-    expect(hasExifOrTextMetadataMarkers(MINIMAL_CLEAN_JPEG)).toBe(false);
-    expect(hasExifOrTextMetadataMarkers(injectExifApp1(MINIMAL_CLEAN_JPEG))).toBe(true);
   });
 
   it('exports a clean single-page PDF with Info and XMP metadata completely stripped', async () => {
@@ -188,14 +158,15 @@ describe('stitch engine export, EXIF hygiene, and metadata-free PDF output', () 
         background: 'white' as const,
       };
 
+      const { stripImageMetadataLossless } = await import('@tools/engine-image');
       const jpegExport = await exportStitchedImage(items, imgMap, layoutOpts, 'jpeg', 90);
       expect(jpegExport.mime).toBe('image/jpeg');
-      expect(hasExifOrTextMetadataMarkers(jpegExport.bytes)).toBe(false);
+      expect(stripImageMetadataLossless(jpegExport.bytes).strippedSegments).toEqual([]);
       expect(jpegExport.bytes.byteLength).toBe(MINIMAL_CLEAN_JPEG.byteLength);
 
       const pngExport = await exportStitchedImage(items, imgMap, layoutOpts, 'png', 90);
       expect(pngExport.mime).toBe('image/png');
-      expect(hasExifOrTextMetadataMarkers(pngExport.bytes)).toBe(false);
+      expect(stripImageMetadataLossless(pngExport.bytes).strippedSegments).toEqual([]);
       expect(pngExport.bytes.byteLength).toBe(MINIMAL_1X1_PNG.byteLength);
 
       expect(usedCanvases.length).toBeGreaterThanOrEqual(2);

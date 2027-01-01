@@ -71,18 +71,6 @@ export const buildCompressedFilename = (
   format: ResolvedImageFormat,
 ): string => `${stripFileExtension(originalName) || 'image'}.${FORMAT_EXT[format]}`;
 
-export function makeUniqueZipNames(names: readonly string[]): string[] {
-  const seen = new Map<string, number>();
-  return names.map((raw) => {
-    const key = raw.toLowerCase();
-    const n = seen.get(key) ?? 0;
-    seen.set(key, n + 1);
-    if (n === 0) return raw;
-    const dot = raw.lastIndexOf('.');
-    return dot > 0 ? `${raw.slice(0, dot)}-${n + 1}${raw.slice(dot)}` : `${raw}-${n + 1}`;
-  });
-}
-
 export function formatByteSavings(
   originalBytes: number,
   outputBytes: number,

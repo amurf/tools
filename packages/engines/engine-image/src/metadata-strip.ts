@@ -1,7 +1,5 @@
-import { isPngBytes, stripPngMetadata, stripPngMetadataDetailed } from '@tools/core';
+import { isPngBytes, stripPngMetadataDetailed } from '@tools/core';
 import { hasWebpSignature } from './canvas-clamping.ts';
-
-export { stripPngMetadata };
 
 export type LosslessStripResult = {
   readonly bytes: Uint8Array;
@@ -124,8 +122,3 @@ export function stripImageMetadataLossless(bytes: Uint8Array): LosslessStripResu
   if (hasWebpSignature(bytes)) return stripWebpLossless(bytes);
   return makeResult(bytes, 'unknown');
 }
-
-export const stripJpegMetadata = (bytes: Uint8Array): Uint8Array =>
-  isJpeg(bytes) ? stripJpegLossless(bytes).bytes : bytes;
-export const stripWebpMetadata = (bytes: Uint8Array): Uint8Array =>
-  hasWebpSignature(bytes) ? stripWebpLossless(bytes).bytes : bytes;

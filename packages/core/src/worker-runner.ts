@@ -264,6 +264,80 @@ function resolveDefaultWorkerScope(): WorkerScopeLike | null {
   };
 }
 
+export interface LoopbackWorker extends WorkerLike {
+  readonly isTerminated: () => boolean;
+}
+
+/**
+ * Connects a `WorkerScopeLike` binder (e.g. `bindEphemeralWorkerHandler`) to an in-process
+ * `WorkerLike` so tests exercise request validation, handler logic, progress, error mapping,
+ * and termination end-to-end without spawning a browser Web Worker.
+ */
+export function createLoopbackWorker(bind: (scope: WorkerScopeLike) => void): LoopbackWorker {
+  type CombinedListener = (event: WorkerMessageEventLike & WorkerErrorEventLike) => void;
+  const hostMessageListeners = new Set<CombinedListener>();
+  const hostErrorListeners = new Set<CombinedListener>();
+  const workerMessageListeners = new Set<(event: WorkerMessageEventLike) => void>();
+  let terminated = false;
+
+  const scope: WorkerScopeLike = {
+    addEventListener(_type, listener) {
+      workerMessageListeners.add(listener);
+    },
+    postMessage(message) {
+      if (terminated) return;
+      queueMicrotask(() => {
+        if (terminated) return;
+        for (const listener of hostMessageListeners) listener({ data: message });
+      });
+    },
+  };
+
+  bind(scope);
+
+  function addEventListener(
+    type: 'message',
+    listener: (event: WorkerMessageEventLike) => void,
+  ): void;
+  function addEventListener(type: 'error', listener: (event: WorkerErrorEventLike) => void): void;
+  function addEventListener(type: 'message' | 'error', listener: CombinedListener): void {
+    if (type === 'message') hostMessageListeners.add(listener);
+    else hostErrorListeners.add(listener);
+  }
+
+  function removeEventListener(
+    type: 'message',
+    listener: (event: WorkerMessageEventLike) => void,
+  ): void;
+  function removeEventListener(
+    type: 'error',
+    listener: (event: WorkerErrorEventLike) => void,
+  ): void;
+  function removeEventListener(type: 'message' | 'error', listener: CombinedListener): void {
+    if (type === 'message') hostMessageListeners.delete(listener);
+    else hostErrorListeners.delete(listener);
+  }
+
+  return {
+    isTerminated: () => terminated,
+    postMessage(message) {
+      if (terminated) return;
+      queueMicrotask(() => {
+        if (terminated) return;
+        for (const listener of workerMessageListeners) listener({ data: message });
+      });
+    },
+    terminate() {
+      terminated = true;
+      hostMessageListeners.clear();
+      hostErrorListeners.clear();
+      workerMessageListeners.clear();
+    },
+    addEventListener,
+    removeEventListener,
+  };
+}
+
 export function bindEphemeralWorkerHandler<TRequest, TResult>(
   options: BindEphemeralWorkerOptions<TRequest, TResult>,
 ): void {
