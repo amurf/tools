@@ -327,6 +327,22 @@ export function isValidCachedPageResponse(response: Response | undefined): boole
   );
 }
 
+async function collectCachedUrls(cache: Cache): Promise<ReadonlySet<string>> {
+  const requests = await cache.keys();
+  const keys = new Set<string>();
+  for (const req of requests) {
+    keys.add(req.url);
+    try {
+      const parsed = new URL(req.url);
+      keys.add(parsed.pathname);
+      if (parsed.search) keys.add(`${parsed.pathname}${parsed.search}`);
+    } catch {
+      // Relative or non-URL request key already recorded verbatim
+    }
+  }
+  return keys;
+}
+
 export async function inspectCachedOfflineEntries(options: {
   readonly routes: readonly string[];
   readonly assetUrls: readonly string[];
@@ -336,32 +352,55 @@ export async function inspectCachedOfflineEntries(options: {
   readonly validAssets: ReadonlySet<string>;
 }> {
   const storage = resolveCacheStorage(options.cacheStorage);
-  if (!storage) return { validRoutes: new Set(), validAssets: new Set() };
+  if (!storage || (!options.routes.length && !options.assetUrls.length)) {
+    return { validRoutes: new Set(), validAssets: new Set() };
+  }
   try {
+    const [hasPages, hasAssets] = await Promise.all([
+      options.routes.length > 0 ? storage.has(TOOL_PAGES_CACHE_NAME) : false,
+      options.assetUrls.length > 0 ? storage.has(HEAVY_ASSET_CACHE_NAME) : false,
+    ]);
+    if (!hasPages && !hasAssets) {
+      return { validRoutes: new Set(), validAssets: new Set() };
+    }
     const [pagesCache, assetsCache] = await Promise.all([
-      storage.open(TOOL_PAGES_CACHE_NAME),
-      storage.open(HEAVY_ASSET_CACHE_NAME),
+      hasPages ? storage.open(TOOL_PAGES_CACHE_NAME) : null,
+      hasAssets ? storage.open(HEAVY_ASSET_CACHE_NAME) : null,
     ]);
-    const [routeHits, assetHits] = await Promise.all([
-      Promise.all(
-        options.routes.map(async (r) => {
-          const hit = await pagesCache.match(r);
-          if (!hit) return null;
-          if (isValidCachedPageResponse(hit) && (await hit.arrayBuffer()).byteLength > 0) return r;
-          await pagesCache.delete(r).catch(() => false);
-          return null;
-        }),
-      ),
-      Promise.all(
-        options.assetUrls.map(async (u) => {
-          const hit = await assetsCache.match(u);
-          if (!hit) return null;
-          if (isValidCachedAssetResponse(hit)) return u;
-          await deleteCacheSafe(assetsCache, u);
-          return null;
-        }),
-      ),
+    const [pageKeys, assetKeys] = await Promise.all([
+      pagesCache ? collectCachedUrls(pagesCache) : null,
+      assetsCache ? collectCachedUrls(assetsCache) : null,
     ]);
+    const presentRoutes =
+      pagesCache && pageKeys ? options.routes.filter((r) => pageKeys.has(r)) : [];
+    const presentAssets =
+      assetsCache && assetKeys ? options.assetUrls.filter((u) => assetKeys.has(u)) : [];
+    const [routeHits, assetHits]: [readonly (string | null)[], readonly (string | null)[]] =
+      await Promise.all([
+        pagesCache && presentRoutes.length > 0
+          ? Promise.all(
+              presentRoutes.map(async (r) => {
+                const hit = await pagesCache.match(r);
+                if (!hit) return null;
+                if (isValidCachedPageResponse(hit) && (await hit.arrayBuffer()).byteLength > 0)
+                  return r;
+                await pagesCache.delete(r).catch(() => false);
+                return null;
+              }),
+            )
+          : [],
+        assetsCache && presentAssets.length > 0
+          ? Promise.all(
+              presentAssets.map(async (u) => {
+                const hit = await assetsCache.match(u);
+                if (!hit) return null;
+                if (isValidCachedAssetResponse(hit)) return u;
+                await deleteCacheSafe(assetsCache, u);
+                return null;
+              }),
+            )
+          : [],
+      ]);
     return {
       validRoutes: new Set(routeHits.filter((r): r is string => r !== null)),
       validAssets: new Set(assetHits.filter((u): u is string => u !== null)),
