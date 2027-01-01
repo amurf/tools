@@ -90,5 +90,5 @@ export function getRouteTitle(route: string): string {
     return `About · ${TOOLS_NAME}`;
   }
   const tool = TOOLS.find((entry) => entry.route === normalized);
-  return tool ? `${tool.name} · ${TOOLS_NAME}` : `Page not found · ${TOOLS_NAME}`;
+  return tool ? `${tool.name} — Free Local Tool · ${TOOLS_NAME}` : `Page not found · ${TOOLS_NAME}`;
 }
