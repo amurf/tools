@@ -13,6 +13,7 @@ const StubWorkbench = defineComponent({
 async function renderLoader(props: {
   toolId: 'pdf' | 'lock';
   load: () => Promise<{ readonly default: typeof StubWorkbench }>;
+  summary?: string;
 }) {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -49,6 +50,7 @@ describe('ToolLazyLoader', () => {
     await renderLoader({
       toolId: 'pdf',
       load,
+      summary: 'Merge, reorder, split, strip metadata, and permanently redact',
     });
 
     const heading = screen.getByRole('heading', { level: 1, name: 'PDF Organizer & Redactor' });
@@ -56,6 +58,9 @@ describe('ToolLazyLoader', () => {
     expect(header).not.toBeNull();
     // Heading sits on the canvas above the loading card (not boxed inside a bg-surface card)
     expect(heading.closest('.bg-surface')).toBeNull();
+    expect(
+      screen.getByText('Merge, reorder, split, strip metadata, and permanently redact'),
+    ).toBeTruthy();
     expect(screen.getByText(/stays on your device/i)).toBeTruthy();
 
     resolveLoad({ default: StubWorkbench });

@@ -84,7 +84,7 @@ export function normalizeRoutePath(route: string): string {
 export function getRouteTitle(route: string): string {
   const normalized = normalizeRoutePath(route);
   if (normalized === '/') {
-    return TOOLS_NAME;
+    return `${TOOLS_NAME} · ${TOOLS_TAGLINE}`;
   }
   if (normalized === '/about') {
     return `About · ${TOOLS_NAME}`;

@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { computed, ref, shallowRef } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { cleanup, render, screen } from '@testing-library/vue';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { TOOLS_NAME } from '@tools/core';
 import { PWA_STATE_KEY, type PwaState } from '../pwa.ts';
 import AboutPage from './AboutPage.vue';
 
-function renderAbout(canInstallValue = false) {
+async function renderAbout(canInstallValue = false) {
   const canInstallRef = ref(canInstallValue);
   const pwaState: PwaState = {
     status: computed(() => 'idle'),
@@ -19,8 +20,19 @@ function renderAbout(canInstallValue = false) {
     start: vi.fn(),
   };
 
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: { template: '<div />' } },
+      { path: '/about', component: AboutPage },
+    ],
+  });
+  await router.push('/about');
+  await router.isReady();
+
   const view = render(AboutPage, {
     global: {
+      plugins: [router],
       provide: { [PWA_STATE_KEY]: pwaState },
     },
   });
@@ -33,10 +45,11 @@ afterEach(() => {
 });
 
 describe('AboutPage', () => {
-  it('renders 3 semantic regions and keeps Install as a single secondary outline CTA', () => {
-    renderAbout(true);
+  it('renders 3 semantic regions, a quiet index link, and keeps Install as a single secondary outline CTA', async () => {
+    await renderAbout(true);
 
     expect(screen.getAllByRole('region')).toHaveLength(3);
+    expect(screen.getByRole('link', { name: 'Browse all tools' }).getAttribute('href')).toBe('/');
 
     const warmupBtn = screen.getByRole('button', {
       name: /download all tools for offline use/i,
@@ -50,8 +63,8 @@ describe('AboutPage', () => {
     ).toHaveLength(1);
   });
 
-  it('hides the Install card when beforeinstallprompt has not fired', () => {
-    renderAbout(false);
+  it('hides the Install card when beforeinstallprompt has not fired', async () => {
+    await renderAbout(false);
 
     expect(screen.queryByRole('button', { name: `Install ${TOOLS_NAME}` })).toBeNull();
   });
