@@ -1,4 +1,5 @@
 import {
+  classifyHeavyAssetWorkerCode,
   createEphemeralWorkerRunner,
   isRecord,
   WorkerRunnerError,
@@ -60,7 +61,6 @@ export interface CreateOcrRunnerOptions {
 
 const OFFLINE_ASSET_MSG =
   'The English OCR engine and language data are not cached offline yet. Connect once (or download OCR in About) and retry.';
-const ASSET_WORKER_CODES = new Set(['HEAVY_ASSET_UNAVAILABLE', 'OFFLINE_UNCACHED', 'INVALID_URL']);
 
 function parseOcrResult(raw: unknown): OcrRecognitionResult {
   if (isRecord(raw) && typeof raw['text'] === 'string' && typeof raw['confidence'] === 'number') {
@@ -75,7 +75,7 @@ function classifyOcrWorkerError(error: unknown): OcrEngineError {
     if (error.code === 'WORKER_CANCELLED' || error.code === 'WORKER_DISPOSED') {
       return new OcrEngineError('CANCELLED', 'OCR extraction cancelled.');
     }
-    if (error.workerCode && ASSET_WORKER_CODES.has(error.workerCode)) {
+    if (classifyHeavyAssetWorkerCode(error.workerCode) !== null) {
       return new OcrEngineError('HEAVY_ASSET_UNAVAILABLE', OFFLINE_ASSET_MSG);
     }
   }

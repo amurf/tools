@@ -59,13 +59,18 @@ export interface LoadCachedAssetBytesOptions extends HeavyAssetCacheCheckOptions
   readonly signal?: AbortSignal;
 }
 
-export interface CacheValidatedAssetOptions {
+export interface CacheValidatedAssetOptions extends HeavyAssetCacheCheckOptions {
   readonly label?: string;
   readonly fetchImpl?: typeof fetch;
   readonly signal?: AbortSignal;
   readonly forceRefresh?: boolean;
   readonly isOffline?: () => boolean;
   readonly onChunk?: (receivedBytes: number) => void;
+}
+
+export interface CachedJsonOptions {
+  readonly cacheName?: string;
+  readonly cacheStorage?: CacheStorage;
 }
 
 export interface CacheValidatedAssetResult {
@@ -96,6 +101,7 @@ function createCacheableAssetResponse(bytes: Uint8Array, source: Response): Resp
   const headers = new Headers(source.headers);
   headers.delete('content-encoding');
   headers.delete('content-length');
+  headers.set('x-tools-byte-length', String(bytes.byteLength));
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   return new Response(copy.buffer, {
@@ -287,8 +293,170 @@ export function notifyAssetCacheChanged(url?: string): void {
   }
 }
 
+export function isHeavyAssetAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === 'AbortError') ||
+    (error instanceof HeavyAssetLoadError && error.code === 'ABORTED')
+  );
+}
+
+const hasZeroByteLengthHeader = (headers: Headers): boolean => {
+  for (const name of ['x-tools-byte-length', 'content-length']) {
+    const raw = headers.get(name)?.trim();
+    if (raw !== undefined && raw.length > 0 && Number(raw) <= 0) return true;
+  }
+  return false;
+};
+
 export function isValidCachedAssetResponse(response: Response | undefined): boolean {
-  return Boolean(response && response.ok && !isHtmlContentType(response.headers));
+  return Boolean(
+    response &&
+    response.ok &&
+    !isHtmlContentType(response.headers) &&
+    !hasZeroByteLengthHeader(response.headers),
+  );
+}
+
+export function isValidCachedPageResponse(response: Response | undefined): boolean {
+  return Boolean(
+    response &&
+    response.ok &&
+    !response.redirected &&
+    isHtmlContentType(response.headers) &&
+    !hasZeroByteLengthHeader(response.headers),
+  );
+}
+
+export async function inspectCachedOfflineEntries(options: {
+  readonly routes: readonly string[];
+  readonly assetUrls: readonly string[];
+  readonly cacheStorage?: CacheStorage;
+}): Promise<{
+  readonly validRoutes: ReadonlySet<string>;
+  readonly validAssets: ReadonlySet<string>;
+}> {
+  const storage = resolveCacheStorage(options.cacheStorage);
+  if (!storage) return { validRoutes: new Set(), validAssets: new Set() };
+  try {
+    const [pagesCache, assetsCache] = await Promise.all([
+      storage.open(TOOL_PAGES_CACHE_NAME),
+      storage.open(HEAVY_ASSET_CACHE_NAME),
+    ]);
+    const [routeHits, assetHits] = await Promise.all([
+      Promise.all(
+        options.routes.map(async (r) => {
+          const hit = await pagesCache.match(r);
+          if (!hit) return null;
+          if (isValidCachedPageResponse(hit) && (await hit.arrayBuffer()).byteLength > 0) return r;
+          await pagesCache.delete(r).catch(() => false);
+          return null;
+        }),
+      ),
+      Promise.all(
+        options.assetUrls.map(async (u) => {
+          const hit = await assetsCache.match(u);
+          if (!hit) return null;
+          if (isValidCachedAssetResponse(hit)) return u;
+          await deleteCacheSafe(assetsCache, u);
+          return null;
+        }),
+      ),
+    ]);
+    return {
+      validRoutes: new Set(routeHits.filter((r): r is string => r !== null)),
+      validAssets: new Set(assetHits.filter((u): u is string => u !== null)),
+    };
+  } catch {
+    return { validRoutes: new Set(), validAssets: new Set() };
+  }
+}
+
+export async function warmOfflineEntries(options: {
+  readonly routes: readonly string[];
+  readonly assets: readonly { readonly url: string; readonly bytes: number }[];
+  readonly cacheStorage?: CacheStorage;
+  readonly fetchImpl?: typeof fetch;
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (progress: {
+    readonly completed: number;
+    readonly total: number;
+    readonly completedBytes: number;
+    readonly totalBytes: number;
+  }) => void;
+}): Promise<{ readonly cachedCount: number; readonly totalBytes: number }> {
+  const storage = resolveCacheStorage(options.cacheStorage);
+  if (!storage) throw new Error('Cache Storage is not available in this browser context.');
+  const [pagesCache, assetsCache] = await Promise.all([
+    storage.open(TOOL_PAGES_CACHE_NAME),
+    storage.open(HEAVY_ASSET_CACHE_NAME),
+  ]);
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const uniqueRoutes = [...new Set(options.routes)];
+  const uniqueAssets = [...new Map(options.assets.map((a) => [a.url, a])).values()];
+  const total = uniqueRoutes.length + uniqueAssets.length;
+  const totalBytes = uniqueAssets.reduce((sum, a) => sum + a.bytes, 0);
+  let completed = 0;
+  let completedBytes = 0;
+  const report = () => options.onProgress?.({ completed, total, completedBytes, totalBytes });
+  report();
+
+  for (const url of uniqueRoutes) {
+    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const res = await fetchImpl(url, { cache: 'no-cache', signal: options.signal });
+    if (!isValidCachedPageResponse(res)) throw new Error(`Failed to download ${url}`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength === 0) throw new Error(`Failed to download ${url}: empty response`);
+    await pagesCache.put(url, createCacheableAssetResponse(bytes, res));
+    completed += 1;
+    report();
+  }
+  for (const asset of uniqueAssets) {
+    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    await cacheValidatedAssetInCache(assetsCache, asset.url, {
+      fetchImpl,
+      signal: options.signal,
+      isOffline: () => false,
+    });
+    completed += 1;
+    completedBytes += asset.bytes;
+    report();
+  }
+  return { cachedCount: total, totalBytes };
+}
+
+export async function readCachedJson(
+  url: string,
+  options: CachedJsonOptions = {},
+): Promise<unknown> {
+  const cache = await openCacheSafe(
+    resolveCacheStorage(options.cacheStorage),
+    options.cacheName ?? TOOL_PAGES_CACHE_NAME,
+  );
+  if (!cache) return null;
+  try {
+    const cached = await cache.match(url);
+    if (!cached?.ok || cached.redirected || isHtmlContentType(cached.headers)) return null;
+    return await cached.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function putCachedJson(
+  url: string,
+  jsonText: string,
+  options: CachedJsonOptions = {},
+): Promise<void> {
+  const cache = await openCacheSafe(
+    resolveCacheStorage(options.cacheStorage),
+    options.cacheName ?? TOOL_PAGES_CACHE_NAME,
+  );
+  if (!cache) return;
+  const resp = new Response(jsonText, {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+  await cache.put(url, resp).catch(() => {});
 }
 
 export function getHeavyAssetsTotalBytes(assets: readonly HeavyAssetDescriptor[]): number {
@@ -333,7 +501,7 @@ async function putCacheAndNotify(
   notifyAssetCacheChanged(url);
 }
 
-export async function cacheValidatedAsset(
+async function cacheValidatedAssetInCache(
   cache: Cache | null,
   url: string,
   options: CacheValidatedAssetOptions = {},
@@ -355,6 +523,17 @@ export async function cacheValidatedAsset(
   });
   await putCacheAndNotify(cache, url, bytes, response);
   return { fetched: true, byteLength: bytes.byteLength };
+}
+
+export async function cacheValidatedAsset(
+  url: string,
+  options: CacheValidatedAssetOptions = {},
+): Promise<CacheValidatedAssetResult> {
+  const cache = await openCacheSafe(
+    resolveCacheStorage(options.cacheStorage),
+    options.cacheName ?? HEAVY_ASSET_CACHE_NAME,
+  );
+  return cacheValidatedAssetInCache(cache, url, options);
 }
 
 export async function loadCachedAssetBytes(
@@ -416,7 +595,7 @@ export async function ensureHeavyAssetsCached(
 
   emitProgress(0);
   for (const asset of assets) {
-    const result = await cacheValidatedAsset(cache, asset.url, {
+    const result = await cacheValidatedAssetInCache(cache, asset.url, {
       label: asset.label,
       fetchImpl: options.fetchImpl,
       signal: options.signal,

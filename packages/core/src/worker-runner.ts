@@ -4,6 +4,22 @@ export type WorkerRunnerErrorCode =
   | 'WORKER_RUNTIME_ERROR'
   | 'WORKER_DISPOSED';
 
+const HEAVY_ASSET_UNAVAILABLE_CODES = new Set([
+  'HEAVY_ASSET_UNAVAILABLE',
+  'NETWORK_ERROR',
+  'INVALID_ASSET_URL',
+  'INVALID_URL',
+]);
+
+export function classifyHeavyAssetWorkerCode(
+  code: string | undefined,
+): 'offline-uncached' | 'unavailable' | null {
+  if (!code) return null;
+  if (code === 'OFFLINE_UNCACHED') return 'offline-uncached';
+  if (HEAVY_ASSET_UNAVAILABLE_CODES.has(code)) return 'unavailable';
+  return null;
+}
+
 export class WorkerRunnerError extends Error {
   readonly code: WorkerRunnerErrorCode;
   readonly workerCode?: string;
