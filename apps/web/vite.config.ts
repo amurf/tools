@@ -1,4 +1,5 @@
 /// <reference types="vite-ssg" />
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
@@ -42,6 +43,7 @@ const TOOL_ROUTES_REGEX = new RegExp(
   `://[^/]+(?:${TOOLS.map((t) => t.route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})/?(?:[?#]|$)`,
 );
 
+const HTML_OPEN_TAG_RE = /<html\b[^>]*>/i;
 const HTML_TITLE_RE = /<title>[\s\S]*?<\/title>/;
 const HTML_META_DESCRIPTION_RE = /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i;
 const HOME_DESC =
@@ -82,17 +84,47 @@ function resolveShellFontHref(): string | null {
   return font ? (cachedShellFontHref = `/assets/${font}`) : null;
 }
 
+function resolveRouteSeo(
+  route: string,
+  canonicalUrl: string,
+): { desc: string; schemaType: string | null; microdata: string[] } {
+  if (route === '/') {
+    return {
+      desc: HOME_DESC,
+      schemaType: 'https://schema.org/WebSite',
+      microdata: [
+        meta('itemprop', 'name', TOOLS_NAME),
+        `<link itemprop="url" href="${escAttr(canonicalUrl)}">`,
+      ],
+    };
+  }
+  if (route === '/about') {
+    return { desc: ABOUT_DESC, schemaType: null, microdata: [] };
+  }
+  const tool = TOOLS.find((e) => e.route === route);
+  if (tool) {
+    const desc = `${TOOL_COPY[tool.id].summary}. Free, private, works offline — runs 100% locally in your browser with zero uploads.`;
+    return {
+      desc,
+      schemaType: 'https://schema.org/WebApplication',
+      microdata: [
+        meta('itemprop', 'name', tool.name),
+        meta('itemprop', 'description', desc),
+        `<link itemprop="url" href="${escAttr(canonicalUrl)}">`,
+        meta('itemprop', 'applicationCategory', 'UtilitiesApplication'),
+        meta('itemprop', 'operatingSystem', 'Any'),
+        meta('itemprop', 'isAccessibleForFree', 'true'),
+      ],
+    };
+  }
+  return { desc: HOME_DESC, schemaType: null, microdata: [] };
+}
+
 function injectRouteHeadMeta(html: string, route: string): string {
   const title = getRouteTitle(route);
   const noIndex = route === '/404';
   const canonicalUrl = `${TOOLS_ORIGIN}${route}`;
-  const tool = TOOLS.find((e) => e.route === route);
-  const desc =
-    route === '/about'
-      ? ABOUT_DESC
-      : tool
-        ? `${TOOL_COPY[tool.id].summary}. Free, private, works offline — runs 100% locally in your browser with zero uploads.`
-        : HOME_DESC;
+  const { desc, schemaType, microdata } = resolveRouteSeo(route, canonicalUrl);
   const fontHref = resolveShellFontHref();
   const og: Record<string, string | null> = {
     type: 'website',
@@ -105,26 +137,6 @@ function injectRouteHeadMeta(html: string, route: string): string {
     'image:height': '630',
   };
   const tw = { card: 'summary_large_image', title, description: desc, image: OG_IMAGE_URL };
-
-  const schemaType =
-    route === '/'
-      ? 'https://schema.org/WebSite'
-      : tool
-        ? 'https://schema.org/WebApplication'
-        : null;
-  const microdata =
-    route === '/'
-      ? [meta('itemprop', 'name', TOOLS_NAME), meta('itemprop', 'url', canonicalUrl)]
-      : tool
-        ? [
-            meta('itemprop', 'name', tool.name),
-            meta('itemprop', 'description', desc),
-            meta('itemprop', 'url', canonicalUrl),
-            meta('itemprop', 'applicationCategory', 'UtilitiesApplication'),
-            meta('itemprop', 'operatingSystem', 'Any'),
-            meta('itemprop', 'isAccessibleForFree', 'true'),
-          ]
-        : [];
 
   const tags = [
     fontHref &&
@@ -141,9 +153,14 @@ function injectRouteHeadMeta(html: string, route: string): string {
     .join('');
 
   const withTitle = replaceHtmlTitle(html, title).replace(HTML_META_DESCRIPTION_RE, '');
-  const withHtmlScope = schemaType
-    ? withTitle.replace('<html lang="en">', `<html lang="en" itemscope itemtype="${schemaType}">`)
-    : withTitle;
+  let withHtmlScope = withTitle;
+  if (schemaType) {
+    if (!HTML_OPEN_TAG_RE.test(withTitle)) throw new Error(`Expected <html> for "${route}"`);
+    withHtmlScope = withTitle.replace(
+      HTML_OPEN_TAG_RE,
+      (openTag) => `${openTag.slice(0, -1)} itemscope itemtype="${schemaType}">`,
+    );
+  }
   if (!withHtmlScope.includes('</head>')) throw new Error(`Expected </head> for "${route}"`);
   return withHtmlScope.replace('</head>', () => `${tags}</head>`);
 }
@@ -163,12 +180,43 @@ function writeOfflineAssetsManifest(): void {
   writeFileSync(path.join(distDir, 'offline-assets.json'), JSON.stringify(manifest));
 }
 
+function gitLastModDate(paths: readonly string[]): string | null {
+  try {
+    const out = execFileSync(
+      'git',
+      ['log', '-1', '--format=%cs', ...(paths.length > 0 ? ['--', ...paths] : [])],
+      { cwd: fromHere('../..'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+    ).trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(out) ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+function getRouteLastMod(route: string, fallback: string | null): string | null {
+  const pkg = TOOL_PACKAGES_BY_ROUTE[route];
+  const paths =
+    route === '/'
+      ? [
+          'apps/web/src/pages/IndexPage.vue',
+          'apps/web/src/index-copy.ts',
+          'packages/core/src/tools.ts',
+        ]
+      : route === '/about'
+        ? ['apps/web/src/pages/AboutPage.vue']
+        : pkg
+          ? [`packages/tools/${pkg}`]
+          : [];
+  return (paths.length > 0 ? gitLastModDate(paths) : null) ?? fallback;
+}
+
 function writeSitemapXml(): void {
   if (!existsSync(distDir)) return;
-  const lastmod = new Date().toISOString().slice(0, 10);
-  const urls = TOOLS_ROUTES.map(
-    (r) => `  <url><loc>${TOOLS_ORIGIN}${r}</loc><lastmod>${lastmod}</lastmod></url>`,
-  ).join('\n');
+  const fallbackLastMod = gitLastModDate([]);
+  const urls = TOOLS_ROUTES.map((r) => {
+    const lastmod = getRouteLastMod(r, fallbackLastMod);
+    return `  <url><loc>${TOOLS_ORIGIN}${r}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`;
+  }).join('\n');
   writeFileSync(
     path.join(distDir, 'sitemap.xml'),
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`,

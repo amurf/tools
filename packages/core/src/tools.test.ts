@@ -42,12 +42,12 @@ describe('tools registry and canonical Tool Categories', () => {
     expect(getRouteTitle('/')).toBe(`${TOOLS_NAME} · ${TOOLS_TAGLINE}`);
     expect(getRouteTitle('/about')).toBe(`About · ${TOOLS_NAME}`);
     expect(getRouteTitle('/about/')).toBe(`About · ${TOOLS_NAME}`);
-    expect(getRouteTitle('/lock/')).toBe(`Secret Locker · ${TOOLS_NAME}`);
+    expect(getRouteTitle('/lock/')).toBe(`Secret Locker — Free Local Tool · ${TOOLS_NAME}`);
     expect(getRouteTitle('/404')).toBe(`Page not found · ${TOOLS_NAME}`);
     expect(getRouteTitle('/unknown')).toBe(`Page not found · ${TOOLS_NAME}`);
 
     for (const tool of TOOLS) {
-      expect(getRouteTitle(tool.route)).toBe(`${tool.name} · ${TOOLS_NAME}`);
+      expect(getRouteTitle(tool.route)).toBe(`${tool.name} — Free Local Tool · ${TOOLS_NAME}`);
       expect(getToolById(tool.id)).toBe(tool);
     }
   });
