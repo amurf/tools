@@ -38,11 +38,8 @@ export interface WorkbenchTaskOptions {
   readonly initialProgress?: number | null;
   readonly fallbackMessage?: string;
   readonly fallbackCode?: string;
-  readonly showDiagnostics?: boolean;
   readonly cancelToast?: string;
-  readonly mapError?: (
-    error: unknown,
-  ) => WorkbenchTaskErrorResult | 'cancel' | 'ignore' | null | undefined;
+  readonly mapError?: (error: unknown) => WorkbenchTaskErrorResult | 'cancel' | null | undefined;
   readonly onError?: (error: unknown) => void;
 }
 
@@ -161,6 +158,7 @@ export function useWorkbenchBase(options: UseWorkbenchBaseOptions): WorkbenchBas
   const exportedFile = shallowRef<File | null>(null);
 
   const abortOpCtrl = createAbortableOp();
+  let activeTaskSeq = 0;
 
   function clearExport(): void {
     if (exportedUrl.value) {
@@ -200,6 +198,7 @@ export function useWorkbenchBase(options: UseWorkbenchBaseOptions): WorkbenchBas
     task: (signal: AbortSignal) => Promise<T>,
   ): Promise<T | undefined> {
     clearError();
+    const myTaskSeq = ++activeTaskSeq;
     const signal = abortOpCtrl.begin();
     processing.value = true;
     processingProgress.value = taskOpts.initialProgress ?? null;
@@ -207,27 +206,22 @@ export function useWorkbenchBase(options: UseWorkbenchBaseOptions): WorkbenchBas
     try {
       return await task(signal);
     } catch (error: unknown) {
-      if (abortOpCtrl.signal() !== signal) return undefined;
-      taskOpts.onError?.(error);
+      if (myTaskSeq !== activeTaskSeq) return undefined;
       const mapped = taskOpts.mapError?.(error);
-      if (mapped === 'ignore') return undefined;
       if (signal.aborted || mapped === 'cancel') {
         if (taskOpts.cancelToast) toast.show(taskOpts.cancelToast, 'default');
         return undefined;
       }
-      const message =
-        mapped?.message ??
-        (error instanceof Error && error.message
-          ? error.message
-          : (taskOpts.fallbackMessage ?? 'Operation failed.'));
+      taskOpts.onError?.(error);
+      const message = mapped?.message ?? taskOpts.fallbackMessage ?? 'Operation failed.';
       setError(
         message,
         mapped?.code ?? taskOpts.fallbackCode ?? defaultCode,
-        mapped?.diagnostics ?? taskOpts.showDiagnostics ?? true,
+        mapped?.diagnostics ?? true,
       );
       return undefined;
     } finally {
-      if (abortOpCtrl.signal() === signal) {
+      if (myTaskSeq === activeTaskSeq) {
         processing.value = false;
         processingProgress.value = null;
       }
@@ -235,6 +229,7 @@ export function useWorkbenchBase(options: UseWorkbenchBaseOptions): WorkbenchBas
   }
 
   function resetBase(): void {
+    activeTaskSeq += 1;
     abortOpCtrl.abort();
     clearExport();
     clearError();

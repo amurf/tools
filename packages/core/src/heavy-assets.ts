@@ -78,7 +78,14 @@ export interface CacheValidatedAssetResult {
   readonly byteLength: number;
 }
 
-const isHtmlContentType = (headers: Headers): boolean =>
+export interface OfflineWarmupProgress {
+  readonly completed: number;
+  readonly total: number;
+  readonly completedBytes: number;
+  readonly totalBytes: number;
+}
+
+export const isHtmlContentType = (headers: Headers): boolean =>
   (headers.get('content-type') ?? '').trim().toLowerCase().startsWith('text/html');
 
 const isWasmAssetUrl = (url: string): boolean =>
@@ -335,6 +342,8 @@ async function collectCachedUrls(cache: Cache): Promise<ReadonlySet<string>> {
     try {
       const parsed = new URL(req.url);
       keys.add(parsed.pathname);
+      const trimmed = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, '') : '/';
+      keys.add(trimmed);
       if (parsed.search) keys.add(`${parsed.pathname}${parsed.search}`);
     } catch {
       // Relative or non-URL request key already recorded verbatim
@@ -384,7 +393,7 @@ export async function inspectCachedOfflineEntries(options: {
                 if (!hit) return null;
                 if (isValidCachedPageResponse(hit) && (await hit.arrayBuffer()).byteLength > 0)
                   return r;
-                await pagesCache.delete(r).catch(() => false);
+                await deleteCacheSafe(pagesCache, r);
                 return null;
               }),
             )
@@ -416,12 +425,7 @@ export async function warmOfflineEntries(options: {
   readonly cacheStorage?: CacheStorage;
   readonly fetchImpl?: typeof fetch;
   readonly signal?: AbortSignal;
-  readonly onProgress?: (progress: {
-    readonly completed: number;
-    readonly total: number;
-    readonly completedBytes: number;
-    readonly totalBytes: number;
-  }) => void;
+  readonly onProgress?: (progress: OfflineWarmupProgress) => void;
 }): Promise<{ readonly cachedCount: number; readonly totalBytes: number }> {
   const storage = resolveCacheStorage(options.cacheStorage);
   if (!storage) throw new Error('Cache Storage is not available in this browser context.');
@@ -467,12 +471,12 @@ export async function readCachedJson(
   url: string,
   options: CachedJsonOptions = {},
 ): Promise<unknown> {
-  const cache = await openCacheSafe(
-    resolveCacheStorage(options.cacheStorage),
-    options.cacheName ?? TOOL_PAGES_CACHE_NAME,
-  );
-  if (!cache) return null;
+  const storage = resolveCacheStorage(options.cacheStorage);
+  const cacheName = options.cacheName ?? TOOL_PAGES_CACHE_NAME;
+  if (!storage) return null;
   try {
+    if (!(await storage.has(cacheName))) return null;
+    const cache = await storage.open(cacheName);
     const cached = await cache.match(url);
     if (!cached?.ok || cached.redirected || isHtmlContentType(cached.headers)) return null;
     return await cached.json();

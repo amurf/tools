@@ -92,17 +92,27 @@ const parseUint8Array = (raw: unknown): Uint8Array => {
 const isCanvasInput = (opts: EncodeImageOptions): opts is EncodeImageOptions & EncodeCanvasInput =>
   'canvas' in opts;
 
+function releaseCanvasIfRequested(opts: EncodeImageOptions): void {
+  if (isCanvasInput(opts) && opts.releaseAfter) [opts.canvas.width, opts.canvas.height] = [0, 0];
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new ImageEngineError('CANCELLED', 'Image encoding cancelled.');
+}
+
 async function encodeCanvasNative(
   canvas: CanvasToBlobLike,
   format: 'jpeg' | 'png',
   quality: number,
-  releaseAfter?: boolean,
+  options?: { readonly releaseAfter?: boolean; readonly signal?: AbortSignal },
 ): Promise<EncodedImageResult> {
   const mime = imageFormatToMime(format);
   const { width, height } = canvas;
   const q = format === 'jpeg' ? clampNumber(quality / 100, 0.05, 1) : undefined;
   try {
+    throwIfAborted(options?.signal);
     const blob = await canvasToBlob(canvas, mime, q);
+    throwIfAborted(options?.signal);
     if (!blob) {
       throw new ImageEngineError(
         'ENCODE_FAILED',
@@ -113,6 +123,7 @@ async function encodeCanvasNative(
       throw new ImageEngineError('ENCODE_FAILED', `Browser failed to emit ${mime}.`);
     }
     const raw = new Uint8Array(await blob.arrayBuffer());
+    throwIfAborted(options?.signal);
     const bytes = stripImageMetadataLossless(raw).bytes;
     const clean =
       bytes === raw && blob.type === mime
@@ -120,7 +131,7 @@ async function encodeCanvasNative(
         : new Blob([toExactArrayBuffer(bytes)], { type: mime });
     return { blob: clean, bytes, width, height, mime, usedNativeFallback: true };
   } finally {
-    if (releaseAfter) [canvas.width, canvas.height] = [0, 0];
+    if (options?.releaseAfter) [canvas.width, canvas.height] = [0, 0];
   }
 }
 
@@ -128,9 +139,12 @@ async function encodeRgbaNative(
   input: EncodeRgbaInput,
   format: 'jpeg' | 'png',
   quality: number,
-  createCanvas?: () => Canvas2DLike,
+  options?: { readonly createCanvas?: () => Canvas2DLike; readonly signal?: AbortSignal },
 ): Promise<EncodedImageResult> {
-  const canvas: Canvas2DLike = createCanvas ? createCanvas() : document.createElement('canvas');
+  throwIfAborted(options?.signal);
+  const canvas: Canvas2DLike = options?.createCanvas
+    ? options.createCanvas()
+    : document.createElement('canvas');
   canvas.width = input.width;
   canvas.height = input.height;
   try {
@@ -139,7 +153,7 @@ async function encodeRgbaNative(
     const img = ctx.createImageData(input.width, input.height);
     img.data.set(input.rgba);
     ctx.putImageData(img, 0, 0);
-    return await encodeCanvasNative(canvas, format, quality);
+    return await encodeCanvasNative(canvas, format, quality, { signal: options?.signal });
   } finally {
     [canvas.width, canvas.height] = [0, 0];
   }
@@ -187,14 +201,12 @@ export function createImageCodecRunner(
   return {
     async encode(opts) {
       const quality = clampNumber(Math.round(opts.quality ?? 92), 1, 100);
-      if (opts.signal?.aborted) {
-        if (isCanvasInput(opts) && opts.releaseAfter)
-          [opts.canvas.width, opts.canvas.height] = [0, 0];
-        throw new ImageEngineError('CANCELLED', 'Image encoding cancelled.');
-      }
-      const { rgba, width, height } = extractRgba(opts);
-      const rgbaCopy = rgba.slice();
+      let extracted: EncodeRgbaInput | null = null;
       try {
+        throwIfAborted(opts.signal);
+        extracted = extractRgba(opts);
+        const { rgba, width, height } = extracted;
+        const rgbaCopy = rgba.slice();
         const raw = await runner.run(
           { format: opts.format, quality, width, height, rgba: rgbaCopy },
           { transfer: [rgbaCopy.buffer], signal: opts.signal },
@@ -223,15 +235,13 @@ export function createImageCodecRunner(
           }
         }
         const wasmErr = WASM_ERR_RE.test(error instanceof Error ? error.message : '');
-        if (wasmErr && opts.allowNativeFallback && opts.format !== 'webp') {
+        if (wasmErr && opts.allowNativeFallback && opts.format !== 'webp' && extracted) {
           return isCanvasInput(opts)
-            ? await encodeCanvasNative(opts.canvas, opts.format, quality)
-            : await encodeRgbaNative(
-                { rgba, width, height },
-                opts.format,
-                quality,
-                opts.createCanvas,
-              );
+            ? await encodeCanvasNative(opts.canvas, opts.format, quality, { signal: opts.signal })
+            : await encodeRgbaNative(extracted, opts.format, quality, {
+                createCanvas: opts.createCanvas,
+                signal: opts.signal,
+              });
         }
         const label = opts.format.toUpperCase();
         throw new ImageEngineError(
@@ -241,9 +251,7 @@ export function createImageCodecRunner(
             : `Failed to encode ${label} image locally.`,
         );
       } finally {
-        if (isCanvasInput(opts) && opts.releaseAfter) {
-          [opts.canvas.width, opts.canvas.height] = [0, 0];
-        }
+        releaseCanvasIfRequested(opts);
       }
     },
     cancel: () => runner.cancel(),
@@ -253,10 +261,6 @@ export function createImageCodecRunner(
 
 export async function encodeCleanImage(opts: EncodeCleanImageOptions): Promise<EncodedImageResult> {
   const quality = clampNumber(Math.round(opts.quality ?? 92), 1, 100);
-  if (opts.signal?.aborted) {
-    if (isCanvasInput(opts) && opts.releaseAfter) [opts.canvas.width, opts.canvas.height] = [0, 0];
-    throw new ImageEngineError('CANCELLED', 'Image encoding cancelled.');
-  }
   if (opts.format === 'webp' || opts.preferWasm) {
     const runner = createImageCodecRunner({ createWorker: opts.createWorker });
     try {
@@ -270,6 +274,12 @@ export async function encodeCleanImage(opts: EncodeCleanImageOptions): Promise<E
     }
   }
   return isCanvasInput(opts)
-    ? encodeCanvasNative(opts.canvas, opts.format, quality, opts.releaseAfter)
-    : encodeRgbaNative(opts, opts.format, quality, opts.createCanvas);
+    ? encodeCanvasNative(opts.canvas, opts.format, quality, {
+        releaseAfter: opts.releaseAfter,
+        signal: opts.signal,
+      })
+    : encodeRgbaNative(opts, opts.format, quality, {
+        createCanvas: opts.createCanvas,
+        signal: opts.signal,
+      });
 }

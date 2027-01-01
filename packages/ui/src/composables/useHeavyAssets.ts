@@ -59,7 +59,7 @@ export function useHeavyAssets(
       const cached = await isHeavyAssetSetCached(descriptors, {
         cacheStorage: options.cacheStorage,
       });
-      if (seq !== opSeq) return cached;
+      if (seq !== opSeq) return false;
       state.value = cached ? 'ready' : idleState();
       if (cached) errorMessage.value = '';
       return cached;

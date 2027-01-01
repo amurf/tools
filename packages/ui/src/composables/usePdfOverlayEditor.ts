@@ -201,15 +201,20 @@ export function usePdfOverlayEditor<TItem extends PdfOverlayItem>(
     releasePreview();
     pageLoading.value = true;
 
+    let failedOrEmpty = false;
     const promise = (async (): Promise<void> => {
       try {
         const preview = await options.renderPage(pdfBytes, pageIndex + 1, signal);
-        if (!preview || signal.aborted || seq !== requestSeq) return;
+        if (!preview || signal.aborted || seq !== requestSeq) {
+          failedOrEmpty = true;
+          return;
+        }
 
         const url = options.urls.create(preview.blob);
         currentUrl = url;
         const img = await loadHtmlImage(url);
         if (!img || seq !== requestSeq) {
+          failedOrEmpty = true;
           if (currentUrl === url) {
             options.urls.revoke(url);
             currentUrl = '';
@@ -218,6 +223,7 @@ export function usePdfOverlayEditor<TItem extends PdfOverlayItem>(
         }
         pageImage.value = img;
       } catch (error: unknown) {
+        failedOrEmpty = true;
         if (!signal.aborted && seq === requestSeq) {
           options.onRenderError?.(
             error instanceof Error && /offline|fetch|import/i.test(error.message)
@@ -226,7 +232,10 @@ export function usePdfOverlayEditor<TItem extends PdfOverlayItem>(
           );
         }
       } finally {
-        if (seq === requestSeq) pageLoading.value = false;
+        if (seq === requestSeq) {
+          if (failedOrEmpty) activeLoad = null;
+          pageLoading.value = false;
+        }
       }
     })();
 

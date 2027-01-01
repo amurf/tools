@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { getCurrentInstance } from 'vue';
 import type { WorkbenchBaseController } from '../composables/useWorkbenchBase.ts';
+import { useHasEventListener } from '../composables/vnode-listener.ts';
 import ShortcutsPopover, { type ShortcutDisplayItem } from './ShortcutsPopover.vue';
 import UiButton from './UiButton.vue';
 
@@ -24,11 +24,10 @@ const emit = defineEmits<{
   openSettings: [];
 }>();
 
-const instance = getCurrentInstance();
+const hasListener = useHasEventListener();
 
 const handleOpenSettings = (): void => {
-  const props = instance?.vnode.props;
-  if (props && typeof props['onOpenSettings'] === 'function') emit('openSettings');
+  if (hasListener('onOpenSettings')) emit('openSettings');
   else workbench.mobileInspectorOpen.value = true;
 };
 </script>
