@@ -7,7 +7,6 @@ export const OFFLINE_CACHEABLE_ASSET_RE = /\.(?:m?js|css|wasm|woff2|onnx|trained
 export const JS_LIKE_ASSET_RE = /\.m?js$/i;
 
 const HTML_ASSET_HREF_RE = /\b(?:src|href)=["'](\/assets\/[^"']+)["']/gi;
-const STATIC_IMPORT_RE = /(?:from|import)\s*["']\.\/([^"']+\.m?js)["']/g;
 const ASSET_REF_RE =
   /["'`](?:\.\/|\/assets\/|assets\/)([A-Za-z0-9_.-]+\.(?:m?js|css|wasm|woff2|onnx|traineddata|bin|ort|gz))["'`]/g;
 
@@ -25,6 +24,12 @@ function sortStrings(values) {
 
 function isRecord(value) {
   return typeof value === 'object' && value !== null;
+}
+
+function assertValidDistGraph(graph) {
+  if (!isRecord(graph) || graph.version !== DIST_GRAPH_VERSION || !isRecord(graph.chunks)) {
+    throw new Error('A valid Rolldown dist-graph.json (v1) is required.');
+  }
 }
 
 /**
@@ -201,20 +206,20 @@ export function readDistGraph(graphPath) {
 }
 
 /**
- * Collects all transitively static-imported JS files starting from `entryFilePaths`.
- * Uses structured Rolldown `graph.chunks[name].imports` when available and falls back to
- * static ES import parsing for synthetic fixtures without a Vite build graph.
+ * Collects all transitively static-imported JS files starting from `entryFilePaths`
+ * using Rolldown's structured `graph.chunks[name].imports`.
  *
  * @param {Iterable<string>} entryFilePaths
  * @param {string} assetsDir
- * @param {{ excludeNames?: ReadonlySet<string>, graph?: ReturnType<typeof extractDistGraphFromBundle> | null }} [options]
+ * @param {{ excludeNames?: ReadonlySet<string>, graph: ReturnType<typeof extractDistGraphFromBundle> }} options
  * @returns {Set<string>}
  */
 export function collectTransitiveStaticJsFiles(
   entryFilePaths,
   assetsDir,
-  { excludeNames = new Set(), graph = null } = {},
+  { excludeNames = new Set(), graph },
 ) {
+  assertValidDistGraph(graph);
   const visited = new Set();
   const queue = [];
 
@@ -228,26 +233,10 @@ export function collectTransitiveStaticJsFiles(
   while (queue.length > 0) {
     const current = queue.shift();
     if (!current) continue;
-    const baseName = path.basename(current);
-    const graphNode = graph?.chunks?.[baseName];
+    const graphNode = graph.chunks[path.basename(current)];
+    if (!graphNode) continue;
 
-    /** @type {string[]} */
-    let staticDeps;
-    if (graphNode) {
-      staticDeps = graphNode.imports;
-    } else if (existsSync(current)) {
-      const code = readFileSync(current, 'utf8');
-      staticDeps = [];
-      STATIC_IMPORT_RE.lastIndex = 0;
-      let match;
-      while ((match = STATIC_IMPORT_RE.exec(code)) !== null) {
-        if (match[1]) staticDeps.push(match[1]);
-      }
-    } else {
-      staticDeps = [];
-    }
-
-    for (const targetName of staticDeps) {
+    for (const targetName of graphNode.imports) {
       if (excludeNames.has(targetName)) continue;
       const targetPath = path.join(assetsDir, targetName);
       if (existsSync(targetPath) && !visited.has(targetPath)) {
@@ -261,70 +250,19 @@ export function collectTransitiveStaticJsFiles(
 }
 
 /**
- * Legacy fallback for synthetic test fixtures without a Rolldown `dist-graph.json`:
- * extracts Vite `__vite__mapDeps` preload edges from Shell entry chunks.
- */
-function extractVitePreloadDepsFallback(assetsDir, shellEntryChunks, assetSizes) {
-  const depsByChunk = new Map();
-  const scanChunks = new Set(shellEntryChunks);
-  for (const fileName of assetSizes.keys()) {
-    if (/^toolRoute-.*\.m?js$/i.test(fileName)) {
-      scanChunks.add(fileName);
-    }
-  }
-
-  for (const shellChunk of scanChunks) {
-    const fullPath = path.join(assetsDir, shellChunk);
-    if (!existsSync(fullPath)) continue;
-    const source = readFileSync(fullPath, 'utf8');
-
-    const mapDepsMatch = /__vite__mapDeps[\s\S]*?\[((?:\s*["'`][^"'`]+["'`]\s*,?)+)\]/.exec(source);
-    if (!mapDepsMatch?.[1]) continue;
-
-    const depTable = [...mapDepsMatch[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((m) =>
-      path.basename(m[1]),
-    );
-
-    const preloadCallRegex =
-      /import\(\s*["'`]\.\/([^"'`]+\.m?js)["'`]\s*\)\s*,\s*__vite__mapDeps\(\s*\[([^\]]*)\]\s*\)/g;
-    let callMatch;
-    while ((callMatch = preloadCallRegex.exec(source)) !== null) {
-      const chunkName = callMatch[1];
-      const indicesRaw = callMatch[2];
-      if (!chunkName || !indicesRaw) continue;
-      const deps = depsByChunk.get(chunkName) ?? new Set();
-      for (const idxMatch of indicesRaw.matchAll(/\d+/g)) {
-        const idx = Number.parseInt(idxMatch[0], 10);
-        const depFile = depTable[idx];
-        if (depFile && assetSizes.has(depFile) && !shellEntryChunks.has(depFile)) {
-          deps.add(depFile);
-        }
-      }
-      depsByChunk.set(chunkName, deps);
-    }
-  }
-
-  return depsByChunk;
-}
-
-/**
- * Traverses all reachable cacheable assets (JS, CSS, WASM, models) from `entryChunks`.
- * Uses Rolldown's structured `dist-graph.json` (`imports`, `dynamicImports`, `importedCss`,
- * `importedAssets`, `referencedAssets`) whenever available, avoiding `__vite__mapDeps` scraping.
+ * Traverses all reachable cacheable assets (JS, CSS, WASM, models) from `entryChunks`
+ * strictly through Rolldown's structured `dist-graph.json`.
  *
  * @param {readonly string[]} entryChunks
  * @param {{
- *   assetsDir: string,
  *   assetSizes: ReadonlyMap<string, number>,
  *   shellEntryChunks: ReadonlySet<string>,
- *   graph?: ReturnType<typeof extractDistGraphFromBundle> | null,
+ *   graph: ReturnType<typeof extractDistGraphFromBundle>,
  * }} options
  * @returns {Set<string>}
  */
-export function collectReachableToolAssets(
-  entryChunks,
-  { assetsDir, assetSizes, shellEntryChunks, graph = null },
-) {
+export function collectReachableToolAssets(entryChunks, { assetSizes, shellEntryChunks, graph }) {
+  assertValidDistGraph(graph);
   const reached = new Set();
   const queue = [];
 
@@ -338,41 +276,21 @@ export function collectReachableToolAssets(
     }
   }
 
-  const fallbackPreloadDeps = graph
-    ? null
-    : extractVitePreloadDepsFallback(assetsDir, shellEntryChunks, assetSizes);
-
   for (const chunk of entryChunks) {
     enqueue(chunk);
-    if (fallbackPreloadDeps) {
-      for (const dep of fallbackPreloadDeps.get(chunk) ?? []) {
-        enqueue(dep);
-      }
-    }
   }
 
   while (queue.length > 0) {
     const current = queue.shift();
     if (!current || !JS_LIKE_ASSET_RE.test(current)) continue;
 
-    const graphNode = graph?.chunks?.[current];
-    if (graphNode) {
-      for (const dep of graphNode.imports) enqueue(dep);
-      for (const dep of graphNode.dynamicImports) enqueue(dep);
-      for (const dep of graphNode.importedCss) enqueue(dep);
-      for (const dep of graphNode.importedAssets) enqueue(dep);
-      for (const dep of graphNode.referencedAssets) enqueue(dep);
-      continue;
-    }
-
-    const fullPath = path.join(assetsDir, current);
-    if (!existsSync(fullPath)) continue;
-    const source = readFileSync(fullPath, 'utf8');
-    ASSET_REF_RE.lastIndex = 0;
-    let match;
-    while ((match = ASSET_REF_RE.exec(source)) !== null) {
-      if (match[1]) enqueue(match[1]);
-    }
+    const graphNode = graph.chunks[current];
+    if (!graphNode) continue;
+    for (const dep of graphNode.imports) enqueue(dep);
+    for (const dep of graphNode.dynamicImports) enqueue(dep);
+    for (const dep of graphNode.importedCss) enqueue(dep);
+    for (const dep of graphNode.importedAssets) enqueue(dep);
+    for (const dep of graphNode.referencedAssets) enqueue(dep);
   }
 
   return reached;
@@ -380,12 +298,12 @@ export function collectReachableToolAssets(
 
 /**
  * Returns the chunk basenames emitted for a given Tool package slug from the build graph.
- * @param {ReturnType<typeof extractDistGraphFromBundle> | null | undefined} graph
+ * @param {ReturnType<typeof extractDistGraphFromBundle>} graph
  * @param {string} pkgName
  * @returns {string[]}
  */
 export function getToolEntryChunksFromGraph(graph, pkgName) {
-  if (!graph?.chunks) return [];
+  assertValidDistGraph(graph);
   return sortStrings(
     Object.values(graph.chunks)
       .filter((node) => node.toolPackage === pkgName)
@@ -395,11 +313,11 @@ export function getToolEntryChunksFromGraph(graph, pkgName) {
 
 /**
  * Returns shared lazy tool helper chunks (e.g. `ToolOfflineCue`, `offline-ui`) from the build graph.
- * @param {ReturnType<typeof extractDistGraphFromBundle> | null | undefined} graph
+ * @param {ReturnType<typeof extractDistGraphFromBundle>} graph
  * @returns {string[]}
  */
 export function getSharedToolHelperChunksFromGraph(graph) {
-  if (!graph?.chunks) return [];
+  assertValidDistGraph(graph);
   return sortStrings(
     Object.values(graph.chunks)
       .filter((node) => node.isHelperChunk)

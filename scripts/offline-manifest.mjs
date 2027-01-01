@@ -11,18 +11,11 @@ import {
   OFFLINE_CACHEABLE_ASSET_RE,
   collectReachableToolAssets,
   collectShellEntryChunks,
-  extractHtmlFileAssetUrls,
   getSharedToolHelperChunksFromGraph,
   getToolEntryChunksFromGraph,
 } from './dist-graph.mjs';
-import { isToolPackageSlug, toToolChunkName } from './workspace-packages.mjs';
 
-export {
-  BINARY_MODEL_ASSET_RE,
-  HEAVY_ASSET_THRESHOLD_BYTES,
-  OFFLINE_CACHEABLE_ASSET_RE,
-  toToolChunkName,
-};
+export { HEAVY_ASSET_THRESHOLD_BYTES };
 export const MAX_SINGLE_ASSET_RAW_BYTES = HEAVY_ASSET_MAX_SINGLE_BYTES;
 
 export function routeToHtmlFile(route) {
@@ -56,160 +49,36 @@ function listDistCacheableAssets(distDir) {
   return assetSizes;
 }
 
-/**
- * Extracts a `route -> @tools/<pkg>` package slug mapping from `apps/web/src/routes.ts` / `toolLoaders.ts`.
- * Supports both `{ path: '/pdf', ... import('@tools/pdf') }` and exhaustive
- * `Record<ToolId, ToolLoader>` maps (`pdf: () => import('@tools/pdf')`).
- */
-export function deriveToolPackageByRoute(routesSource, tools = []) {
-  const routeToPackage = new Map();
-  if (typeof routesSource !== 'string' || !routesSource) return routeToPackage;
-
-  const routeEntryRegex =
-    /path\s*:\s*['"]([^'"]+)['"][\s\S]*?import\(\s*['"]@tools\/([^'"]+)['"]\s*\)/g;
-  let match;
-  while ((match = routeEntryRegex.exec(routesSource)) !== null) {
-    const routePath = match[1];
-    const pkgName = match[2];
-    if (routePath && isToolPackageSlug(pkgName)) {
-      routeToPackage.set(routePath, pkgName);
-    }
-  }
-
-  const routeById = new Map(tools.map((tool) => [tool.id, tool.route]));
-  const loaderMapEntryRegex =
-    /(?:['"]([a-z0-9-]+)['"]|\b([a-z][a-z0-9_]*))\s*:\s*\(\)\s*=>\s*import\(\s*['"]@tools\/([^'"]+)['"]\s*\)/g;
-  while ((match = loaderMapEntryRegex.exec(routesSource)) !== null) {
-    const id = match[1] ?? match[2];
-    const pkgName = match[3];
-    if (!id || !isToolPackageSlug(pkgName)) continue;
-    const routePath = routeById.get(id) ?? `/${id}`;
-    if (!routeToPackage.has(routePath)) {
-      routeToPackage.set(routePath, pkgName);
-    }
-  }
-
-  return routeToPackage;
-}
-
-/**
- * Longest-prefix-aware matcher preventing `tool-pdf-` from matching sibling packages
- * like `tool-pdf-compress-`, `tool-pdf-to-image-`, or `tool-pdf-to-md-`.
- */
-export function matchesToolChunkForPackage(fileName, pkgName, allPkgNames) {
-  const chunkName = toToolChunkName(pkgName);
-  const prefix = `${chunkName}-`;
-  if (!fileName.startsWith(prefix)) return false;
-  for (const otherPkg of allPkgNames) {
-    const otherChunkName = toToolChunkName(otherPkg);
-    if (otherChunkName.length > chunkName.length && otherChunkName.startsWith(prefix)) {
-      if (fileName.startsWith(`${otherChunkName}-`)) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-function findEntryChunksForTool(
-  distDir,
-  tool,
-  assetSizes,
-  routeToPackage,
-  allPkgNames,
-  distGraph = null,
-) {
-  const pkgName = routeToPackage?.get(tool.route);
-  if (distGraph && pkgName) {
-    const fromGraph = getToolEntryChunksFromGraph(distGraph, pkgName).filter(
-      (fileName) => assetSizes.has(fileName) && JS_LIKE_ASSET_RE.test(fileName),
-    );
-    if (fromGraph.length > 0) {
-      return fromGraph;
-    }
-  }
-
-  if (pkgName) {
-    const fromRoutes = [...assetSizes.keys()].filter(
-      (fileName) =>
-        matchesToolChunkForPackage(fileName, pkgName, allPkgNames) &&
-        JS_LIKE_ASSET_RE.test(fileName),
-    );
-    if (fromRoutes.length > 0) {
-      return fromRoutes;
-    }
-  }
-
-  const htmlPath = path.join(distDir, routeToHtmlFile(tool.route));
-  const fromHtml = extractHtmlFileAssetUrls(htmlPath)
-    .map((url) => path.basename(url))
-    .filter((fileName) => /^tool-.*\.m?js$/i.test(fileName) && assetSizes.has(fileName));
-
-  if (fromHtml.length > 0) {
-    return fromHtml;
-  }
-
-  const fallbackPkg = tool.id;
-  if (distGraph) {
-    const fromGraphFallback = getToolEntryChunksFromGraph(distGraph, fallbackPkg).filter(
-      (fileName) => assetSizes.has(fileName) && JS_LIKE_ASSET_RE.test(fileName),
-    );
-    if (fromGraphFallback.length > 0) {
-      return fromGraphFallback;
-    }
-  }
-
-  return [...assetSizes.keys()].filter(
-    (fileName) =>
-      matchesToolChunkForPackage(fileName, fallbackPkg, allPkgNames) &&
-      JS_LIKE_ASSET_RE.test(fileName),
+function findEntryChunksForTool(tool, assetSizes, distGraph) {
+  const pkgName = distGraph.toolPackagesByRoute[tool.route] ?? tool.id;
+  return getToolEntryChunksFromGraph(distGraph, pkgName).filter(
+    (fileName) => assetSizes.has(fileName) && JS_LIKE_ASSET_RE.test(fileName),
   );
 }
 
-function collectSharedToolHelperAssets(assetsDir, assetSizes, shellEntryChunks, distGraph = null) {
-  const helperEntries = distGraph
-    ? getSharedToolHelperChunksFromGraph(distGraph).filter(
-        (fileName) => assetSizes.has(fileName) && !shellEntryChunks.has(fileName),
-      )
-    : [...assetSizes.keys()].filter(
-        (fileName) =>
-          /^(?:ToolOfflineCue|offline-ui)-.*\.m?js$/i.test(fileName) &&
-          !shellEntryChunks.has(fileName),
-      );
+function collectSharedToolHelperAssets(assetSizes, shellEntryChunks, distGraph) {
+  const helperEntries = getSharedToolHelperChunksFromGraph(distGraph).filter(
+    (fileName) => assetSizes.has(fileName) && !shellEntryChunks.has(fileName),
+  );
   if (helperEntries.length === 0) return new Set();
   return collectReachableToolAssets(helperEntries, {
-    assetsDir,
     assetSizes,
     shellEntryChunks,
     graph: distGraph,
   });
 }
 
-function analyzeTools(distDir, tools, heavyAssetsManifest, routesSource = '', distGraph = null) {
-  const assetsDir = path.join(distDir, 'assets');
+function analyzeTools(distDir, tools, heavyAssetsManifest, distGraph) {
+  if (!distGraph?.chunks) {
+    throw new Error('distGraph (from apps/web/.cache/dist-graph.json) is required.');
+  }
   const assetSizes = listDistCacheableAssets(distDir);
   const shellEntryChunks = collectShellEntryChunks(distDir);
   const sharedToolHelperAssets = collectSharedToolHelperAssets(
-    assetsDir,
     assetSizes,
     shellEntryChunks,
     distGraph,
   );
-  const routeToPackage = new Map();
-  if (distGraph?.toolPackagesByRoute) {
-    for (const [route, pkg] of Object.entries(distGraph.toolPackagesByRoute)) {
-      routeToPackage.set(route, pkg);
-    }
-  }
-  if (routeToPackage.size === 0 && routesSource) {
-    for (const [route, pkg] of deriveToolPackageByRoute(routesSource, tools)) {
-      routeToPackage.set(route, pkg);
-    }
-  }
-  const allPkgNames = new Set([
-    ...routeToPackage.values(),
-    ...tools.map((tool) => routeToPackage.get(tool.route) ?? tool.id),
-  ]);
   const manifestAssetsByTool = new Map();
 
   for (const entry of heavyAssetsManifest?.assets ?? []) {
@@ -219,16 +88,8 @@ function analyzeTools(distDir, tools, heavyAssetsManifest, routesSource = '', di
   }
 
   const toolReports = tools.map((tool) => {
-    const entryChunks = findEntryChunksForTool(
-      distDir,
-      tool,
-      assetSizes,
-      routeToPackage,
-      allPkgNames,
-      distGraph,
-    );
+    const entryChunks = findEntryChunksForTool(tool, assetSizes, distGraph);
     const reached = collectReachableToolAssets(entryChunks, {
-      assetsDir,
       assetSizes,
       shellEntryChunks,
       graph: distGraph,
@@ -298,20 +159,8 @@ function toIndexedToolEntry(report, indexByFileName, assetSizes) {
  * All unique asset descriptors live once in top-level `assets`, while tiers and
  * individual tools reference them by integer index (`assetIndexes`).
  */
-export function buildTwoTierOfflineManifest({
-  distDir,
-  tools,
-  heavyAssetsManifest,
-  routesSource = '',
-  distGraph = null,
-}) {
-  const { assetSizes, toolReports } = analyzeTools(
-    distDir,
-    tools,
-    heavyAssetsManifest,
-    routesSource,
-    distGraph,
-  );
+export function buildTwoTierOfflineManifest({ distDir, tools, heavyAssetsManifest, distGraph }) {
+  const { assetSizes, toolReports } = analyzeTools(distDir, tools, heavyAssetsManifest, distGraph);
 
   const standardReports = toolReports.filter((report) => !report.isHeavy);
   const heavyReports = toolReports.filter((report) => report.isHeavy);
@@ -423,8 +272,7 @@ export function verifyTwoTierOfflineManifest({
   tools,
   heavyAssetsManifest,
   swPrecacheUrls = [],
-  routesSource = '',
-  distGraph = null,
+  distGraph,
 }) {
   const errors = [];
   if (typeof manifest !== 'object' || manifest === null) {
@@ -501,13 +349,7 @@ export function verifyTwoTierOfflineManifest({
   }
 
   // Independently verify every Tool's Standard vs Heavy classification
-  const { toolReports } = analyzeTools(
-    distDir,
-    tools,
-    heavyAssetsManifest,
-    routesSource,
-    distGraph,
-  );
+  const { toolReports } = analyzeTools(distDir, tools, heavyAssetsManifest, distGraph);
   const standardRoutes = new Set(
     Array.isArray(manifest.standard.routes) ? manifest.standard.routes : [],
   );

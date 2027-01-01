@@ -141,7 +141,6 @@ describe('scripts/dist-graph', () => {
     ]);
 
     const reached = collectReachableToolAssets(['tool-pdf-AAA.js'], {
-      assetsDir,
       assetSizes,
       shellEntryChunks: new Set(['app-SHELL.js']),
       graph: loaded,
