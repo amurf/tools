@@ -1,12 +1,40 @@
+import { computed, ref } from 'vue';
 import { cleanup, render, screen } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import type { HeavyAssetLoadState } from '@tools/core';
+import type { UseHeavyAssetsController } from '../composables/useHeavyAssets.ts';
 import HeavyAssetCue from './HeavyAssetCue.vue';
 
 afterEach(() => {
   cleanup();
 });
+
+function makeController(opts: {
+  state?: HeavyAssetLoadState;
+  totalBytes?: number;
+  progress?: number | null;
+  errorMessage?: string;
+}): UseHeavyAssetsController {
+  const state = ref<HeavyAssetLoadState>(opts.state ?? 'idle');
+  const progress = ref<number | null>(opts.progress ?? null);
+  const errorMessage = ref(opts.errorMessage ?? '');
+  const totalBytes = computed(() => opts.totalBytes ?? 14_500_000);
+  return {
+    state,
+    progress,
+    errorMessage,
+    totalBytes,
+    checkCache: vi.fn(async () => state.value === 'ready'),
+    ensureReady: vi.fn(async () => true),
+    download: vi.fn(async () => true),
+    cancel: vi.fn(),
+    handleError: vi.fn(() => false),
+    markOfflineUncached: vi.fn(),
+    markError: vi.fn(),
+  };
+}
 
 async function createTestRouter() {
   const router = createRouter({
@@ -22,13 +50,13 @@ async function createTestRouter() {
 }
 
 describe('HeavyAssetCue', () => {
-  it('shows transparent one-time download size before first fetch and emits download on click', async () => {
+  it('shows transparent one-time download size and delegates download directly to controller when unhandled', async () => {
     const user = userEvent.setup();
-    const view = render(HeavyAssetCue, {
+    const controller = makeController({ state: 'idle', totalBytes: 14_500_000 });
+    render(HeavyAssetCue, {
       props: {
+        controller,
         assetLabel: 'Background removal model',
-        totalBytes: 14_500_000,
-        state: 'idle',
       },
     });
 
@@ -36,33 +64,36 @@ describe('HeavyAssetCue', () => {
     expect(screen.getByText(/one-time local download/i).textContent).toContain('13.83 MB');
 
     await user.click(screen.getByRole('button', { name: /download model \(13\.83 MB\)/i }));
-    expect(view.emitted().download).toHaveLength(1);
+    expect(controller.download).toHaveBeenCalledTimes(1);
   });
 
   it('shows download progress with Cancel action while downloading', async () => {
     const user = userEvent.setup();
-    const view = render(HeavyAssetCue, {
+    const controller = makeController({
+      state: 'downloading',
+      totalBytes: 4_200_000,
+      progress: 42,
+    });
+    render(HeavyAssetCue, {
       props: {
+        controller,
         assetLabel: 'English OCR model',
-        totalBytes: 4_200_000,
-        state: 'downloading',
-        progress: 42,
       },
     });
 
     expect(screen.getByRole('status').textContent).toContain('42%');
     await user.click(screen.getByRole('button', { name: /cancel/i }));
-    expect(view.emitted().cancel).toHaveLength(1);
+    expect(controller.cancel).toHaveBeenCalledTimes(1);
   });
 
   it('renders calm SPEC §5.2 offline recovery banner with Retry and SPA About RouterLink when uncached offline', async () => {
     const user = userEvent.setup();
     const router = await createTestRouter();
-    const view = render(HeavyAssetCue, {
+    const controller = makeController({ state: 'offline-uncached', totalBytes: 14_500_000 });
+    render(HeavyAssetCue, {
       props: {
+        controller,
         assetLabel: 'Background removal model',
-        totalBytes: 14_500_000,
-        state: 'offline-uncached',
       },
       global: {
         plugins: [router],
@@ -79,15 +110,15 @@ describe('HeavyAssetCue', () => {
     expect(router.currentRoute.value.path).toBe('/about');
 
     await user.click(screen.getByRole('button', { name: /retry/i }));
-    expect(view.emitted().retry).toHaveLength(1);
+    expect(controller.download).toHaveBeenCalledWith({ forceRefresh: true });
   });
 
   it('renders nothing once heavy assets are cached and ready', () => {
+    const controller = makeController({ state: 'ready' });
     const { container } = render(HeavyAssetCue, {
       props: {
+        controller,
         assetLabel: 'Background removal model',
-        totalBytes: 14_500_000,
-        state: 'ready',
       },
     });
 
@@ -95,11 +126,11 @@ describe('HeavyAssetCue', () => {
   });
 
   it('supports an outline CTA variant for Stage 1 while defaulting to primary for Stage 2', async () => {
+    const controller = makeController({ state: 'idle', totalBytes: 4_200_000 });
     const view = render(HeavyAssetCue, {
       props: {
+        controller,
         assetLabel: 'English OCR model',
-        totalBytes: 4_200_000,
-        state: 'idle',
       },
     });
 
@@ -107,9 +138,8 @@ describe('HeavyAssetCue', () => {
     expect(downloadBtn.className).toContain('bg-accent');
 
     await view.rerender({
+      controller,
       assetLabel: 'English OCR model',
-      totalBytes: 4_200_000,
-      state: 'idle',
       variant: 'outline',
     });
 

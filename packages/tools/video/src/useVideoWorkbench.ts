@@ -232,8 +232,6 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     }
   }
 
-  let activeOpSeq = 0;
-
   async function runVideoOp(
     opts: {
       readonly status: string;
@@ -245,31 +243,23 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
     },
     task: () => Promise<void>,
   ): Promise<void> {
-    const seq = ++activeOpSeq;
-    base.clearError();
-    base.processing.value = true;
-    base.processingProgress.value = opts.progress ?? null;
-    base.statusLabel.value = opts.status;
-    try {
-      await task();
-    } catch (err) {
-      if (seq !== activeOpSeq) return;
-      opts.onError?.();
-      if (err instanceof VideoEngineError && err.code === 'CANCELLED') {
-        if (opts.cancelToast) base.toast.show(opts.cancelToast, 'default');
-        return;
-      }
-      base.setError(
-        err instanceof Error ? err.message : opts.fallbackMsg,
-        err instanceof VideoEngineError ? err.code : opts.fallbackCode,
-        true,
-      );
-    } finally {
-      if (seq === activeOpSeq) {
-        base.processing.value = false;
-        base.processingProgress.value = null;
-      }
-    }
+    await base.runTask(
+      {
+        status: opts.status,
+        initialProgress: opts.progress ?? null,
+        fallbackCode: opts.fallbackCode,
+        fallbackMessage: opts.fallbackMsg,
+        cancelToast: opts.cancelToast,
+        onError: () => opts.onError?.(),
+        mapError: (err) =>
+          err instanceof VideoEngineError
+            ? err.code === 'CANCELLED'
+              ? 'cancel'
+              : { message: err.message, code: err.code, diagnostics: true }
+            : null,
+      },
+      task,
+    );
   }
 
   async function handleFiles(files: File[]): Promise<void> {
@@ -382,7 +372,6 @@ export function useVideoWorkbench(options: VideoWorkbenchOptions = {}) {
   }
 
   function wipeSession(): void {
-    activeOpSeq += 1;
     stageRef.value?.releaseMediaElement();
     clearExportedOutput();
     sourceUrl.value = '';

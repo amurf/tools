@@ -1,8 +1,6 @@
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import {
   BYTES_PER_MB,
-  detectDeviceProfile,
-  evaluateGuardrails,
   moveArrayItem,
   toExactArrayBuffer,
   triggerBrowserDownload,
@@ -85,13 +83,6 @@ export const INVOICE_GUARDRAIL_POLICY: GuardrailPolicy = {
 };
 
 export function useInvoiceWorkbench() {
-  const base = useWorkbenchBase({
-    toolId: 'invoice',
-    defaultStatus: 'Generating vector PDF locally…',
-    defaultErrorCode: 'INVOICE_ERROR',
-    intake: { preventDropNavigation: () => true },
-  });
-
   const draft = ref<InvoiceDraft>(createDefaultInvoiceDraft());
   const logoAsset = shallowRef<ProcessedLogoAsset | null>(null);
   const logoUrl = ref('');
@@ -100,28 +91,22 @@ export function useInvoiceWorkbench() {
   const mobilePane = ref<'edit' | 'preview'>('edit');
   const isDraggingJson = ref(false);
   const customCurrencyOpen = ref(false);
-  const guardrailAccepted = ref(false);
   let lastJsonUrl = '';
 
-  const totals = computed(() => calculateInvoiceTotals(draft.value));
-  const unsupportedWinAnsiChars = computed(() => findUnsupportedInvoiceWinAnsiChars(draft.value));
-  const guardrailResult = computed(() =>
-    evaluateGuardrails(INVOICE_GUARDRAIL_POLICY, {
-      device: detectDeviceProfile(),
+  const base = useWorkbenchBase({
+    toolId: 'invoice',
+    guardrailPolicy: INVOICE_GUARDRAIL_POLICY,
+    guardrailMetrics: () => ({
       itemCount: draft.value.lineItems.length,
       totalBytes: logoRawBytes.value,
     }),
-  );
-  const needsGuardrailOverride = computed(
-    () => guardrailResult.value.hasSoftWarning && !guardrailAccepted.value,
-  );
+    defaultStatus: 'Generating vector PDF locally…',
+    defaultErrorCode: 'INVOICE_ERROR',
+    intake: { preventDropNavigation: () => true },
+  });
 
-  watch(
-    () => guardrailResult.value.softWarnings.map((w) => w.code).join(','),
-    (next, prev) => {
-      if (next !== prev) guardrailAccepted.value = false;
-    },
-  );
+  const totals = computed(() => calculateInvoiceTotals(draft.value));
+  const unsupportedWinAnsiChars = computed(() => findUnsupportedInvoiceWinAnsiChars(draft.value));
 
   const headerSummary = computed(() => {
     const n = draft.value.lineItems.length;
@@ -216,7 +201,7 @@ export function useInvoiceWorkbench() {
       const processed = await processLogoImage(file);
       clearLogo();
       logoRawBytes.value = file.size;
-      guardrailAccepted.value = false;
+      base.guardrails.reset();
       logoAsset.value = processed;
       logoUrl.value = base.session.urls.create(
         new Blob([toExactArrayBuffer(processed.bytes)], { type: processed.mime }),
@@ -230,7 +215,7 @@ export function useInvoiceWorkbench() {
   }
 
   async function handleDownloadPdf(): Promise<void> {
-    if (base.processing.value || needsGuardrailOverride.value) return;
+    if (base.processing.value || base.guardrails.isBlocked.value) return;
     base.processing.value = true;
     base.clearError();
     try {
@@ -278,7 +263,7 @@ export function useInvoiceWorkbench() {
       }
       const lineItems =
         parsed.draft.lineItems.length > 0 ? parsed.draft.lineItems : [createEmptyLineItem()];
-      guardrailAccepted.value = false;
+      base.guardrails.reset();
       customCurrencyOpen.value = false;
       draft.value = { ...parsed.draft, lineItems };
       base.session.markDirty();
@@ -318,7 +303,6 @@ export function useInvoiceWorkbench() {
     clearLogo();
     lastJsonUrl = '';
     draft.value = createDefaultInvoiceDraft();
-    guardrailAccepted.value = false;
     customCurrencyOpen.value = false;
     base.resetBase();
     base.toast.show('Invoice fields reset', 'default');
@@ -350,11 +334,8 @@ export function useInvoiceWorkbench() {
     includeItemsInTemplate,
     mobilePane,
     isDraggingJson,
-    guardrailAccepted,
-    needsGuardrailOverride,
     totals,
     unsupportedWinAnsiChars,
-    guardrailResult,
     headerSummary,
     logoInfo,
     isCustomCurrency,

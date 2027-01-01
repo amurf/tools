@@ -22,24 +22,18 @@ const wb = useStitchWorkbench(previewCanvasRef);
   <section class="flex w-full flex-1 flex-col">
     <ToolIntakeStage
       v-if="wb.items.value.length === 0"
-      :title="wb.tool.name"
+      :workbench="wb"
       description="Stitch screenshots with seam overlap trim, build clean photo grids, or center front & back ID cards on a print-ready sheet."
       drop-title="Drop, pick, or paste (⌘/Ctrl + V) 2+ images"
       formats="PNG · JPEG · WEBP"
       accept=".jpg,.jpeg,.png,.webp,image/*"
       multiple
       button-label="Choose images"
-      :error-message="wb.errorMessage.value"
       @files="wb.handleFilesPicked"
     />
 
     <div v-else class="flex w-full flex-1 flex-col gap-3 py-1">
-      <WorkbenchHeader
-        v-model:shortcuts-open="wb.showShortcuts.value"
-        :title="wb.tool.name"
-        :shortcuts="wb.shortcutsList"
-        @open-settings="wb.mobileInspectorOpen.value = true"
-      >
+      <WorkbenchHeader :workbench="wb" :shortcuts="wb.shortcutsList">
         <template #meta>
           {{ wb.items.value.length }} {{ wb.items.value.length === 1 ? 'image' : 'images' }} ·
           {{ wb.layoutPlan.value.width }}×{{ wb.layoutPlan.value.height }} px ·
@@ -51,19 +45,10 @@ const wb = useStitchWorkbench(previewCanvasRef);
       </WorkbenchHeader>
 
       <ToolFeedbackRegion
-        tool-id="stitch"
-        :processing="wb.processing.value"
-        :status-label="wb.statusLabel.value"
-        :warnings="wb.guardrails.warnings.value"
-        :override-accepted="wb.guardrails.overrideAccepted.value"
-        :error-message="wb.errorMessage.value"
-        :error-code="wb.errorCode.value"
-        :show-diagnostics="wb.showDiagnostics.value"
+        :workbench="wb"
         fallback-error="Could not stitch the images locally."
         :file-size-bytes="wb.totalInputBytes.value"
         @cancel="wb.handleCancelProcessing"
-        @override="wb.guardrails.acceptOverride"
-        @dismiss-error="wb.clearError"
       />
 
       <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">

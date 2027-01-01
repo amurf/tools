@@ -1,40 +1,27 @@
 <script setup lang="ts">
-import type { DiagnosticsToolId, GuardrailWarning } from '@tools/core';
+import { getCurrentInstance } from 'vue';
+import type { WorkbenchBaseController } from '../composables/useWorkbenchBase.ts';
 import DiagnosticsBanner from './DiagnosticsBanner.vue';
 import ProcessingGuardrailStrip from './ProcessingGuardrailStrip.vue';
 
 const {
-  toolId,
-  processing = false,
-  statusLabel = 'Working locally…',
-  progress = null,
+  workbench,
   cancellable = true,
-  warnings = [],
-  canProceedWithOverride = true,
-  overrideAccepted = false,
   fatalMessage = '',
-  errorMessage = '',
-  errorCode = '',
-  showDiagnostics = false,
   fallbackError = 'Operation failed.',
   fileMime = undefined,
   fileSizeBytes = undefined,
+  suppressError = false,
+  hideWarnings = false,
 } = defineProps<{
-  toolId: DiagnosticsToolId;
-  processing?: boolean;
-  statusLabel?: string;
-  progress?: number | null;
+  workbench: WorkbenchBaseController;
   cancellable?: boolean;
-  warnings?: readonly GuardrailWarning[];
-  canProceedWithOverride?: boolean;
-  overrideAccepted?: boolean;
   fatalMessage?: string;
-  errorMessage?: string;
-  errorCode?: string;
-  showDiagnostics?: boolean;
   fallbackError?: string;
   fileMime?: string;
   fileSizeBytes?: number;
+  suppressError?: boolean;
+  hideWarnings?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -42,41 +29,63 @@ const emit = defineEmits<{
   override: [];
   dismissError: [];
 }>();
+
+const instance = getCurrentInstance();
+
+function hasListener(propName: string): boolean {
+  const props = instance?.vnode.props;
+  return Boolean(props && typeof props[propName] === 'function');
+}
+
+const handleCancel = (): void => {
+  if (hasListener('onCancel')) emit('cancel');
+  else workbench.requestCancel();
+};
+
+const handleOverride = (): void => {
+  if (hasListener('onOverride')) emit('override');
+  else workbench.guardrails.acceptOverride();
+};
+
+const handleDismissError = (): void => {
+  if (hasListener('onDismissError')) emit('dismissError');
+  else workbench.clearError();
+};
 </script>
 
 <template>
   <ProcessingGuardrailStrip
-    :active="processing"
-    :status-label
-    :progress
+    :active="workbench.processing.value"
+    :status-label="workbench.statusLabel.value"
+    :progress="workbench.processingProgress.value"
     :cancellable
-    :warnings
-    :can-proceed-with-override
-    :override-accepted
+    :warnings="hideWarnings ? [] : workbench.guardrails.warnings.value"
+    :can-proceed-with-override="workbench.guardrails.canProceedWithOverride.value"
+    :override-accepted="workbench.guardrails.overrideAccepted.value"
     :fatal-message
-    @cancel="emit('cancel')"
-    @override="emit('override')"
+    @cancel="handleCancel"
+    @override="handleOverride"
   />
 
   <DiagnosticsBanner
-    v-if="showDiagnostics"
+    v-if="!suppressError && workbench.showDiagnostics.value"
     variant="error"
-    :description="errorMessage || fallbackError"
+    :description="workbench.errorMessage.value || fallbackError"
     :input="{
-      toolId,
-      errorCode: errorCode || 'TOOL_ERROR',
+      toolId: workbench.tool.id,
+      errorCode: workbench.errorCode.value || 'TOOL_ERROR',
       fileMime,
       fileSizeBytes,
     }"
-    @dismiss="emit('dismissError')"
+    @dismiss="handleDismissError"
   />
 
   <div
-    v-else-if="errorMessage"
+    v-else-if="!suppressError && workbench.errorMessage.value"
     role="alert"
     class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger bg-surface-subtle px-3.5 py-2.5 text-xs text-ink"
   >
-    <p class="font-medium text-danger">{{ errorMessage }}</p>
+    <p class="font-medium text-danger">{{ workbench.errorMessage.value }}</p>
     <div v-if="$slots['error-actions']" class="flex flex-wrap items-center gap-1.5">
       <slot name="error-actions" />
     </div>

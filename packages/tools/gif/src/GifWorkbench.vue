@@ -3,7 +3,6 @@ import '@tools/ui/styles/workbench.css';
 import { shallowRef } from 'vue';
 import {
   ActionExportBar,
-  DiagnosticsBanner,
   InspectorPanel,
   SegmentedControl,
   ToolFeedbackRegion,
@@ -30,44 +29,25 @@ const wb = useGifWorkbench(loadMetadata, stageRef);
   <section class="flex min-h-0 flex-1 flex-col">
     <ToolIntakeStage
       v-if="!wb.hasVideo.value"
-      :title="wb.tool.name"
+      :workbench="wb"
       description="Trim local clips into palette-optimized GIFs or grab EXIF-free PNG/JPEG still frames."
       drop-title="Drop a video clip here"
       drop-description="Or pick a browser-playable video from your device"
       formats="MP4 · MOV · M4V · WEBM · MKV"
       accept="video/*,.mp4,.mov,.m4v,.webm,.mkv"
       button-label="Choose video"
-      :processing="wb.processing.value"
-      :status-label="wb.statusLabel.value"
-      :progress="wb.processingProgress.value"
+      error-heading="Could not open video"
+      :file-mime="wb.lastErrorFile.value?.mime ?? 'video/unknown'"
+      :file-size-bytes="wb.lastErrorFile.value?.size"
       @files="wb.handleFiles"
       @cancel="wb.cancelActiveOperation"
-    >
-      <template #error>
-        <DiagnosticsBanner
-          v-if="wb.showDiagnostics.value"
-          heading="Could not open video"
-          variant="error"
-          class="mt-4 w-full"
-          :description="wb.errorMessage.value"
-          :input="{
-            toolId: 'gif',
-            errorCode: wb.errorCode.value || 'UNSUPPORTED_VIDEO',
-            fileMime: wb.lastErrorFile.value?.mime ?? 'video/unknown',
-            fileSizeBytes: wb.lastErrorFile.value?.size,
-          }"
-          @dismiss="wb.clearError"
-        />
-      </template>
-    </ToolIntakeStage>
+    />
 
     <div v-else class="flex min-h-0 flex-1 flex-col gap-3 py-1">
       <WorkbenchHeader
-        v-model:shortcuts-open="wb.showShortcuts.value"
-        :title="wb.tool.name"
+        :workbench="wb"
         :meta="wb.headerSummary.value"
         :shortcuts="wb.shortcuts.value"
-        @open-settings="wb.mobileInspectorOpen.value = true"
       >
         <template #actions>
           <SegmentedControl
@@ -81,22 +61,11 @@ const wb = useGifWorkbench(loadMetadata, stageRef);
       </WorkbenchHeader>
 
       <ToolFeedbackRegion
-        tool-id="gif"
-        :processing="wb.processing.value"
-        :status-label="wb.statusLabel.value"
-        :progress="wb.processingProgress.value"
-        :warnings="wb.guardrails.warnings.value"
-        :can-proceed-with-override="wb.guardrails.canProceedWithOverride.value"
-        :override-accepted="wb.guardrails.overrideAccepted.value"
-        :error-message="wb.errorMessage.value"
-        :error-code="wb.errorCode.value || 'ENCODE_FAILED'"
-        :show-diagnostics="wb.showDiagnostics.value"
+        :workbench="wb"
         fallback-error="Failed to encode animated GIF."
         :file-mime="wb.videoFile.value?.type || 'video/unknown'"
         :file-size-bytes="wb.videoFile.value?.size"
         @cancel="wb.cancelActiveOperation"
-        @override="wb.guardrails.acceptOverride"
-        @dismiss-error="wb.clearError"
       />
 
       <div class="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-start">
