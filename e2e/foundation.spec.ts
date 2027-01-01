@@ -508,4 +508,65 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
 
     await assertZeroStorageAndNoInlineScripts(page, record);
   });
+
+  test('hydrates a direct-loaded Tool route without DOM removals and isolates sibling Tool navigation', async ({
+    page,
+    baseURL,
+  }) => {
+    const baseOrigin = requireBaseOrigin(baseURL);
+    const record = await attachPrivacyMonitors(page, baseOrigin);
+
+    await page.addInitScript(() => {
+      document.addEventListener(
+        'DOMContentLoaded',
+        () => {
+          const app = document.getElementById('app');
+          const main = document.querySelector('main');
+          if (!app || !main) return;
+          Reflect.set(window, '__ssrToolMain', main);
+          Reflect.set(window, '__toolAppRemovals', 0);
+          new MutationObserver((records) => {
+            const prev = Number(Reflect.get(window, '__toolAppRemovals') ?? 0);
+            const removed = records.reduce((sum, rec) => sum + rec.removedNodes.length, 0);
+            Reflect.set(window, '__toolAppRemovals', prev + removed);
+          }).observe(app, { childList: true });
+        },
+        { once: true },
+      );
+    });
+
+    await page.goto('/pdf');
+    await expect(page).toHaveTitle(getRouteTitle('/pdf'));
+    await expect(
+      page.getByRole('heading', { level: 1, name: /PDF Organizer & Redactor/i }),
+    ).toBeVisible();
+
+    const hydration = await page.evaluate(() => ({
+      sameMain: document.querySelector('main') === Reflect.get(window, '__ssrToolMain'),
+      appRemovals: Number(Reflect.get(window, '__toolAppRemovals')),
+    }));
+    expect(hydration.sameMain).toBe(true);
+    expect(hydration.appRemovals).toBe(0);
+
+    // Navigate /pdf -> /about -> / -> /lock -> back to /pdf and confirm clean Tool isolation
+    await page.getByRole('link', { name: 'About' }).click();
+    await expect(page).toHaveURL(/\/about$/);
+    await page.getByRole('link', { name: 'Browse all tools' }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await page.getByRole('link', { name: /\/lock(?:\s|$)/ }).click();
+    await expect(page).toHaveURL(/\/lock$/);
+    await expect(page.getByRole('heading', { level: 1, name: /Secret Locker/i })).toBeVisible();
+    await expect(page.getByText(/Merge, reorder, split/i)).toHaveCount(0);
+
+    await page.goBack();
+    await page.goBack();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/pdf$/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: /PDF Organizer & Redactor/i }),
+    ).toBeVisible();
+    await expect(page.getByText(/Encrypt text into #fragment links/i)).toHaveCount(0);
+
+    await assertZeroStorageAndNoInlineScripts(page, record);
+  });
 });

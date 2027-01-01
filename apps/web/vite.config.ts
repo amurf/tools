@@ -25,6 +25,13 @@ import {
 } from '../../scripts/dist-graph.mjs';
 import { readHeavyAssetsManifest } from '../../scripts/fetch-heavy-assets.mjs';
 import { buildTwoTierOfflineManifest } from '../../scripts/offline-manifest.mjs';
+import {
+  HOME_DESC,
+  buildSitemapXml,
+  getRouteSourcePaths,
+  injectRouteHeadMeta,
+  replaceHtmlTitle,
+} from '../../scripts/seo-meta.mjs';
 import { TOOL_COPY } from './src/index-copy.ts';
 import { TOOL_PACKAGE_BY_ID } from './src/tool-packages.ts';
 
@@ -43,37 +50,12 @@ const TOOL_ROUTES_REGEX = new RegExp(
   `://[^/]+(?:${TOOLS.map((t) => t.route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})/?(?:[?#]|$)`,
 );
 
-const HTML_OPEN_TAG_RE = /<html\b[^>]*>/i;
-const HTML_TITLE_RE = /<title>[\s\S]*?<\/title>/;
-const HTML_META_DESCRIPTION_RE = /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i;
-const HOME_DESC =
-  'Free, private, local-only browser tools for PDFs, images, documents, video, and encrypted links. Zero uploads, zero accounts, works offline.';
-const ABOUT_DESC =
-  'How amrf/Tools runs 100% locally in your browser with zero accounts, zero analytics, strict CSP, and MIT open-source code.';
-const OG_IMAGE_URL = `${TOOLS_ORIGIN}/og-image.png`;
-const ESC: Readonly<Record<string, string>> = {
-  '&': '&amp;',
-  '"': '&quot;',
-  '<': '&lt;',
-  '>': '&gt;',
-};
 const EXCLUDED_UI_MODULES_RE =
   /\/packages\/ui\/src\/(?:components\/(?:ShellLayout|QuietFooter|StatusPill|ToolLazyLoader|DiagnosticsBanner|HeavyAssetCue)\.vue|composables\/useHeavyAssets\.ts|styles\/|index\.ts)/;
 const EXCLUDED_CORE_MODULES_RE =
   /\/packages\/core\/src\/(?:tools|tool-categories|diagnostics|heavy-assets|bytes|keyboard|index)\.ts/;
 
 const normalizeId = (id: string): string => id.replace(/\\/g, '/');
-const escAttr = (s: string): string => s.replace(/[&"<>]/g, (c) => ESC[c] ?? c);
-const meta = (attr: 'name' | 'property' | 'itemprop', key: string, val: string): string =>
-  `<meta ${attr}="${key}" content="${escAttr(val)}">`;
-
-function replaceHtmlTitle(html: string, title: string): string {
-  if (!HTML_TITLE_RE.test(html)) throw new Error(`Expected <title> for "${title}"`);
-  return html.replace(
-    HTML_TITLE_RE,
-    () => `<title>${title.replace(/[&<>]/g, (c) => ESC[c] ?? c)}</title>`,
-  );
-}
 
 function resolveShellFontHref(): string | null {
   if (cachedShellFontHref !== null) return cachedShellFontHref;
@@ -82,87 +64,6 @@ function resolveShellFontHref(): string | null {
     ? readdirSync(assetsDir).find((f) => /^geist-.*\.woff2$/i.test(f))
     : undefined;
   return font ? (cachedShellFontHref = `/assets/${font}`) : null;
-}
-
-function resolveRouteSeo(
-  route: string,
-  canonicalUrl: string,
-): { desc: string; schemaType: string | null; microdata: string[] } {
-  if (route === '/') {
-    return {
-      desc: HOME_DESC,
-      schemaType: 'https://schema.org/WebSite',
-      microdata: [
-        meta('itemprop', 'name', TOOLS_NAME),
-        `<link itemprop="url" href="${escAttr(canonicalUrl)}">`,
-      ],
-    };
-  }
-  if (route === '/about') {
-    return { desc: ABOUT_DESC, schemaType: null, microdata: [] };
-  }
-  const tool = TOOLS.find((e) => e.route === route);
-  if (tool) {
-    const desc = `${TOOL_COPY[tool.id].summary}. Free, private, works offline — runs 100% locally in your browser with zero uploads.`;
-    return {
-      desc,
-      schemaType: 'https://schema.org/WebApplication',
-      microdata: [
-        meta('itemprop', 'name', tool.name),
-        meta('itemprop', 'description', desc),
-        `<link itemprop="url" href="${escAttr(canonicalUrl)}">`,
-        meta('itemprop', 'applicationCategory', 'UtilitiesApplication'),
-        meta('itemprop', 'operatingSystem', 'Any'),
-        meta('itemprop', 'isAccessibleForFree', 'true'),
-      ],
-    };
-  }
-  return { desc: HOME_DESC, schemaType: null, microdata: [] };
-}
-
-function injectRouteHeadMeta(html: string, route: string): string {
-  const title = getRouteTitle(route);
-  const noIndex = route === '/404';
-  const canonicalUrl = `${TOOLS_ORIGIN}${route}`;
-  const { desc, schemaType, microdata } = resolveRouteSeo(route, canonicalUrl);
-  const fontHref = resolveShellFontHref();
-  const og: Record<string, string | null> = {
-    type: 'website',
-    site_name: TOOLS_NAME,
-    title,
-    description: desc,
-    url: noIndex ? null : canonicalUrl,
-    image: OG_IMAGE_URL,
-    'image:width': '1200',
-    'image:height': '630',
-  };
-  const tw = { card: 'summary_large_image', title, description: desc, image: OG_IMAGE_URL };
-
-  const tags = [
-    fontHref &&
-      `<link rel="preload" as="font" type="font/woff2" crossorigin href="${escAttr(fontHref)}">`,
-    meta('name', 'description', desc),
-    noIndex
-      ? meta('name', 'robots', 'noindex')
-      : `<link rel="canonical" href="${escAttr(canonicalUrl)}">`,
-    ...microdata,
-    ...Object.entries(og).flatMap(([k, v]) => (v ? [meta('property', `og:${k}`, v)] : [])),
-    ...Object.entries(tw).map(([k, v]) => meta('name', `twitter:${k}`, v)),
-  ]
-    .filter(Boolean)
-    .join('');
-
-  const withTitle = replaceHtmlTitle(html, title).replace(HTML_META_DESCRIPTION_RE, '');
-  let withHtmlScope = withTitle;
-  if (schemaType) {
-    if (!HTML_OPEN_TAG_RE.test(withTitle)) throw new Error(`Expected <html> for "${route}"`);
-    withHtmlScope = withTitle.replace(
-      HTML_OPEN_TAG_RE,
-      (openTag) => `${openTag.slice(0, -1)} itemscope itemtype="${schemaType}">`,
-    );
-  }
-  if (!withHtmlScope.includes('</head>')) throw new Error(`Expected </head> for "${route}"`);
-  return withHtmlScope.replace('</head>', () => `${tags}</head>`);
 }
 
 function writeOfflineAssetsManifest(): void {
@@ -194,32 +95,20 @@ function gitLastModDate(paths: readonly string[]): string | null {
 }
 
 function getRouteLastMod(route: string, fallback: string | null): string | null {
-  const pkg = TOOL_PACKAGES_BY_ROUTE[route];
-  const paths =
-    route === '/'
-      ? [
-          'apps/web/src/pages/IndexPage.vue',
-          'apps/web/src/index-copy.ts',
-          'packages/core/src/tools.ts',
-        ]
-      : route === '/about'
-        ? ['apps/web/src/pages/AboutPage.vue']
-        : pkg
-          ? [`packages/tools/${pkg}`]
-          : [];
+  const paths = getRouteSourcePaths(route, TOOL_PACKAGES_BY_ROUTE);
   return (paths.length > 0 ? gitLastModDate(paths) : null) ?? fallback;
 }
 
 function writeSitemapXml(): void {
   if (!existsSync(distDir)) return;
   const fallbackLastMod = gitLastModDate([]);
-  const urls = TOOLS_ROUTES.map((r) => {
-    const lastmod = getRouteLastMod(r, fallbackLastMod);
-    return `  <url><loc>${TOOLS_ORIGIN}${r}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`;
-  }).join('\n');
   writeFileSync(
     path.join(distDir, 'sitemap.xml'),
-    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`,
+    buildSitemapXml({
+      routes: TOOLS_ROUTES,
+      origin: TOOLS_ORIGIN,
+      getLastMod: (route) => getRouteLastMod(route, fallbackLastMod),
+    }),
   );
 }
 
@@ -392,7 +281,15 @@ export default defineConfig({
     onPageRendered: (route, html) =>
       injectRouteHeadMeta(
         html.replace(/<script>window\.__INITIAL_STATE__=[\s\S]*?<\/script>/g, ''),
-        route,
+        {
+          route,
+          title: getRouteTitle(route),
+          origin: TOOLS_ORIGIN,
+          siteName: TOOLS_NAME,
+          tools: TOOLS,
+          toolCopy: TOOL_COPY,
+          fontHref: resolveShellFontHref(),
+        },
       ),
     onFinished() {
       writeOfflineAssetsManifest();
