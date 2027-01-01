@@ -1,4 +1,4 @@
-import { formatTodayIso, isRecord, nextLocalId } from '@tools/core';
+import { findUnsupportedWinAnsiChars, formatTodayIso, isRecord, nextLocalId } from '@tools/core';
 import type { InvoiceDiscountType, InvoiceTaxMode } from './invoice-math.ts';
 
 export const INVOICE_SCHEMA_VERSION = 1 as const;
@@ -368,20 +368,6 @@ export function buildInvoiceFilename(draft: InvoiceDraft, ext: 'pdf' | 'invoice.
   return `${num ? `${draft.mode}-${num}` : draft.mode}.${ext}`;
 }
 
-const WINANSI_EXTRA = new Set([
-  0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152,
-  0x017d, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a,
-  0x0153, 0x017e, 0x0178,
-]);
-
-const isWinAnsi = (cp: number): boolean =>
-  cp === 0x0a ||
-  cp === 0x0d ||
-  cp === 0x09 ||
-  (cp >= 0x20 && cp <= 0x7e) ||
-  (cp >= 0xa0 && cp <= 0xff) ||
-  WINANSI_EXTRA.has(cp);
-
 export function findUnsupportedInvoiceWinAnsiChars(draft: InvoiceDraft): string[] {
   const modeMeta = INVOICE_MODE_META[draft.mode];
   const chunks = [
@@ -402,17 +388,5 @@ export function findUnsupportedInvoiceWinAnsiChars(draft: InvoiceDraft): string[
     draft.billTo.reference,
     ...draft.lineItems.map((i) => i.description),
   ];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const text of chunks) {
-    if (!text) continue;
-    for (const ch of text.normalize('NFC')) {
-      const cp = ch.codePointAt(0);
-      if (cp !== undefined && !isWinAnsi(cp) && !seen.has(ch)) {
-        seen.add(ch);
-        out.push(ch);
-      }
-    }
-  }
-  return out;
+  return findUnsupportedWinAnsiChars(chunks.filter(Boolean).join('\n'));
 }

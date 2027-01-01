@@ -1,4 +1,4 @@
-import { clampNumber, type NormalizedBox } from '@tools/core';
+import { clampNumber, normalizeWinAnsiText, type NormalizedBox } from '@tools/core';
 import type * as PdfEngineNs from '@tools/engine-pdf';
 import type {
   PdfPageGeometry,
@@ -282,7 +282,7 @@ export async function exportFilledPdf(
         if (!Object.hasOwn(options.fieldValues, name)) continue;
         const val = options.fieldValues[name];
         if (field instanceof lib.PDFTextField && typeof val === 'string') {
-          const norm = engine.normalizeWinAnsiText(val);
+          const norm = normalizeWinAnsiText(val);
           const max = field.getMaxLength();
           field.setText(typeof max === 'number' && max > 0 ? norm.slice(0, max) : norm);
         } else if (field instanceof lib.PDFCheckBox && typeof val === 'boolean') {
@@ -361,7 +361,7 @@ export async function exportFilledPdf(
         page.drawCircle({ x: c.x, y: c.y, size: Math.max(2, minDim * 0.28), color });
       }
     } else {
-      const lines = engine.normalizeWinAnsiText(ann.text).split(/\r?\n/);
+      const lines = normalizeWinAnsiText(ann.text).split(/\r?\n/);
       const font = ann.fontWeight === 'bold' ? await getBoldFont() : regularFont;
       const size = clampNumber(ann.fontSize, 8, 24);
       const [r, g, b] = engine.SIGNATURE_INK_STYLES[ann.inkColor].rgb;

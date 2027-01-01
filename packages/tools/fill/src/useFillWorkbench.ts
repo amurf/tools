@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef } from 'vue';
 import {
   STANDARD_PDF_GUARDRAIL_POLICY,
+  findUnsupportedWinAnsiChars,
   formatByteSize,
   formatTodayIso,
   isPdfFile,
@@ -155,7 +156,7 @@ export function useFillWorkbench() {
   function markEdited(checkWinAnsi = false): void {
     base.clearExport();
     base.session.markDirty();
-    if (!checkWinAnsi || !cachedEngine) return;
+    if (!checkWinAnsi) return;
     const texts = [
       ...Object.values(fieldValues.value).filter(
         (v): v is string => typeof v === 'string' && v.length > 0,
@@ -164,7 +165,7 @@ export function useFillWorkbench() {
         (a.kind === 'text' || a.kind === 'date') && a.text.length > 0 ? [a.text] : [],
       ),
     ];
-    unsupportedChars.value = cachedEngine.findUnsupportedWinAnsiChars(texts.join('\n'));
+    unsupportedChars.value = findUnsupportedWinAnsiChars(texts.join('\n'));
   }
 
   function stepHistory(dir: 'undo' | 'redo'): void {
