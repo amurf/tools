@@ -252,6 +252,7 @@ describe('StitchWorkbench', () => {
     });
     const failureToast = screen.getByRole('status');
     expect(failureToast.className).toMatch(/border-(?:warning|danger)\/60/);
+    await Promise.allSettled(clipboardPayloads.map((payload) => payload['image/png']));
 
     // Paste from an editable input should be ignored by onStagePaste (wait across async decode microtasks)
     const inputEl = document.createElement('input');

@@ -265,7 +265,14 @@ export default defineConfig({
     __VUE_PROD_DEVTOOLS__: false,
     __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false,
   },
-  optimizeDeps: { include: ['tesseract.js-core/tesseract-core-lstm.js'] },
+  optimizeDeps: {
+    include: [
+      '@tools/ocr > tesseract.js-core/tesseract-core-lstm.js',
+      '@tools/pdf > @tools/engine-pdf > @cantoo/pdf-lib',
+      '@tools/pdf > @tools/engine-pdf > pdfjs-dist/legacy/build/pdf.mjs',
+      '@tools/image-edit > exifr',
+    ],
+  },
   resolve: {
     alias: { '@unhead/vue/client': unheadNoopPath, '@unhead/vue/server': unheadNoopPath },
   },

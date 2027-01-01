@@ -275,11 +275,17 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
 
   const isSecretLockerFile = normalizedLabel.startsWith('packages/tools/secret-locker/');
   const isUiCopyCheckedFile = isToolFile || normalizedLabel.startsWith('apps/web/src/components/');
+  const isPrintPreviewSheet = /(?:InvoiceLivePreview|ResumePreviewSheet)\.vue$/.test(
+    path.posix.basename(normalizedLabel),
+  );
   const isInspectorComponent = /(?:Inspector[^/]*|Signature.*Panel)\.vue$/i.test(
     path.posix.basename(normalizedLabel),
   );
+  const OFF_GRID_SPACING_RE =
+    /\b(?:(?:p|px|mb|gap|space-y)-3\.5|(?:p|py|pt|pb|mt|mb|gap|space-y)-2\.5)\b/;
   const tags = scanTemplateTags(template);
   let inspectorDepth = 0;
+  const toolbarStack = [];
 
   if (isUiCopyCheckedFile) {
     let textCursor = 0;
@@ -316,10 +322,51 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
       if (isInspectorTag) {
         inspectorDepth = Math.max(0, inspectorDepth - 1);
       }
+      if (toolbarStack.length > 0 && toolbarStack[toolbarStack.length - 1] === tag.tagName) {
+        toolbarStack.pop();
+      }
       continue;
     }
 
     const lineNum = lineNumberAt(template, tag.offset);
+    const hasToolbarRole = tag.attrs.some(
+      (attr) => attr.name === 'role' && attr.value?.trim() === 'toolbar',
+    );
+    if (hasToolbarRole && !tag.selfClosing) {
+      toolbarStack.push(tag.tagName);
+    }
+
+    const classText = tag.attrs
+      .filter((attr) => stripBindPrefix(attr.name) === 'class' && attr.value !== null)
+      .map((attr) => attr.value)
+      .join(' ');
+
+    if (!isPrintPreviewSheet && classText) {
+      if (tag.tagName !== 'kbd' && /\btext-\[11px\]/.test(classText)) {
+        violations.push(
+          `${fileLabel} (template line ${lineNum}): forbidden text-[11px] on <${tag.tagName}> — use text-xs (12px floor) outside <kbd> keycaps and print-paper previews (see docs/DESIGN.md).`,
+        );
+      }
+      const offGridMatch = OFF_GRID_SPACING_RE.exec(classText);
+      if (offGridMatch) {
+        violations.push(
+          `${fileLabel} (template line ${lineNum}): off-grid spacing class "${offGridMatch[0]}" — use 4px-scale spacing utilities (see docs/DESIGN.md).`,
+        );
+      }
+    }
+
+    const isUiButton = tag.tagName === 'UiButton' || tag.tagName === 'ui-button';
+    if (isUiButton && toolbarStack.length > 0) {
+      const variantAttr = tag.attrs.find((attr) => stripBindPrefix(attr.name) === 'variant');
+      if (
+        variantAttr?.value &&
+        (variantAttr.value.trim() === 'primary' || /['"`]primary['"`]/.test(variantAttr.value))
+      ) {
+        violations.push(
+          `${fileLabel} (template line ${lineNum}): forbidden variant="primary" on <${tag.tagName}> inside role="toolbar" — use :selected instead so toolbar toggles do not compete with the primary export CTA.`,
+        );
+      }
+    }
 
     if (isUiCopyCheckedFile) {
       for (const attr of tag.attrs) {
@@ -339,10 +386,6 @@ export function checkVueTemplateSource(sfcSource, fileLabel = 'component.vue') {
     }
 
     if (isToolFile) {
-      const classText = tag.attrs
-        .filter((attr) => stripBindPrefix(attr.name) === 'class' && attr.value !== null)
-        .map((attr) => attr.value)
-        .join(' ');
       if (
         /\bsticky\b/.test(classText) &&
         (/\bbottom-0\b/.test(classText) || /-mx-4(?![\w-])/.test(classText))
