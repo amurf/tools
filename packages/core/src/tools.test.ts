@@ -1,9 +1,13 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   TOOLS_NAME,
   TOOLS_ORIGIN,
   TOOLS_ROUTES,
   TOOLS_TAGLINE,
+  TOOLS_VERSION,
   TOOLS,
   TOOL_CATEGORIES,
   getRouteTitle,
@@ -50,5 +54,11 @@ describe('tools registry and canonical Tool Categories', () => {
       expect(getRouteTitle(tool.route)).toBe(`${tool.name} — Free Local Tool · ${TOOLS_NAME}`);
       expect(getToolById(tool.id)).toBe(tool);
     }
+  });
+
+  it('keeps TOOLS_VERSION in sync with root package.json', () => {
+    const rootPkgPath = path.resolve(import.meta.dirname, '../../../package.json');
+    const rootPkg: unknown = JSON.parse(readFileSync(rootPkgPath, 'utf8'));
+    expect(rootPkg).toMatchObject({ version: TOOLS_VERSION });
   });
 });

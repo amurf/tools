@@ -20,7 +20,7 @@ Every pull request must pass `pnpm verify`, which enforces:
 - **Zero external network calls** and **zero storage writes** across all routes (Playwright privacy gate).
 - **Zero inline `<script>` / `<style>`**, zero `:style` / `v-show` / `v-html` (`pnpm check:templates`, strict `style-src 'self'` CSP).
 - **Bundle budgets** (`pnpm check:bundle`):
-  - Initial **Shell**: `<= 80 KB gz` total (`<= 45 KB gz` JS+CSS + `<= 35 KB` variable font).
+  - Initial **Shell**: `<= 85 KB gz` total (`<= 50 KB gz` JS+CSS + `<= 35 KB` variable font).
   - Per-**Tool** lazy JS graph: `<= 200 KB gz`.
   - Single on-demand asset ceiling: `<= 15 MB` raw (any Tool with `> 2 MB` raw binaries/models belongs in the opt-in **Heavy Asset** tier).
 - **Permissive-only dependencies** (`pnpm check:licenses`): MIT, Apache-2.0, BSD, ISC, and MPL-2.0 for runtime code (SIL OFL-1.1 for self-hosted fonts only). Zero GPL, LGPL, or AGPL dependencies anywhere.

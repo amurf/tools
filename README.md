@@ -109,7 +109,7 @@ Deploy `apps/web/dist` to Cloudflare Pages (which reads [apps/web/public/_header
 
 - **Pure-static Vue 3 + TypeScript + `vite-ssg` + Workbox PWA** in a unidirectional `pnpm` monorepo (`apps/web`, `packages/ui`, `packages/core`, `packages/engines/*`, `packages/tools/*`).
 - **CI-enforced budgets** (`pnpm check:bundle`):
-  - Initial **Shell** payload: `<= 80 KB gz` total (`<= 45 KB gz` JS+CSS + `<= 35 KB` self-hosted variable `Geist` font).
+  - Initial **Shell** payload: `<= 85 KB gz` total (`<= 50 KB gz` JS+CSS + `<= 35 KB` self-hosted variable `Geist` font).
   - Per-**Tool** lazy JS chunk graph: `<= 200 KB gz`.
   - Ephemeral single-threaded Web Workers (`concurrency = 1`, terminated immediately on completion/cancel/navigation; zero `SharedArrayBuffer`).
 - **Permissive-only dependencies** (`pnpm check:licenses`): MIT, Apache-2.0, BSD, ISC, MPL-2.0, and SIL OFL-1.1 (fonts) — zero GPL/LGPL/AGPL packages.
