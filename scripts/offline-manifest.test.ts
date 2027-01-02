@@ -170,6 +170,7 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
     expect(standardUrls).not.toContain('/assets/tool-bg-222.js');
     expect(manifest.standard.tools).toHaveLength(1);
     const compressEntry = manifest.standard.tools[0];
+    if (!compressEntry) throw new Error('Expected standard compress entry');
     expect(compressEntry.toolId).toBe('compress');
     expect(compressEntry.route).toBe('/compress');
     expect(compressEntry.binaryBytes).toBe(mozjpegBytes);
@@ -184,6 +185,7 @@ describe('two-tier offline-assets.json classification & budget gates', () => {
 
     expect(manifest.heavy).toHaveLength(1);
     const bgEntry = manifest.heavy[0];
+    if (!bgEntry) throw new Error('Expected heavy bg entry');
     expect(bgEntry.toolId).toBe('bg');
     expect(bgEntry.route).toBe('/bg');
     expect(bgEntry.binaryBytes).toBe(ortWasmBytes + onnxBytes);

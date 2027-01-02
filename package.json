@@ -10,7 +10,7 @@
     "fetch:heavy-assets": "node scripts/fetch-heavy-assets.mjs",
     "build": "pnpm fetch:heavy-assets && pnpm --filter @tools/web build",
     "preview": "node scripts/serve-static.mjs",
-    "typecheck": "pnpm --filter @tools/web typecheck",
+    "typecheck": "pnpm --filter @tools/web typecheck && tsc -p scripts/tsconfig.json --noEmit && tsc -p e2e/tsconfig.json --noEmit",
     "fmt": "vp fmt",
     "fmt:check": "vp fmt --check",
     "lint": "vp lint && node scripts/check-comments.mjs",

@@ -1,15 +1,21 @@
+import type { Rule } from 'vite-plus/lint/plugins';
 import { RuleTester } from 'vite-plus/lint/plugins-dev';
 import { afterAll, describe, it } from 'vite-plus/test';
 import plugin from './oxlint-tools-boundaries.mjs';
 
 RuleTester.describe = describe;
 RuleTester.it = it;
-RuleTester.afterAll = afterAll;
+Reflect.set(RuleTester, 'afterAll', afterAll);
+
+function getRule(name: string): Rule {
+  const rule = plugin.rules[name];
+  if (!rule) throw new Error(`Missing plugin rule: ${name}`);
+  return rule;
+}
 
 const ruleTester = new RuleTester();
-const rule = plugin.rules['no-static-tool-import'];
 
-ruleTester.run('no-static-tool-import', rule, {
+ruleTester.run('no-static-tool-import', getRule('no-static-tool-import'), {
   valid: [
     "import { TOOLS_NAME } from '@tools/core';",
     "import { ShellLayout } from '@tools/ui';",
@@ -50,7 +56,7 @@ ruleTester.run('no-static-tool-import', rule, {
   ],
 });
 
-ruleTester.run('no-banned-test-imports', plugin.rules['no-banned-test-imports'], {
+ruleTester.run('no-banned-test-imports', getRule('no-banned-test-imports'), {
   valid: [
     "import { describe, expect, it } from 'vite-plus/test';",
     "import { render } from '@testing-library/vue';",
@@ -67,7 +73,7 @@ ruleTester.run('no-banned-test-imports', plugin.rules['no-banned-test-imports'],
   ],
 });
 
-ruleTester.run('no-raw-playwright-locator', plugin.rules['no-raw-playwright-locator'], {
+ruleTester.run('no-raw-playwright-locator', getRule('no-raw-playwright-locator'), {
   valid: [
     "page.getByRole('button', { name: 'Export' });",
     "page.getByLabel('Passphrase');",
@@ -81,7 +87,7 @@ ruleTester.run('no-raw-playwright-locator', plugin.rules['no-raw-playwright-loca
   ],
 });
 
-ruleTester.run('no-raw-dom-query', plugin.rules['no-raw-dom-query'], {
+ruleTester.run('no-raw-dom-query', getRule('no-raw-dom-query'), {
   valid: [
     "screen.getByRole('button', { name: 'Reset' });",
     "within(group).getAllByRole('radio');",
@@ -99,7 +105,7 @@ ruleTester.run('no-raw-dom-query', plugin.rules['no-raw-dom-query'], {
   ],
 });
 
-ruleTester.run('no-static-engine-import', plugin.rules['no-static-engine-import'], {
+ruleTester.run('no-static-engine-import', getRule('no-static-engine-import'), {
   valid: [
     "import { formatByteSize } from '@tools/core';",
     {
@@ -150,7 +156,7 @@ ruleTester.run('no-static-engine-import', plugin.rules['no-static-engine-import'
   ],
 });
 
-ruleTester.run('no-non-legacy-pdfjs', plugin.rules['no-non-legacy-pdfjs'], {
+ruleTester.run('no-non-legacy-pdfjs', getRule('no-non-legacy-pdfjs'), {
   valid: [
     "import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';",
     {
@@ -176,7 +182,7 @@ ruleTester.run('no-non-legacy-pdfjs', plugin.rules['no-non-legacy-pdfjs'], {
   ],
 });
 
-ruleTester.run('no-shell-hoisted-vue-imports', plugin.rules['no-shell-hoisted-vue-imports'], {
+ruleTester.run('no-shell-hoisted-vue-imports', getRule('no-shell-hoisted-vue-imports'), {
   valid: [
     "import { computed, reactive, readonly, ref, shallowRef } from 'vue';",
     {
@@ -204,7 +210,7 @@ ruleTester.run('no-shell-hoisted-vue-imports', plugin.rules['no-shell-hoisted-vu
   ],
 });
 
-ruleTester.run('safe-window-keydown', plugin.rules['safe-window-keydown'], {
+ruleTester.run('safe-window-keydown', getRule('safe-window-keydown'), {
   valid: [
     "import { isComposingEvent, isEditableTarget } from '@tools/core'; window.addEventListener('keydown', onKeydown);",
     "window.addEventListener('keyup', onKeyup);",
@@ -225,7 +231,7 @@ ruleTester.run('safe-window-keydown', plugin.rules['safe-window-keydown'], {
   ],
 });
 
-ruleTester.run('no-unsanitized-download-sink', plugin.rules['no-unsanitized-download-sink'], {
+ruleTester.run('no-unsanitized-download-sink', getRule('no-unsanitized-download-sink'), {
   valid: [
     "import { triggerBrowserDownload } from '@tools/core'; triggerBrowserDownload(url, filename);",
     "const download = 'report.pdf';",

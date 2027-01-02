@@ -103,6 +103,7 @@ describe('scripts/dist-graph', () => {
     writeDistGraph(graphPath, graph);
     const loaded = readDistGraph(graphPath);
     expect(loaded).toEqual(graph);
+    if (!loaded) throw new Error('Expected dist-graph to load');
 
     expect(getToolEntryChunksFromGraph(loaded, 'pdf')).toEqual(['tool-pdf-AAA.js']);
     expect(getSharedToolHelperChunksFromGraph(loaded)).toEqual(['offline-ui-FFF.js']);

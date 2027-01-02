@@ -81,10 +81,10 @@ describe('check-bundle-budget Heavy Runtime Ledger & dist-graph package derivati
     );
 
     const map = deriveExpectedToolPackageByPageFromGraph(graph, [
-      { id: 'pdf', route: '/pdf' },
-      { id: 'pdf-compress', route: '/pdf-compress' },
-      { id: 'compress', route: '/compress' },
-      { id: 'sign', route: '/sign' },
+      { id: 'pdf', route: '/pdf', name: 'PDF Organizer', category: 'pdf' },
+      { id: 'pdf-compress', route: '/pdf-compress', name: 'PDF Compressor', category: 'pdf' },
+      { id: 'compress', route: '/compress', name: 'Image Compress', category: 'images' },
+      { id: 'sign', route: '/sign', name: 'PDF Signer', category: 'pdf' },
     ]);
 
     expect(map).toEqual({

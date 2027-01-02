@@ -276,4 +276,51 @@ describe('GitHub Actions workflow security gate', () => {
     ].join('\n');
     expect(auditWorkflowContent(good, { isWorkflow: true })).toEqual([]);
   });
+
+  it('wires every static scripts/check-*.mjs gate into package.json, verify-fast.mjs, and .vite-hooks/pre-commit', () => {
+    const root = process.cwd();
+    const buildOnlyGates = new Set(['check-bundle-budget.mjs']);
+    const staticGates = readdirSync(path.join(root, 'scripts'))
+      .filter((entry) => /^check-.*\.mjs$/.test(entry) && !buildOnlyGates.has(entry))
+      .toSorted();
+
+    expect(staticGates.length).toBeGreaterThan(0);
+
+    const pkgRaw: unknown = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+    const scriptsMap: Record<string, string> = {};
+    if (
+      typeof pkgRaw === 'object' &&
+      pkgRaw !== null &&
+      'scripts' in pkgRaw &&
+      typeof pkgRaw.scripts === 'object' &&
+      pkgRaw.scripts !== null
+    ) {
+      for (const [k, v] of Object.entries(pkgRaw.scripts)) {
+        if (typeof v === 'string') scriptsMap[k] = v;
+      }
+    }
+
+    const verifyFast = readFileSync(path.join(root, 'scripts', 'verify-fast.mjs'), 'utf8');
+    const preCommit = readFileSync(path.join(root, '.vite-hooks', 'pre-commit'), 'utf8');
+
+    for (const gateFile of staticGates) {
+      const scriptEntry = Object.entries(scriptsMap).find(
+        ([name, cmd]) => name.startsWith('check:') && cmd.includes(`scripts/${gateFile}`),
+      );
+      expect(
+        scriptEntry,
+        `Missing check:* script in package.json for scripts/${gateFile}`,
+      ).toBeDefined();
+      expect(verifyFast, `Missing scripts/${gateFile} in scripts/verify-fast.mjs`).toContain(
+        `scripts/${gateFile}`,
+      );
+      if (scriptEntry) {
+        expect(preCommit, `Missing pnpm ${scriptEntry[0]} in .vite-hooks/pre-commit`).toContain(
+          `pnpm ${scriptEntry[0]}`,
+        );
+      }
+    }
+
+    expect(scriptsMap['lint']).toContain('scripts/check-comments.mjs');
+  });
 });
