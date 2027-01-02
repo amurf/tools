@@ -28,7 +28,7 @@ export interface ToolMeta {
 }
 
 export const TOOLS_NAME = 'amrf/Tools';
-export const TOOLS_VERSION = '0.1.0';
+export const TOOLS_VERSION = '1.0.0';
 export const TOOLS_ORIGIN = 'https://tools.amrf.dev';
 export const TOOLS_TAGLINE = 'Private, local-only browser tools';
 export const TOOLS_REPO_URL = 'https://github.com/amurf/tools';

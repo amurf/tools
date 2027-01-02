@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-**amrf/Tools** is licensed under the [MIT License](LICENSE). To keep the initial Shell bundle within its strict `<= 80 KB gz` performance budget, production JavaScript bundles strip inline license banners (`comments: { legal: false }` in `apps/web/vite.config.ts`). This file provides full attribution, SPDX license identifiers, and upstream source links for all third-party runtime libraries, self-hosted fonts, WASM binaries, and machine-learning/OCR models redistributed in builds of **amrf/Tools**.
+**amrf/Tools** is licensed under the [MIT License](LICENSE). To keep the initial Shell bundle within its strict `<= 85 KB gz` performance budget, production JavaScript bundles strip inline license banners (`comments: { legal: false }` in `apps/web/vite.config.ts`). This file provides full attribution, SPDX license identifiers, and upstream source links for all third-party runtime libraries, self-hosted fonts, WASM binaries, and machine-learning/OCR models redistributed in builds of **amrf/Tools**.
 
 Every direct and transitive dependency is checked in CI against a strict permissive-only allowlist (`pnpm check:licenses`, [scripts/check-licenses.mjs](scripts/check-licenses.mjs)) that prohibits GPL, LGPL, and AGPL packages across all scopes.
 
