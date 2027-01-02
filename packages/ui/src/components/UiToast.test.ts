@@ -24,7 +24,6 @@ describe('UiToast', () => {
     vi.advanceTimersByTime(1500);
     expect(view.emitted('dismiss')).toBeUndefined();
 
-    // Identical message re-triggered -> timer restarts from 0
     await view.rerender({
       message: 'Copied to clipboard',
       tone: 'success',

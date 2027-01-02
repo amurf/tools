@@ -55,7 +55,6 @@ describe('PdfOverlayCanvas', () => {
     expect(draw).toHaveBeenCalledTimes(2);
     expect(draw).toHaveBeenLastCalledWith(secondCanvas, pageImage);
 
-    // Add an item and drag it via DOM pointer events -> single undo restores start rect
     const startRect = { x: 0.2, y: 0.2, width: 0.3, height: 0.1 };
     editor.addItem({ id: 'box-1', pageIndex: 0, rect: startRect });
     await nextTick();

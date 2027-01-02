@@ -15,7 +15,6 @@ import {
   type FormFieldValues,
 } from './fill-engine.ts';
 
-// Minimal valid 1x1 dark PNG for signature stamp verification
 const ONE_BY_ONE_PNG = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
@@ -183,7 +182,6 @@ describe('fill-engine: AcroForm inspection, round-trip editing, flat stamping, m
       expect(fullName.multiline).toBe(false);
       expect(fullName.widgets).toHaveLength(1);
       expect(fullName.widgets[0]?.pageIndex).toBe(0);
-      // (x=40, y=660, w=260, h=28) on 600x800 page -> visual top-left normY = 1 - (660+28)/800 = 0.14
       expect(fullName.widgets[0]?.rect.x).toBeCloseTo(40 / 600, 2);
       expect(fullName.widgets[0]?.rect.y).toBeCloseTo(1 - 688 / 800, 2);
       expect(fullName.widgets[0]?.rect.width).toBeCloseTo(260 / 600, 2);
@@ -225,7 +223,6 @@ describe('fill-engine: AcroForm inspection, round-trip editing, flat stamping, m
       role_list: 'Guarantor',
     };
 
-    // (1) Editable export (flattenForm: false)
     const editableBytes = await exportFilledPdf(fixture, {
       fieldValues,
       annotations: [],
@@ -235,7 +232,6 @@ describe('fill-engine: AcroForm inspection, round-trip editing, flat stamping, m
 
     const reloadedEditable = await PDFDocument.load(editableBytes);
     const editableForm = reloadedEditable.getForm();
-    // WinAnsi preserves curly quotes & em-dash natively without throwing
     expect(editableForm.getTextField('full_name').getText()).toBe('Jordan “Q” Vance — LLC');
     expect(editableForm.getTextField('notes').getText()).toBe('Line one\nLine two');
     expect(editableForm.getCheckBox('agree_terms').isChecked()).toBe(true);
@@ -243,7 +239,6 @@ describe('fill-engine: AcroForm inspection, round-trip editing, flat stamping, m
     expect(editableForm.getDropdown('state_code').getSelected()).toEqual(['NY']);
     expect(editableForm.getOptionList('role_list').getSelected()).toEqual(['Guarantor']);
 
-    // (2) Flattened export (flattenForm: true, default)
     const flattenedBytes = await exportFilledPdf(fixture, {
       fieldValues,
       annotations: [],
@@ -263,7 +258,6 @@ describe('fill-engine: AcroForm inspection, round-trip editing, flat stamping, m
 
   it('maps flat-PDF text, mark, date, and signature coordinates accurately across 0, 90, 180, 270 /Rotate and non-zero CropBox', async () => {
     const rotations: readonly (0 | 90 | 180 | 270)[] = [0, 90, 180, 270];
-    // CropBox origin (40, 60) with size 400 x 500 inside 500 x 620 MediaBox
     const cropBox: readonly [number, number, number, number] = [40, 60, 400, 500];
     const targetRect = { x: 0.25, y: 0.3, width: 0.35, height: 0.08 };
 
@@ -336,7 +330,6 @@ describe('fill-engine: AcroForm inspection, round-trip editing, flat stamping, m
       const token = pages[0]?.items.find((item) => item.str.includes(`ROT-${rotation}-OK`));
       expect(token, `Expected text token for rotation ${rotation}`).toBeDefined();
       expect(token?.normX).toBeCloseTo(targetRect.x, 1);
-      // Baseline sits near bottom of targetRect (y + height)
       expect(token?.normY).toBeGreaterThanOrEqual(targetRect.y - 0.05);
       expect(token?.normY).toBeLessThanOrEqual(targetRect.y + targetRect.height + 0.08);
 
@@ -346,7 +339,6 @@ describe('fill-engine: AcroForm inspection, round-trip editing, flat stamping, m
       expect(dateToken?.normY).toBeGreaterThanOrEqual(0.5);
       expect(dateToken?.normY).toBeLessThanOrEqual(0.69);
 
-      // Verify PNG signature image and vector marks (check/cross lines + bullet circle = >= 5 paths) were drawn
       const opTask = getDocument({ data: new Uint8Array(outBytes) });
       try {
         const pdfDoc = await opTask.promise;
@@ -391,13 +383,11 @@ describe('fill-engine: AcroForm inspection, round-trip editing, flat stamping, m
   });
 
   it('detects existing /Sig & /ByteRange signatures, XFA-only dynamic forms, and rejects encrypted PDFs cleanly', async () => {
-    // 1. /Sig & /ByteRange warning
     const signedPdf = await createAcroFormFixturePdf({ withSignatureField: true });
     const sigInspection = await inspectPdfForm(signedPdf);
     expect(sigInspection.signatures.hasSignatures).toBe(true);
     expect(sigInspection.signatures.signatureCount).toBeGreaterThanOrEqual(1);
 
-    // 2. XFA-only dynamic form detection
     const xfaDoc = await PDFDocument.create();
     xfaDoc.addPage([400, 600]);
     const xfaStream = xfaDoc.context.flateStream('<xdp:xdp></xdp:xdp>');
@@ -413,7 +403,6 @@ describe('fill-engine: AcroForm inspection, round-trip editing, flat stamping, m
     expect(xfaInspection.isXfaOnly).toBe(true);
     expect(xfaInspection.fields).toHaveLength(0);
 
-    // 3. Encrypted PDF clean error
     const encDoc = await PDFDocument.create();
     encDoc.addPage([300, 400]);
     const encDict = encDoc.context.obj({

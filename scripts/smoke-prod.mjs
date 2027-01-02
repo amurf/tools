@@ -101,7 +101,6 @@ async function runSmoke(origin) {
     }
   }
 
-  // Check immutable /assets/* caching
   if (!stylesheetPath) {
     errors.push('Could not locate a /assets/*.css stylesheet link on rendered pages.');
   } else {
@@ -115,7 +114,6 @@ async function runSmoke(origin) {
     }
   }
 
-  // Check robots.txt
   const robotsRes = await fetch(`${origin}/robots.txt`, { redirect: 'manual' });
   if (robotsRes.status !== 200) {
     errors.push(`/robots.txt: expected HTTP 200, got ${robotsRes.status}`);
@@ -126,7 +124,6 @@ async function runSmoke(origin) {
     }
   }
 
-  // Check sitemap.xml
   const sitemapRes = await fetch(`${origin}/sitemap.xml`, { redirect: 'manual' });
   if (sitemapRes.status !== 200) {
     errors.push(`/sitemap.xml: expected HTTP 200, got ${sitemapRes.status}`);
@@ -140,7 +137,6 @@ async function runSmoke(origin) {
     }
   }
 
-  // Check og-image.png and offline-assets.json
   const ogRes = await fetch(`${origin}/og-image.png`, { redirect: 'manual' });
   if (ogRes.status !== 200 || !(ogRes.headers.get('content-type') ?? '').startsWith('image/png')) {
     errors.push(
@@ -158,7 +154,6 @@ async function runSmoke(origin) {
     }
   }
 
-  // Check 404 handling
   const notFoundRes = await fetch(`${origin}/__smoke-404-check__`, { redirect: 'manual' });
   if (notFoundRes.status !== 404) {
     errors.push(`/__smoke-404-check__: expected HTTP 404, got ${notFoundRes.status}`);

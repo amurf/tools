@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/vu
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
-// Stub renderPdfPageToBlob so happy-dom doesn't spawn a real pdfjs Web Worker
 vi.mock('@tools/engine-pdf', async () => {
   const actual = await vi.importActual<typeof PdfEngineNs>('@tools/engine-pdf');
   return {
@@ -102,7 +101,6 @@ describe('SignWorkbench component integration', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toMatch(/password-protected or encrypted/i);
 
-    // Corrupt PDF load failure on Stage 1 surfaces DiagnosticsBanner with scrubbed debug actions
     const corruptFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00])], 'broken.pdf', {
       type: 'application/pdf',
     });
@@ -121,14 +119,12 @@ describe('SignWorkbench component integration', () => {
       expect(screen.getByText(/lease\.pdf/i)).toBeTruthy();
     });
 
-    // Existing /Sig invalidation warning is shown
     expect(
       screen.getByText(
         /this pdf contains an existing digital certificate signature — saving a visual signature will invalidate it/i,
       ),
     ).toBeTruthy();
 
-    // Non-PKI disclosure lives inside the inspector (not as a Stage 2 top banner)
     const inspector = screen.getByRole('complementary', { name: /sign & export/i });
     const disclosures = screen.getAllByText(
       /visual ink signature for everyday forms — not a cryptographic pki\/eidas/i,
@@ -136,17 +132,14 @@ describe('SignWorkbench component integration', () => {
     expect(disclosures).toHaveLength(1);
     expect(inspector.contains(disclosures[0] ?? null)).toBe(true);
 
-    // Single-page PDF hides page-stepper buttons
     expect(screen.queryByRole('button', { name: /prev page/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /next page/i })).toBeNull();
 
-    // Inspector segmented bars span full width (not compact inline-flex)
     const sigModeGroup = screen.getByRole('radiogroup', { name: 'Signature mode' });
     expect(sigModeGroup.className).toContain('w-full');
     const flattenGroup = screen.getByRole('radiogroup', { name: 'Flatten pages mode' });
     expect(flattenGroup.className).toContain('w-full');
 
-    // Draw pad uses semantic bg-paper and primary action precedes secondary Clear button
     const drawPad = screen.getByRole('img', { name: 'Signature drawing pad' });
     expect(drawPad.className).toContain('bg-paper');
     const placeBtn = screen.getByRole('button', { name: 'Place signature' });
@@ -155,11 +148,9 @@ describe('SignWorkbench component integration', () => {
       placeBtn.compareDocumentPosition(clearBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
-    // Advanced disclosure toggles metadata switch
     await user.click(screen.getByRole('button', { name: /advanced/i }));
     expect(screen.getByRole('switch', { name: /strip pdf metadata/i })).toBeTruthy();
 
-    // Switch to Date mode and place a date stamp
     await user.click(screen.getByRole('radio', { name: 'Date' }));
     await user.click(screen.getByRole('button', { name: 'Place date stamp' }));
 
@@ -167,7 +158,6 @@ describe('SignWorkbench component integration', () => {
       expect(screen.getByText(/1 stamp\b/i)).toBeTruthy();
     });
 
-    // Undo removes stamp, Redo restores it
     await user.click(screen.getByRole('button', { name: /undo/i }));
     await waitFor(() => {
       expect(screen.getByText(/0 stamps/i)).toBeTruthy();
@@ -178,7 +168,6 @@ describe('SignWorkbench component integration', () => {
       expect(screen.getByText(/1 stamp\b/i)).toBeTruthy();
     });
 
-    // No redundant Download last export button, and Reset returns cleanly to Stage 1
     expect(screen.queryByText(/download last export/i)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reset' }));
@@ -206,7 +195,6 @@ describe('SignWorkbench component integration', () => {
   it('enforces STANDARD_PDF_GUARDRAIL_POLICY mobile (>25 MB / >40 pages) and desktop (>100 MB / >150 pages) thresholds', async () => {
     const user = userEvent.setup();
 
-    // Mobile: at threshold (25 MB, 40 pages) => no warning
     const restoreMobileOk = setViewportWidth(390);
     try {
       render(SignWorkbench);
@@ -228,7 +216,6 @@ describe('SignWorkbench component integration', () => {
       restoreMobileOk();
     }
 
-    // Mobile: over threshold (26 MB, 41 pages) => warns and blocks until override
     const restoreMobileOver = setViewportWidth(390);
     try {
       render(SignWorkbench);
@@ -260,7 +247,6 @@ describe('SignWorkbench component integration', () => {
       restoreMobileOver();
     }
 
-    // Desktop: at threshold (100 MB, 150 pages) => no warning
     const restoreDesktopOk = setViewportWidth(1280);
     try {
       render(SignWorkbench);
@@ -282,7 +268,6 @@ describe('SignWorkbench component integration', () => {
       restoreDesktopOk();
     }
 
-    // Desktop: over threshold (101 MB, 151 pages) => warns and blocks until override
     const restoreDesktopOver = setViewportWidth(1280);
     try {
       render(SignWorkbench);
@@ -327,7 +312,6 @@ describe('SignWorkbench component integration', () => {
       expect(screen.getByText(/nda\.pdf/i)).toBeTruthy();
     });
 
-    // Draw a stroke on the signature pad
     const drawPad = screen.getByRole('img', { name: 'Signature drawing pad' });
     vi.spyOn(drawPad, 'getBoundingClientRect').mockReturnValue({
       x: 0,
@@ -355,13 +339,11 @@ describe('SignWorkbench component integration', () => {
     expect(placeDrawnBtn.disabled).toBe(false);
     expect(clearBtn.disabled).toBe(false);
 
-    // Switch to Type mode and enter a name
     await user.click(screen.getByRole('radio', { name: 'Type' }));
     const nameInput = screen.getByLabelText<HTMLInputElement>('Full name or initials');
     await user.type(nameInput, 'Alex Rivera');
     expect(nameInput.value).toBe('Alex Rivera');
 
-    // Switch through Image (upload) and Date modes where SignaturePad unmounts
     await user.click(screen.getByRole('radio', { name: 'Image' }));
     expect(screen.queryByRole('img', { name: 'Signature drawing pad' })).toBeNull();
     expect(screen.queryByLabelText('Full name or initials')).toBeNull();
@@ -369,14 +351,12 @@ describe('SignWorkbench component integration', () => {
     await user.click(screen.getByRole('radio', { name: 'Date' }));
     expect(screen.getByRole('button', { name: 'Place date stamp' })).toBeTruthy();
 
-    // Switch back to Draw: strokes must be preserved
     await user.click(screen.getByRole('radio', { name: 'Draw' }));
     expect(
       screen.getByRole<HTMLButtonElement>('button', { name: 'Place signature' }).disabled,
     ).toBe(false);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Clear' }).disabled).toBe(false);
 
-    // Switch back to Type: typed name must be preserved
     await user.click(screen.getByRole('radio', { name: 'Type' }));
     expect(screen.getByLabelText<HTMLInputElement>('Full name or initials').value).toBe(
       'Alex Rivera',
@@ -385,7 +365,6 @@ describe('SignWorkbench component integration', () => {
       screen.getByRole<HTMLButtonElement>('button', { name: 'Place typed signature' }).disabled,
     ).toBe(false);
 
-    // Clear removes stored strokes
     await user.click(screen.getByRole('radio', { name: 'Draw' }));
     await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(

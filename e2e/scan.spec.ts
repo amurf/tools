@@ -20,11 +20,9 @@ async function makeSyntheticDocumentPhoto(
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('no 2d ctx');
 
-    // Dark desk background
     ctx.fillStyle = '#27272a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Skewed paper trapezoid with subtle shadow gradient
     const grad = ctx.createLinearGradient(25, 0, 215, 0);
     grad.addColorStop(0, '#a1a1aa');
     grad.addColorStop(1, '#f4f4f5');
@@ -37,7 +35,6 @@ async function makeSyntheticDocumentPhoto(
     ctx.closePath();
     ctx.fill();
 
-    // Synthetic dark text rows on paper
     ctx.fillStyle = '#18181b';
     const rowCount = kind === 'receipt' ? 6 : 4;
     for (let i = 0; i < rowCount; i += 1) {
@@ -70,7 +67,6 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
       page.getByRole('heading', { level: 1, name: 'Document & Receipt Scanner' }),
     ).toBeVisible();
 
-    // Verify mobile camera capture trigger exists without getUserMedia and stays hidden on desktop
     await expect(page.getByLabel('Scan with camera')).toHaveAttribute('capture', 'environment');
     await expect(page.getByRole('button', { name: 'Scan with camera' })).toBeHidden();
 
@@ -87,7 +83,6 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
     await expect(cornerCanvas).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/2 pages · Document B&W/i)).toBeVisible();
 
-    // Drag top-left corner slightly to exercise pointer interaction + zoom loupe
     const box = await cornerCanvas.boundingBox();
     expect(box).not.toBeNull();
     if (!box) throw new Error('Expected corner canvas bounding box');
@@ -96,7 +91,6 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
     await page.mouse.move(box.x + box.width * 0.22, box.y + box.height * 0.17);
     await page.mouse.up();
 
-    // Rotate active 240x300 portrait page 90° with keyboard shortcut R -> aspect flips to landscape (width > height)
     const beforeAspect = box.width / box.height;
     expect(beforeAspect).toBeLessThan(1);
     await page.keyboard.press('r');
@@ -114,19 +108,16 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
     await page.keyboard.press('ArrowLeft');
     await expect(cornerCanvas).toBeVisible();
 
-    // Switch to live before/after Preview mode
     await page.getByRole('radio', { name: 'Preview' }).click();
     await expect(
       page.getByRole('img', { name: /before and after scan preview for page 1/i }),
     ).toBeVisible({ timeout: 15_000 });
 
-    // Open shortcuts popover via `?` and dismiss with Escape
     await page.keyboard.type('?');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
-    // 1-click multi-page PDF export
     const [pdfDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /export pdf \(2\)/i }).click(),
@@ -140,14 +131,11 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
     expect(pdfLatin1).not.toContain('TestCam');
     expect(pdfLatin1).not.toContain('Exif');
     expect(pdfLatin1).not.toContain('/Info ');
-    // Two embedded JPEG page streams (one per scanned page)
     expect(pdfLatin1.match(/\/DCTDecode/g)?.length).toBe(2);
-    // Strict 1-click export: no redundant post-export download link in ActionExportBar
     await expect(page.getByRole('link', { name: /Download scanned-document\.pdf/i })).toHaveCount(
       0,
     );
 
-    // Return to Corners view, switch filter to Clean Grayscale, format to JPEG, remove page 2, and export clean single JPEG
     await page.getByRole('radio', { name: 'Corners' }).click();
     await page.getByRole('radio', { name: 'Clean Grayscale' }).click();
     await page.getByRole('radio', { name: 'JPEG' }).click();
@@ -165,7 +153,6 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
     expect(jpgBytes.toString('latin1')).not.toContain('Exif');
     expect(jpgBytes.toString('latin1')).not.toContain('PrivacyOne');
 
-    // 1-click Reset returns to Stage 1
     await page.getByRole('button', { name: 'Reset', exact: true }).click();
     await expect(page.getByText('Drop document or receipt photos')).toBeVisible();
 
@@ -189,7 +176,6 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
 
     const photo = await makeSyntheticDocumentPhoto(page, 'receipt');
 
-    // Warm up lazy worker & engine chunks once online via one export
     await page.getByLabel('Choose photos', { exact: true }).setInputFiles({
       name: 'warmup-receipt.jpg',
       mimeType: 'image/jpeg',
@@ -206,7 +192,6 @@ test.describe('Document & Receipt Perspective Scanner (/scan)', () => {
       '%PDF-',
     );
 
-    // Switch to Airplane Mode (offline), hard-reload /scan, and export a fresh scanned PDF
     await setOfflineMode(context, page, true);
     await page.reload();
     await expect(

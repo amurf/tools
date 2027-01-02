@@ -9,7 +9,6 @@ import {
   stripPdfMetadata,
 } from './index.ts';
 
-// Minimal valid 1x1 transparent PNG
 const ONE_BY_ONE_PNG = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
@@ -73,7 +72,6 @@ describe('engine-pdf metadata stripping, /Sig detection, and stamping helpers', 
       fieldNames: [],
     });
 
-    // Build a PDF containing a /Sig signature field dictionary
     const signedDoc = await PDFDocument.create();
     signedDoc.addPage([300, 400]);
     const sigValueDict = signedDoc.context.obj({
@@ -100,7 +98,6 @@ describe('engine-pdf metadata stripping, /Sig detection, and stamping helpers', 
     expect(detectedFromBytes.signatureCount).toBe(1);
     expect(detectedFromBytes.fieldNames).toEqual(['Signer_1']);
 
-    // Also detects dictionaries carrying /ByteRange even without /Type /Sig
     const byteRangeDoc = await PDFDocument.create();
     byteRangeDoc.addPage([300, 400]);
     const brDict = byteRangeDoc.context.obj({

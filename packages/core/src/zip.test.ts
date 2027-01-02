@@ -33,8 +33,8 @@ describe('safe flat ZIP helper', () => {
     ]);
 
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    expect(bytes[0]).toBe(0x50); // 'P'
-    expect(bytes[1]).toBe(0x4b); // 'K'
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
     const latin1 = new TextDecoder('latin1').decode(bytes);
     expect(latin1).toContain('receipt.txt');
     expect(latin1).toContain('receipt-2.txt');

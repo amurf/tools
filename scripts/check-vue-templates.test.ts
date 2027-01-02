@@ -431,7 +431,6 @@ describe('Vue template CSP/XSS guardrail', () => {
       [],
     );
 
-    // Print preview sheets keep miniature paper typography and spacing exemptions
     expect(
       checkVueTemplateSource(
         '<template><div class="pb-2.5 text-[11px]">A4 sheet text</div></template>',

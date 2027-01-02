@@ -130,9 +130,7 @@ function onPointerDown(event: PointerEvent): void {
   ) {
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
-    } catch {
-      // Synthetic PointerEvents without an active pointer may throw.
-    }
+    } catch {}
   }
   if (compareMode.value === 'hold') {
     holdingOriginal.value = true;

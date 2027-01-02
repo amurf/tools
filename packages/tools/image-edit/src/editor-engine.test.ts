@@ -85,7 +85,6 @@ describe('Image Editor engine state, transforms, and mobile clamping', () => {
   });
 
   it('preserves and remaps redactions cleanly across 90° rotation, flip, and crop', () => {
-    // Use an asymmetric box (x=0.1, width=0.3) so horizontal flip produces a distinct x=0.6
     const redact = [
       { kind: 'redact-box' as const, rect: { x: 0.1, y: 0.25, width: 0.3, height: 0.25 } },
     ];

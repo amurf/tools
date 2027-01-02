@@ -82,7 +82,6 @@ describe('passport country presets and 300 DPI calculations', () => {
 
     const ca = getPassportPresetById('canada-passport');
     expect(resolvePhotoDimensions(ca)).toMatchObject({ widthPx: 591, heightPx: 827 });
-    // Canada head height: 31–36 mm of 70 mm
     expect(ca.biometrics.headMinRatio * 70).toBeCloseTo(31, 1);
     expect(ca.biometrics.headMaxRatio * 70).toBeCloseTo(36, 1);
 
@@ -98,7 +97,6 @@ describe('passport country presets and 300 DPI calculations', () => {
     const cn = getPassportPresetById('china-visa');
     expect(resolvePhotoDimensions(cn)).toMatchObject({ widthPx: 390, heightPx: 567 });
 
-    // Includes custom preset
     expect(PASSPORT_PRESETS.some((p) => p.id === 'custom')).toBe(true);
   });
 
@@ -161,7 +159,6 @@ describe('print sheet tiling geometry', () => {
     const euDims = resolvePhotoDimensions(getPassportPresetById('eu-schengen'));
     const sheetA4 = getPrintSheetById('a4');
     const a4Layout = computeSheetTiling(euDims, sheetA4, { includeGap: true });
-    // 210 / 35 = 6 columns, floor(297 / 45) = 6 rows -> 36 upright tiles
     expect(a4Layout.count).toBe(36);
     assertTilesValidAndNonOverlapping(a4Layout.tiles, sheetA4.widthPx, sheetA4.heightPx);
   });

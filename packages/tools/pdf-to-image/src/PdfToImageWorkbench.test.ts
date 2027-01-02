@@ -119,7 +119,6 @@ describe('PdfToImageWorkbench', () => {
       expect(screen.getByText(/3 pages ·/i)).toBeTruthy();
     });
 
-    // Inspector uses sentence-case title and full-width equal-column segmented bars
     expect(screen.getByRole('complementary', { name: 'Output options' })).toBeTruthy();
     const formatGroup = screen.getByRole('radiogroup', { name: 'Output image format' });
     const dpiGroup = screen.getByRole('radiogroup', { name: 'Resolution preset' });
@@ -128,38 +127,31 @@ describe('PdfToImageWorkbench', () => {
     expect(dpiGroup.className).toContain('w-full');
     expect(dpiGroup.className).not.toContain('inline-flex');
 
-    // Default 150 DPI shows 1275 × 1650 px
     expect(screen.getAllByText(/1275 × 1650/i).length).toBeGreaterThan(0);
 
-    // Secondary options (Transparent background & Page range) are collapsed under Advanced by default
     const advancedBtn = screen.getByRole('button', { name: /advanced/i });
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('switch', { name: /Transparent background/i })).toBeNull();
     expect(screen.queryByLabelText('Page range')).toBeNull();
 
-    // Expand Advanced to access Transparent background and Page range
     await user.click(advancedBtn);
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('switch', { name: /Transparent background/i })).toBeTruthy();
     const applyBtn = screen.getByRole('button', { name: 'Apply' });
     expect(applyBtn.className).toContain('min-h-11');
 
-    // Switch DPI to 300 DPI -> updates live estimated pixel dimensions to 2550 × 3300 px
     await user.click(screen.getByRole('radio', { name: /300 DPI/i }));
     expect(screen.getAllByText(/2550 × 3300/i).length).toBeGreaterThan(0);
 
-    // Switch format to JPEG -> shows quality slider and hides Transparent background switch
     await user.click(screen.getByRole('radio', { name: 'JPEG' }));
     expect(screen.getByLabelText(/Quality/i)).toBeTruthy();
     expect(screen.queryByRole('switch', { name: /Transparent background/i })).toBeNull();
 
-    // Enter page range "1, 3" and apply
     const rangeInput = screen.getByLabelText('Page range');
     await user.clear(rangeInput);
     await user.type(rangeInput, '1, 3{Enter}');
     expect(screen.getByRole('button', { name: /Export ZIP \(2 pages\)/i })).toBeTruthy();
 
-    // Trigger batch ZIP export -> strict 1-click export with NO redundant "Download last export"
     await user.click(screen.getByRole('button', { name: /Export ZIP \(2 pages\)/i }));
     await waitFor(() => {
       expect(exportMock).toHaveBeenCalledTimes(1);
@@ -171,7 +163,6 @@ describe('PdfToImageWorkbench', () => {
     });
     expect(screen.queryByRole('link', { name: /download last export/i })).toBeNull();
 
-    // 1-click Reset returns to Stage 1
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     await waitFor(() => {
       expect(screen.getByLabelText('Choose PDF')).toBeTruthy();
@@ -259,14 +250,12 @@ describe('PdfToImageWorkbench', () => {
 
     render(PdfToImageWorkbench);
 
-    // Unsupported file surfaces inline alert
     const txtFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
     await fireEvent.change(screen.getByLabelText('Choose PDF'), { target: { files: [txtFile] } });
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toMatch(/unsupported|pdf/i);
     });
 
-    // Load valid PDF, switch to JPEG + Preview mode
     const pdfFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'one.pdf', {
       type: 'application/pdf',
     });
@@ -281,7 +270,6 @@ describe('PdfToImageWorkbench', () => {
       expect(previewMock).toHaveBeenCalledTimes(1);
     });
 
-    // Adjusting Quality slider must NOT re-render PNG-only preview
     const qualitySlider = screen.getByLabelText<HTMLInputElement>(/Quality/i);
     await fireEvent.update(qualitySlider, '75');
     await fireEvent.update(qualitySlider, '60');

@@ -35,17 +35,16 @@ describe('engine-pdf geometry (CropBox + /Rotate coordinate inversion)', () => {
   it('matches pdfjs-dist PageViewport.convertToPdfPoint across 0°, 90°, 180°, and 270° with non-zero CropBox', async () => {
     const rotations = [0, 90, 180, 270] as const;
     const sampleVisualPoints = [
-      { nx: 0, ny: 0 }, // visual top-left
-      { nx: 1, ny: 0 }, // visual top-right
-      { nx: 0, ny: 1 }, // visual bottom-left
-      { nx: 1, ny: 1 }, // visual bottom-right
-      { nx: 0.25, ny: 0.35 }, // asymmetric interior point
+      { nx: 0, ny: 0 },
+      { nx: 1, ny: 0 },
+      { nx: 0, ny: 1 },
+      { nx: 1, ny: 1 },
+      { nx: 0.25, ny: 0.35 },
       { nx: 0.8, ny: 0.15 },
     ];
 
     const pdfDoc = await PDFDocument.create();
     for (const rot of rotations) {
-      // MediaBox larger than CropBox to ensure CropBox offset is respected
       const page = pdfDoc.addPage([600, 800]);
       page.setCropBox(
         SAMPLE_CROP_BOX.x,
@@ -57,7 +56,6 @@ describe('engine-pdf geometry (CropBox + /Rotate coordinate inversion)', () => {
     }
     const bytes = await pdfDoc.save();
 
-    // Independent source of truth: pdfjs-dist PageViewport
     const loadingTask = getDocument({ data: bytes });
     const pdfJsDoc = await loadingTask.promise;
 
@@ -114,7 +112,6 @@ describe('engine-pdf geometry (CropBox + /Rotate coordinate inversion)', () => {
       const placement = normalizedVisualRectToPdfPlacement(geom, visualRect);
       expect(placement.rotateDegrees).toBe(rotation);
 
-      // Reconstruct the 4 PDF corners drawn by pdf-lib when rotating CCW by placement.rotateDegrees around placement.anchor
       const rad = (placement.rotateDegrees * Math.PI) / 180;
       const cos = Math.cos(rad);
       const sin = Math.sin(rad);
@@ -131,7 +128,6 @@ describe('engine-pdf geometry (CropBox + /Rotate coordinate inversion)', () => {
         transformLocal(placement.width, placement.height),
       );
 
-      // Visual bottom-left, bottom-right, top-left, top-right
       expect(localBL.x).toBeCloseTo(visualRect.x, 5);
       expect(localBL.y).toBeCloseTo(visualRect.y + visualRect.height, 5);
 
@@ -144,7 +140,6 @@ describe('engine-pdf geometry (CropBox + /Rotate coordinate inversion)', () => {
       expect(localTR.x).toBeCloseTo(visualRect.x + visualRect.width, 5);
       expect(localTR.y).toBeCloseTo(visualRect.y, 5);
 
-      // Axis-aligned PDF boundingBox encloses all 4 corners
       const pdfCorners = [
         transformLocal(0, 0),
         transformLocal(placement.width, 0),

@@ -50,7 +50,6 @@ describe('overlay-geometry shared interaction module', () => {
     const viewport = { width: 500, height: 700 };
     const shortItem = { id: 'short-1', rect: { x: 0.2, y: 0.3, width: 0.2, height: 0.028 } };
 
-    // Bottom-right corner -> resize
     expect(
       hitTestOverlayRects({
         items: [shortItem],
@@ -60,7 +59,6 @@ describe('overlay-geometry shared interaction module', () => {
       }),
     ).toEqual({ id: 'short-1', target: 'resize' });
 
-    // Top-right corner -> delete
     expect(
       hitTestOverlayRects({
         items: [shortItem],

@@ -24,7 +24,6 @@ describe('ObjectURL registry & tool cleanup controller', () => {
     expect(revoked).toEqual([first]);
     expect(registry.size()).toBe(1);
 
-    // Revoking an untracked URL is a no-op
     registry.revoke('blob:tools/untracked');
     expect(revoked).toEqual([first]);
 
@@ -55,7 +54,6 @@ describe('ObjectURL registry & tool cleanup controller', () => {
     const url1 = controller.urls.create(new Blob(['file-1']));
     controller.markDirty();
 
-    // Reversible Wipe: revokes URLs, cancels worker (never disposes it!), marks clean
     controller.reset();
     expect(revoked).toEqual([url1]);
     expect(controller.isDirty()).toBe(false);
@@ -63,7 +61,6 @@ describe('ObjectURL registry & tool cleanup controller', () => {
     expect(worker.dispose).not.toHaveBeenCalled();
     expect(onDispose).not.toHaveBeenCalled();
 
-    // Terminal dispose: runs reset + disposes managed worker + runs onDispose once even if called twice
     const url2 = controller.urls.create(new Blob(['file-2']));
     controller.dispose();
     controller.dispose();
@@ -83,7 +80,6 @@ describe('ObjectURL registry & tool cleanup controller', () => {
       },
     };
 
-    // Clean session: leaves immediately without prompting, disposes once (subsequent unmount dispose is a no-op)
     const cleanConfirm = vi.fn(() => false);
     const cleanOnDispose = vi.fn();
     const cleanController = createToolCleanupController({ urlApi, confirmDiscard: cleanConfirm });
@@ -96,7 +92,6 @@ describe('ObjectURL registry & tool cleanup controller', () => {
     expect(revoked).toEqual([url1]);
     expect(cleanOnDispose).toHaveBeenCalledTimes(1);
 
-    // Dirty session: user cancels leave -> stays dirty and keeps URLs alive
     const dirtyConfirm = vi.fn(() => false);
     const dirtyOnDispose = vi.fn();
     const dirtyController = createToolCleanupController({ urlApi, confirmDiscard: dirtyConfirm });
@@ -110,7 +105,6 @@ describe('ObjectURL registry & tool cleanup controller', () => {
     expect(dirtyController.urls.size()).toBe(1);
     expect(dirtyOnDispose).not.toHaveBeenCalled();
 
-    // Dirty session: user confirms leave -> revokes URLs, runs dispose once, resets dirty state
     dirtyConfirm.mockReturnValueOnce(true);
     expect(dirtyController.confirmLeave()).toBe(true);
     dirtyController.dispose();

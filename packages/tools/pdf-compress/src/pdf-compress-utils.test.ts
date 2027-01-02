@@ -73,14 +73,12 @@ describe('pdf-compress-utils', () => {
   });
 
   it('computes DPI-clamped embedded image dimensions without ever upscaling', () => {
-    // Letter page (612 x 792 pt = 8.5 x 11 in) at 150 DPI -> max 1275 x 1650 px
     const downscaled = computeDownsampledImageDimensions(3000, 4000, 612, 792, 150);
     expect(downscaled.wasDownscaled).toBe(true);
     expect(downscaled.width).toBeLessThanOrEqual(1275);
     expect(downscaled.height).toBeLessThanOrEqual(1650);
     expect(Math.abs(downscaled.width / downscaled.height - 3000 / 4000)).toBeLessThan(0.02);
 
-    // Small icon inside a Letter page must never be upscaled
     const small = computeDownsampledImageDimensions(320, 240, 612, 792, 150);
     expect(small.wasDownscaled).toBe(false);
     expect(small.width).toBe(320);

@@ -37,11 +37,11 @@ afterEach(() => {
 describe('check-bundle-budget Heavy Runtime Ledger & dist-graph package derivation', () => {
   it('collects only lazy assets > 200 KB raw, classifies kinds, and sorts deterministically', () => {
     const dir = createTempAssetsDir({
-      'app-entry.js': Buffer.alloc(250 * 1024, 0x61), // excluded as Shell entry
-      'small-200kb.js': Buffer.alloc(HEAVY_RUNTIME_LEDGER_THRESHOLD_BYTES, 0x61), // exactly 200 KB -> not > 200 KB
+      'app-entry.js': Buffer.alloc(250 * 1024, 0x61),
+      'small-200kb.js': Buffer.alloc(HEAVY_RUNTIME_LEDGER_THRESHOLD_BYTES, 0x61),
       'pdf-worker-abc.mjs': Buffer.alloc(320 * 1024, 0x62),
       'mozjpeg-enc.wasm': Buffer.alloc(210 * 1024, 0x63),
-      'u2netp-int8.onnx': Buffer.alloc(320 * 1024, 0x64), // same raw size as pdf-worker -> alphabetical tie-break
+      'u2netp-int8.onnx': Buffer.alloc(320 * 1024, 0x64),
     });
 
     const entries = collectHeavyRuntimeLedger(dir, {

@@ -32,11 +32,6 @@ function assertValidDistGraph(graph) {
   }
 }
 
-/**
- * Extracts all `/assets/...` URLs referenced via `src=` or `href=` in an HTML string.
- * @param {string} html
- * @returns {string[]}
- */
 export function extractHtmlAssetUrls(html) {
   const assets = [];
   let match;
@@ -47,21 +42,11 @@ export function extractHtmlAssetUrls(html) {
   return assets;
 }
 
-/**
- * Extracts all `/assets/...` URLs from an HTML file on disk.
- * @param {string} htmlPath
- * @returns {string[]}
- */
 export function extractHtmlFileAssetUrls(htmlPath) {
   if (!existsSync(htmlPath)) return [];
   return extractHtmlAssetUrls(readFileSync(htmlPath, 'utf8'));
 }
 
-/**
- * Collects the JS chunk basenames eagerly referenced by `index.html` and `about.html`.
- * @param {string} distDir
- * @returns {Set<string>}
- */
 export function collectShellEntryChunks(distDir) {
   const shellChunks = new Set();
   for (const page of ['index.html', 'about.html']) {
@@ -75,26 +60,7 @@ export function collectShellEntryChunks(distDir) {
   return shellChunks;
 }
 
-/**
- * Extracts a structured build artifact graph directly from Rolldown/Vite's `OutputBundle`
- * during `generateBundle` so downstream scripts never regex-scrape minified `__vite__mapDeps`
- * or raw `toolLoaders.ts` source.
- *
- * @param {Record<string, unknown>} bundle
- * @param {{ toolPackagesByRoute?: Readonly<Record<string, string>> }} [options]
- */
 export function extractDistGraphFromBundle(bundle, options = {}) {
-  /** @type {Record<string, {
-   *   fileName: string,
-   *   isEntry: boolean,
-   *   imports: string[],
-   *   dynamicImports: string[],
-   *   importedCss: string[],
-   *   importedAssets: string[],
-   *   referencedAssets: string[],
-   *   toolPackage: string | null,
-   *   isHelperChunk: boolean,
-   * }>} */
   const chunks = {};
 
   for (const item of Object.values(bundle)) {
@@ -133,7 +99,6 @@ export function extractDistGraphFromBundle(bundle, options = {}) {
         ? sortStrings([...viteMeta.importedAssets].map((dep) => toAssetBase(dep)))
         : [];
 
-    // Capture worker/WASM asset string refs emitted by `?url` / `new URL(...)` in chunk code.
     const referencedAssets = new Set();
     if (typeof item.code === 'string') {
       ASSET_REF_RE.lastIndex = 0;
@@ -156,7 +121,6 @@ export function extractDistGraphFromBundle(bundle, options = {}) {
     };
   }
 
-  /** @type {Record<string, string>} */
   const toolPackagesByRoute = {};
   if (isRecord(options.toolPackagesByRoute)) {
     for (const [route, pkg] of Object.entries(options.toolPackagesByRoute)) {
@@ -173,21 +137,11 @@ export function extractDistGraphFromBundle(bundle, options = {}) {
   };
 }
 
-/**
- * Writes the non-deployed dist graph outside `dist/` (e.g. `apps/web/.cache/dist-graph.json`).
- * @param {string} graphPath
- * @param {ReturnType<typeof extractDistGraphFromBundle>} graph
- */
 export function writeDistGraph(graphPath, graph) {
   mkdirSync(path.dirname(graphPath), { recursive: true });
   writeFileSync(graphPath, JSON.stringify(graph, null, 2));
 }
 
-/**
- * Reads a previously emitted dist graph JSON if present and valid; returns `null` otherwise.
- * @param {string} graphPath
- * @returns {ReturnType<typeof extractDistGraphFromBundle> | null}
- */
 export function readDistGraph(graphPath) {
   if (!existsSync(graphPath)) return null;
   try {
@@ -205,15 +159,6 @@ export function readDistGraph(graphPath) {
   }
 }
 
-/**
- * Collects all transitively static-imported JS files starting from `entryFilePaths`
- * using Rolldown's structured `graph.chunks[name].imports`.
- *
- * @param {Iterable<string>} entryFilePaths
- * @param {string} assetsDir
- * @param {{ excludeNames?: ReadonlySet<string>, graph: ReturnType<typeof extractDistGraphFromBundle> }} options
- * @returns {Set<string>}
- */
 export function collectTransitiveStaticJsFiles(
   entryFilePaths,
   assetsDir,
@@ -249,18 +194,6 @@ export function collectTransitiveStaticJsFiles(
   return visited;
 }
 
-/**
- * Traverses all reachable cacheable assets (JS, CSS, WASM, models) from `entryChunks`
- * strictly through Rolldown's structured `dist-graph.json`.
- *
- * @param {readonly string[]} entryChunks
- * @param {{
- *   assetSizes: ReadonlyMap<string, number>,
- *   shellEntryChunks: ReadonlySet<string>,
- *   graph: ReturnType<typeof extractDistGraphFromBundle>,
- * }} options
- * @returns {Set<string>}
- */
 export function collectReachableToolAssets(entryChunks, { assetSizes, shellEntryChunks, graph }) {
   assertValidDistGraph(graph);
   const reached = new Set();
@@ -296,12 +229,6 @@ export function collectReachableToolAssets(entryChunks, { assetSizes, shellEntry
   return reached;
 }
 
-/**
- * Returns the chunk basenames emitted for a given Tool package slug from the build graph.
- * @param {ReturnType<typeof extractDistGraphFromBundle>} graph
- * @param {string} pkgName
- * @returns {string[]}
- */
 export function getToolEntryChunksFromGraph(graph, pkgName) {
   assertValidDistGraph(graph);
   return sortStrings(
@@ -311,11 +238,6 @@ export function getToolEntryChunksFromGraph(graph, pkgName) {
   );
 }
 
-/**
- * Returns shared lazy tool helper chunks (e.g. `ToolOfflineCue`, `offline-ui`) from the build graph.
- * @param {ReturnType<typeof extractDistGraphFromBundle>} graph
- * @returns {string[]}
- */
 export function getSharedToolHelperChunksFromGraph(graph) {
   assertValidDistGraph(graph);
   return sortStrings(

@@ -73,7 +73,6 @@ describe('fill-state geometry, AcroForm hit-testing, and filename helpers', () =
       optionValue: 'llc',
     });
 
-    // Wrong page -> null
     expect(
       hitTestAcroFormFields({
         pageIndex: 1,
@@ -83,7 +82,6 @@ describe('fill-state geometry, AcroForm hit-testing, and filename helpers', () =
       }),
     ).toBeNull();
 
-    // Empty area -> null
     expect(
       hitTestAcroFormFields({
         pageIndex: 0,

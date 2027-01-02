@@ -131,9 +131,7 @@ function onPadPointerDown(event: PointerEvent): void {
   activeStroke = [pt];
   try {
     drawCanvasRef.value?.setPointerCapture(event.pointerId);
-  } catch {
-    // Ignore pointer capture failures on synthetic pointers.
-  }
+  } catch {}
   paintDrawPad();
 }
 

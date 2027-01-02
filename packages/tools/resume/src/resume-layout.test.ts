@@ -27,7 +27,7 @@ describe('resume-layout deterministic pagination and templates', () => {
   it('wraps long paragraphs cleanly within maxWidth without dropping words', () => {
     const lines = wrapTextLines(
       'Built resilient offline-first web applications with strict zero-egress CSP policies.',
-      180, // 30 chars max per line
+      180,
       10,
       'regular',
       fixedMeasurer,
@@ -66,7 +66,6 @@ describe('resume-layout deterministic pagination and templates', () => {
       density: 'relaxed',
     });
     expect(compactLayout.fontFamily).toBe('sans');
-    // Compact layout uses tighter vertical pacing than relaxed (fewer pages or higher final Y bottom coordinate)
     expect(
       compactLayout.pages.length < relaxedLayout.pages.length ||
         (compactLayout.pages.length === relaxedLayout.pages.length &&
@@ -97,7 +96,6 @@ describe('resume-layout deterministic pagination and templates', () => {
     const base = createBlankResume();
     let hitEducationOnPage2 = false;
 
-    // Sweep entry counts across the page-1 -> page-2 boundary to hit the exact orphan zone
     for (let count = 8; count <= 14; count++) {
       const experience = Array.from({ length: count }, (_, i) => ({
         id: `exp-${i + 1}`,
@@ -142,7 +140,6 @@ describe('resume-layout deterministic pagination and templates', () => {
         }
       }
 
-      // Every section heading on any page MUST be followed by at least one non-heading text op on the SAME page!
       for (const page of plan.pages) {
         const textOps = page.ops.filter((op) => op.type === 'text');
         for (let i = 0; i < textOps.length; i++) {
@@ -173,7 +170,6 @@ describe('resume-layout deterministic pagination and templates', () => {
     expect(urls).toContain('https://jordanellis.example.dev/');
     expect(urls).toContain('https://github.com/jordan-ellis');
 
-    // On each page, text y-coordinates must be monotonically non-increasing (top-to-bottom in PDF coords)
     for (const page of plan.pages) {
       let prevY = Number.POSITIVE_INFINITY;
       for (const op of page.ops) {

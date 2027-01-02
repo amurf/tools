@@ -1,4 +1,3 @@
-// Shell vs lazy `ui-workbench` chunk split is governed by EXCLUDED_CORE_MODULES_RE in apps/web/vite.config.ts.
 export * from './bytes.ts';
 export * from './diagnostics.ts';
 export * from './filename.ts';

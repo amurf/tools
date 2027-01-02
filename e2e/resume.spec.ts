@@ -22,7 +22,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     ).toBeVisible();
     await expect(page.getByText(/Stays on your device/i)).toBeVisible();
 
-    // Load sample in 1 click and verify live preview
     await page.getByRole('button', { name: 'Load sample' }).click();
     const fullNameInput = page.getByLabel('Full name', { exact: true });
     await expect(fullNameInput).toHaveValue('Jordan Ellis');
@@ -31,7 +30,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     await expect(preview.getByText('Jordan Ellis')).toBeVisible();
     await expect(preview.getByText('Cascadia Cloud Systems')).toBeVisible();
 
-    // Edit fields with curly quotes & em-dash and change template + page size
     await fullNameInput.fill('Devon Alvarez');
     await page
       .getByLabel('Summary text', { exact: true })
@@ -40,7 +38,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     await page.getByRole('radio', { name: 'A4' }).click();
     await expect(preview.getByText('Devon Alvarez')).toBeVisible();
 
-    // Download ATS-clean vector PDF
     const [pdfDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: 'Download PDF' }).click(),
@@ -54,7 +51,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     expect(pdfReadable).not.toContain('pdf-lib');
     expect(pdfReadable).not.toContain('/Metadata');
 
-    // Export portable .resume.json
     const [jsonDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: 'Export .resume.json' }).click(),
@@ -76,11 +72,9 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
       },
     });
 
-    // Reload page -> confirms 100% Stateless Tool (zero browser storage persistence)
     await page.reload();
     await expect(page.getByLabel('Full name', { exact: true })).toHaveValue('');
 
-    // Re-import exported .resume.json -> restores all fields and layout settings
     await page.getByLabel('Import .resume.json', { exact: true }).setInputFiles({
       name: 'devon-alvarez-resume.resume.json',
       mimeType: 'application/json',
@@ -92,7 +86,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     );
     await expect(page.getByText(/Minimal · A4/i)).toBeVisible();
 
-    // 1-click Reset clears all personal fields and preview
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Full name', { exact: true })).toHaveValue('');
     await expect(
@@ -117,7 +110,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     });
     await page.reload();
 
-    // Warm up lazy @tools/engine-pdf chunk online via an initial export
     await page.getByRole('button', { name: 'Load sample' }).click();
     const [warmupPdf] = await Promise.all([
       page.waitForEvent('download'),
@@ -126,7 +118,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
     expect((await readDownloadBuffer(warmupPdf)).subarray(0, 5).toString('ascii')).toBe('%PDF-');
     await page.getByRole('button', { name: 'Reset' }).click();
 
-    // Switch to Airplane Mode and hard-reload /resume from Cache Storage
     await setOfflineMode(context, page, true);
     await page.reload();
     await expect(page.getByRole('heading', { level: 1, name: 'Resume / CV Builder' })).toBeVisible({
@@ -187,7 +178,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
         await expect(page.getByLabel(importLabel, { exact: true })).toBeAttached();
         await expect(viewSwitch).toBeVisible();
 
-        // No horizontal page overflow or clipped heading text
         const overflow = await page.evaluate(() => ({
           docScrollWidth: document.documentElement.scrollWidth,
           viewportWidth: window.innerWidth,
@@ -223,13 +213,11 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
         expect(switchBox).not.toBeNull();
         if (!headerBox || !headingBox || !settingsBox || !importBox || !switchBox) continue;
 
-        // Row 1: heading sits cleanly to the left of Settings with zero collision
         expect(headingBox.x + headingBox.width).toBeLessThanOrEqual(settingsBox.x + 0.5);
         expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(
           headerBox.x + headerBox.width + 1,
         );
 
-        // Row 2: contextual actions sit below row 1, side-by-side without overlapping
         const row1Bottom = Math.max(
           headingBox.y + headingBox.height,
           settingsBox.y + settingsBox.height,
@@ -241,7 +229,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
           headerBox.x + headerBox.width + 1,
         );
 
-        // Mobile touch targets >= 44px
         expect(settingsBox.height).toBeGreaterThanOrEqual(44);
         expect(importBox.height).toBeGreaterThanOrEqual(44);
         expect(switchBox.height).toBeGreaterThanOrEqual(44);
@@ -250,7 +237,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
       await ctx.close();
     }
 
-    // Desktop (>= md): single-row header with aligned heights + roomy text inputs across viewports
     for (const viewport of [
       { width: 768, height: 1024 },
       { width: 1024, height: 768 },
@@ -293,7 +279,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
           expect(Math.abs(dImportBox.y - dShortcutsBox.y)).toBeLessThanOrEqual(1);
         }
 
-        // Below xl (1280px), compact Workspace view segmented switch shares the exact 28px header control height
         if (viewport.width < 1280) {
           const viewSwitch = desktopPage.getByRole('radiogroup', { name: 'Workspace view' });
           await expect(viewSwitch).toBeVisible();
@@ -305,7 +290,6 @@ test.describe('Offline ATS-Clean Resume / CV PDF Builder (/resume)', () => {
           }
         }
 
-        // Zero horizontal overflow and no cramped text inputs (< 120px) on tablet/desktop viewports
         const metrics = await desktopPage.evaluate(() => {
           const inputWidths = [...document.querySelectorAll<HTMLInputElement>('input')]
             .filter((el) => {

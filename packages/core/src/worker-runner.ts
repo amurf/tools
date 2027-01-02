@@ -268,11 +268,6 @@ export interface LoopbackWorker extends WorkerLike {
   readonly isTerminated: () => boolean;
 }
 
-/**
- * Connects a `WorkerScopeLike` binder (e.g. `bindEphemeralWorkerHandler`) to an in-process
- * `WorkerLike` so tests exercise request validation, handler logic, progress, error mapping,
- * and termination end-to-end without spawning a browser Web Worker.
- */
 export function createLoopbackWorker(bind: (scope: WorkerScopeLike) => void): LoopbackWorker {
   type CombinedListener = (event: WorkerMessageEventLike & WorkerErrorEventLike) => void;
   const hostMessageListeners = new Set<CombinedListener>();

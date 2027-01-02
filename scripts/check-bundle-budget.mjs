@@ -26,15 +26,15 @@ const repoRoot = path.resolve(import.meta.dirname, '..');
 const distDir = path.join(repoRoot, 'apps', 'web', 'dist');
 const distGraphPath = path.join(repoRoot, 'apps', 'web', '.cache', 'dist-graph.json');
 
-const MAX_FONT_BYTES = 35 * 1024; // 35 KB
-const MAX_SHELL_CODE_GZ_BYTES = 50 * 1024; // 50 KB gz (all startup JS + CSS, ADR-0009)
-const LOW_SHELL_HEADROOM_GZ_BYTES = 512; // warn when < 0.50 KB gz headroom remains
-const MAX_SHELL_TOTAL_GZ_BYTES = 85 * 1024; // 85 KB gz (font + all startup JS + CSS)
-const MAX_TOOL_CHUNK_GZ_BYTES = 200 * 1024; // 200 KB gz per Tool lazy JS graph
-const MAX_PRECACHE_GZ_BYTES = 150 * 1024; // <= 150 KB gz lean Shell precache
-export const MAX_PRECACHE_RAW_BYTES = 200 * 1024; // <= 200 KB raw sanity ceiling
-export const LOW_PRECACHE_RAW_HEADROOM_BYTES = 5 * 1024; // warn when < 5 KB raw headroom remains
-export const HEAVY_RUNTIME_LEDGER_THRESHOLD_BYTES = 200 * 1024; // > 200 KB raw lazy assets
+const MAX_FONT_BYTES = 35 * 1024;
+const MAX_SHELL_CODE_GZ_BYTES = 50 * 1024;
+const LOW_SHELL_HEADROOM_GZ_BYTES = 512;
+const MAX_SHELL_TOTAL_GZ_BYTES = 85 * 1024;
+const MAX_TOOL_CHUNK_GZ_BYTES = 200 * 1024;
+const MAX_PRECACHE_GZ_BYTES = 150 * 1024;
+export const MAX_PRECACHE_RAW_BYTES = 200 * 1024;
+export const LOW_PRECACHE_RAW_HEADROOM_BYTES = 5 * 1024;
+export const HEAVY_RUNTIME_LEDGER_THRESHOLD_BYTES = 200 * 1024;
 
 const INDEX_ONLY_COPY_SENTINELS = [
   'permanently rasterize-redact',
@@ -276,7 +276,6 @@ function checkShellOnlyAssets(assetsDir, distGraph, errors) {
     }
   }
 
-  // Catch SSR HTML / Shell precache raw bloat early before running a full PWA build.
   const precacheFiles = [
     ...['index.html', 'about.html', 'favicon.svg']
       .map((name) => path.join(distDir, name))
@@ -486,7 +485,6 @@ function checkToolChunkBudgets(assetsDir, entryChunkNames, distGraph, errors) {
     }
   }
 
-  // Verify workbench.css emits responsive md: rules (guards against missing `@import 'tailwindcss/theme' reference;`)
   const workbenchCssFiles = findMatchingAssets(assetsDir, /^workbench-.*\.css$/);
   if (workbenchCssFiles.length === 0) {
     errors.push('Missing lazy workbench-*.css asset in dist/assets/.');

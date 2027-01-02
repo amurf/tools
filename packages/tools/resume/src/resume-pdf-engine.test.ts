@@ -77,7 +77,6 @@ describe('resume-pdf-engine ATS-clean selectable-text PDF generation', () => {
     expect(inspected.pages[0]?.widthPt).toBeCloseTo(612, 0);
     expect(inspected.pages[0]?.heightPt).toBeCloseTo(792, 0);
 
-    // (a) Verify deterministic top-to-bottom ATS reading order across all sections
     const fullText = inspected.pages.map((p) => p.text).join('\n');
     const orderedMarkers = [
       'Jordan Ellis',
@@ -106,7 +105,6 @@ describe('resume-pdf-engine ATS-clean selectable-text PDF generation', () => {
       lastIndex = idx;
     }
 
-    // (b) Verify Info and XMP metadata are stripped (zero generator fingerprints)
     expect(inspected.hasXmpMetadata).toBe(false);
     expect(inspected.info.Title ?? '').toBe('');
     expect(inspected.info.Author ?? '').toBe('');
@@ -115,7 +113,6 @@ describe('resume-pdf-engine ATS-clean selectable-text PDF generation', () => {
     expect(inspected.info.Producer ?? '').toBe('');
     expect(inspected.info.Creator ?? '').toBe('');
 
-    // Verify clickable mailto: and https:// link annotations exist
     const allLinks = inspected.pages.flatMap((p) => p.linkUrls);
     expect(allLinks).toContain('mailto:jordan.ellis@example.com');
     expect(allLinks).toContain('https://jordanellis.example.dev/');
@@ -163,9 +160,6 @@ describe('resume-pdf-engine ATS-clean selectable-text PDF generation', () => {
   it('pushes orphan section headings cleanly to page 2 in the rendered PDF', async () => {
     const base = createBlankResume();
 
-    // Build a dense experience list that fills page 1 right to the orphan threshold,
-    // followed by EDUCATION. Verify across the page boundary that EDUCATION is never stranded
-    // alone at the bottom of page 1 without its institution text.
     let verifiedPage2Push = false;
     for (let count = 8; count <= 14; count++) {
       const experience = Array.from({ length: count }, (_, i) => ({
@@ -208,7 +202,6 @@ describe('resume-pdf-engine ATS-clean selectable-text PDF generation', () => {
       const page1Text = inspected.pages[0]?.text ?? '';
       const page2Text = inspected.pages[1]?.text ?? '';
 
-      // If EDUCATION appears on page 1, its institution MUST also appear on page 1 (never orphaned!)
       if (page1Text.includes('EDUCATION')) {
         expect(page1Text).toContain('Pacific Institute of Technology');
       }

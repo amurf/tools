@@ -55,7 +55,6 @@ export type PdfOverlayMutationReason =
   | 'undo'
   | 'redo';
 
-/** Non-generic seam bound directly by `<PdfOverlayCanvas :editor="editor" />`. */
 export interface PdfOverlayCanvasBinding {
   readonly pageImage: ShallowRef<HTMLImageElement | null>;
   readonly pageLoading: Ref<boolean>;
@@ -75,7 +74,6 @@ export interface UsePdfOverlayEditorOptions<TItem extends PdfOverlayItem> {
   readonly bounds: OverlayBoxBounds;
   readonly cloneItem?: (item: TItem) => TItem;
   readonly maxHistoryEntries?: number;
-  /** Renders a 1-based `pageNumber` to an image blob for the stage preview. */
   readonly renderPage: (
     pdfBytes: Uint8Array,
     pageNumber: number,
@@ -83,10 +81,6 @@ export interface UsePdfOverlayEditorOptions<TItem extends PdfOverlayItem> {
   ) => Promise<{ readonly blob: Blob } | null>;
   readonly getDragSpec?: (item: TItem) => PdfOverlayDragSpec;
   readonly getHitPadPx?: (item: TItem) => number;
-  /**
-   * Called when a pointerdown misses all overlay items on the current page.
-   * Return `true` if handled (e.g. click-to-place); otherwise selection is cleared.
-   */
   readonly onMissPointerDown?: (
     point: OverlayPoint,
     viewport: OverlayViewportSize,

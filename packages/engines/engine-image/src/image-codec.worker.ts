@@ -58,14 +58,15 @@ async function encodeImage(req: ImageCodecWorkerRequest): Promise<Uint8Array> {
     if (!hasWebpSignature(copy)) throw new Error('WebP encoder produced invalid RIFF/WEBP output.');
     return copy;
   }
-  // Single-threaded oxipng build (zero SharedArrayBuffer).
-  const [oxipng, { default: url }] = await Promise.all([
+  const [singleThreadedOxipng, { default: url }] = await Promise.all([
     import('@jsquash/oxipng/codec/pkg/squoosh_oxipng.js'),
     import('@jsquash/oxipng/codec/pkg/squoosh_oxipng_bg.wasm?url'),
   ]);
-  await oxipng.default(url);
+  await singleThreadedOxipng.default(url);
   const level = req.quality <= 65 ? 3 : req.quality <= 85 ? 2 : 1;
-  return oxipng.optimise_raw(req.rgba, req.width, req.height, level, false, true).slice();
+  return singleThreadedOxipng
+    .optimise_raw(req.rgba, req.width, req.height, level, false, true)
+    .slice();
 }
 
 bindEphemeralWorkerHandler<ImageCodecWorkerRequest, Uint8Array>({

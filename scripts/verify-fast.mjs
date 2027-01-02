@@ -10,6 +10,7 @@ const TASKS = [
   { name: 'typecheck', cmd: 'pnpm', args: ['typecheck'] },
   ...(skipUnit ? [] : [{ name: 'test:unit', cmd: 'pnpm', args: ['test:unit'] }]),
   { name: 'check:boundaries', cmd: 'node', args: ['scripts/check-boundaries.mjs'] },
+  { name: 'check:comments', cmd: 'node', args: ['scripts/check-comments.mjs'] },
   { name: 'check:templates', cmd: 'node', args: ['scripts/check-vue-templates.mjs'] },
   { name: 'check:licenses', cmd: 'node', args: ['scripts/check-licenses.mjs'] },
 ];

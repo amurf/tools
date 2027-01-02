@@ -73,7 +73,6 @@ function extractQuotedLiterals(expr) {
   const regex = /(['"`])((?:\\.|(?!\1)[\s\S])*)\1/g;
   for (const match of expr.matchAll(regex)) {
     const raw = match[2] ?? '';
-    // Strip template literal ${...} code expressions so variable names don't trigger copy checks
     literals.push(match[1] === '`' ? raw.replace(/\$\{[^}]*\}/g, ' ') : raw);
   }
   return literals;

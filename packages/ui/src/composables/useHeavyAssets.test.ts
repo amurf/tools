@@ -86,7 +86,6 @@ describe('useHeavyAssets', () => {
     expect(controller.state.value).toBe('ready');
     expect(controller.progress.value).toBe(100);
 
-    // Offline cancel preserves offline-uncached instead of resetting to idle
     offline = true;
     const slowFetch = vi.fn<typeof fetch>(
       (_input, init) =>
@@ -111,7 +110,6 @@ describe('useHeavyAssets', () => {
     });
     render(OfflineHost);
 
-    // Trigger download while temporarily online, then switch offline and cancel
     offline = false;
     const pending = offlineController.download();
     expect(offlineController.state.value).toBe('downloading');
@@ -172,18 +170,15 @@ describe('useHeavyAssets', () => {
     });
     render(Host);
 
-    // Start first download while mount-time checkCache is still pending
     const firstDownload = controller.download();
     expect(controller.state.value).toBe('downloading');
 
-    // Late checkCache resolves and must not clobber 'downloading'
     deferredCheck.resolve?.();
     await waitFor(() => {
       expect(fetchCount).toBe(1);
     });
     expect(controller.state.value).toBe('downloading');
 
-    // Second forceRefresh download aborts firstDownload mid-fetch; firstDownload's rejection must not clobber secondDownload
     const secondDownload = controller.download({ forceRefresh: true });
     expect(await firstDownload).toBe(false);
     expect(await secondDownload).toBe(true);
@@ -257,7 +252,6 @@ describe('useHeavyAssets', () => {
     expect(controller.state.value).toBe('ready');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
 
-    // WorkerRunnerError with OFFLINE_UNCACHED moves state to offline-uncached
     expect(
       controller.handleError(
         new WorkerRunnerError('WORKER_RUNTIME_ERROR', 'Model missing offline', 'OFFLINE_UNCACHED'),
@@ -265,7 +259,6 @@ describe('useHeavyAssets', () => {
     ).toBe(true);
     expect(controller.state.value).toBe('offline-uncached');
 
-    // Online NETWORK_ERROR moves state to error; non-asset error returns false
     expect(
       controller.handleError(
         new WorkerRunnerError('WORKER_RUNTIME_ERROR', 'CDN unavailable', 'NETWORK_ERROR'),

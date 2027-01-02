@@ -13,7 +13,6 @@ import {
   type PdfSourceAsset,
 } from './pdf-engine.ts';
 
-// Minimal valid 1x1 black PNG used by test rasterizer to verify flattened image-only pages
 const ONE_BY_ONE_BLACK_PNG = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
@@ -174,12 +173,10 @@ describe('PDF Organizer & Redactor engine', () => {
       },
     ];
 
-    // Verify source PDF DOES contain extractable text before redaction
     const beforeText = await extractTextPerPage(pdfBytes);
     expect(beforeText[0]).toContain('SSN-999-88-7777');
     expect(beforeText[1]).toContain('PUBLIC SUMMARY PAGE TWO');
 
-    // Redact page 1 only -> page 1 flattened (zero text), page 2 kept searchable
     const redactedPdf = await buildOrganizedPdf(sources, pages, {
       stripMetadata: true,
       flattenAllPages: false,
@@ -193,7 +190,6 @@ describe('PDF Organizer & Redactor engine', () => {
     expect(rawRedacted).not.toContain('Confidential Title');
     expect(rawRedacted).not.toContain('Alice Private');
 
-    // Flatten all pages -> BOTH page 1 and page 2 have zero extractable text
     const flattenedAllPdf = await buildOrganizedPdf(sources, pages, {
       stripMetadata: true,
       flattenAllPages: true,
@@ -204,7 +200,6 @@ describe('PDF Organizer & Redactor engine', () => {
   });
 
   it('bounds thumbnail scale to <= 0.5 MP and rotates redaction boxes clockwise', () => {
-    // Small letter page (< 0.5 MP) stays unscaled; large page (6 MP) clamps <= 0.5 MP
     expect(computeThumbnailScale(612, 792)).toBe(1);
     const largeThumbScale = computeThumbnailScale(2000, 3000);
     expect(largeThumbScale).toBeGreaterThan(0.25);
@@ -312,12 +307,10 @@ describe('PDF Organizer & Redactor engine', () => {
     try {
       const previewBlob = await renderPdfPagePreview(asset, pageItem);
       expect(previewBlob).toBeInstanceOf(Blob);
-      // 800x400 rotated 90° clockwise becomes 400x800
       expect(recordedWidth).toBe(400);
       expect(recordedHeight).toBe(800);
       expect(rotate).toHaveBeenCalledWith(Math.PI / 2);
       expect(drawImage).toHaveBeenCalledTimes(1);
-      // Canvas memory released immediately after toBlob
       const usedCanvas = observedCanvases[0];
       expect(usedCanvas).toBeDefined();
       expect(usedCanvas?.width).toBe(0);

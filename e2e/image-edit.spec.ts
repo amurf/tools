@@ -62,7 +62,6 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
       buffer: jpegWithExif,
     });
 
-    // EXIF disclosure surfaces summary first, expanding to reveal detected Make & Model via lazy exifr
     const exifToggle = page.getByRole('button', { name: /exif & gps/i });
     await expect(exifToggle).toContainText(/2 tags/i, { timeout: 10_000 });
     await expect(page.getByText('TestCam')).toHaveCount(0);
@@ -70,7 +69,6 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     await expect(page.getByText('TestCam')).toBeVisible();
     await expect(page.getByText('PrivacyOne')).toBeVisible();
 
-    // Switch to offline Airplane Mode and run 1-click lossless metadata stripping
     await setOfflineMode(context, page, true);
 
     const [download] = await Promise.all([
@@ -80,7 +78,6 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     expect(download.suggestedFilename()).toBe('street-photo-clean.jpg');
     const cleanBytes = await readDownloadBuffer(download);
 
-    // Valid JPEG SOI + EOI, smaller than EXIF input, zero EXIF/Make/Model bytes remaining
     expect(cleanBytes[0]).toBe(0xff);
     expect(cleanBytes[1]).toBe(0xd8);
     expect(cleanBytes[cleanBytes.length - 2]).toBe(0xff);
@@ -113,10 +110,8 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     const canvas = page.getByRole('img', { name: /editable canvas for screenshot\.jpg/i });
     await expect(canvas).toBeVisible({ timeout: 10_000 });
 
-    // Initial dimensions 120x80
     await expect(page.getByText('120×80 px')).toBeVisible();
 
-    // Draw a solid redaction box using mouse drag on canvas (default tool = Box)
     const undoBtn = page.getByRole('button', { name: /undo/i });
     await expect(undoBtn).toBeDisabled();
     const box = await canvas.boundingBox();
@@ -128,14 +123,12 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     await page.mouse.up();
     await expect(undoBtn).toBeEnabled();
 
-    // Switch to Arrow via keyboard shortcut `A` and draw an arrow
     await page.keyboard.press('a');
     await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.8);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.8);
     await page.mouse.up();
 
-    // Crop via keyboard shortcut `C`, drag a sub-region, and apply crop -> dimensions shrink below 120x80
     await page.keyboard.press('c');
     await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.1);
     await page.mouse.down();
@@ -144,25 +137,20 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     await page.getByRole('button', { name: 'Apply crop' }).click();
     await expect(page.getByText('120×80 px')).toHaveCount(0);
 
-    // Undo reverts crop back to 120×80 px
     await undoBtn.click();
     await expect(page.getByText('120×80 px')).toBeVisible();
 
-    // Rotate 90° via keyboard shortcut `R` -> dimensions swap to 80×120 px
     await page.keyboard.press('r');
     await expect(page.getByText('80×120 px')).toBeVisible();
 
-    // Undo button reverts rotation back to 120×80 px
     await undoBtn.click();
     await expect(page.getByText('120×80 px')).toBeVisible();
 
-    // Open shortcuts popover with `?` and dismiss with `Esc`
     await page.keyboard.type('?');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
-    // 1-click export edited PNG
     const [pngDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /export png/i }).click(),
@@ -177,7 +165,6 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
       height: 80,
     });
 
-    // Switch export format to JPEG and 1-click export
     await page.getByRole('radio', { name: 'JPEG' }).click();
     const [jpgDownload] = await Promise.all([
       page.waitForEvent('download'),
@@ -189,7 +176,6 @@ test.describe('Image Editor & Redactor (/edit) — EXIF & Lossless Strip', () =>
     expect(jpgBytes[1]).toBe(0xd8);
     expect(jpgBytes.toString('latin1')).not.toContain('PrivacyOne');
 
-    // Reset returns cleanly to Stage 1
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop an image to edit or redact')).toBeVisible();
 

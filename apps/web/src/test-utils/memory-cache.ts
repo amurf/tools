@@ -20,9 +20,6 @@ export interface MemoryCacheHarness {
   readonly assets: Map<string, Response>;
 }
 
-/**
- * Shared local-substitutable in-memory `CacheStorage` adapter for offline store and UI tests.
- */
 export function createMemoryCacheStorage(
   initialPages: Readonly<Record<string, Response>> = {},
   initialAssets: Readonly<Record<string, Response>> = {},
@@ -62,9 +59,6 @@ export function createMemoryCacheStorage(
   return { cacheStorage, stores, pages, assets };
 }
 
-/**
- * Stubs global `caches` and `fetch` serving a canonical v3 `offline-assets.json` payload.
- */
 export function stubOfflineBrowserEnv(
   manifest: OfflineAssetsManifest,
   initialAssets: Readonly<Record<string, Response>> = {},

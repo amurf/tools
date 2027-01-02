@@ -17,15 +17,12 @@ async function makeSyntheticPortraitJpeg(page: Page, width = 900, height = 1100)
       canvas.height = h;
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('No 2d context');
-      // Plain light wall background
       ctx.fillStyle = '#f4f4f5';
       ctx.fillRect(0, 0, w, h);
-      // Shoulders
       ctx.fillStyle = '#27272a';
       ctx.beginPath();
       ctx.ellipse(w / 2, h * 0.92, w * 0.38, h * 0.22, 0, Math.PI, Math.PI * 2);
       ctx.fill();
-      // Portrait oval
       ctx.fillStyle = '#d6b49c';
       ctx.beginPath();
       ctx.ellipse(w / 2, h * 0.44, w * 0.18, h * 0.24, 0, 0, Math.PI * 2);
@@ -68,19 +65,16 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
       buffer: portrait,
     });
 
-    // Stage 2: US 2x2 in default (600x600 px @ 300 DPI)
     await expect(page.getByText(/US 2×2 in · 600×600 px · 300 DPI/)).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole('img', { name: /passport photo framing canvas/i })).toBeVisible();
 
-    // Keyboard shortcuts: `?` opens shortcuts dialog, `Esc` closes
     await page.keyboard.type('?');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
-    // Export single digital JPEG with US <= 240 KB portal target
     const [singleDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /Export JPEG \(<= 240 KB\)/i }).click(),
@@ -97,15 +91,12 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
       width: 600,
       height: 600,
     });
-    // Strict 1-click export: no redundant post-export download link in ActionExportBar
     await expect(page.getByRole('link', { name: /Download passport-/i })).toHaveCount(0);
 
-    // Switch preset to UK / EU / Schengen (35x45 mm -> 413x531 px)
     const presetSelect = page.getByLabel('Country / document');
     await presetSelect.selectOption('eu-schengen');
     await expect(page.getByText(/UK\/EU 35×45 mm · 413×531 px · 300 DPI/)).toBeVisible();
 
-    // Switch back to US 2x2 in and switch to Print Sheet mode (6x on 4x6 in)
     await presetSelect.selectOption('us-passport');
     await page.getByRole('radio', { name: 'Print Sheet' }).click();
     await expect(page.getByText(/6× photos on 4×6 in/)).toBeVisible();
@@ -124,7 +115,6 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
       height: 1800,
     });
 
-    // Switch sheet format to PDF and verify valid metadata-free PDF output
     await page.getByRole('radio', { name: 'PDF' }).click();
     const [sheetPdfDownload] = await Promise.all([
       page.waitForEvent('download'),
@@ -138,7 +128,6 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
     expect(sheetPdfLatin1).not.toContain('/Metadata');
     expect(sheetPdfLatin1).not.toContain('PrivacyOne');
 
-    // 1-Click Reset clears photo and returns to Stage 1
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a portrait photo here')).toBeVisible();
 
@@ -163,13 +152,11 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
       if (!reg.active) throw new Error('SW not active');
     });
 
-    // Reload once so the Service Worker cleanly controls /passport across Chromium & WebKit
     await page.reload();
     await expect(page.getByLabel('Choose photo', { exact: true })).toBeAttached();
 
     const portrait = await makeSyntheticPortraitJpeg(page, 800, 1000);
 
-    // Enter Airplane Mode (offline)
     await setOfflineMode(context, page, true);
 
     await page.getByLabel('Choose photo', { exact: true }).setInputFiles({
@@ -182,7 +169,6 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
       timeout: 10_000,
     });
 
-    // Export digital JPEG offline
     const [singleDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /Export JPEG \(<= 240 KB\)/i }).click(),
@@ -193,7 +179,6 @@ test.describe('Passport & ID Photo Sheet Maker (/passport)', () => {
     expect(singleBytes.byteLength).toBeLessThanOrEqual(240 * 1024);
     expect(singleBytes.toString('latin1')).not.toContain('PrivacyOne');
 
-    // Switch to Print Sheet mode and export 4x6 sheet JPEG offline
     await page.getByRole('radio', { name: 'Print Sheet' }).click();
     const [sheetDownload] = await Promise.all([
       page.waitForEvent('download'),

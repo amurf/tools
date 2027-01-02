@@ -34,28 +34,23 @@ describe('GifWorkbench', () => {
     const mockFile = new File([new Uint8Array([0, 0, 0, 24])], 'demo.mp4', { type: 'video/mp4' });
     await user.upload(fileInput, mockFile);
 
-    // Stage 2 active workbench header + inspector
     expect(await screen.findByText(/1280×720/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Export GIF/i })).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'Animated GIF' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'Frame Grab' })).toBeTruthy();
 
-    // Source/output preview switcher is hidden until a result exists
     expect(screen.queryByRole('radiogroup', { name: 'Preview view' })).toBeNull();
 
-    // Inspector SegmentedControl bars span full width (no compact inline-flex)
     for (const label of ['Target GIF width in pixels', 'GIF frame rate']) {
       const group = screen.getByRole('radiogroup', { name: label });
       expect(group.className).toContain('grid');
       expect(group.className).not.toContain('inline-flex');
     }
 
-    // Shortcuts popover uses canonical ⌘/Ctrl + S notation
     await user.click(screen.getByRole('button', { name: /keyboard shortcuts/i }));
     expect(screen.getByText('⌘/Ctrl + S')).toBeTruthy();
     await user.keyboard('{Escape}');
 
-    // Progressive disclosure: Advanced controls start collapsed
     const advancedToggle = screen.getByRole('button', { name: /Advanced/i });
     expect(advancedToggle.getAttribute('aria-expanded')).toBe('false');
     await user.click(advancedToggle);
@@ -68,7 +63,6 @@ describe('GifWorkbench', () => {
     expect(screen.getByRole('radio', { name: '128' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: '2×' })).toBeTruthy();
 
-    // Switch to Frame Grab (Current frame) mode — trim & loop controls are hidden
     await user.click(screen.getByRole('radio', { name: 'Frame Grab' }));
     expect(screen.getByRole('button', { name: /Grab Frame \(\.png\)/i })).toBeTruthy();
     for (const label of ['Still frame capture mode', 'Still frame image format']) {
@@ -81,7 +75,6 @@ describe('GifWorkbench', () => {
     expect(screen.queryByText(/Clip duration/i)).toBeNull();
     expect(screen.queryByRole('switch', { name: /Loop trimmed range/i })).toBeNull();
 
-    // Switch to Multi-frame — trim & loop controls reappear and multi-frame bar spans full width
     await user.click(screen.getByRole('radio', { name: 'Multi-frame' }));
     expect(screen.getByRole('button', { name: /Extract \d+ Frames \(\.zip\)/i })).toBeTruthy();
     const multiGroup = screen.getByRole('radiogroup', {
@@ -94,7 +87,6 @@ describe('GifWorkbench', () => {
     expect(screen.getByText(/Clip duration/i)).toBeTruthy();
     expect(screen.getByRole('switch', { name: /Loop trimmed range/i })).toBeTruthy();
 
-    // Reset revokes ObjectURL and returns to Stage 1
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(createSpy).toHaveBeenCalledTimes(1);
     expect(revokeSpy).toHaveBeenCalledWith('blob:mock-video-1');
@@ -169,7 +161,6 @@ describe('GifWorkbench', () => {
     const trimEndSlider = screen.getByLabelText<HTMLInputElement>('Trim end', { exact: true });
     expect(Number(trimEndSlider.value)).toBeLessThanOrEqual(2.36);
 
-    // Dropping a replacement video on window in Stage 2 prevents default navigation and loads it
     const replacement = new File([new Uint8Array([1, 2, 3, 4])], 'clip2.mkv', {
       type: 'video/x-matroska',
     });
@@ -223,7 +214,6 @@ describe('GifWorkbench', () => {
 
     await user.click(screen.getByRole('radio', { name: 'Encoded GIF' }));
     expect(screen.getByRole('img', { name: 'Encoded animated GIF preview' })).toBeTruthy();
-    // Video stays mounted in DOM (hidden via CSS class) and never emits null
     expect(screen.getByLabelText('Source video preview')).toBe(video);
     expect(video.closest('.hidden')).not.toBeNull();
     expect(mountedSpy).not.toHaveBeenCalledWith(null);
@@ -273,7 +263,6 @@ describe('GifWorkbench', () => {
     });
 
     expect(screen.queryByRole('radiogroup', { name: 'Preview view' })).toBeNull();
-    // UiSlider uses min-h-11 mobile target
     expect(screen.getByLabelText('Playhead').className).toContain('min-h-11');
     expect(screen.getByLabelText('Trim start').className).toContain('min-h-11');
     expect(screen.getByLabelText('Trim end').className).toContain('min-h-11');

@@ -82,7 +82,6 @@ export function auditWorkflowContent(
   const violations: string[] = [];
   const lines = content.split(/\r?\n/);
 
-  // 1. Every external `uses:` target must be pinned to a 40-char lowercase hex commit SHA.
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
@@ -97,8 +96,6 @@ export function auditWorkflowContent(
     }
   }
 
-  // 2. Workflow files must declare top-level `permissions:` with `contents: read`
-  //    and never grant `write-all` or `contents: write`.
   if (options.isWorkflow) {
     let foundTopLevelPermissions = false;
     let foundTopLevelContentsRead = false;
@@ -144,7 +141,6 @@ export function auditWorkflowContent(
     }
   }
 
-  // 3. Every `npm install` command inside any `run:` block must pass `--ignore-scripts`.
   for (const commandLine of extractRunCommands(lines)) {
     const cleaned = stripInlineComment(commandLine);
     for (const segment of cleaned.split(/&&|\|\||;|\|/)) {

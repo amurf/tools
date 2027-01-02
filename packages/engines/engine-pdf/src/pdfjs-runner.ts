@@ -403,9 +403,6 @@ export async function renderPdfPageToBlob(
   );
 }
 
-/**
- * Sequentially renders JPEG thumbnails for 1-based `pageNumbers` (single-concurrency).
- */
 export const renderPdfThumbnailsSequential = (
   pdfBytes: Uint8Array,
   pageNumbers: readonly number[],
@@ -480,7 +477,6 @@ export async function forEachPdfPageRasterized(
           await page.render({ canvas, canvasContext: init.ctx, scale, background: init.pdfBg })
             .promise;
         });
-        // Invoke caller outside classifyPdfJsError so downstream exceptions propagate verbatim.
         await onPage(n, canvas, i, pageNumbers.length, release);
       } finally {
         release();

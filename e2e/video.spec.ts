@@ -57,7 +57,6 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
       test.skip(!probe.supported, `${browserName} build lacks WebCodecs VideoEncoder`);
     }
 
-    // Activate Service Worker for offline testing later
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) throw new Error('SW did not activate');
@@ -69,7 +68,6 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
     expect(mp4Fixture.toString('latin1')).toContain('Private Family Clip');
     expect(mp4Fixture.toString('latin1')).toContain('37.7749');
 
-    // Stage 1 -> Stage 2 intake
     await page.getByLabel('Choose video', { exact: true }).setInputFiles({
       name: 'phone-clip.mp4',
       mimeType: 'video/mp4',
@@ -81,35 +79,29 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
     });
     await expect(page.getByText(/320×180 · 0:02\.0/)).toBeVisible();
 
-    // Verify custom playhead scrub bar without native <video controls>
     await expect(page.getByLabel('Source video preview')).toHaveJSProperty('controls', false);
     await expect(page.getByLabel('Playhead', { exact: true })).toBeVisible();
 
-    // Verify desktop inspector collapses and expands cleanly
     const collapseBtn = page.getByRole('button', { name: 'Collapse Export settings' });
     if (await collapseBtn.isVisible()) {
       await collapseBtn.click();
       await page.getByRole('button', { name: 'Expand Export settings' }).click();
     }
 
-    // Adjust trim end to 1.0s and pick low custom bitrate so output is cleanly smaller than input
     const trimEndSlider = page.getByLabel('Trim end', { exact: true });
     await trimEndSlider.fill('1');
 
-    // Expand Advanced to set an explicit low bitrate and inspect clean metadata note (no backticks)
     await page.getByRole('button', { name: /Advanced/i }).click();
     await expect(page.getByText(/Exported MP4s automatically strip/)).toBeVisible();
     const customBitrateInput = page.getByLabel('Custom video bitrate (kbps)', { exact: true });
     await customBitrateInput.fill('200');
     await customBitrateInput.blur();
 
-    // Open shortcuts popover via `?` and dismiss with Escape
     await page.keyboard.type('?');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
-    // 1-click export builds and immediately downloads a clean, smaller MP4
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /Export MP4/i }).click(),
@@ -118,7 +110,6 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
     const outputBytes = await readDownloadBuffer(download);
     const outputLatin1 = outputBytes.toString('latin1');
 
-    // Verify valid fast-start MP4 structure (`ftyp` + `moov`), smaller size, trimmed ~1.0s duration, and zero leaked metadata
     expect(outputBytes.subarray(4, 8).toString('ascii')).toBe('ftyp');
     expect(outputLatin1).toContain('moov');
     expect(outputBytes.byteLength).toBeLessThan(mp4Fixture.byteLength);
@@ -147,15 +138,12 @@ test.describe('Offline Video Trimmer & Compressor (/video)', () => {
     expect(trimmedDuration).toBeGreaterThanOrEqual(0.7);
     expect(trimmedDuration).toBeLessThanOrEqual(1.35);
 
-    // Verify Source/Output preview toggle appears after export
     await expect(page.getByRole('radio', { name: 'Output' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Download MP4' })).toBeVisible();
 
-    // 1-click Wipe / Reset returns to Stage 1
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Choose video', { exact: true })).toBeVisible();
 
-    // Switch to Airplane Mode (offline), hard-reload /video, and complete another export offline
     await setOfflineMode(context, page, true);
     await page.reload();
     await expect(page.getByLabel('Choose video', { exact: true })).toBeVisible({ timeout: 10_000 });

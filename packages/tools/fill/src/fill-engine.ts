@@ -229,9 +229,7 @@ export async function inspectPdfForm(bytes: Uint8Array): Promise<PdfFormInspecti
           });
         }
       }
-    } catch {
-      // Malformed AcroForm dictionaries still allow flat-PDF annotation overlays
-    }
+    } catch {}
   }
 
   return {

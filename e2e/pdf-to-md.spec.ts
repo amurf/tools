@@ -18,12 +18,12 @@ function buildRawPdfFromPageStreams(pageStreams: readonly string[]): Buffer {
   const objects: string[] = [];
   const pageObjNums: number[] = [];
 
-  objects.push('<< /Type /Catalog /Pages 2 0 R >>'); // 1
-  objects.push(''); // 2: /Pages placeholder
-  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'); // 3: /F1
-  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'); // 4: /F2
-  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>'); // 5: /F3
-  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>'); // 6: /F4
+  objects.push('<< /Type /Catalog /Pages 2 0 R >>');
+  objects.push('');
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>');
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>');
 
   const fontDict = '<< /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >>';
 
@@ -58,19 +58,14 @@ function buildRawPdfFromPageStreams(pageStreams: readonly string[]): Buffer {
 
 function makeMultiSectionPdf(): Buffer {
   const page1 = [
-    // Running header & footer (should be stripped by default)
     'BT /F1 9 Tf 1 0 0 1 72 760 Tm (Quarterly Internal Report) Tj ET',
     'BT /F1 9 Tf 1 0 0 1 280 32 Tm (Page 1 of 2) Tj ET',
-    // Headings
     'BT /F2 22 Tf 1 0 0 1 72 710 Tm (Product Spec) Tj ET',
     'BT /F2 15 Tf 1 0 0 1 72 672 Tm (Overview) Tj ET',
-    // Soft-wrapped paragraph with hyphenation + inline bold & italic
     'BT /F1 11 Tf 1 0 0 1 72 642 Tm (Local extraction performs auto-) Tj ET',
     'BT /F1 11 Tf 1 0 0 1 72 627 Tm (matic recovery ) Tj /F2 11 Tf 1 0 0 1 150 627 Tm (locally) Tj /F1 11 Tf 1 0 0 1 190 627 Tm ( and ) Tj /F3 11 Tf 1 0 0 1 218 627 Tm (privately) Tj /F1 11 Tf 1 0 0 1 266 627 Tm (.) Tj ET',
-    // Bullet list
     'BT /F1 11 Tf 1 0 0 1 72 590 Tm (- Zero cloud uploads) Tj ET',
     'BT /F1 11 Tf 1 0 0 1 72 574 Tm (- Zero browser storage) Tj ET',
-    // Simple 2-column GFM table
     'BT /F2 11 Tf 1 0 0 1 72 530 Tm (Metric) Tj /F2 11 Tf 1 0 0 1 260 530 Tm (Budget) Tj ET',
     'BT /F1 11 Tf 1 0 0 1 72 512 Tm (Shell) Tj /F1 11 Tf 1 0 0 1 260 512 Tm (45 KB) Tj ET',
     'BT /F1 11 Tf 1 0 0 1 72 494 Tm (Tool) Tj /F1 11 Tf 1 0 0 1 260 494 Tm (200 KB) Tj ET',
@@ -142,7 +137,6 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
     expect(initialMd).not.toContain('Quarterly Internal Report');
     expect(initialMd).not.toContain('Page 1 of 2');
 
-    // Switch to CSP-safe structured Preview tab and verify rendered elements
     await page.getByRole('radio', { name: 'Preview' }).click();
     const preview = page.getByRole('article', { name: 'Formatted Markdown preview' });
     await expect(preview).toBeVisible();
@@ -150,25 +144,21 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
     await expect(preview.getByRole('table')).toBeVisible();
     await page.getByRole('radio', { name: 'Markdown' }).click();
 
-    // Test page range filter (1 only) then restore all
     const rangeInput = page.getByLabel('Page range');
     await rangeInput.fill('1');
     await expect(mdEditor).not.toHaveValue(/Technical Notes/);
     await rangeInput.fill('');
     await expect(mdEditor).toHaveValue(/Technical Notes/);
 
-    // Toggle Page separators (---)
     await page.getByRole('switch', { name: /page separators/i }).click();
     await expect(mdEditor).toHaveValue(/\n---\n/);
 
-    // Trigger Copy Markdown button and verify copied clipboard payload + UI confirmation
     await page.getByRole('button', { name: /copy markdown/i }).click();
     await expect(page.getByRole('button', { name: /^copied$/i })).toBeVisible();
     const copiedMd = await page.evaluate(() => window.toolsCopiedMd ?? '');
     expect(copiedMd).toContain('# Product Spec');
     expect(copiedMd).toContain('| Metric | Budget |');
 
-    // Download .md artifact and verify filename + contents
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('link', { name: /download spec-2026\.md/i }).click(),
@@ -178,12 +168,10 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
     expect(downloadedMd).toContain('# Product Spec');
     expect(downloadedMd).toContain('| Metric | Budget |');
 
-    // 1-click Reset returns cleanly to Stage 1 dropzone
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Choose PDF', { exact: true })).toBeVisible();
     await expect(mdEditor).toHaveCount(0);
 
-    // Scanned / image-only PDF displays honest OCR note instead of emitting empty file
     await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
       name: 'blank-scan.pdf',
       mimeType: 'application/pdf',
@@ -229,7 +217,6 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
     });
     await page.reload();
 
-    // Warm up lazy pdfjs-dist worker & engine chunks online via a first conversion
     const pdfBuf = makeMultiSectionPdf();
     await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
       name: 'warmup.pdf',
@@ -242,7 +229,6 @@ test.describe('Offline PDF to Markdown Converter (/pdf-to-md)', () => {
     );
     await page.getByRole('button', { name: 'Reset' }).click();
 
-    // Switch to Airplane Mode (offline) and reload the route from Cache Storage
     await setOfflineMode(context, page, true);
     await page.reload();
     await expect(page.getByRole('heading', { level: 1, name: 'PDF to Markdown' })).toBeVisible({

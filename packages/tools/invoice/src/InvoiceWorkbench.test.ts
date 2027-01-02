@@ -40,17 +40,14 @@ describe('InvoiceWorkbench component integration', () => {
     expect(within(header).getByRole('radiogroup', { name: 'Workspace view' })).toBeTruthy();
     expect(screen.getByText(/Stays on your device/i)).toBeTruthy();
 
-    // On a single-item invoice, dead reorder/remove controls stay hidden while Duplicate stays available
     expect(screen.queryByRole('button', { name: 'Remove item 1' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Move item 1 up' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Duplicate item 1' })).toBeTruthy();
 
-    // Document type selector spans full card width (not compact inline-flex)
     const docTypeGroup = screen.getByRole('radiogroup', { name: 'Document type' });
     expect(docTypeGroup.className).toContain('w-full');
     expect(docTypeGroup.className).not.toContain('inline-flex');
 
-    // Switch document mode to Receipt -> shows PAID badge and omits Due date & Payment terms
     expect(screen.getByLabelText('Due date')).toBeTruthy();
     expect(screen.getByLabelText('Payment terms')).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Receipt' }));
@@ -61,7 +58,6 @@ describe('InvoiceWorkbench component integration', () => {
     expect(within(preview).queryByText(/Due date:/i)).toBeNull();
     expect(within(preview).queryByText(/Terms:/i)).toBeNull();
 
-    // Fill sender, client, and first line item using concise row labels
     await user.type(screen.getByLabelText('Business / sender name'), 'Studio Alpha');
     await user.type(screen.getByLabelText('Client name'), 'Beta Corp');
 
@@ -76,12 +72,10 @@ describe('InvoiceWorkbench component integration', () => {
     await user.type(qtyInput, '3');
     await user.type(priceInput, '19.99');
 
-    // Duplicate row -> 2 rows * $59.97 = $119.94
     await user.click(screen.getByRole('button', { name: 'Duplicate item 1' }));
     expect(screen.getAllByLabelText('Description')).toHaveLength(2);
     expect(screen.getAllByText('$119.94').length).toBeGreaterThanOrEqual(1);
 
-    // Add a new item and remove it; deleting 2->1 restores focus to the remaining Description input
     await user.click(screen.getByRole('button', { name: /add line item/i }));
     expect(screen.getAllByLabelText('Description')).toHaveLength(3);
     await user.click(screen.getByRole('button', { name: 'Remove item 3' }));
@@ -92,12 +86,10 @@ describe('InvoiceWorkbench component integration', () => {
     await user.click(screen.getByRole('button', { name: 'Duplicate item 1' }));
     expect(screen.getAllByLabelText('Description')).toHaveLength(2);
 
-    // Action bar exposes Export .invoice.json and Reset (never Wipe or duplicate Save .invoice.json)
     expect(screen.getByRole('button', { name: /Export \.invoice\.json/i })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Save \.invoice\.json/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
 
-    // Reset zeroes fields cleanly
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.getByLabelText<HTMLInputElement>('Business / sender name').value).toBe('');
     expect(screen.getAllByLabelText('Description')).toHaveLength(1);
@@ -107,12 +99,10 @@ describe('InvoiceWorkbench component integration', () => {
     const user = userEvent.setup();
     render(InvoiceWorkbench);
 
-    // Reject malformed JSON cleanly
     const badFile = new File(['{bad-json'], 'broken.invoice.json', { type: 'application/json' });
     await user.upload(screen.getByLabelText('Import .invoice.json'), badFile);
     expect((await screen.findByRole('alert')).textContent).toMatch(/not valid JSON/i);
 
-    // Import valid schemaVersion: 1 template
     const base = createDefaultInvoiceDraft('2026-08-01');
     const json = serializeInvoiceTemplate({
       ...base,
@@ -135,7 +125,6 @@ describe('InvoiceWorkbench component integration', () => {
     });
     expect(screen.getAllByText('$275.00').length).toBeGreaterThanOrEqual(1);
 
-    // Typing non-WinAnsi character displays calm inline glyph warning
     await user.type(screen.getByLabelText('Notes'), ' 東京');
     expect(screen.getByText(/standard PDF fonts/i)).toBeTruthy();
   });
@@ -159,12 +148,10 @@ describe('InvoiceWorkbench component integration', () => {
     const largeFile = new File([largeJson], 'large.invoice.json', { type: 'application/json' });
     await user.upload(screen.getByLabelText('Import .invoice.json'), largeFile);
 
-    // Soft guardrail warning appears and gates PDF export until override is accepted
     expect(await screen.findByText(/Over 100 line items/i)).toBeTruthy();
     const downloadButton = screen.getByRole('button', { name: /Download PDF/i });
     expect(downloadButton.hasAttribute('disabled')).toBe(true);
 
-    // Clicking "Continue anyway" dismisses the soft warning and re-enables PDF export
     await user.click(screen.getByRole('button', { name: 'Continue anyway' }));
     expect(screen.queryByText(/Over 100 line items/i)).toBeNull();
     expect(downloadButton.hasAttribute('disabled')).toBe(false);
@@ -174,11 +161,9 @@ describe('InvoiceWorkbench component integration', () => {
     const user = userEvent.setup();
     render(InvoiceWorkbench);
 
-    // Custom currency symbol/ISO fields are hidden when a standard preset is active
     expect(screen.queryByLabelText('Symbol')).toBeNull();
     expect(screen.queryByLabelText('ISO code')).toBeNull();
 
-    // Selecting Custom reveals Symbol and ISO code inputs
     const presetSelect = screen.getByLabelText<HTMLSelectElement>('Currency preset');
     await user.selectOptions(presetSelect, 'CUSTOM');
     const symbolInput = screen.getByLabelText<HTMLInputElement>('Symbol');
@@ -188,7 +173,6 @@ describe('InvoiceWorkbench component integration', () => {
     await user.clear(isoInput);
     await user.type(isoInput, 'CHF');
 
-    // Selecting a standard preset hides custom currency fields again and updates the 1-line tax-ID label
     await user.selectOptions(presetSelect, 'AUD');
     expect(screen.queryByLabelText('Symbol')).toBeNull();
     expect(screen.queryByLabelText('ISO code')).toBeNull();
@@ -198,14 +182,12 @@ describe('InvoiceWorkbench component integration', () => {
     await user.selectOptions(presetSelect, 'EUR');
     expect(screen.getByLabelText<HTMLInputElement>('VAT number').value).toBe('ABN 12 345 678 901');
 
-    // Inspector segmented bars span full width (no compact inline-flex)
     for (const groupName of ['Page size', 'Tax mode', 'Discount type']) {
       const group = screen.getByRole('radiogroup', { name: groupName });
       expect(group.className).toContain('w-full');
       expect(group.className).not.toContain('inline-flex');
     }
 
-    // Live print preview uses bg-paper and accurate A4/Letter aspect ratios
     const preview = screen.getByRole('region', { name: 'Live print preview' });
     const paperSheet = within(preview).getByRole('article', { name: /Invoice preview sheet/i });
     expect(paperSheet.className).toContain('bg-paper');
@@ -214,7 +196,6 @@ describe('InvoiceWorkbench component integration', () => {
     await user.click(screen.getByRole('radio', { name: 'US Letter' }));
     expect(paperSheet.className).toContain('aspect-[8.5/11]');
 
-    // Multi-line fields use mobile-safe typography (>= 14px / text-sm on mobile)
     for (const label of ['Sender address', 'Client address', 'Payment details', 'Notes']) {
       const textarea = screen.getByLabelText(label);
       expect(textarea.className).toContain('text-sm');
@@ -240,7 +221,6 @@ describe('InvoiceWorkbench component integration', () => {
     expect(await screen.findByAltText('Uploaded sender logo')).toBeTruthy();
     expect(screen.getByText(/Logo image exceeds 5 MB/i)).toBeTruthy();
 
-    // Now attempt an invalid replacement upload that fails processing
     const corruptReplacement = new File(['not-an-image'], 'corrupt.png', {
       type: 'image/png',
     });
@@ -249,7 +229,6 @@ describe('InvoiceWorkbench component integration', () => {
     await user.upload(screen.getByLabelText('Upload logo image'), corruptReplacement);
 
     expect(await screen.findByText(/Could not process logo image/i)).toBeTruthy();
-    // Existing logo and its >5 MB guardrail warning must remain intact
     expect(screen.getByAltText('Uploaded sender logo')).toBeTruthy();
     expect(screen.getByText(/Logo image exceeds 5 MB/i)).toBeTruthy();
   });

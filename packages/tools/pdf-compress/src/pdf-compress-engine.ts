@@ -137,9 +137,7 @@ export async function inflateFlateStream(
         off += c.byteLength;
       }
       return merged;
-    } catch {
-      // try fallback
-    }
+    } catch {}
   }
   return null;
 }

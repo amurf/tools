@@ -9,9 +9,6 @@ import {
   resolveEffectiveBackground,
 } from './stitch-engine.ts';
 
-/**
- * Valid 1x1 opaque red PNG bytes (67 bytes, verified CRC/IDAT).
- */
 const MINIMAL_1X1_PNG = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
@@ -20,9 +17,6 @@ const MINIMAL_1X1_PNG = new Uint8Array([
   0x44, 0xae, 0x42, 0x60, 0x82,
 ]);
 
-/**
- * Minimal clean JPEG bytes (SOI + APP0 JFIF + EOI) for metadata marker checks.
- */
 const MINIMAL_CLEAN_JPEG = new Uint8Array([
   0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
   0x00, 0x01, 0x00, 0x00, 0xff, 0xd9,
@@ -53,7 +47,6 @@ describe('stitch engine export, EXIF hygiene, and metadata-free PDF output', () 
     expect(matched.width).toBeCloseTo(600, 2);
     expect(matched.height).toBeCloseTo(1200, 2);
 
-    // Tall strip exceeding 14,400 pt PDF limit clamps proportionally
     const huge = computePdfPageDimensionsPt(1200, 30000, 'match-canvas');
     expect(huge.height).toBeLessThanOrEqual(14_400);
     expect(Math.abs(huge.width / huge.height - 1200 / 30000)).toBeLessThan(0.001);
@@ -74,7 +67,6 @@ describe('stitch engine export, EXIF hygiene, and metadata-free PDF output', () 
 
     const pdfLatin1 = decodeLatin1(result.bytes);
     expect(pdfLatin1.startsWith('%PDF-')).toBe(true);
-    // Verify Info/XMP metadata is stripped
     expect(pdfLatin1).not.toContain('pdf-lib');
     expect(pdfLatin1).not.toContain('/Metadata');
     expect(pdfLatin1).not.toContain('/Producer');
@@ -90,7 +82,6 @@ describe('stitch engine export, EXIF hygiene, and metadata-free PDF output', () 
     );
     const origToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
 
-    // Inject an eXIf chunk before IEND in MINIMAL_1X1_PNG and an APP1 Exif segment in MINIMAL_CLEAN_JPEG
     const iendOffset = MINIMAL_1X1_PNG.byteLength - 12;
     const exifChunk = new Uint8Array([
       0x00, 0x00, 0x00, 0x04, 0x65, 0x58, 0x49, 0x66, 0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00,
@@ -170,7 +161,6 @@ describe('stitch engine export, EXIF hygiene, and metadata-free PDF output', () 
       expect(pngExport.bytes.byteLength).toBe(MINIMAL_1X1_PNG.byteLength);
 
       expect(usedCanvases.length).toBeGreaterThanOrEqual(2);
-      // Every temporary canvas must be zeroed immediately after export
       for (const c of usedCanvases) {
         expect(c.width).toBe(0);
         expect(c.height).toBe(0);

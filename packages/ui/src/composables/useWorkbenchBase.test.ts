@@ -52,7 +52,6 @@ describe('useWorkbenchBase contract (session, guardrails, runTask, toast, intake
       defaultErrorCode: 'GIF_ERROR',
     });
 
-    // Overlapping runTask: stale rejection must not clobber newer task
     let rejectFirst!: (err: unknown) => void;
     const first = wb.runTask(
       { status: 'First…', fallbackCode: 'FIRST_FAIL' },
@@ -68,7 +67,6 @@ describe('useWorkbenchBase contract (session, guardrails, runTask, toast, intake
     expect(wb.errorMessage.value).toBe('');
     expect(wb.processing.value).toBe(false);
 
-    // Cancellation via requestCancel() during an in-flight runTask must clear processing and show cancelToast
     let rejectCancelled!: (err: unknown) => void;
     const cancelledPromise = wb.runTask(
       {
@@ -88,7 +86,6 @@ describe('useWorkbenchBase contract (session, guardrails, runTask, toast, intake
     expect(wb.toast.message.value).toBe('Encoding cancelled.');
     expect(wb.errorMessage.value).toBe('');
 
-    // Non-cancel error NEVER leaks raw error.message into DiagnosticsBanner (CODING_STANDARDS.md)
     await wb.runTask(
       {
         status: 'Encoding…',
@@ -119,7 +116,6 @@ describe('useWorkbenchBase contract (session, guardrails, runTask, toast, intake
     pdfWb.guardrails.acceptOverride();
     expect(pdfWb.guardrails.isBlocked.value).toBe(false);
 
-    // Reactive metrics mode (used by Invoice & Resume) resets override when warnings change
     const pageCount = ref(1);
     const reactivePolicy: GuardrailPolicy = {
       rules: [
@@ -147,7 +143,6 @@ describe('useWorkbenchBase contract (session, guardrails, runTask, toast, intake
     resumeWb.guardrails.acceptOverride();
     expect(resumeWb.guardrails.isBlocked.value).toBe(false);
 
-    // Dropping below threshold and crossing again resets acceptance automatically
     pageCount.value = 1;
     await nextTick();
     pageCount.value = 4;

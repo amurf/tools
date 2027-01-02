@@ -296,9 +296,7 @@ export function useEditWorkbench(options: UseEditWorkbenchOptions = {}) {
     if (activeTool.value === 'crop') draftCropRect.value = Engine.normalizeRectFromPoints(pt, pt);
     try {
       canvasRef.value?.setPointerCapture(pointerId);
-    } catch {
-      // Synthetic pointer events in tests may not have an active pointerId
-    }
+    } catch {}
   }
 
   function onStagePointerDown(event: PointerEvent): void {

@@ -80,20 +80,14 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     const pngBuf = await makeSmallPngBuffer(page);
     const pdfBuf = makeFixturePdf('Offline Warmup PDF');
 
-    // Switch to full Airplane Mode (never visited any tool routes yet!)
-    // Individual tool E2E specs verify per-tool offline behavior; this suite verifies
-    // the warm-up pipeline across Shell, WASM Worker (/lock, /compress), Engine-PDF (/pdf), and pure JS (/invoice).
     await setOfflineMode(context, page, true);
 
-    // /about manual diagnostics opens cleanly offline (precached in SW)
     await page.getByRole('button', { name: /diagnostics & bug report/i }).click();
     await expect(page.getByRole('region', { name: /scrubbed diagnostics/i })).toBeVisible();
 
-    // Verify `/` offline
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
 
-    // Verify `/lock` offline (Argon2id WASM worker)
     await page.goto('/lock');
     await expect(page.getByLabel('Secret text')).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Secret text').fill('Offline flight secret');
@@ -103,7 +97,6 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
       timeout: 15_000,
     });
 
-    // Verify `/compress` offline (@tools/engine-image WebP WASM encoder)
     await page.goto('/compress');
     await page.getByLabel('Choose images', { exact: true }).setInputFiles({
       name: 'offline-img.png',
@@ -121,7 +114,6 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     expect(webpBytes.subarray(0, 4).toString('ascii')).toBe('RIFF');
     expect(webpBytes.subarray(8, 12).toString('ascii')).toBe('WEBP');
 
-    // Verify `/pdf` offline (@tools/engine-pdf pdfjs-dist worker + @cantoo/pdf-lib export)
     await page.goto('/pdf');
     await page.getByLabel('Choose PDFs or images', { exact: true }).setInputFiles({
       name: 'offline-doc.pdf',
@@ -138,7 +130,6 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     const exportedPdf = await readDownloadBuffer(pdfDownload);
     expect(exportedPdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
 
-    // Verify `/invoice` offline (vector PDF export via @tools/engine-pdf)
     await page.goto('/invoice');
     await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
     await page.getByLabel('Business / sender name').fill('Airplane Studio');
@@ -170,12 +161,10 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
     });
     await page.reload();
 
-    // 1. Home index renders clean hairline cards with zero per-card offline download buttons
     await expect(page.getByRole('navigation', { name: 'Tools' }).getByRole('button')).toHaveCount(
       0,
     );
 
-    // 2. Navigate to /about and pick individual standard tools (/lock and /invoice) without downloading all
     await page.getByRole('link', { name: 'About' }).click();
     await expect(page).toHaveURL(/\/about$/);
     await page.getByRole('button', { name: /choose individual tools/i }).click();
@@ -187,7 +176,6 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
       timeout: 20_000,
     });
 
-    // Confirm another tool was NOT cached by saving only Secret Locker
     await expect(
       page.getByRole('button', { name: /save pdf organizer & redactor offline/i }),
     ).toBeVisible();
@@ -201,7 +189,6 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
       page.getByRole('status', { name: /invoice & receipt generator offline ready/i }),
     ).toBeVisible({ timeout: 20_000 });
 
-    // 3. Open /edit online and save it offline via the quiet Tool footer cue
     await page.goto('/edit');
     const footerSaveBtn = page.getByRole('button', {
       name: /save image editor & redactor offline/i,
@@ -214,10 +201,8 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
 
     const soloPngBuf = await makeSmallPngBuffer(page);
 
-    // Switch to full Airplane Mode and verify all 3 individually saved tools execute end-to-end offline
     await setOfflineMode(context, page, true);
 
-    // /lock works offline (never visited /lock while online!) and shows Offline ready in footer
     await page.goto('/lock');
     await expect(page.getByLabel('Secret text')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel(/secret locker offline ready/i)).toBeVisible();
@@ -228,7 +213,6 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
       timeout: 15_000,
     });
 
-    // /invoice exports a PDF offline (verifies lazy @tools/engine-pdf chunk was cached by /about picker)
     await page.goto('/invoice');
     await expect(page.getByLabel('Business / sender name')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel(/invoice & receipt generator offline ready/i)).toBeVisible();
@@ -241,7 +225,6 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
       '%PDF-',
     );
 
-    // /edit strips a PNG offline after hard reload (verifies lazy exifr/engine chunks cached by Tool footer)
     await page.goto('/edit');
     await expect(page.getByLabel('Choose image', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel(/image editor & redactor offline ready/i)).toBeVisible();
@@ -257,7 +240,6 @@ test.describe('Full Offline Warm-Up & Airplane Mode Across Representative Routes
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
     ]);
 
-    // Home page loads cleanly offline with zero per-card offline controls
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Tools' }).getByRole('button')).toHaveCount(

@@ -32,22 +32,13 @@ function checkManifest(rootDir, relPath, forbiddenPatterns, errors) {
   }
 }
 
-/**
- * Ensures packages/ui/src/styles/tokens.css stays restricted to design tokens,
- * base element resets, and shared `.ui-*` Shell primitives (no page-specific CSS).
- *
- * @param {string} [rootDir]
- * @returns {string[]}
- */
 export function verifyTokensCssScope(rootDir = defaultRepoRoot) {
   const relPath = 'packages/ui/src/styles/tokens.css';
   const fullPath = path.join(rootDir, relPath);
   if (!existsSync(fullPath)) return [];
 
   const source = readFileSync(fullPath, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  /** @type {string[]} */
   const errors = [];
-  /** @type {Array<'rule' | 'media' | 'ignored'>} */
   const blockStack = [];
   let prelude = '';
 
@@ -87,12 +78,7 @@ export function verifyTokensCssScope(rootDir = defaultRepoRoot) {
   return errors;
 }
 
-/**
- * @param {string} [rootDir]
- * @returns {string[]}
- */
 export function verifyWorkspaceBoundaries(rootDir = defaultRepoRoot) {
-  /** @type {string[]} */
   const errors = [];
 
   checkManifest(

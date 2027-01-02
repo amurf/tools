@@ -58,7 +58,6 @@ describe('InspectorDisclosure', () => {
 
     await user.click(toggle);
     expect(view.emitted()['update:modelValue']).toEqual([[true]]);
-    // Still controlled at false until parent updates modelValue
     expect(screen.queryByText('EXIF table')).toBeNull();
 
     await view.rerender({

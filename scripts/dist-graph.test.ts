@@ -107,7 +107,6 @@ describe('scripts/dist-graph', () => {
     expect(getToolEntryChunksFromGraph(loaded, 'pdf')).toEqual(['tool-pdf-AAA.js']);
     expect(getSharedToolHelperChunksFromGraph(loaded)).toEqual(['offline-ui-FFF.js']);
 
-    // Create minimal files on disk for static JS traversal check
     for (const name of [
       'app-SHELL.js',
       'tool-pdf-AAA.js',

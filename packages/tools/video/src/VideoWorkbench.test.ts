@@ -171,13 +171,11 @@ describe('VideoWorkbench', () => {
       expect(screen.getByRole('button', { name: /Export MP4/i })).toBeTruthy();
     });
 
-    // Adjust trim start/end, select 720p resolution, and choose 8 MB Discord/Chat preset
     await fireEvent.update(screen.getByLabelText('Trim start'), '2');
     await fireEvent.update(screen.getByLabelText('Trim end'), '12');
     await fireEvent.click(screen.getByRole('radio', { name: '720p' }));
     await fireEvent.click(screen.getByRole('radio', { name: '8 MB' }));
 
-    // Export MP4
     await fireEvent.click(screen.getByRole('button', { name: /Export MP4/i }));
 
     await waitFor(() => {
@@ -190,7 +188,6 @@ describe('VideoWorkbench', () => {
     expect(call?.width).toBe(1280);
     expect(call?.height).toBe(720);
 
-    // 1-click Wipe / Reset revokes both source and exported ObjectURLs
     await fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
 
     await waitFor(() => {
@@ -287,7 +284,6 @@ describe('VideoWorkbench', () => {
       createEngine: () => mockEngine,
     });
 
-    // Drop during capability check is prevented so tab never navigates to file:///
     const earlyDragOver = new Event('dragover', { cancelable: true });
     window.dispatchEvent(earlyDragOver);
     expect(earlyDragOver.defaultPrevented).toBe(true);
@@ -300,10 +296,8 @@ describe('VideoWorkbench', () => {
       expect(input.disabled).toBe(false);
     });
 
-    // Stage 1 displays uppercase format list
     expect(screen.getByText('MP4 · MOV · M4V · WEBM · MKV')).toBeTruthy();
 
-    // Inspect failure surfaces error message visibly in a single DiagnosticsBanner alert (no duplicate red alert box)
     const badFile = new File([new Uint8Array(10)], 'audio-only.mp4', { type: 'video/mp4' });
     Object.defineProperty(input, 'files', { value: [badFile], configurable: true });
     await fireEvent.change(input);
@@ -314,7 +308,6 @@ describe('VideoWorkbench', () => {
       expect(alerts[0]?.textContent).toContain('No video track found in this file.');
     });
 
-    // Load a valid video and export when audio track is dropped despite not being muted
     const goodFile = new File([new Uint8Array(1000)], 'clip.mkv', { type: 'video/x-matroska' });
     Object.defineProperty(input, 'files', { value: [goodFile], configurable: true });
     await fireEvent.change(input);
@@ -325,13 +318,11 @@ describe('VideoWorkbench', () => {
       await fireEvent.click(exportBtn);
       await vi.advanceTimersByTimeAsync(220);
       expect(screen.getByText(/without audio/i)).toBeTruthy();
-      // Exported URL must NOT be revoked after 220ms!
       expect(revokeObjectURL).not.toHaveBeenCalledWith('blob:video-audit-2');
     } finally {
       vi.useRealTimers();
     }
 
-    // Stage 2 window drop loads replacement video without navigating
     const replacement = new File([new Uint8Array(500)], 'second.mp4', { type: 'video/mp4' });
     const dropEvent = new Event('drop', { cancelable: true });
     Object.defineProperty(dropEvent, 'dataTransfer', {
@@ -343,7 +334,6 @@ describe('VideoWorkbench', () => {
     await waitFor(() => {
       expect(screen.getByText(/1280×720 · 0:20\.0/)).toBeTruthy();
     });
-    // Old exported URL was cleanly revoked on replacement
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:video-audit-2');
   });
 
@@ -374,7 +364,6 @@ describe('VideoWorkbench', () => {
       expect(screen.getByRole('button', { name: /Export MP4/i })).toBeTruthy();
     });
 
-    // Video preview omits native browser controls and exposes custom Playhead scrub slider
     const videoEl = screen.getByLabelText('Source video preview');
     expect(videoEl.tagName).toBe('VIDEO');
     expect(videoEl.hasAttribute('controls')).toBe(false);
@@ -384,16 +373,13 @@ describe('VideoWorkbench', () => {
     await fireEvent.click(screen.getByRole('button', { name: /Set In/i }));
     expect(screen.getByLabelText<HTMLInputElement>('Trim start').value).toBe('4.5');
 
-    // Stage 2 uses WorkbenchHeader (no literal '|' divider)
     expect(screen.queryByText('|')).toBeNull();
 
-    // Desktop InspectorPanel collapses and expands cleanly
     const collapseBtn = screen.getByRole('button', { name: 'Collapse Export settings' });
     await fireEvent.click(collapseBtn);
     const expandBtn = screen.getByRole('button', { name: 'Expand Export settings' });
     await fireEvent.click(expandBtn);
 
-    // InspectorDisclosure reveals container copy without literal Markdown backticks
     const advancedBtn = screen.getByRole('button', { name: /Advanced/i });
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
     await fireEvent.click(advancedBtn);
@@ -401,7 +387,6 @@ describe('VideoWorkbench', () => {
     const containerNote = screen.getByText(/strip GPS coordinates/i);
     expect(containerNote.textContent).not.toContain('`');
 
-    // Transcode failure renders a single DiagnosticsBanner alert without a duplicate standalone alert box
     await fireEvent.click(screen.getByRole('button', { name: /Export MP4/i }));
     await waitFor(() => {
       const alerts = screen.getAllByRole('alert');
@@ -409,7 +394,6 @@ describe('VideoWorkbench', () => {
       expect(alerts[0]?.textContent).toContain('Unable to encode this video track.');
     });
 
-    // Dismissing DiagnosticsBanner clears the error completely
     await fireEvent.click(screen.getByRole('button', { name: 'Close diagnostics' }));
     expect(screen.queryAllByRole('alert')).toHaveLength(0);
   });

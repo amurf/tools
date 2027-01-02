@@ -74,7 +74,6 @@ describe('IndexPage', () => {
     expect(within(nav).getByRole('link', { name: /Video Trimmer & Compressor/i })).toBeTruthy();
     expect(within(nav).queryByRole('link', { name: /Secret Locker/i })).toBeNull();
 
-    // Clicking the inline Clear search button clears the query and restores focus to the search input
     await user.click(screen.getByRole('button', { name: /clear search/i }));
     expect(searchbox.value).toBe('');
     expect(document.activeElement).toBe(searchbox);
@@ -91,7 +90,6 @@ describe('IndexPage', () => {
     await user.type(searchbox, 'privacy');
     expect(within(nav).getByRole('link', { name: /Secret Locker/i })).toBeTruthy();
 
-    // Plural format queries still match tools in singular category buckets
     await user.clear(searchbox);
     await user.type(searchbox, 'pdfs');
     expect(within(nav).getByRole('link', { name: /PDF Organizer & Redactor/i })).toBeTruthy();
@@ -102,7 +100,6 @@ describe('IndexPage', () => {
     expect(within(nav).getByRole('link', { name: /Video to GIF & Frames/i })).toBeTruthy();
     expect(within(nav).getByRole('link', { name: /Video Trimmer & Compressor/i })).toBeTruthy();
 
-    // Clicking Show all tools in empty state restores grouped list and focuses searchbox
     await user.clear(searchbox);
     await user.type(searchbox, 'nonexistent-xyz');
     expect(screen.getByText(/no matching tools/i)).toBeTruthy();
@@ -110,7 +107,6 @@ describe('IndexPage', () => {
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(TOOL_CATEGORIES.length);
     expect(document.activeElement).toBe(searchbox);
 
-    // Exact-route match with leading slash boosts /pdf to the first result
     await user.type(searchbox, '/pdf');
     await user.keyboard('{Enter}');
     await waitFor(() => {
@@ -126,7 +122,6 @@ describe('IndexPage', () => {
     expect(document.activeElement).not.toBe(searchbox);
     expect(screen.getByText(/^press$/i)).toBeTruthy();
 
-    // Clicking the Press / label focuses the search input and hides the hint while focused
     await user.click(screen.getByText(/^press$/i));
     expect(document.activeElement).toBe(searchbox);
     expect(screen.queryByText(/^press$/i)).toBeNull();
@@ -164,33 +159,28 @@ describe('IndexPage', () => {
     const hintLabel = screen.getByText(/^press$/i);
     expect(within(hintLabel).getByText('/')).toBeTruthy();
 
-    // Holding Meta swaps / -> K, and releasing Meta restores /
     await fireEvent.keyDown(window, { key: 'Meta', metaKey: true });
     expect(within(hintLabel).getByText('K')).toBeTruthy();
     await fireEvent.keyUp(window, { key: 'Meta', metaKey: false });
     expect(within(hintLabel).getByText('/')).toBeTruthy();
 
-    // Pressing another key mid-chord (e.g. Cmd+T) immediately reverts K -> /
     await fireEvent.keyDown(window, { key: 'Meta', metaKey: true });
     expect(within(hintLabel).getByText('K')).toBeTruthy();
     await fireEvent.keyDown(window, { key: 't', metaKey: true });
     expect(within(hintLabel).getByText('/')).toBeTruthy();
     await fireEvent.keyUp(window, { key: 'Meta', metaKey: false });
 
-    // Holding Control also swaps / -> K, and adding Shift immediately reverts (Ctrl+Shift+K is ignored)
     await fireEvent.keyDown(window, { key: 'Control', ctrlKey: true });
     expect(within(hintLabel).getByText('K')).toBeTruthy();
     await fireEvent.keyDown(window, { key: 'Shift', ctrlKey: true, shiftKey: true });
     expect(within(hintLabel).getByText('/')).toBeTruthy();
     await fireEvent.keyUp(window, { key: 'Control', ctrlKey: false });
 
-    // Window blur (e.g. Cmd+Tab or tab switch) clears a held modifier hint so it never sticks
     await fireEvent.keyDown(window, { key: 'Meta', metaKey: true });
     expect(within(hintLabel).getByText('K')).toBeTruthy();
     await fireEvent.blur(window);
     expect(within(hintLabel).getByText('/')).toBeTruthy();
 
-    // Holding Meta while focused in another editable element does not change the hint
     const otherInput = document.createElement('textarea');
     document.body.appendChild(otherInput);
     try {
@@ -224,21 +214,17 @@ describe('IndexPage', () => {
     const { router } = await renderIndexPage();
     const searchbox = screen.getByRole<HTMLInputElement>('searchbox', { name: /search tools/i });
 
-    // Ctrl+Shift+K must not hijack Firefox console shortcut
     await fireEvent.keyDown(window, { key: 'k', ctrlKey: true, shiftKey: true });
     expect(document.activeElement).not.toBe(searchbox);
 
-    // Modified arrows must not hijack browser navigation or text selection
     searchbox.focus();
     await fireEvent.keyDown(searchbox, { key: 'ArrowDown', shiftKey: true });
     await fireEvent.keyDown(searchbox, { key: 'ArrowDown', metaKey: true });
     await fireEvent.keyDown(searchbox, { key: 'ArrowDown', ctrlKey: true });
 
-    // IME composition must not fire Enter / Arrow / Escape
     await fireEvent.keyDown(searchbox, { key: 'Enter', isComposing: true });
     expect(router.currentRoute.value.path).toBe('/');
 
-    // Another editable target must not have /, Escape, ArrowDown, or Ctrl+K intercepted
     const otherInput = document.createElement('textarea');
     document.body.appendChild(otherInput);
     try {

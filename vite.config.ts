@@ -80,14 +80,12 @@ export default defineConfig({
       suspicious: 'error',
     },
     rules: {
-      // Core JS / OXC strictness
       'no-unused-vars': 'error',
       'unicorn/no-empty-file': 'error',
       'tools/no-banned-test-imports': 'error',
       'tools/no-non-legacy-pdfjs': 'error',
       'tools/no-shell-hoisted-vue-imports': 'error',
 
-      // Strict Vue 3.5+ <script setup> conventions
       'vue/define-props-declaration': ['error', 'type-based'],
       'vue/define-emits-declaration': ['error', 'type-based'],
       'vue/define-props-destructuring': 'error',
@@ -101,7 +99,6 @@ export default defineConfig({
       'vue/require-prop-types': 'error',
       'vue/require-default-prop': 'error',
 
-      // Strict Type-Aware TypeScript rules (strictTypeChecked parity)
       'typescript/no-explicit-any': 'error',
       'typescript/no-non-null-assertion': 'error',
       'typescript/no-empty-object-type': 'error',
@@ -139,7 +136,6 @@ export default defineConfig({
       'typescript/prefer-promise-reject-errors': 'error',
     },
     overrides: [
-      // Plain JS/MJS scripts in scripts/ don't have TS type annotations
       {
         files: ['scripts/**/*.mjs'],
         env: { node: true },
@@ -155,7 +151,6 @@ export default defineConfig({
           'typescript/no-unnecessary-condition': 'off',
         },
       },
-      // Enforce v1 zero-storage constraint, safe global keydown guards, and sanitized download sinks across all browser code
       {
         files: ['apps/**/*.{ts,vue}', 'packages/**/*.{ts,vue}'],
         env: { browser: true },
@@ -180,19 +175,16 @@ export default defineConfig({
           ],
         },
       },
-      // Sole authorized download sink that applies sanitizeDownloadFilename()
       {
         files: ['packages/core/src/filename.ts'],
         rules: {
           'tools/no-unsanitized-download-sink': 'off',
         },
       },
-      // Node configs and Playwright tests
       {
         files: ['scripts/**/*.ts', 'e2e/**/*.ts', '*.config.{ts,mjs}', 'apps/web/vite.config.ts'],
         env: { node: true },
       },
-      // Accessible Playwright queries only (no raw CSS .locator() calls) & no MediaRecorder (unsupported in Linux WebKit CI)
       {
         files: ['e2e/**/*.ts'],
         rules: {
@@ -207,21 +199,18 @@ export default defineConfig({
           ],
         },
       },
-      // Accessible Testing Library queries only in DOM unit tests (no raw .querySelector()/.querySelectorAll())
       {
         files: ['apps/**/*.test.ts', 'packages/**/*.test.ts'],
         rules: {
           'tools/no-raw-dom-query': 'error',
         },
       },
-      // Worker.postMessage & ServiceWorker.postMessage take Transferable[], not targetOrigin
       {
         files: ['**/*.worker.ts', 'packages/core/src/worker-runner.ts', 'apps/web/src/pwa.ts'],
         rules: {
           'unicorn/require-post-message-target-origin': 'off',
         },
       },
-      // Boundary Tier 1: packages/core cannot depend on UI, Engines, Tools, or Web entry
       {
         files: ['packages/core/**/*.{ts,vue}'],
         rules: {
@@ -251,7 +240,6 @@ export default defineConfig({
           ],
         },
       },
-      // Boundary Tier 2: packages/ui cannot depend on Engines, Tools, or Web entry
       {
         files: ['packages/ui/**/*.{ts,vue}'],
         rules: {
@@ -283,7 +271,6 @@ export default defineConfig({
           ],
         },
       },
-      // Boundary Tier 3: packages/engines/* may depend only on @tools/core (ADR-0003)
       {
         files: ['packages/engines/*/**/*.{ts,vue}'],
         rules: {
@@ -318,7 +305,6 @@ export default defineConfig({
           ],
         },
       },
-      // Boundary Tier 4: packages/tools/* cannot import sibling Tools, Web entry, or static Engines
       {
         files: ['packages/tools/*/**/*.{ts,vue}'],
         rules: {
@@ -347,7 +333,6 @@ export default defineConfig({
           ],
         },
       },
-      // Boundary Tier 5: apps/web must only import Tools lazily via dynamic import() in routes.ts and never Engines
       {
         files: ['apps/web/**/*.{ts,vue}'],
         rules: {

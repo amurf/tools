@@ -45,10 +45,17 @@ let cachedShellFontHref: string | null = null;
 const TOOL_PACKAGES_BY_ROUTE: Readonly<Record<string, string>> = Object.fromEntries(
   TOOLS.map((t) => [t.route, TOOL_PACKAGE_BY_ID[t.id]]),
 );
-// Non-zero match index in full URL ensures Workbox RegExpRoute restricts matching to sameOrigin.
-const TOOL_ROUTES_REGEX = new RegExp(
+const SAME_ORIGIN_TOOL_ROUTES_REGEX = new RegExp(
   `://[^/]+(?:${TOOLS.map((t) => t.route.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})/?(?:[?#]|$)`,
 );
+const sampleToolRouteMatch = SAME_ORIGIN_TOOL_ROUTES_REGEX.exec(
+  `${TOOLS_ORIGIN}${TOOLS[0]?.route ?? '/pdf'}`,
+);
+if (!sampleToolRouteMatch || sampleToolRouteMatch.index === 0) {
+  throw new Error(
+    'SAME_ORIGIN_TOOL_ROUTES_REGEX must match at a non-zero index so Workbox RegExpRoute restricts matching to sameOrigin.',
+  );
+}
 
 const EXCLUDED_UI_MODULES_RE =
   /\/packages\/ui\/src\/(?:components\/(?:ShellLayout|QuietFooter|StatusPill|ToolLazyLoader|DiagnosticsBanner|HeavyAssetCue)\.vue|composables\/useHeavyAssets\.ts|styles\/|index\.ts)/;
@@ -214,7 +221,7 @@ const pwaPlugins =
                 options: { cacheName: HEAVY_ASSET_CACHE_NAME },
               },
               {
-                urlPattern: TOOL_ROUTES_REGEX,
+                urlPattern: SAME_ORIGIN_TOOL_ROUTES_REGEX,
                 handler: 'NetworkFirst',
                 options: { cacheName: TOOL_PAGES_CACHE_NAME },
               },

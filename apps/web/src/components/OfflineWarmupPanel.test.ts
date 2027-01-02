@@ -89,19 +89,16 @@ describe('OfflineWarmupPanel', () => {
       ).toBeTruthy();
     });
 
-    // Heavy assets MUST NOT have been fetched automatically
     expect(fetchedUrls).not.toContain('/bg');
     expect(fetchedUrls).not.toContain('/assets/u2netp-int8.onnx');
     expect(fetchedUrls).not.toContain('/ocr');
 
-    // Heavy opt-in section displays exact MB totals
     expect(screen.getByText(/optional heavy offline tools/i)).toBeTruthy();
     expect(screen.getByText(/opt-in ml & ocr models/i).textContent).toContain('18.50 MB');
     expect(screen.getByRole('button', { name: /download all heavy \(18\.50 MB\)/i })).toBeTruthy();
     expect(screen.getByText('Background Remover')).toBeTruthy();
     expect(screen.getByText('Text Extractor (OCR)')).toBeTruthy();
 
-    // Opt in to Background Remover only
     const bgBtn = screen.getByRole('button', {
       name: /save background remover offline \(14\.50 MB\)/i,
     });
@@ -175,7 +172,6 @@ describe('OfflineWarmupPanel', () => {
 
     render(OfflineWarmupPanel);
 
-    // Already-cached Background Remover should immediately show Offline ready on mount
     await waitFor(() => {
       expect(
         screen.getByRole('status', { name: /background remover offline ready/i }),
@@ -185,7 +181,6 @@ describe('OfflineWarmupPanel', () => {
       screen.queryByRole('status', { name: /text extractor \(ocr\) offline ready/i }),
     ).toBeNull();
 
-    // Clicking Download all heavy shows bulk progress + Cancel all, then caches the remaining heavy tool
     let releaseOcrAsset!: () => void;
     const baseFetch = globalThis.fetch;
     vi.stubGlobal(
@@ -226,7 +221,6 @@ describe('OfflineWarmupPanel', () => {
     };
     stubBrowserCacheAndFetch(manifest);
 
-    // Override fetch so /assets/tool-pdf-1.js hangs until aborted
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>(async (input, init) => {
@@ -251,7 +245,6 @@ describe('OfflineWarmupPanel', () => {
     expect(cancelBtn.className).toContain('min-h-11');
     expect(cancelBtn.className).toContain('md:min-h-7');
     expect(cancelBtn.className).not.toContain('ui-touch-target');
-    // Batch progress count renders with tabular-nums
     const countEl = screen.getByText(/\d+\/(?:\d+|…)/);
     expect(countEl.className).toContain('tabular-nums');
     await user.click(cancelBtn);
@@ -304,7 +297,6 @@ describe('OfflineWarmupPanel', () => {
     expect(lockBtn.textContent.trim()).toBe('Save offline');
     expect(fetchedUrls).toEqual(['/offline-assets.json']);
 
-    // Root container flattens nested card borders (no boxed `rounded-md border` wrapper)
     const rootEl = view.container.firstElementChild;
     expect(rootEl?.className).toContain('border-t');
     expect(rootEl?.className).not.toMatch(/(?:^|\s)border(?:\s|$)/);

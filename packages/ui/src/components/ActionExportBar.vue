@@ -78,9 +78,7 @@ async function handleShare(): Promise<void> {
   try {
     await navigator.share({ files: [shareFile] });
     emit('shared');
-  } catch {
-    // User dismissed native share sheet.
-  }
+  } catch {}
 }
 
 onBeforeUnmount(() => {

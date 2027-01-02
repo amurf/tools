@@ -11,13 +11,6 @@ const BREAKPOINT_LAYER_BY_REM = new Map([
 
 const MEDIA_BREAKPOINT_RE = /^@media\s*\(\s*(?:min-width\s*:\s*|width\s*>=\s*)(\d+rem)\s*\)$/i;
 
-/**
- * Finds the matching closing brace index for an opening `{` at `openIndex`,
- * skipping CSS strings and block comments so braces inside them never confuse parsing.
- * @param {string} css
- * @param {number} openIndex
- * @returns {number}
- */
 function findMatchingBrace(css, openIndex) {
   let depth = 0;
   let i = openIndex;
@@ -57,11 +50,6 @@ function findMatchingBrace(css, openIndex) {
   return -1;
 }
 
-/**
- * Splits a CSS block body into top-level statements (at-rules and qualified rules).
- * @param {string} body
- * @returns {string[]}
- */
 function splitTopLevelRules(body) {
   const rules = [];
   let i = 0;
@@ -132,16 +120,6 @@ function splitTopLevelRules(body) {
   return rules;
 }
 
-/**
- * Lifts responsive breakpoint `@media` blocks out of `@layer utilities { ... }` into
- * ordered cascade layers (`bp-sm`, `bp-md`, `bp-lg`, `bp-xl`, `bp-2xl`) so lazily
- * loaded `workbench.css` base utilities (`.py-6`, `.hidden`, `.min-h-11`, etc.)
- * can never override earlier `app.css` responsive variants (`.sm\:py-12`, `.sm\:inline`,
- * `.md\:py-0`, etc.) regardless of stylesheet load order.
- *
- * @param {string} css
- * @returns {string}
- */
 export function liftResponsiveUtilityLayers(css) {
   const out = [];
   let cursor = 0;

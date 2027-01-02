@@ -1,6 +1,3 @@
-/**
- * Canonical security & privacy header expectations shared by unit and E2E tests.
- */
 export const REQUIRED_CSP_DIRECTIVES = [
   "default-src 'none'",
   "script-src 'self' 'wasm-unsafe-eval'",
@@ -29,10 +26,6 @@ export const REQUIRED_SECURITY_HEADERS = {
 
 export const IMMUTABLE_ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
-/**
- * Parses a Cloudflare Pages `_headers` file into ordered path rules.
- * Throws on malformed lines so misconfigured hosting headers fail fast.
- */
 export function parseHeadersFile(content) {
   const rules = [];
   let current = null;
@@ -90,11 +83,6 @@ function matchesPattern(pattern, pathname) {
   return pathname === pattern;
 }
 
-/**
- * Computes effective HTTP response headers for a given URL pathname following
- * Cloudflare Pages `_headers` precedence (supporting `! Header-Name` detach
- * directives and case-insensitive header overrides).
- */
 export function getHeadersForPath(rules, pathname) {
   const byLower = new Map();
 

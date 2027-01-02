@@ -75,14 +75,10 @@ async function runRealQpdfInNode(inputBytes: Uint8Array): Promise<Uint8Array> {
   } finally {
     try {
       qpdf.FS.unlink('/in.pdf');
-    } catch {
-      // ignore
-    }
+    } catch {}
     try {
       qpdf.FS.unlink('/out.pdf');
-    } catch {
-      // ignore
-    }
+    } catch {}
   }
 }
 
@@ -141,7 +137,6 @@ async function makeBloatedSyntheticPdf(): Promise<Uint8Array> {
     }
   }
 
-  // Register large unreferenced orphan streams that qpdf structural compaction garbage-collects
   const orphanPayload = new TextEncoder().encode('UNREFERENCED_ORPHAN_BLOAT_'.repeat(600));
   for (let i = 0; i < 4; i += 1) {
     doc.context.register(doc.context.stream(orphanPayload));
@@ -165,7 +160,6 @@ async function makeImageHeavySyntheticPdf(): Promise<Uint8Array> {
     font,
   });
 
-  // Embed an uncompressed 200x200 RGB image (120,000 raw bytes) as an indirect XObject Image
   const width = 200;
   const height = 200;
   const rawRgb = new Uint8Array(width * height * 3);
@@ -334,7 +328,6 @@ describe('pdf-compress-engine', () => {
     expect(smallestResult.outputBytes.byteLength).toBeLessThan(balanced.outputBytes.byteLength);
     expect(smallestResult.telemetry.meetsTarget).toBe(true);
 
-    // Selectable vector text MUST remain intact after embedded image re-encoding
     const extracted = await extractPdfText(smallestResult.outputBytes);
     expect(extracted).toContain('Passport Application Scan - Keep Selectable Text');
   });
@@ -404,20 +397,17 @@ describe('pdf-compress-engine', () => {
     expect(rawAscii).not.toContain('Confidential Tax Return 2026');
     expect(rawAscii).not.toContain('SecretXMPMetadata');
 
-    // Digital signature detection
     const signedPdf = await makeSignedSyntheticPdf();
     const signedInspection = await inspectPdfForCompression(signedPdf);
     expect(signedInspection.hasSignatures).toBe(true);
     expect(signedInspection.signatureCount).toBe(1);
 
-    // Encrypted PDF rejection
     const encryptedPdf = makeEncryptedMarkerPdf();
     await expect(inspectPdfForCompression(encryptedPdf)).rejects.toMatchObject({
       name: 'PdfCompressError',
       code: 'ENCRYPTED_PDF',
     });
 
-    // Batch ZIP export via client-zip
     const zipBlob = await buildCompressedBatchZip([
       { name: 'tax-compressed.pdf', bytes: compacted.outputBytes },
       { name: 'tax-compressed.pdf', bytes: compacted.outputBytes },
@@ -445,7 +435,6 @@ describe('pdf-compress-engine', () => {
     fakeJpeg[fakeJpeg.length - 2] = 0xff;
     fakeJpeg[fakeJpeg.length - 1] = 0xd9;
 
-    // 1) DeviceCMYK DCTDecode image (must be skipped)
     const cmykDict = doc.context.obj({
       Type: 'XObject',
       Subtype: 'Image',
@@ -458,7 +447,6 @@ describe('pdf-compress-engine', () => {
     });
     const cmykRef = doc.context.register(PDFRawStream.of(cmykDict, fakeJpeg));
 
-    // 2) DeviceRGB DCTDecode image with inverted Decode array [1 0 1 0 1 0] (must be skipped)
     const invertedRgbDict = doc.context.obj({
       Type: 'XObject',
       Subtype: 'Image',
@@ -472,7 +460,6 @@ describe('pdf-compress-engine', () => {
     });
     const invertedRgbRef = doc.context.register(PDFRawStream.of(invertedRgbDict, fakeJpeg));
 
-    // 3) Standard DeviceRGB DCTDecode with identity Decode [0 1 0 1 0 1] (safe to optimize)
     const safeRgbDict = doc.context.obj({
       Type: 'XObject',
       Subtype: 'Image',
@@ -504,7 +491,6 @@ describe('pdf-compress-engine', () => {
       reencodeImage: countingReencoder,
     });
 
-    // Only the safe identity DeviceRGB image should have been passed to the reencoder
     expect(result.imagesInspected).toBe(3);
     expect(reencoderCalls).toBe(1);
     expect(result.imagesOptimized).toBe(1);
@@ -518,13 +504,11 @@ describe('pdf-compress-engine', () => {
     expect(inflatedNormal?.byteLength).toBe(4096);
     expect(inflatedNormal?.[0]).toBe(42);
 
-    // Highly compressible 512 KB stream must abort early when capped at 8 KB
     const bombPayload = new Uint8Array(512 * 1024);
     const compressedBomb = await deflateBytes(bombPayload);
     expect(compressedBomb.byteLength).toBeLessThan(2048);
     expect(await inflateFlateStream(compressedBomb, 8192)).toBeNull();
 
-    // Embed the Flate-bomb image stream in a PDF claiming small 20x20 dimensions
     const { loadPdfLib } = await import('@tools/engine-pdf');
     const { PDFDocument, PDFName, PDFRawStream } = await loadPdfLib();
 

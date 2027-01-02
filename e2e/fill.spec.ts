@@ -30,12 +30,10 @@ test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
     const pageCanvas = page.getByRole('img', { name: /pdf page 1 form canvas/i });
     await expect(pageCanvas).toBeVisible({ timeout: 20_000 });
 
-    // Edit detected AcroForm fields in the Inspector
     await page.getByLabel('full_name').fill('Jordan Rivera');
     await page.getByRole('switch', { name: 'agree_terms' }).click();
     await page.getByLabel('state_code').selectOption('NY');
 
-    // Place a flat text box via the grouped 4-mode toolbar (Text) + canvas click
     const modeGroup = page.getByRole('radiogroup', { name: 'Placement tool mode' });
     await modeGroup.getByRole('radio', { name: 'Text' }).click();
     const canvasBox = await pageCanvas.boundingBox();
@@ -48,7 +46,6 @@ test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
     );
     await page.getByLabel('Annotation text').fill('FLAT-OVERLAY-OK');
 
-    // Place a checkmark via Mark mode (reveals ✓ / ✗ / • / Date sub-tools) + canvas click
     await modeGroup.getByRole('radio', { name: 'Mark' }).click();
     const markSubGroup = page.getByRole('group', { name: 'Mark type' });
     await expect(markSubGroup).toBeVisible();
@@ -59,14 +56,12 @@ test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
     );
     await expect(page.getByText(/2 stamps/i)).toBeVisible();
 
-    // Switch to Sign mode and place a typed signature with a distinct string from full_name
     await modeGroup.getByRole('radio', { name: 'Sign', exact: true }).click();
     await page.getByRole('radio', { name: 'Type' }).click();
     await page.getByLabel('Full name or initials').fill('J. Rivera Signed');
     await page.getByRole('button', { name: 'Place typed signature' }).click();
     await expect(page.getByText(/3 stamps/i)).toBeVisible();
 
-    // Export flattened PDF (default)
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /export flattened pdf/i }).click(),
@@ -85,7 +80,6 @@ test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
     expect(readable).not.toContain('Secret Source Title');
     expect(readable).not.toContain('Private Author');
 
-    // Reset clears everything and returns to Stage 1
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a PDF form to fill')).toBeVisible();
 
@@ -107,7 +101,6 @@ test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
     });
     await page.reload();
 
-    // Warm up lazy @tools/engine-pdf and pdfjs worker online once
     const warmupPdf = makeAcroFormFixturePdf();
     await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
       name: 'warmup.pdf',
@@ -120,7 +113,6 @@ test.describe('Offline PDF Form Filler & Text Annotator (/fill)', () => {
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a PDF form to fill')).toBeVisible();
 
-    // Switch to Airplane Mode (offline)
     await setOfflineMode(context, page, true);
     await expect(page.getByRole('status')).toContainText('Offline ready');
 

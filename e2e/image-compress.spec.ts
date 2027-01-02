@@ -63,13 +63,11 @@ test.describe('Image Compress & Convert (/compress)', () => {
     const initialDownload = page.getByRole('link', { name: /download sample-card\.png/i });
     await expect(initialDownload).toBeVisible({ timeout: 20_000 });
 
-    // Visual compare controls active (Split & Hold)
     await expect(page.getByLabel('Before and after split position')).toBeVisible();
     await page.getByRole('button', { name: /hold \(space\)/i }).click();
     await expect(page.getByRole('button', { name: /hold to view original/i })).toBeVisible();
     await page.getByRole('button', { name: 'Split' }).click();
 
-    // Convert to WebP via @jsquash/webp and verify genuine RIFF...WEBP bytes (even on WebKit!)
     await page.getByRole('radio', { name: 'WebP' }).click();
     const webpDownloadLink = page.getByRole('link', { name: /download sample-card\.webp/i });
     await expect(webpDownloadLink).toBeVisible({ timeout: 20_000 });
@@ -83,7 +81,6 @@ test.describe('Image Compress & Convert (/compress)', () => {
     expect(webpBytes.subarray(0, 4).toString('ascii')).toBe('RIFF');
     expect(webpBytes.subarray(8, 12).toString('ascii')).toBe('WEBP');
 
-    // Convert to JPEG with aspect-locked resize (tucked inside Advanced disclosure by default)
     await expect(page.getByLabel('Max width')).toHaveCount(0);
     await page.getByRole('button', { name: /advanced/i }).click();
     await page.getByLabel('Max width').fill('120');
@@ -104,7 +101,6 @@ test.describe('Image Compress & Convert (/compress)', () => {
       height: 80,
     });
 
-    // Reset returns cleanly to Stage 1
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop images to optimize or convert')).toBeVisible();
 
@@ -147,8 +143,6 @@ test.describe('Image Compress & Convert (/compress)', () => {
     expect(zipText).toContain('alpha.png');
     expect(zipText).toContain('beta.png');
 
-    // Simulate offline with uncached WASM codecs: native Canvas JPEG fallback MUST still succeed,
-    // while uncached WebP WASM clearly shows an offline-unavailable notice.
     await page.route('**/*.wasm', (route) => route.abort());
     await setOfflineMode(context, page, true);
 

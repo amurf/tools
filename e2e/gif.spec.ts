@@ -30,19 +30,16 @@ test.describe('Video to GIF & Frames (/gif)', () => {
       buffer: videoFixture.buffer,
     });
 
-    // Stage 2 active workbench with inspected native resolution
     await expect(page.getByText(/160×120 · \d+\.\d{2}s/)).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel('Source video preview')).toBeVisible();
     await expect(page.getByRole('radiogroup', { name: 'Preview view' })).toHaveCount(0);
 
-    // Shortcuts popover: `?` opens with canonical ⌘/Ctrl + S notation, `Esc` closes
     await page.keyboard.type('?');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toBeVisible();
     await expect(page.getByText('⌘/Ctrl + S')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
-    // Choose 5 fps for fast deterministic encoding and export GIF
     await page.getByRole('radio', { name: '5', exact: true }).click();
     const [gifDownload] = await Promise.all([
       page.waitForEvent('download'),
@@ -57,7 +54,6 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     await expect(page.getByRole('radiogroup', { name: 'Preview view' })).toBeVisible();
     await expect(page.getByRole('img', { name: 'Encoded animated GIF preview' })).toBeVisible();
 
-    // Switch to Frame Grab (Current frame) mode — trim/loop controls stay hidden
     await page.getByRole('radio', { name: 'Frame Grab' }).click();
     await expect(page.getByLabel('Trim start', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('switch', { name: /Loop trimmed range/i })).toHaveCount(0);
@@ -74,7 +70,6 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     expect(pngBytes.toString('latin1')).not.toContain('Exif');
     await expect(page.getByRole('img', { name: 'Captured still frame preview' })).toBeVisible();
 
-    // Switch to Multi-frame — trim controls reappear and extract 3 frames into a ZIP archive
     await page.getByRole('radio', { name: 'Multi-frame' }).click();
     await expect(page.getByLabel('Trim start', { exact: true })).toBeVisible();
     await page.getByRole('radio', { name: '3', exact: true }).click();
@@ -88,7 +83,6 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     const zipEntries = zipBytes.toString('latin1').match(/synthetic-clip-frame-\d+\.\d{2}s\.png/g);
     expect(new Set(zipEntries).size).toBe(3);
 
-    // 1-Click Reset clears state and returns to Stage 1
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a video clip here')).toBeVisible();
 
@@ -113,11 +107,8 @@ test.describe('Video to GIF & Frames (/gif)', () => {
       if (!reg.active) throw new Error('SW not active');
     });
 
-    // Reload once so the activated Service Worker cleanly controls /gif across Chromium & WebKit
     await page.reload();
 
-    // Load & export once online so the lazy gif.worker module is cached in tools-lazy-assets,
-    // then reload offline and verify full Airplane Mode encoding + frame extraction
     const videoFixture = await makePlayableVideoFixture(page);
 
     await page.getByLabel('Choose video', { exact: true }).setInputFiles({
@@ -134,7 +125,6 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a video clip here')).toBeVisible();
 
-    // Enter Airplane Mode (offline) and hard-reload /gif from Service Worker Cache Storage
     await setOfflineMode(context, page, true);
     await page.reload();
     await expect(
@@ -149,7 +139,6 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     });
     await expect(page.getByText(/160×120 · \d+\.\d{2}s/)).toBeVisible({ timeout: 10_000 });
 
-    // Export GIF completely offline
     await page.getByRole('radio', { name: '5', exact: true }).click();
     const [offlineGif] = await Promise.all([
       page.waitForEvent('download'),
@@ -159,7 +148,6 @@ test.describe('Video to GIF & Frames (/gif)', () => {
     expect(offlineGifBytes.subarray(0, 6).toString('ascii')).toBe('GIF89a');
     expect(offlineGifBytes[offlineGifBytes.length - 1]).toBe(0x3b);
 
-    // Grab still PNG completely offline
     await page.getByRole('radio', { name: 'Frame Grab' }).click();
     const [offlinePng] = await Promise.all([
       page.waitForEvent('download'),

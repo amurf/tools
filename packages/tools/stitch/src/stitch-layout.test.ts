@@ -35,7 +35,7 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
   it('computes Vertical Stitch layout with width normalization, gap, margin, and rotation', () => {
     const items: StitchImageDescriptor[] = [
       { id: 'a', naturalWidth: 600, naturalHeight: 1000, rotation: 0 },
-      { id: 'b', naturalWidth: 1200, naturalHeight: 600, rotation: 90 }, // rotated -> 600x1200
+      { id: 'b', naturalWidth: 1200, naturalHeight: 600, rotation: 90 },
     ];
 
     const plan = computeStitchLayout(
@@ -66,7 +66,7 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
   it('applies per-seam bottomTrimPx, topTrimPx, and overlapPx cropping in Vertical Stitch', () => {
     const items: StitchImageDescriptor[] = [
       { id: 's1', naturalWidth: 1000, naturalHeight: 2000, rotation: 0 },
-      { id: 's2', naturalWidth: 500, naturalHeight: 1000, rotation: 0 }, // normalized 2x -> 1000x2000
+      { id: 's2', naturalWidth: 500, naturalHeight: 1000, rotation: 0 },
     ];
 
     const plan = computeStitchLayout(
@@ -77,8 +77,6 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
       }),
     );
 
-    // s1 visible normalized height: 2000 - 80 = 1920
-    // s2 visible normalized height: 2000 - (120 + 200) = 1680 (source sy = 320 / 2 = 160, sh = 840)
     expect(plan.width).toBe(1000);
     expect(plan.height).toBe(1920 + 1680);
     expect(plan.placements[0]?.sourceCrop).toEqual({
@@ -119,7 +117,7 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
   it('computes Horizontal Side-by-Side layout matching tallest height', () => {
     const items: StitchImageDescriptor[] = [
       { id: 'left', naturalWidth: 400, naturalHeight: 800, rotation: 0 },
-      { id: 'right', naturalWidth: 200, naturalHeight: 400, rotation: 0 }, // scaled 2x -> 400x800
+      { id: 'right', naturalWidth: 200, naturalHeight: 400, rotation: 0 },
     ];
 
     const plan = computeStitchLayout(
@@ -173,7 +171,6 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
       frontBack,
       baseOptions({ mode: 'id-sheet', idSheetPaper: 'a4', idSheetSizing: 'iso-id1', gapPx: 0 }),
     );
-    // Independent 300 DPI pixel sizes: A4 (210x297mm) = 2480x3508 px; ISO ID-1 (85.6x53.98mm) = 1011x638 px
     const expectedA4W = 2480;
     const expectedA4H = 3508;
     const expectedCardW = 1011;
@@ -183,13 +180,10 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
     expect(a4Plan.height).toBe(expectedA4H);
     expect(a4Plan.wasClamped).toBe(false);
     expect(a4Plan.placements).toHaveLength(2);
-    // Exact ISO ID-1 dimensions (+/- 1px rounding)
     expect(Math.abs((a4Plan.placements[0]?.dw ?? 0) - expectedCardW)).toBeLessThanOrEqual(1);
     expect(Math.abs((a4Plan.placements[0]?.dh ?? 0) - expectedCardH)).toBeLessThanOrEqual(1);
-    // Horizontally centered on A4 sheet
     const frontCenterX = (a4Plan.placements[0]?.dx ?? 0) + (a4Plan.placements[0]?.dw ?? 0) / 2;
     expect(Math.abs(frontCenterX - expectedA4W / 2)).toBeLessThanOrEqual(1);
-    // Vertically symmetric front & back
     const topSpace = a4Plan.placements[0]?.dy ?? 0;
     const bottomEdge = (a4Plan.placements[1]?.dy ?? 0) + (a4Plan.placements[1]?.dh ?? 0);
     const bottomSpace = expectedA4H - bottomEdge;
@@ -199,11 +193,9 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
       frontBack,
       baseOptions({ mode: 'id-sheet', idSheetPaper: 'letter', idSheetSizing: 'iso-id1' }),
     );
-    // US Letter (8.5x11 in) @ 300 DPI = 2550x3300 px
     expect(letterPlan.width).toBe(2550);
     expect(letterPlan.height).toBe(3300);
 
-    // Fit Width mode expands cards wider than ISO ID-1 while staying inside printable sheet bounds
     const fitPlan = computeStitchLayout(
       frontBack,
       baseOptions({ mode: 'id-sheet', idSheetPaper: 'a4', idSheetSizing: 'fit-width' }),
@@ -215,13 +207,11 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
   });
 
   it('auto-clamps stitched canvas to <= 16 MP on mobile and <= 64 MP on desktop while preserving aspect ratio', () => {
-    // Tall mobile strip under 16 MP (1200 x 13000 = 15.6 MP) should NOT be clamped
     const safeTall = clampStitchDimensions(1200, 13000, { isMobile: true, isIosSafari: true });
     expect(safeTall.wasClamped).toBe(false);
     expect(safeTall.width).toBe(1200);
     expect(safeTall.height).toBe(13000);
 
-    // Oversized mobile strip (3000 x 10000 = 30 MP > 16.77 MP) MUST clamp strictly <= 16,777,216 px
     const clampedMobile = clampStitchDimensions(3000, 10000, { isMobile: true, isIosSafari: true });
     expect(clampedMobile.wasClamped).toBe(true);
     expect(clampedMobile.width * clampedMobile.height).toBeLessThanOrEqual(IOS_MAX_CANVAS_PIXELS);
@@ -229,7 +219,6 @@ describe('stitch layout geometry, seam trims, and canvas clamping', () => {
     const clampedAspect = clampedMobile.width / clampedMobile.height;
     expect(Math.abs(clampedAspect - originalAspect)).toBeLessThan(0.005);
 
-    // Oversized desktop strip (8000 x 12000 = 96 MP > 64 MP) MUST clamp strictly <= 64 MP
     const clampedDesktop = clampStitchDimensions(8000, 12000, {
       isMobile: false,
       isIosSafari: false,

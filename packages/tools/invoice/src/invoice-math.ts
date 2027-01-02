@@ -33,14 +33,13 @@ export interface InvoiceTotals {
 }
 
 const QTY_SCALE_BIG = 10_000n;
-const RATE_DENOM_BIG = 1_000_000n; // 100 * 10^4
+const RATE_DENOM_BIG = 100n * QTY_SCALE_BIG;
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER);
 
 const halfUpDiv = (n: bigint, d: bigint): bigint => (n <= 0n || d <= 0n ? 0n : (n + d / 2n) / d);
 const clampSafe = (v: bigint): number =>
   v <= 0n ? 0 : v >= MAX_SAFE_BIG ? Number.MAX_SAFE_INTEGER : Number(v);
 
-/** Parses a decimal string into a non-negative integer scaled by `10^decimals` (half-up). */
 export function parseDecimalToScaledInt(raw: string, decimals: number): number {
   const cleaned = raw.trim().replaceAll(',', '');
   if (!cleaned || cleaned.startsWith('-')) return 0;
@@ -93,7 +92,6 @@ function allocateDiscount(lineTotals: readonly number[], sub: number, disc: numb
   return shares;
 }
 
-/** Computes exact integer-cents totals for an invoice draft with explicit half-up rounding. */
 export function calculateInvoiceTotals(input: InvoiceMathInput): InvoiceTotals {
   const raw = input.lineItems.map((item) => {
     const quantityScaled = parseDecimalToScaledInt(item.quantity, 4);

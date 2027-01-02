@@ -71,19 +71,15 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
     await expect(page.getByRole('img', { name: /stitched preview canvas/i })).toBeVisible({
       timeout: 10_000,
     });
-    // Vertical Stitch of two 240x160 images -> 240x320 px
     await expect(page.getByText(/240×320 px/)).toBeVisible();
 
-    // Rotate first image 90° -> 160x240 normalized to 240 width -> 240x360 + 160 = 520 px tall
     await page.getByRole('button', { name: 'Rotate id-front.jpg 90 degrees' }).click();
     await expect(page.getByText(/240×520 px/)).toBeVisible();
-    // Rotate 3 more times back to 0° -> 240x320 px
     for (let i = 0; i < 3; i++) {
       await page.getByRole('button', { name: 'Rotate id-front.jpg 90 degrees' }).click();
     }
     await expect(page.getByText(/240×320 px/)).toBeVisible();
 
-    // Export Vertical Stitch as PNG and verify signature + zero EXIF bytes
     const [pngDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: 'Export PNG' }).click(),
@@ -99,11 +95,9 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
     });
     expect(pngBytes.toString('latin1')).not.toContain('SecretDevice');
 
-    // Switch to ID Card Sheet (Front & Back) mode -> A4 @ 300 DPI (2480x3508 px)
     await page.getByRole('radio', { name: 'ID Sheet' }).click();
     await expect(page.getByText(/2480×3508 px/)).toBeVisible();
 
-    // Switch Export format to PDF and export clean single-page metadata-free PDF
     await page.getByRole('radio', { name: 'PDF' }).click();
     const [pdfDownload] = await Promise.all([
       page.waitForEvent('download'),
@@ -118,13 +112,11 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
     expect(pdfText).not.toContain('/Creator');
     expect(pdfText).not.toContain('SecretDevice');
 
-    // Open shortcuts popover via `?` and dismiss with `Esc`
     await page.keyboard.type('?');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
-    // Reset clears state and returns cleanly to Stage 1
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Choose images', { exact: true })).toBeVisible();
     await expect(page.getByRole('img', { name: /stitched preview canvas/i })).toHaveCount(0);
@@ -140,7 +132,6 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
     const baseOrigin = requireBaseOrigin(baseURL);
     const record = await attachPrivacyMonitors(page, baseOrigin);
 
-    // Warm up Standard Tools via /about so /stitch and lazy engines are cached for Airplane Mode
     await page.goto('/about');
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
@@ -153,11 +144,9 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
       page.getByText(/all (?:standard )?tools are saved locally for offline use/i),
     ).toBeVisible({ timeout: 30_000 });
 
-    // Prepare synthetic images before going offline
     const imgA = await makeSyntheticJpeg(page, 200, 140, '#18181b', true);
     const imgB = await makeSyntheticJpeg(page, 200, 140, '#52525b', true);
 
-    // Enter Airplane Mode
     await setOfflineMode(context, page, true);
 
     await page.goto('/stitch');
@@ -174,7 +163,6 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
       timeout: 10_000,
     });
 
-    // Export PNG offline
     const [pngDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: 'Export PNG' }).click(),
@@ -184,7 +172,6 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
     ]);
 
-    // Switch to ID Sheet and export PDF offline
     await page.getByRole('radio', { name: 'ID Sheet' }).click();
     await page.getByRole('radio', { name: 'PDF' }).click();
     const [pdfDownload] = await Promise.all([
@@ -194,7 +181,6 @@ test.describe('Screenshot Stitcher & ID Sheet (/stitch)', () => {
     const pdfBytes = await readDownloadBuffer(pdfDownload);
     expect(pdfBytes.toString('latin1').startsWith('%PDF-')).toBe(true);
 
-    // Reset cleanly offline
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Choose images', { exact: true })).toBeVisible();
 

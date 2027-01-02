@@ -44,7 +44,6 @@ function stubBrowserImageAndCanvas() {
   vi.spyOn(URL, 'createObjectURL').mockImplementation(mockCreateObjectURL);
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(mockRevokeObjectURL);
 
-  // Stub Image decode in happy-dom (supports addEventListener('load', ...))
   class MockImage extends EventTarget {
     naturalWidth = 400;
     naturalHeight = 600;
@@ -99,20 +98,16 @@ describe('StitchWorkbench', () => {
       expect(screen.getByRole('img', { name: /stitched preview canvas/i })).toBeTruthy();
     });
 
-    // Vertical stitch of two 400x600 images -> 400x1200 px
     expect(screen.getByText(/400×1200 px/)).toBeTruthy();
 
-    // Preview zoom toggle meets >= 44px mobile touch target
     const zoomBtn = screen.getByRole('button', { name: 'Fit' });
     expect(zoomBtn.className).toContain('min-h-11');
 
-    // Per-card action group hides at rest on desktop until hover/focus
     const rotateBtn = screen.getByRole('button', { name: 'Rotate shot-1.png 90 degrees' });
     expect(rotateBtn.parentElement?.className).toContain('md:opacity-0');
     expect(rotateBtn.parentElement?.className).toContain('md:group-hover:opacity-100');
     expect(rotateBtn.parentElement?.className).toContain('md:group-focus-within:opacity-100');
 
-    // Single consolidated Advanced InspectorDisclosure (not two separate Advanced buttons)
     expect(screen.getAllByRole('button', { name: /^Advanced/i })).toHaveLength(1);
     const advancedBtn = screen.getByRole('button', { name: /^Advanced/i });
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
@@ -124,19 +119,16 @@ describe('StitchWorkbench', () => {
     expect(screen.getByLabelText('Outer margin')).toBeTruthy();
     expect(screen.getByRole('radiogroup', { name: 'Background fill' })).toBeTruthy();
 
-    // Switch layout mode to ID Sheet -> updates output to A4 @ 300 DPI (2480x3508 px)
     await user.click(screen.getByRole('radio', { name: 'ID Sheet' }));
     await waitFor(() => {
       expect(screen.getByText(/2480×3508 px/)).toBeTruthy();
     });
 
-    // Switch to Horizontal Side-by-Side via keyboard shortcut `2` -> 800x600 px
     await user.keyboard('2');
     await waitFor(() => {
       expect(screen.getByText(/800×600 px/)).toBeTruthy();
     });
 
-    // Click Reset -> returns to Stage 1 and revokes ObjectURLs
     expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     await waitFor(() => {
@@ -149,7 +141,6 @@ describe('StitchWorkbench', () => {
     stubBrowserImageAndCanvas();
     const user = userEvent.setup();
 
-    // Provide realistic canvas toBlob
     Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
       configurable: true,
       value(cb: (blob: Blob | null) => void, mime = 'image/png') {
@@ -157,7 +148,6 @@ describe('StitchWorkbench', () => {
       },
     });
 
-    // Stub Worker so createOverlapDetectorRunner uses the real EphemeralWorkerRunner lifecycle
     class FakeOverlapWorker {
       private listeners = new Map<string, Set<(e: { data: unknown }) => void>>();
       addEventListener(type: string, fn: (e: { data: unknown }) => void) {
@@ -181,7 +171,6 @@ describe('StitchWorkbench', () => {
     }
     vi.stubGlobal('Worker', FakeOverlapWorker);
 
-    // Stub Safari-style ClipboardItem & navigator.clipboard.write
     const clipboardPayloads: Record<string, unknown>[] = [];
     class MockClipboardItem {
       readonly items: Record<string, unknown>;
@@ -197,7 +186,6 @@ describe('StitchWorkbench', () => {
       value: { write: writeSpy },
     });
 
-    // Use tall images (400x2400) so maxSeamOverlapPx = 1200 > 800
     class TallImage extends EventTarget {
       naturalWidth = 400;
       naturalHeight = 2400;
@@ -220,16 +208,13 @@ describe('StitchWorkbench', () => {
       expect(screen.getByRole('button', { name: /Auto-detect overlap/i })).toBeTruthy();
     });
 
-    // Seam slider max should not be clamped down to 800 when maxSeamOverlapPx is 1200
     const overlapSlider = screen.getByLabelText<HTMLInputElement>('Scroll overlap');
     expect(Number(overlapSlider.max)).toBeGreaterThanOrEqual(1200);
 
-    // Add more images input also has broadened accept
     expect(screen.getByLabelText('Add images').getAttribute('accept')).toBe(
       '.jpg,.jpeg,.png,.webp,image/*',
     );
 
-    // First auto-detect overlap succeeds (and reveals mobile-safe Reset seam button)
     await user.click(screen.getByRole('button', { name: /Auto-detect overlap/i }));
     await waitFor(() => {
       expect(screen.getByText(/Detected \d+ px scroll overlap/i)).toBeTruthy();
@@ -237,14 +222,12 @@ describe('StitchWorkbench', () => {
     const resetSeamBtn = screen.getByRole('button', { name: 'Reset seam' });
     expect(resetSeamBtn.className).toContain('min-h-11');
 
-    // Copy image passes Promise<Blob> synchronously to ClipboardItem for Safari
     await user.click(screen.getByRole('button', { name: /Copy image/i }));
     await waitFor(() => {
       expect(writeSpy).toHaveBeenCalledTimes(1);
     });
     expect(clipboardPayloads[0]?.['image/png']).toBeInstanceOf(Promise);
 
-    // Clipboard failure shows non-success severity toast tone (not green success)
     writeSpy.mockRejectedValueOnce(new Error('Clipboard denied'));
     await user.click(screen.getByRole('button', { name: /(?:Copy image|Copied)/i }));
     await waitFor(() => {
@@ -254,7 +237,6 @@ describe('StitchWorkbench', () => {
     expect(failureToast.className).toMatch(/border-(?:warning|danger)\/60/);
     await Promise.allSettled(clipboardPayloads.map((payload) => payload['image/png']));
 
-    // Paste from an editable input should be ignored by onStagePaste (wait across async decode microtasks)
     const inputEl = document.createElement('input');
     document.body.appendChild(inputEl);
     try {
@@ -271,7 +253,6 @@ describe('StitchWorkbench', () => {
     await nextTick();
     expect(screen.getByText(/2 images ·/)).toBeTruthy();
 
-    // Reset and reload 2 new images -> second auto-detect overlap MUST succeed (runner not disposed!)
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     const fileInput2 = await screen.findByLabelText('Choose images');
     const file3 = new File([new Uint8Array([7, 8, 9])], 'c.png', { type: 'image/png' });

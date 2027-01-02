@@ -7,6 +7,8 @@ import {
   getHeavyAssetsTotalBytes,
   isHeavyAssetSetCached,
   loadCachedAssetBytes,
+  notifyAssetCacheChanged,
+  subscribeAssetCacheChanges,
   type HeavyAssetDescriptor,
   type HeavyAssetProgress,
 } from './heavy-assets.ts';
@@ -78,6 +80,47 @@ const MODEL_ASSET: HeavyAssetDescriptor = {
 };
 const BG_ASSETS: readonly HeavyAssetDescriptor[] = [WASM_ASSET, MODEL_ASSET];
 
+function createStorageWithErrors(errors: {
+  putError?: unknown;
+  deleteError?: unknown;
+}): CacheStorage {
+  const cache: Cache = {
+    match: async () => undefined,
+    put: async () => {
+      if (errors.putError) throw errors.putError;
+    },
+    add: async () => {
+      throw new Error('not implemented');
+    },
+    addAll: async () => {
+      throw new Error('not implemented');
+    },
+    delete: async () => {
+      if (errors.deleteError) throw errors.deleteError;
+      return false;
+    },
+    keys: async () => [],
+    matchAll: async () => [],
+  };
+  return {
+    open: async () => cache,
+    has: async () => true,
+    delete: async () => true,
+    keys: async () => [HEAVY_ASSET_CACHE_NAME],
+    match: async () => undefined,
+  };
+}
+
+function createValidWasmFetch() {
+  return vi.fn<typeof fetch>(async (input) => {
+    const url = requestKey(input);
+    return new Response(makeValidPayload(url, 4000), {
+      status: 200,
+      headers: { 'Content-Type': 'application/wasm' },
+    });
+  });
+}
+
 describe('heavy-assets core helper', () => {
   it('computes total byte size and detects cached vs uncached sets in Cache Storage', async () => {
     expect(getHeavyAssetsTotalBytes(BG_ASSETS)).toBe(10_000);
@@ -132,7 +175,6 @@ describe('heavy-assets core helper', () => {
     });
     expect(await isHeavyAssetSetCached(BG_ASSETS, { cacheStorage })).toBe(true);
 
-    // Second run uses Cache Storage without calling fetch
     const second = await ensureHeavyAssetsCached(BG_ASSETS, {
       cacheStorage,
       fetchImpl,
@@ -219,7 +261,6 @@ describe('heavy-assets core helper', () => {
     );
     expect(store.has('/assets/ort-wasm-simd.wasm')).toBe(false);
 
-    // Also reject 0-byte non-wasm payloads
     const emptyFetch = vi.fn<typeof fetch>(
       async () =>
         new Response(new Uint8Array(0), {
@@ -386,7 +427,6 @@ describe('heavy-assets core helper', () => {
   it('loadCachedAssetBytes reads valid cache hits, evicts poisoned entries, backfills stripped responses, and rejects traversal URLs', async () => {
     const { cacheStorage, store } = createMemoryCacheStorage();
 
-    // Reject path traversal and cross-origin URLs before touching network
     const unusedFetch = vi.fn<typeof fetch>();
     await expect(
       loadCachedAssetBytes('/assets/../secret.wasm', { cacheStorage, fetchImpl: unusedFetch }),
@@ -399,7 +439,6 @@ describe('heavy-assets core helper', () => {
     ).rejects.toMatchObject({ code: 'INVALID_ASSET_URL' });
     expect(unusedFetch).not.toHaveBeenCalled();
 
-    // Seed a corrupt .wasm entry; loader must evict it, fetch fresh, and backfill with stripped headers
     store.set(
       '/assets/ort-wasm-simd.wasm',
       new Response(new Uint8Array([0x3c, 0x21, 0x44, 0x4f]), {
@@ -433,7 +472,6 @@ describe('heavy-assets core helper', () => {
     expect(backfilled?.headers.has('content-length')).toBe(false);
     expect(backfilled?.headers.get('x-tools-byte-length')).toBe(String(validWasm.byteLength));
 
-    // Subsequent call reads directly from Cache Storage without calling fetch
     const cachedAgain = await loadCachedAssetBytes('/assets/ort-wasm-simd.wasm', {
       cacheStorage,
       fetchImpl,
@@ -441,7 +479,6 @@ describe('heavy-assets core helper', () => {
     expect(cachedAgain).toEqual(validWasm);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
 
-    // Online fetch failure throws NETWORK_ERROR; offline failure throws OFFLINE_UNCACHED
     const failingFetch = vi.fn<typeof fetch>(async () => {
       throw new TypeError('Failed to fetch');
     });
@@ -468,5 +505,66 @@ describe('heavy-assets core helper', () => {
         err.code === 'OFFLINE_UNCACHED' &&
         err.message.includes('while offline'),
     );
+  });
+
+  it('isolates subscriber errors when notifying asset cache changes', () => {
+    const received: Array<string | undefined> = [];
+    const unsubThrowing = subscribeAssetCacheChanges(() => {
+      throw new Error('subscriber boom');
+    });
+    const unsubHealthy = subscribeAssetCacheChanges((url) => {
+      received.push(url);
+    });
+    try {
+      expect(() => notifyAssetCacheChanged('/assets/u2netp-int8.onnx')).not.toThrow();
+      expect(received).toEqual(['/assets/u2netp-int8.onnx']);
+    } finally {
+      unsubThrowing();
+      unsubHealthy();
+    }
+  });
+
+  it('degrades cleanly on Cache Storage put/delete errors without falsely notifying subscribers', async () => {
+    const notified: Array<string | undefined> = [];
+    const unsub = subscribeAssetCacheChanges((url) => {
+      notified.push(url);
+    });
+
+    try {
+      for (const putError of [
+        new DOMException('Quota exceeded', 'QuotaExceededError'),
+        new DOMException('Corrupt backing store', 'UnknownError'),
+        new TypeError('Uncacheable response'),
+      ]) {
+        const result = await ensureHeavyAssetsCached([WASM_ASSET], {
+          cacheStorage: createStorageWithErrors({
+            putError,
+            deleteError: new DOMException('Restricted storage', 'SecurityError'),
+          }),
+          fetchImpl: createValidWasmFetch(),
+          isOffline: () => false,
+          forceRefresh: true,
+        });
+        expect(result).toEqual({
+          downloadedBytes: 4000,
+          fromCacheCount: 0,
+          fetchedCount: 1,
+        });
+      }
+      expect(notified).toEqual([]);
+
+      const loaded = await loadCachedAssetBytes(WASM_ASSET.url, {
+        cacheStorage: createStorageWithErrors({
+          putError: new DOMException('Aborted transaction', 'AbortError'),
+          deleteError: new DOMException('SQLite I/O error', 'UnknownError'),
+        }),
+        fetchImpl: createValidWasmFetch(),
+        isOffline: () => false,
+      });
+      expect(loaded.byteLength).toBe(4000);
+      expect(notified).toEqual([]);
+    } finally {
+      unsub();
+    }
   });
 });

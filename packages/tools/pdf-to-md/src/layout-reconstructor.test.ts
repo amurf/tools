@@ -102,7 +102,6 @@ describe('reconstructMarkdown — positional layout reconstructor', () => {
         span(' via ', 324, 700, { width: 20 }),
         span('pnpm verify', 344, 700, { width: 66, fontName: 'Courier', fontFamily: 'monospace' }),
         span('.', 410, 700, { width: 4 }),
-        // Fenced code block (consecutive monospace lines with relative indentation)
         span('function greet(name: string) {', 72, 660, {
           fontName: 'Courier',
           fontFamily: 'monospace',
@@ -144,12 +143,10 @@ describe('reconstructMarkdown — positional layout reconstructor', () => {
         span('Local extraction performs auto-', 72, 720),
         span('matic layout recovery and keeps self-', 72, 705),
         span('Hosted fonts isolated.', 72, 690),
-        // Bullet list with diverse glyphs, wrapped continuation, and nested sub-bullet
         span('• Zero server uploads during', 72, 650),
         span('document conversion.', 84, 636),
         span('◦ Nested detail item', 96, 622),
         span('▪ Instant offline execution', 72, 608),
-        // Numbered list with 1. and a) styles
         span('1. Drop any PDF file', 72, 570),
         span('2. Adjust options', 72, 556),
         span('a) Copy or download Markdown', 72, 542),
@@ -178,15 +175,12 @@ describe('reconstructMarkdown — positional layout reconstructor', () => {
     const pages: ExtractedPdfPage[] = [
       page(1, [
         span('Budget Summary', 72, 720, { fontSize: 16, fontName: 'Helvetica-Bold' }),
-        // Table header row (y = 680)
         span('Tool', 72, 680, { width: 32, fontName: 'Helvetica-Bold' }),
         span('Route', 220, 680, { width: 38, fontName: 'Helvetica-Bold' }),
         span('Budget', 380, 680, { width: 42, fontName: 'Helvetica-Bold' }),
-        // Row 1 (y = 662)
         span('PDF Organizer', 72, 662, { width: 80 }),
         span('/pdf', 220, 662, { width: 24 }),
         span('<= 200 KB', 380, 662, { width: 56 }),
-        // Row 2 (y = 644) with literal pipe in cell
         span('Secret | Locker', 72, 644, { width: 84 }),
         span('/lock', 220, 644, { width: 28 }),
         span('<= 200 KB', 380, 644, { width: 56 }),
@@ -257,22 +251,18 @@ describe('reconstructMarkdown — positional layout reconstructor', () => {
   });
 
   it('orders two-column layouts top-to-bottom per column without interleaving left and right prose', () => {
-    // 612pt US Letter page; gutter around x = 290..322
     const pages: ExtractedPdfPage[] = [
       page(1, [
-        // Full-width title spanning across center gutter
         span('Academic Paper: Local Privacy Systems', 120, 730, {
           width: 370,
           fontSize: 18,
           fontName: 'Helvetica-Bold',
         }),
-        // Left column (x = 54..285)
         span('Left column opens with an introduction', 54, 680, { width: 225 }),
         span('explaining why browser sandboxes keep', 54, 666, { width: 225 }),
         span('sensitive files strictly on device.', 54, 652, { width: 210 }),
         span('Second left paragraph continues the', 54, 624, { width: 220 }),
         span('analysis of client-side execution.', 54, 610, { width: 215 }),
-        // Right column (x = 325..558) at same y coordinates as left column
         span('Right column follows after the entire', 325, 680, { width: 225 }),
         span('left column finishes so readers never', 325, 666, { width: 225 }),
         span('see interleaved sentences across columns.', 325, 652, { width: 228 }),

@@ -71,7 +71,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       await assertZeroStorageAndNoInlineScripts(page, record);
     }
 
-    // Verify /assets/* immutable caching header
     const assetUrl = await page.evaluate(() => {
       const link = document.querySelector<HTMLLinkElement>(
         'link[rel="stylesheet"][href^="/assets/"]',
@@ -98,9 +97,7 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     page.on('request', (req) => {
       try {
         requestedPaths.push(new URL(req.url()).pathname);
-      } catch {
-        // Ignore non-URL requests
-      }
+      } catch {}
     });
 
     await page.addInitScript(() => {
@@ -148,12 +145,10 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('status')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
 
-    // Home index must have zero per-card offline controls
     await expect(page.getByRole('navigation', { name: 'Tools' }).getByRole('button')).toHaveCount(
       0,
     );
 
-    // Renders all canonical Tool Category headings and minimalist command search (zero inline category pills)
     for (const category of TOOL_CATEGORIES) {
       await expect(page.getByRole('heading', { level: 2, name: category.label })).toBeVisible();
     }
@@ -162,7 +157,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(searchbox).toBeVisible();
     await expect(page.getByText(/Press\s*\//i)).toBeVisible();
 
-    // Lists every registered Tool from @tools/core (grouped by category with concise job-first labels)
     const toolsNav = page.getByRole('navigation', { name: 'Tools' });
     await expect(toolsNav.getByRole('link')).toHaveCount(TOOLS.length);
     for (const tool of TOOLS) {
@@ -171,13 +165,11 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       ).toBeVisible();
     }
 
-    // Pressing / focuses the searchbox cleanly without inserting "/" and hides the Press / cue
     await page.keyboard.press('/');
     await expect(searchbox).toBeFocused();
     await expect(searchbox).toHaveValue('');
     await expect(page.getByText(/Press\s*\//i)).toHaveCount(0);
 
-    // After hydration completes (before any tool hover), verify SSR nodes were reused and zero eager offline/workbench fetches occurred
     const hydrationCheck = await page.evaluate(() => ({
       sameMain: document.querySelector('main') === Reflect.get(window, '__ssrMain'),
       sameH1: document.querySelector('h1') === Reflect.get(window, '__ssrH1'),
@@ -191,7 +183,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(requestedPaths.some((p) => p === '/offline-assets.json')).toBe(false);
     expect(requestedPaths.some((p) => /\/assets\/workbench-.*\.css$/i.test(p))).toBe(false);
 
-    // Live filtering narrows matching tools (showing full canonical names) and Escape restores the grouped index
     await searchbox.fill('compress');
     await expect(page.getByRole('link', { name: /PDF Size Compressor/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /Image Compress & Convert/i })).toBeVisible();
@@ -199,7 +190,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await searchbox.press('Escape');
     await expect(page.getByRole('heading', { level: 2, name: 'PDF' })).toBeVisible();
 
-    // Hovering a tool link prefetches lazy workbench CSS without overriding Shell responsive utilities (e.g. sm:py-6)
     const h1TopBeforePrefetch = await page
       .getByRole('heading', { level: 1, name: TOOLS_NAME })
       .evaluate((el) => el.getBoundingClientRect().top);
@@ -214,7 +204,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       .evaluate((el) => el.getBoundingClientRect().top);
     expect(h1TopAfterPrefetch).toBe(h1TopBeforePrefetch);
 
-    // Navigate to /about via quiet footer cue
     await page.getByRole('link', { name: 'About' }).click();
     await expect(page).toHaveURL(/\/about$/);
     await expect(page).toHaveTitle(getRouteTitle('/about'));
@@ -226,7 +215,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       page.getByRole('link', { name: new RegExp(`← ${escapedToolsName}`, 'i') }),
     ).toHaveCount(0);
 
-    // Three Transparency Sheet sections only (no permanent fourth section)
     await expect(page.getByRole('article').getByRole('region')).toHaveCount(3);
     await expect(page.getByRole('heading', { level: 2, name: "How it's private" })).toBeVisible();
     await expect(page.getByText(/DevTools Network tab/i)).toBeVisible();
@@ -245,14 +233,12 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await expect(page.getByRole('link', { name: 'Browse all tools' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Browse all tools' })).toHaveAttribute('href', '/');
 
-    // Primary Shell button uses crisp desktop height (<= 36px) on desktop viewport
     const desktopWarmupBox = await page
       .getByRole('button', { name: /download all tools for offline use/i })
       .boundingBox();
     expect(desktopWarmupBox).not.toBeNull();
     expect(desktopWarmupBox?.height).toBeLessThanOrEqual(36);
 
-    // Install button is hidden unless beforeinstallprompt fires
     const installButton = page.getByRole('button', { name: `Install ${TOOLS_NAME}` });
     await expect(installButton).toHaveCount(0);
     await page.evaluate(() => {
@@ -273,7 +259,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
   }) => {
     const baseOrigin = requireBaseOrigin(baseURL);
 
-    // Light mode + mobile viewport
     const lightCtx = await browser.newContext({
       baseURL,
       colorScheme: 'light',
@@ -287,7 +272,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     const lightBg = await lightPage.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(lightBg).toBe(expectedCanvas.light);
 
-    // Check touch target sizes >= 44px on mobile (footer link, search input, and clear button)
     const aboutBox = await lightPage.getByRole('link', { name: 'About' }).boundingBox();
     expect(aboutBox).not.toBeNull();
     expect(aboutBox?.height).toBeGreaterThanOrEqual(44);
@@ -307,7 +291,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await clearButton.click();
     await expect(mobileSearch).toBeFocused();
 
-    // Check self-hosted variable font loaded
     const loadedFonts = await lightPage.evaluate(async () => {
       await document.fonts.ready;
       return [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family);
@@ -317,7 +300,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     await assertZeroStorageAndNoInlineScripts(lightPage, lightRecord);
     await lightCtx.close();
 
-    // Dark mode + reduced motion
     const darkCtx = await browser.newContext({
       baseURL,
       colorScheme: 'dark',
@@ -362,7 +344,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
 
     await page.goto('/');
 
-    // Wait for Service Worker registration & activation
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready;
       if (!reg.active) {
@@ -370,12 +351,10 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       }
     });
 
-    // Reload once so the activated SW cleanly controls the document across both Chromium & WebKit
     await page.reload();
     const hasController = await page.evaluate(() => navigator.serviceWorker.controller !== null);
     expect(hasController).toBe(true);
 
-    // Online and up-to-date: status pill must remain hidden
     const offlinePill = page.getByRole('status');
     await expect(offlinePill).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Update available/i })).toHaveCount(0);
@@ -383,7 +362,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
       .getByRole('main')
       .evaluate((el) => el.getBoundingClientRect().top);
 
-    // Switch to Airplane Mode (offline)
     await setOfflineMode(context, page, true);
 
     await expect(offlinePill).toBeVisible();
@@ -396,24 +374,20 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(pillBox).not.toBeNull();
     expect(pillBox?.height).toBeLessThanOrEqual(32);
 
-    // Client-side SPA navigation / -> /about while offline
     await page.getByRole('link', { name: 'About' }).click();
     await expect(page).toHaveURL(/\/about$/);
     await expect(
       page.getByRole('heading', { level: 1, name: `About ${TOOLS_NAME}` }),
     ).toBeVisible();
 
-    // Full document navigation (hard reload) on /about while offline, served by Service Worker Cache Storage
     await page.reload();
     await expect(
       page.getByRole('heading', { level: 1, name: `About ${TOOLS_NAME}` }),
     ).toBeVisible();
 
-    // Direct navigation back to / while offline, served by Service Worker Cache Storage
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: TOOLS_NAME })).toBeVisible();
 
-    // Restore online status
     await setOfflineMode(context, page, false);
     await expect(offlinePill).toHaveCount(0);
 
@@ -446,7 +420,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     }
     expect(sitemapText).not.toContain('/404');
 
-    // Pre-rendered Tool HTML emits summary copy and zero-script WebApplication Microdata
     const lockHtmlResp = await page.request.get('/lock');
     expect(lockHtmlResp.status()).toBe(200);
     const lockHtml = await lockHtmlResp.text();
@@ -456,7 +429,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(lockHtml).toContain('id="tool-summary"');
     expect(lockHtml).toContain('Encrypt text into #fragment links or lock .enc files');
 
-    // Tool route emits unique per-Tool meta description, canonical URL, and OG image
     await page.goto('/lock');
     const lockMeta = await page.evaluate(() => ({
       description: document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content,
@@ -469,7 +441,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(lockMeta.ogImage).toBe(`${TOOLS_ORIGIN}/og-image.png`);
     expect(lockMeta.ogTitle).toBe(getRouteTitle('/lock'));
 
-    // Unknown route serves HTTP 404 with monochrome Not Found page and noindex
     const notFoundResp = await page.goto('/does-not-exist-check');
     expect(notFoundResp?.status()).toBe(404);
     await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
@@ -548,7 +519,6 @@ test.describe('Foundation Shell, Privacy Gate & Offline PWA', () => {
     expect(hydration.sameMain).toBe(true);
     expect(hydration.appRemovals).toBe(0);
 
-    // Navigate /pdf -> /about -> / -> /lock -> back to /pdf and confirm clean Tool isolation
     await page.getByRole('link', { name: 'About' }).click();
     await expect(page).toHaveURL(/\/about$/);
     await page.getByRole('link', { name: 'Browse all tools' }).click();

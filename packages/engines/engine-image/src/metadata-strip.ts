@@ -8,6 +8,22 @@ export type LosslessStripResult = {
   readonly strippedSegments: readonly string[];
 };
 
+const JPEG_MARKER_COM = 0xfe;
+const JPEG_MARKER_APP0_JFIF = 0xe0;
+const JPEG_MARKER_APP2_ICC = 0xe2;
+const JPEG_MARKER_APP14_ADOBE = 0xee;
+const JPEG_MARKER_APP15 = 0xef;
+const WEBP_VP8X_EXIF_FLAG = 0x08;
+const WEBP_VP8X_XMP_FLAG = 0x04;
+
+const isStrippableJpegMetadataMarker = (marker: number): boolean =>
+  marker === JPEG_MARKER_COM ||
+  (marker >= JPEG_MARKER_APP0_JFIF &&
+    marker <= JPEG_MARKER_APP15 &&
+    marker !== JPEG_MARKER_APP0_JFIF &&
+    marker !== JPEG_MARKER_APP2_ICC &&
+    marker !== JPEG_MARKER_APP14_ADOBE);
+
 const isJpeg = (b: Uint8Array): boolean => b.byteLength >= 4 && b[0] === 0xff && b[1] === 0xd8;
 const readFourcc = (b: Uint8Array, o: number): string =>
   String.fromCharCode(b[o] ?? 0, b[o + 1] ?? 0, b[o + 2] ?? 0, b[o + 3] ?? 0);
@@ -68,10 +84,8 @@ function stripJpegLossless(b: Uint8Array): LosslessStripResult {
     const segEnd = mp + 1 + segLen;
     if (segLen < 2 || segEnd > b.byteLength) return makeResult(b, 'jpeg');
 
-    // Strip APP1, APP3..APP13, APP15, COM; preserve APP0 (JFIF), APP2 (ICC), APP14 (Adobe).
-    const isCom = m === 0xfe;
-    if (isCom || m === 0xe1 || (m >= 0xe3 && m <= 0xed) || m === 0xef)
-      stripped.push(isCom ? 'COM' : `APP${m - 0xe0}`);
+    if (isStrippableJpegMetadataMarker(m))
+      stripped.push(m === JPEG_MARKER_COM ? 'COM' : `APP${m - JPEG_MARKER_APP0_JFIF}`);
     else keep(b.subarray(segStart, segEnd));
     off = segEnd;
   }
@@ -98,7 +112,7 @@ function stripWebpLossless(b: Uint8Array): LosslessStripResult {
       let chunk = b.subarray(off, off + chunkTotal);
       if (fourcc === 'VP8X' && size >= 1) {
         const orig = b[off + 8] ?? 0;
-        const next = orig & ~0x0c; // Clear EXIF (0x08) & XMP (0x04)
+        const next = orig & ~(WEBP_VP8X_EXIF_FLAG | WEBP_VP8X_XMP_FLAG);
         if (next !== orig) {
           chunk = b.slice(off, off + chunkTotal);
           chunk[8] = next;

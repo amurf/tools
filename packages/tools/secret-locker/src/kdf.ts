@@ -20,7 +20,6 @@ export interface Argon2KeyRunner {
   readonly dispose: () => void;
 }
 
-/** Runs Argon2id strictly inside an ephemeral Web Worker; never downgrades KDF. */
 export function createArgon2KeyRunner(): Argon2KeyRunner {
   const runner = createEphemeralWorkerRunner<Argon2Request, Uint8Array>(
     () => new Worker(new URL('./argon2.worker.ts', import.meta.url), { type: 'module' }),

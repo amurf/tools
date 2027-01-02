@@ -7,7 +7,6 @@ import {
 
 describe('preprocessRgbaForOcr', () => {
   it('converts dim low-contrast color pixels to stretched high-contrast grayscale RGBA', () => {
-    // 20 dim pixels: half dark-ish ink (rgb 70,75,80) and half grey paper (rgb 150,155,145)
     const pixelCount = 20;
     const input = new Uint8ClampedArray(pixelCount * 4);
     for (let i = 0; i < pixelCount; i++) {
@@ -28,7 +27,6 @@ describe('preprocessRgbaForOcr', () => {
     const out = preprocessRgbaForOcr(input, 5, 4, { grayscaleContrast: true });
     expect(out).not.toBe(input);
 
-    // Every pixel must be pure grayscale with full alpha
     for (let i = 0; i < pixelCount; i++) {
       const offset = i * 4;
       expect(out[offset]).toBe(out[offset + 1]);
@@ -36,13 +34,11 @@ describe('preprocessRgbaForOcr', () => {
       expect(out[offset + 3]).toBe(255);
     }
 
-    // Contrast stretched: dark pixels pulled near 0, light paper pulled near 255
     expect(out[0]).toBeLessThanOrEqual(20);
     expect(out[10 * 4]).toBeGreaterThanOrEqual(235);
   });
 
   it('composites transparent pixels onto white background whether grayscaleContrast is on or off', () => {
-    // Pixel 0: fully transparent black; Pixel 1: opaque black; Pixel 2: 50% black
     const input = new Uint8ClampedArray([0, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 128]);
     for (const grayscaleContrast of [false, true]) {
       const out = preprocessRgbaForOcr(input, 3, 1, { grayscaleContrast });

@@ -21,38 +21,8 @@ const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 
 function buildExifOrientation6Jpeg(): Uint8Array {
   const exif = new Uint8Array([
-    0x45,
-    0x78,
-    0x69,
-    0x66,
-    0x00,
-    0x00, // Exif\0\0
-    0x4d,
-    0x4d,
-    0x00,
-    0x2a,
-    0x00,
-    0x00,
-    0x00,
-    0x08, // MM, 42, IFD0 offset 8
-    0x00,
-    0x01, // 1 entry
-    0x01,
-    0x12,
-    0x00,
-    0x03,
-    0x00,
-    0x00,
-    0x00,
-    0x01,
-    0x00,
-    0x06,
-    0x00,
-    0x00, // Orientation = 6
-    0x00,
-    0x00,
-    0x00,
-    0x00,
+    0x45, 0x78, 0x69, 0x66, 0x00, 0x00, 0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08, 0x00, 0x01,
+    0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
   ]);
   const app1 = new Uint8Array(4 + exif.length);
   app1[0] = 0xff;
@@ -117,7 +87,6 @@ describe('EditWorkbench runtime fixes', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('Could not decode image file.');
     });
-    // Must stay on Stage 1 (Choose image still present, NOT trapped in Stage 2!)
     expect(screen.getByLabelText('Choose image')).toBeTruthy();
     expect(revokeSpy).toHaveBeenCalledWith('blob:broken-edit');
   });
@@ -171,7 +140,6 @@ describe('EditWorkbench runtime fixes', () => {
     });
     await user.upload(input, portraitFile);
 
-    // Wait for EXIF inspection to finish and recognize orientation bake requirement
     await waitFor(() => {
       expect(screen.getByText(/orientation/i)).toBeTruthy();
     });
@@ -247,7 +215,6 @@ describe('EditWorkbench runtime fixes', () => {
     });
     await user.upload(input, file);
 
-    // Stage 2 starts with <img> preview before canvas activates
     const previewImg = await screen.findByAltText('Editable canvas for shot.png');
     vi.spyOn(previewImg, 'getBoundingClientRect').mockReturnValue({
       left: 0,
@@ -261,7 +228,6 @@ describe('EditWorkbench runtime fixes', () => {
       toJSON: () => ({}),
     });
 
-    // Fire pointerdown then immediate pointerup BEFORE nextTick resolves -> must NOT stay stuck dragging!
     const downEvt = new Event('pointerdown', { bubbles: true });
     Object.defineProperty(downEvt, 'clientX', { value: 50 });
     Object.defineProperty(downEvt, 'clientY', { value: 50 });
@@ -272,7 +238,6 @@ describe('EditWorkbench runtime fixes', () => {
     Object.defineProperty(upEvt, 'pointerId', { value: 7 });
     window.dispatchEvent(upEvt);
 
-    // Wait until <canvas> has actually replaced the initial <img> preview
     let canvas!: HTMLCanvasElement;
     await waitFor(() => {
       const el = screen.getByRole('img', { name: 'Editable canvas for shot.png' });
@@ -293,12 +258,10 @@ describe('EditWorkbench runtime fixes', () => {
       toJSON: () => ({}),
     });
 
-    // Moving pointer on the mounted <canvas> afterwards should NOT commit a stray redaction box
     await fireEvent.pointerMove(canvas, { clientX: 250, clientY: 200 });
     await fireEvent.pointerUp(canvas, { clientX: 250, clientY: 200 });
     expect(screen.getByRole<HTMLButtonElement>('button', { name: /Undo/i }).disabled).toBe(true);
 
-    // Copy image passes Promise<Blob> synchronously to ClipboardItem
     await user.click(screen.getByRole('button', { name: /Copy image/i }));
     await waitFor(() => {
       expect(writeSpy).toHaveBeenCalledTimes(1);
@@ -367,21 +330,18 @@ describe('EditWorkbench runtime fixes', () => {
     const file = new File([toExactArrayBuffer(jpegBytes)], 'photo.jpg', { type: 'image/jpeg' });
     await user.upload(input, file);
 
-    // WorkbenchHeader hairline border
     const heading = await screen.findByRole('heading', {
       level: 1,
       name: 'Image Editor & Redactor',
     });
     expect(heading.closest('header')?.className).toContain('border-b');
 
-    // Self-framed ActionExportBar with Reset button (no legacy -mx-4 outer wrapper)
     const resetBtn = screen.getByRole('button', { name: 'Reset' });
     const actionBar = resetBtn.parentElement;
     expect(actionBar?.className).toContain('-mx-5');
     expect(actionBar?.className).toContain('sticky');
     expect(actionBar?.parentElement?.className).not.toContain('-mx-4');
 
-    // EXIF & GPS InspectorDisclosure starts collapsed and wires aria-controls
     const exifToggle = screen.getByRole('button', { name: /exif & gps/i });
     expect(exifToggle.getAttribute('aria-expanded')).toBe('false');
     const exifPanelId = exifToggle.getAttribute('aria-controls');
@@ -391,7 +351,6 @@ describe('EditWorkbench runtime fixes', () => {
     expect(exifToggle.getAttribute('aria-expanded')).toBe('true');
     expect(document.getElementById(exifPanelId ?? '')).toBeTruthy();
 
-    // Markup inspector: Color label matches standard typography & swatches have >=44px mobile target
     await user.click(screen.getByRole('radio', { name: 'Markup' }));
     const colorLabel = screen.getByText('Color');
     expect(colorLabel.className).toContain('text-xs');
@@ -400,14 +359,12 @@ describe('EditWorkbench runtime fixes', () => {
     expect(redSwatch.className).toContain('h-11');
     expect(redSwatch.className).toContain('w-11');
 
-    // Clipboard failure shows non-success (danger) toast tone, never green bg-success
     await user.click(screen.getByRole('button', { name: /Copy image/i }));
     const blockedToast = await screen.findByRole('status');
     expect(blockedToast.textContent).toContain('Clipboard copy blocked');
     expect(blockedToast.className).toContain('border-danger/60');
     expect(blockedToast.innerHTML).not.toContain('bg-success');
 
-    // Unsupported clipboard API shows warning toast tone, never green bg-success
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: undefined,

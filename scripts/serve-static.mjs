@@ -32,7 +32,6 @@ const MIME_TYPES = {
   '.xml': 'application/xml; charset=utf-8',
 };
 
-/** Extensions that Cloudflare Pages serves with Content-Encoding when accepted by the client. */
 const COMPRESSIBLE_EXTENSIONS = new Set([
   '.html',
   '.js',
@@ -50,7 +49,6 @@ const COMPRESSIBLE_EXTENSIONS = new Set([
   '.xml',
 ]);
 
-/** Minimum payload size worth compressing (matches typical CDN thresholds). */
 const MIN_COMPRESS_BYTES = 1024;
 
 export function selectContentEncoding(acceptEncodingHeader, ext, byteLength) {

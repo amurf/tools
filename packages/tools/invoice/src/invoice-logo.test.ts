@@ -2,7 +2,6 @@ import { toExactArrayBuffer } from '@tools/core';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { detectLogoMime, processLogoImage, type LogoCanvasLike } from './invoice-logo.ts';
 
-// Minimal valid 1x1 clean PNG (zero eXIf/tEXt/iTXt chunks)
 const CLEAN_PNG_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
@@ -11,25 +10,19 @@ const CLEAN_PNG_BYTES = new Uint8Array([
   0x42, 0x60, 0x82,
 ]);
 
-/**
- * Builds a synthetic JPEG byte sequence containing an APP1 EXIF segment with camera & GPS text.
- */
 function buildJpegWithExifPayload(): Uint8Array {
   const exifPayload = new TextEncoder().encode('Exif\0\0II*\0Canon SecretCam GPS_LAT_33.8688');
   const segLen = exifPayload.byteLength + 2;
   const out = new Uint8Array(2 + 2 + 2 + exifPayload.byteLength + 2);
   let offset = 0;
-  // SOI
   out[offset++] = 0xff;
   out[offset++] = 0xd8;
-  // APP1 marker
   out[offset++] = 0xff;
   out[offset++] = 0xe1;
   out[offset++] = (segLen >> 8) & 0xff;
   out[offset++] = segLen & 0xff;
   out.set(exifPayload, offset);
   offset += exifPayload.byteLength;
-  // EOI
   out[offset++] = 0xff;
   out[offset++] = 0xd9;
   return out;
@@ -71,7 +64,6 @@ describe('invoice logo EXIF stripping & dimension clamping', () => {
         createCanvas: () => fakeCanvas,
       });
 
-      // Clamped proportionally to <= 640x240 -> 480x240 and drawn via canvas.toBlob('image/png')
       expect(recordedWidth).toBe(480);
       expect(recordedHeight).toBe(240);
       expect(requestedMime).toBe('image/png');
@@ -82,7 +74,6 @@ describe('invoice logo EXIF stripping & dimension clamping', () => {
       expect(result.mime).toBe('image/png');
       expect(result.bytes).toEqual(CLEAN_PNG_BYTES);
 
-      // Offscreen canvas memory and temporary ObjectURL immediately released
       expect(fakeCanvas.width).toBe(0);
       expect(fakeCanvas.height).toBe(0);
       expect(revokeSpy).toHaveBeenCalledTimes(1);

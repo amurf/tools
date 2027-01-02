@@ -50,7 +50,6 @@ export const PRESET_BACKDROP_COLORS: Readonly<
 const bilinearStep = (src: number, dst: number): number =>
   src > 1 && dst > 1 ? (src - 1) / (dst - 1) : 0;
 
-/** Bilinearly resizes RGBA to CHW float32 tensor with ImageNet normalization for u2netp.onnx. */
 export function preprocessRgbaToU2NetTensor(
   rgba: Uint8ClampedArray,
   srcW: number,
@@ -98,7 +97,6 @@ export function preprocessRgbaToU2NetTensor(
   return tensor;
 }
 
-/** Min-max normalizes a raw u2netp float32 probability map to 0..255 without NaN on flat maps. */
 export function normalizeU2NetOutputToMask(raw: Float32Array): Uint8ClampedArray {
   const len = raw.length;
   const mask = new Uint8ClampedArray(len);
@@ -124,7 +122,6 @@ export function normalizeU2NetOutputToMask(raw: Float32Array): Uint8ClampedArray
   return mask;
 }
 
-/** Bilinearly upscales a single-channel 0..255 mask to target dimensions. */
 export function upscaleMaskBilinear(
   mask: Uint8ClampedArray,
   srcW: number,
@@ -186,7 +183,6 @@ function blurAxis1D(
   }
 }
 
-/** Applies soft mask threshold and optional edge feathering without re-running inference. */
 export function refineAlphaMatte(
   upscaledMask: Uint8ClampedArray,
   width: number,
@@ -224,7 +220,6 @@ export function refineAlphaMatte(
   return pass2;
 }
 
-/** Computes the tight bounding box around non-transparent pixels with clamped padding. */
 export function computeAutoTrimBounds(
   alpha: Uint8ClampedArray,
   width: number,
@@ -263,7 +258,6 @@ export function computeAutoTrimBounds(
   };
 }
 
-/** Parses a `#RGB` or `#RRGGBB` CSS hex string into RGB channels, or `null` if invalid. */
 export function parseHexColor(input: string): RgbColor | null {
   const raw = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(input.trim())?.[1];
   if (!raw) return null;
@@ -275,7 +269,6 @@ export function parseHexColor(input: string): RgbColor | null {
   };
 }
 
-/** Composites foreground RGBA + alpha onto a transparent or solid backdrop with optional crop. */
 export function compositeCutoutRgba(
   src: Uint8ClampedArray,
   alpha: Uint8ClampedArray,

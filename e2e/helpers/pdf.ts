@@ -1,10 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { inflateSync } from 'node:zlib';
 
-/**
- * Generates a valid multi-page PDF fixture with standard Helvetica text and Info metadata
- * for offline E2E verification without external fixture binaries.
- */
 export function makeFixturePdf(text: string, pageCount = 1): Buffer {
   const objects: string[] = [];
   const pageObjNums: number[] = [];
@@ -44,30 +40,17 @@ export function makeFixturePdf(text: string, pageCount = 1): Buffer {
   return Buffer.from(pdf, 'ascii');
 }
 
-/**
- * Generates a valid single-page PDF with AcroForm text, checkbox, and dropdown fields
- * plus Info metadata for E2E verification of `/fill` without external binary fixtures.
- */
 export function makeAcroFormFixturePdf(): Buffer {
   const contentStream = 'BT /F1 16 Tf 24 356 Td (Intake Form) Tj ET';
   const objects: string[] = [
-    // 1: Catalog with AcroForm
     '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R 8 0 R] /NeedAppearances true /DR << /Font << /Helv 3 0 R >> >> /DA (/Helv 12 Tf 0 g) >> >>',
-    // 2: Pages
     '<< /Type /Pages /Kids [5 0 R] /Count 1 >>',
-    // 3: Font
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
-    // 4: Info metadata (to verify strip on export)
     '<< /Title (Secret Source Title) /Author (Private Author) >>',
-    // 5: Page 1 with widget annotations
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 420] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R /Annots [6 0 R 7 0 R 8 0 R] >>',
-    // 6: Text field widget
     '<< /Type /Annot /Subtype /Widget /FT /Tx /T (full_name) /Rect [24 290 240 318] /P 5 0 R /DA (/Helv 12 Tf 0 g) >>',
-    // 7: Checkbox widget
     '<< /Type /Annot /Subtype /Widget /FT /Btn /T (agree_terms) /Rect [24 240 44 260] /P 5 0 R /V /Off /AS /Off >>',
-    // 8: Dropdown widget
     '<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /T (state_code) /Opt [(CA) (NY) (TX)] /Rect [24 190 140 216] /P 5 0 R /DA (/Helv 12 Tf 0 g) >>',
-    // 9: Content stream
     `<< /Length ${Buffer.byteLength(contentStream, 'ascii')} >>\nstream\n${contentStream}\nendstream`,
   ];
 
@@ -86,9 +69,6 @@ export function makeAcroFormFixturePdf(): Buffer {
   return Buffer.from(pdf, 'ascii');
 }
 
-/**
- * Generates a minimal PDF with a `/Encrypt` trailer dictionary for E2E rejection checks.
- */
 export function makeEncryptedFixturePdf(): Buffer {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
@@ -111,10 +91,6 @@ export function makeEncryptedFixturePdf(): Buffer {
   return Buffer.from(pdf, 'ascii');
 }
 
-/**
- * Extracts readable Latin-1 text from both uncompressed PDF text and FlateDecode streams
- * so E2E tests can verify written or redacted text without extra dependencies.
- */
 export function extractReadablePdfStrings(pdfBytes: Buffer): string {
   const parts: string[] = [pdfBytes.toString('latin1')];
   const streamToken = Buffer.from('stream');
@@ -136,14 +112,11 @@ export function extractReadablePdfStrings(pdfBytes: Buffer): string {
     try {
       const inflated = inflateSync(slice).toString('latin1');
       parts.push(inflated);
-      // Decode PDF hex text strings like `<4F4646...>` written by pdf-lib
       const decodedHex = inflated.replace(/<([0-9A-Fa-f]{4,})>/g, (_m, hex: string) =>
         hex.length % 2 === 0 ? Buffer.from(hex, 'hex').toString('latin1') : '',
       );
       parts.push(decodedHex);
-    } catch {
-      // Non-flate or partial stream; ignore
-    }
+    } catch {}
     cursor = endIdx + endToken.length;
   }
 

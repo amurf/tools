@@ -146,7 +146,6 @@ describe('closed-catalogue diagnostics', () => {
     expect(params.get('title')).toBe('[lock] CRYPTO_FAILED');
     expect(params.get('diagnostics')).toBe(markdown);
 
-    // Unrecognized errorCode falls back to a fixed generic static string
     const unknownReport = buildDiagnosticsReport({
       toolId: 'pdf',
       errorCode: 'UNREGISTERED_CUSTOM_CODE',
@@ -154,7 +153,6 @@ describe('closed-catalogue diagnostics', () => {
     expect(unknownReport.errorCode).toBe('UNREGISTERED_CUSTOM_CODE');
     expect(unknownReport.message).toBe('An unexpected local error occurred.');
 
-    // Tampering with DiagnosticsReport.message before format/URL export still resolves from catalogue
     const tamperedReport: DiagnosticsReport = {
       ...report,
       message: 'Quarterly Payroll 2026.pdf leaked directly',
@@ -185,14 +183,12 @@ describe('closed-catalogue diagnostics', () => {
     for (const file of files) {
       const src = readFileSync(file, 'utf8');
 
-      // 1. Exported *ErrorCode union types
       for (const match of src.matchAll(/export type \w*ErrorCode\w*\s*=([\s\S]*?);/g)) {
         for (const lit of (match[1] ?? '').matchAll(/['"]([A-Z][A-Z0-9_]+)['"]/g)) {
           if (lit[1]) record(lit[1], file);
         }
       }
 
-      // 2. Inline code unions on Error subclasses (e.g. VideoFrameError)
       for (const match of src.matchAll(
         /class \w+Error extends Error[\s\S]{0,240}?readonly code:\s*([^;]+);/g,
       )) {
@@ -201,7 +197,6 @@ describe('closed-catalogue diagnostics', () => {
         }
       }
 
-      // 3. Static errorCode literals in DiagnosticsBanner props, assignments, refs, and reportError calls
       for (const match of src.matchAll(
         /(?:errorCode(?:\.value)?\s*(?:=|:|\|\|)\s*[^\n;]{0,120}|reportError\(\s*['"][A-Z][A-Z0-9_]+['"])/g,
       )) {
@@ -210,7 +205,6 @@ describe('closed-catalogue diagnostics', () => {
         }
       }
 
-      // 4. Fallback codes passed to secret-locker / tool error handlers (e.g. CRYPTO_*_FAILED)
       for (const match of src.matchAll(/['"](CRYPTO_[A-Z0-9_]+)['"]/g)) {
         if (match[1]) record(match[1], file);
       }
@@ -224,7 +218,6 @@ describe('closed-catalogue diagnostics', () => {
     }
     expect(missing).toEqual([]);
 
-    // Ensure catalogue strings remain free of forbidden internal UI jargon (DESIGN.md)
     const forbiddenJargonRe =
       /\b(?:WASM|Argon2id|AES-256-GCM|QPDF|WebCodecs|AcroForm|MozJPEG|U2-Net-P)\b/i;
     for (const [code, msg] of Object.entries(DIAGNOSTIC_ERROR_MESSAGES)) {
@@ -269,16 +262,15 @@ describe('closed-catalogue diagnostics', () => {
       'UltraSecretPassword',
     ];
 
-    // Deterministic xorshift32 PRNG for reproducible fuzzing
     let state = 0x5eed1234;
-    const nextRand = (): number => {
+    const nextXorshift32 = (): number => {
       state ^= state << 13;
       state ^= state >>> 17;
       state ^= state << 5;
       return (state >>> 0) / 0x1_0000_0000;
     };
     const pick = <T>(arr: readonly T[], fallback: T): T => {
-      const idx = Math.floor(nextRand() * arr.length);
+      const idx = Math.floor(nextXorshift32() * arr.length);
       return arr[idx] ?? fallback;
     };
 
@@ -299,7 +291,7 @@ describe('closed-catalogue diagnostics', () => {
         isOffline: i % 2 === 0,
         isPWA: i % 3 === 0,
         fileMime: i % 2 === 0 ? `application/pdf; filename="${s1}"` : combined,
-        fileSizeBytes: Math.floor(nextRand() * 300_000_000),
+        fileSizeBytes: Math.floor(nextXorshift32() * 300_000_000),
       };
       if (i % 4 === 0) Reflect.set(payload, 'toolId', s1);
       if (i % 5 === 0) Reflect.set(payload, 'fileSizeBucket', s3);

@@ -29,7 +29,6 @@ import {
 } from './envelope.ts';
 import { generateMemorablePassphrase, WORDLIST } from './passphrase.ts';
 
-// Fast deterministic Argon2id parameters for unit tests while exercising the real hash-wasm binary
 const TEST_ARGON2: Argon2Params = {
   memoryKiB: 1024,
   iterations: 1,
@@ -87,7 +86,7 @@ describe('Secret Locker version = 1 text envelope', () => {
   });
 
   it('automatically switches to an armored text block when plaintext exceeds 4 KB', async () => {
-    const largeSecret = 'Sensitive paragraph line 0123456789.\n'.repeat(140); // > 4096 bytes
+    const largeSecret = 'Sensitive paragraph line 0123456789.\n'.repeat(140);
     expect(new TextEncoder().encode(largeSecret).byteLength).toBeGreaterThan(4096);
 
     const locked = await encryptTextSecret(
@@ -135,8 +134,6 @@ describe('Secret Locker version = 1 text envelope', () => {
       TEST_ARGON2,
     );
 
-    // Tamper valid non-KDF header byte (byte 6 = compression flag) so header parsing & KDF succeed
-    // with the exact same AES key and only AES-GCM AAD verification rejects the envelope
     const tamperedHeader = new Uint8Array(locked.bytes);
     const compressionByte = tamperedHeader[6] ?? 0;
     tamperedHeader[6] = compressionByte ^ 0x01;
@@ -146,7 +143,6 @@ describe('Secret Locker version = 1 text envelope', () => {
       code: 'WRONG_PASSPHRASE',
     });
 
-    // Tamper ciphertext byte
     const tamperedCipher = base64UrlToBytes(locked.base64url);
     const cipherIdx = ENVELOPE_HEADER_BYTES + 2;
     const orig = tamperedCipher[cipherIdx] ?? 0;
@@ -172,7 +168,6 @@ describe('Secret Locker version = 1 encrypted .enc file envelope', () => {
     );
 
     expect(locked.outputFilename).toBe('confidential-passport-2026.pdf.enc');
-    // Original filename must NOT appear in plaintext inside the encrypted .enc envelope
     const rawLatin1 = new TextDecoder('latin1').decode(locked.bytes);
     expect(rawLatin1).not.toContain('confidential-passport');
 
@@ -203,7 +198,6 @@ describe('Secret Locker version = 1 encrypted .enc file envelope', () => {
   });
 
   it('enforces 16 MiB pre-KDF and streaming deflate-raw Hard Ceiling on text secrets while leaving .enc files uncapped', async () => {
-    // 1) Pre-KDF rejection for oversized encoded text payloads (must never invoke Argon2id)
     const oversizedBase64Url = 'A'.repeat(Math.ceil(((MAX_TEXT_SECRET_BYTES + 1024) * 4) / 3) + 4);
     const spyDeriver = vi.fn<KeyDeriver>(realArgon2Deriver);
     await expect(
@@ -213,8 +207,7 @@ describe('Secret Locker version = 1 encrypted .enc file envelope', () => {
     });
     expect(spyDeriver).not.toHaveBeenCalled();
 
-    // 2) Highly compressible > 16 MiB deflate-raw bomb sealed as ENVELOPE_KIND_TEXT
-    const bombBytes = new Uint8Array(MAX_TEXT_SECRET_BYTES + 64 * 1024).fill(0x41); // 16 MiB + 64 KiB of 'A'
+    const bombBytes = new Uint8Array(MAX_TEXT_SECRET_BYTES + 64 * 1024).fill(0x41);
     const textBombEnvelope = await sealBinaryEnvelope(
       ENVELOPE_KIND_TEXT,
       bombBytes,
@@ -222,7 +215,6 @@ describe('Secret Locker version = 1 encrypted .enc file envelope', () => {
       realArgon2Deriver,
       TEST_ARGON2,
     );
-    // Compressed envelope is tiny (well below outer 16 MiB limit), so rejection must happen during streaming decompression
     expect(textBombEnvelope.byteLength).toBeLessThan(64 * 1024);
 
     await expect(
@@ -236,7 +228,6 @@ describe('Secret Locker version = 1 encrypted .enc file envelope', () => {
       code: 'PAYLOAD_TOO_LARGE',
     });
 
-    // 3) Same > 16 MiB payload sealed as ENVELOPE_KIND_FILE (.enc) must remain uncapped and round-trip cleanly
     const lockedFile = await encryptFileSecret(
       { name: 'large-compressible.bin', mime: 'application/octet-stream', bytes: bombBytes },
       'file-bomb-pass',
@@ -255,7 +246,6 @@ describe('Secret Locker version = 1 encrypted .enc file envelope', () => {
   });
 
   it('rejects malformed, truncated, corrupted SLK1 headers, unsupported versions, and wrong envelope kinds', async () => {
-    // Truncated payloads
     expect(() => parseEnvelopeHeader(new Uint8Array(0))).toThrow(/too short/);
     expect(() => parseEnvelopeHeader(new Uint8Array(ENVELOPE_HEADER_BYTES + 16))).toThrow(
       /too short/,
@@ -271,16 +261,14 @@ describe('Secret Locker version = 1 encrypted .enc file envelope', () => {
       return buf;
     };
 
-    // Corrupted magic bytes
     expect(() =>
       parseEnvelopeHeader(
         makeEnvelope((b) => {
-          b[3] = 0x32; // "SLK2"
+          b[3] = 0x32;
         }),
       ),
     ).toThrow(/Unrecognized secret envelope header/);
 
-    // Unsupported version
     try {
       parseEnvelopeHeader(
         makeEnvelope((b) => {
@@ -295,7 +283,6 @@ describe('Secret Locker version = 1 encrypted .enc file envelope', () => {
       }
     }
 
-    // Unknown envelope kind
     expect(() =>
       parseEnvelopeHeader(
         makeEnvelope((b) => {
@@ -304,7 +291,6 @@ describe('Secret Locker version = 1 encrypted .enc file envelope', () => {
       ),
     ).toThrow(/Unknown envelope payload type/);
 
-    // Cross-kind rejection
     const textLocked = await encryptTextSecret('hello', 'pass', realArgon2Deriver, TEST_ARGON2);
     await expect(
       decryptFileSecret(textLocked.bytes, 'pass', realArgon2Deriver),

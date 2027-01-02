@@ -9,11 +9,6 @@ import {
   setOfflineMode,
 } from './helpers/privacy.ts';
 
-/**
- * Generates a synthetically bloated valid PDF containing uncompressed repetitive streams,
- * unreferenced orphan objects, and Info + XMP metadata so real `qpdf-wasm` compaction
- * produces a measurably smaller PDF without external fixture binaries.
- */
 function makeBloatedFixturePdf(label: string): Buffer {
   const repeatedLines: string[] = [];
   for (let i = 1; i <= 40; i += 1) {
@@ -25,23 +20,14 @@ function makeBloatedFixturePdf(label: string): Buffer {
     '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta>SecretXMPPayload</x:xmpmeta>';
 
   const objects: string[] = [
-    // 1: Catalog with XMP Metadata
     '<< /Type /Catalog /Pages 2 0 R /Metadata 6 0 R >>',
-    // 2: Pages
     '<< /Type /Pages /Kids [5 0 R] /Count 1 >>',
-    // 3: Font
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    // 4: Info metadata (to verify strip)
     '<< /Title (Secret Tax Filing) /Author (Private Taxpayer) >>',
-    // 5: Page
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>',
-    // 6: XMP Metadata stream
     `<< /Type /Metadata /Subtype /XML /Length ${Buffer.byteLength(xmpStream, 'ascii')} >>\nstream\n${xmpStream}\nendstream`,
-    // 7: Uncompressed content stream
     `<< /Length ${Buffer.byteLength(contentStream, 'ascii')} >>\nstream\n${contentStream}\nendstream`,
-    // 8: Unreferenced orphan bloat stream (garbage-collected by qpdf-wasm)
     `<< /Length ${Buffer.byteLength(orphanBloat, 'ascii')} >>\nstream\n${orphanBloat}\nendstream`,
-    // 9: Second unreferenced orphan bloat stream
     `<< /Length ${Buffer.byteLength(orphanBloat, 'ascii')} >>\nstream\n${orphanBloat}\nendstream`,
   ];
 
@@ -97,7 +83,6 @@ test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
     ).toBeVisible();
     await expect(page.getByText('Stays on your device')).toBeVisible();
 
-    // 1. Encrypted PDF fails cleanly inline
     await page.getByLabel('Choose PDFs', { exact: true }).setInputFiles({
       name: 'protected.pdf',
       mimeType: 'application/pdf',
@@ -105,7 +90,6 @@ test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
     });
     await expect(page.getByRole('alert')).toContainText(/password-protected or encrypted/i);
 
-    // 2. Bloated PDF shrinks significantly under default Lossless mode (real qpdf-wasm in Worker)
     const bloatedBuf = makeBloatedFixturePdf('Tax Filing 2026');
     await page.getByLabel('Choose PDFs', { exact: true }).setInputFiles({
       name: 'tax-return.pdf',
@@ -123,12 +107,10 @@ test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
     expect(compressedBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
     expect(compressedBytes.byteLength).toBeLessThan(bloatedBuf.byteLength * 0.5);
 
-    // Verify Info + XMP metadata stripped
     const asciiText = compressedBytes.toString('latin1');
     expect(asciiText).not.toContain('Secret Tax Filing');
     expect(asciiText).not.toContain('SecretXMPPayload');
 
-    // 3. Switch to Balanced mode, verify page 1 preview frame renders, and verify downloaded Balanced PDF
     await page.getByRole('radio', { name: 'Balanced' }).click();
     await expect(downloadLink).toBeVisible({ timeout: 25_000 });
     await expect(page.getByRole('button', { name: /advanced/i })).toHaveAttribute(
@@ -144,7 +126,6 @@ test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
     expect(balancedBytes.subarray(0, 5).toString('ascii')).toBe('%PDF-');
     expect(balancedBytes.byteLength).toBeLessThan(bloatedBuf.byteLength * 0.5);
 
-    // 4. Reset back to Stage 1 and test /Sig digital signature warning
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop PDF files here')).toBeVisible();
 
@@ -196,12 +177,10 @@ test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
     expect(zipText).toContain('alpha-compressed.pdf');
     expect(zipText).toContain('beta-compressed.pdf');
 
-    // Airplane Mode with cached qpdf.wasm: re-compress offline in Balanced mode
     await setOfflineMode(context, page, true);
     await page.getByRole('radio', { name: 'Balanced' }).click();
     await expect(zipBtn).toBeEnabled({ timeout: 25_000 });
 
-    // Simulate uncached qpdf.wasm while offline: purge cached .wasm and abort network fetches
     await page.route('**/*.wasm', (route) => route.abort());
     await page.evaluate(async () => {
       const cacheNames = await caches.keys();
@@ -223,7 +202,6 @@ test.describe('Offline PDF Size Compressor (/pdf-compress)', () => {
     const retryBtn = page.getByRole('button', { name: 'Retry' });
     await expect(retryBtn).toBeVisible();
 
-    // Restore connectivity and click Retry to verify recovery
     await page.unroute('**/*.wasm');
     await setOfflineMode(context, page, false);
     await retryBtn.click();

@@ -119,14 +119,12 @@ describe('ScanWorkbench', () => {
       screen.getByRole('heading', { level: 1, name: 'Document & Receipt Scanner' }),
     ).toBeTruthy();
 
-    // Direct camera input has capture="environment" without getUserMedia, and desktop hides the mobile-only trigger
     const cameraInput = screen.getByLabelText('Scan with camera');
     expect(cameraInput.getAttribute('capture')).toBe('environment');
     expect(cameraInput.getAttribute('accept')).toBe('image/*');
     const cameraBtn = screen.getByRole('button', { name: 'Scan with camera' });
     expect(cameraBtn.parentElement?.className).toContain('md:hidden');
 
-    // Upload 2 synthetic photos via dropzone file input
     const photoInput = screen.getByLabelText('Choose photos');
     const photo1 = new File([new Uint8Array([1, 2, 3])], 'receipt-1.jpg', { type: 'image/jpeg' });
     const photo2 = new File([new Uint8Array([4, 5, 6])], 'receipt-2.jpg', { type: 'image/jpeg' });
@@ -135,25 +133,21 @@ describe('ScanWorkbench', () => {
     await waitFor(() => {
       expect(screen.getByText(/2 pages · Document B&W/i)).toBeTruthy();
     });
-    // WorkbenchHeader renders metadata in secondary ink (not muted ink)
     expect(screen.getByText(/2 pages · Document B&W/i).className).toContain('text-ink-secondary');
     expect(screen.getByRole('img', { name: /perspective corner editor for page 1/i })).toBeTruthy();
 
-    // Switch filter mode to Clean Grayscale
     const grayscaleRadio = screen.getByRole('radio', { name: 'Clean Grayscale' });
     await user.click(grayscaleRadio);
     expect(screen.getByText(/2 pages · Clean Grayscale/i)).toBeTruthy();
     expect(grayscaleRadio.className).toContain('bg-surface-subtle');
     expect(grayscaleRadio.className).not.toContain('bg-accent');
 
-    // Progressive disclosure via InspectorDisclosure: Advanced starts collapsed and reveals page ratios on click
     const advancedBtn = screen.getByRole('button', { name: /advanced/i });
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
     expect(advancedBtn.getAttribute('aria-controls')).toBeTruthy();
     await user.click(advancedBtn);
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
 
-    // Page ratio radio buttons share calm surface-selected styling and >= 44px mobile touch targets
     const receiptRadio = screen.getByRole('radio', { name: 'Receipt' });
     expect(receiptRadio.className).toContain('min-h-11');
     await user.click(receiptRadio);
@@ -161,11 +155,9 @@ describe('ScanWorkbench', () => {
     expect(receiptRadio.className).not.toContain('bg-accent');
     expect(screen.getByRole('radio', { name: 'ID Card' })).toBeTruthy();
 
-    // Mobile >= 44px touch targets on page-strip action buttons
     const removePage2Btn = screen.getByRole('button', { name: 'Remove page 2' });
     expect(removePage2Btn.className).toContain('min-h-11');
 
-    // Trigger 1-click multi-page PDF export (no redundant secondary download link)
     const anchorClickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => {});
@@ -177,11 +169,9 @@ describe('ScanWorkbench', () => {
     expect(anchorClickSpy).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('link', { name: /Download scanned-document\.pdf/i })).toBeNull();
 
-    // Remove page 2 -> queue drops to 1 page
     await user.click(removePage2Btn);
     expect(screen.getByText(/1 page · Clean Grayscale/i)).toBeTruthy();
 
-    // 1-click Reset cancels ephemeral worker (staying reusable) and returns to Stage 1; unmount disposes it
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(workerCancelMock).toHaveBeenCalled();
     expect(workerDisposeMock).not.toHaveBeenCalled();
@@ -201,7 +191,6 @@ describe('ScanWorkbench', () => {
     const photoInput = screen.getByLabelText('Choose photos');
     expect(photoInput.getAttribute('accept')).toBe('.jpg,.jpeg,.png,.webp,image/*');
 
-    // Upload 1 photo -> Reset -> Upload again -> Preview & Export must succeed!
     const photo1 = new File([new Uint8Array([1, 2, 3])], 'page-1.jpg', { type: 'image/jpeg' });
     await fireEvent.change(photoInput, { target: { files: [photo1] } });
     await waitFor(() => {
@@ -211,7 +200,6 @@ describe('ScanWorkbench', () => {
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(await screen.findByText('Drop document or receipt photos')).toBeTruthy();
 
-    // Second session after Reset
     const photoInput2 = screen.getByLabelText('Choose photos');
     const photo2 = new File([new Uint8Array([4, 5, 6])], 'page-2.jpg', { type: 'image/jpeg' });
     await fireEvent.change(photoInput2, { target: { files: [photo2] } });
@@ -219,13 +207,11 @@ describe('ScanWorkbench', () => {
       expect(screen.getByText(/1 page · Document B&W/i)).toBeTruthy();
     });
 
-    // Switch to Preview mode and verify workerProcess runs cleanly on the live runner
     await user.click(screen.getByRole('radio', { name: 'Preview' }));
     await waitFor(() => {
       expect(workerProcessMock).toHaveBeenCalledTimes(1);
     });
 
-    // Export PDF triggers 1-click download without rendering a redundant secondary Download link
     await user.click(screen.getByRole('button', { name: /export pdf \(1\)/i }));
     await waitFor(() => {
       expect(exportPdfMock).toHaveBeenCalledTimes(1);
@@ -233,7 +219,6 @@ describe('ScanWorkbench', () => {
     expect(anchorClickSpy).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('link', { name: /Download scanned-document\.pdf/i })).toBeNull();
 
-    // Cancelling export shows warning-tone toast (not green success)
     const { ScanEngineError } = await import('./scan-engine.ts');
     workerProcessMock.mockRejectedValueOnce(
       new ScanEngineError('CANCELLED', 'Export cancelled by user.'),
@@ -244,7 +229,6 @@ describe('ScanWorkbench', () => {
     });
     expect(screen.getByRole('status').className).toContain('border-warning/60');
 
-    // Test cancelling multi-photo intake mid-loop resets processing and stops remaining files
     let resolveFirstDecode!: (
       val: Awaited<ReturnType<typeof ScanEngineModule.decodePhotoFile>>,
     ) => void;
@@ -265,12 +249,10 @@ describe('ScanWorkbench', () => {
     const cancelBtn = await screen.findByRole('button', { name: 'Cancel' });
     await user.click(cancelBtn);
 
-    // Cancel immediately clears processing state
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
     });
 
-    // Resolving the first decode after cancel should NOT proceed to decode the second photo
     resolveFirstDecode({
       naturalWidth: 100,
       naturalHeight: 140,

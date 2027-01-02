@@ -54,7 +54,6 @@ describe('PdfToMdWorkbench', () => {
       expect(screen.getByRole('alert').textContent).toMatch(/password-protected|encrypted/i);
     });
 
-    // Must remain in Stage 1 (dropzone still visible, NOT trapped in Stage 2)
     expect(screen.getByText('Drop a PDF to convert to Markdown')).toBeTruthy();
     expect(screen.queryByLabelText('Converted Markdown')).toBeNull();
   });
@@ -105,12 +104,10 @@ describe('PdfToMdWorkbench', () => {
     expect(screen.getByText('Custom Edited Title')).toBeTruthy();
     expect(screen.getByText('Updated paragraph body.')).toBeTruthy();
 
-    // Native outline download link renders via ActionExportBar and clear button is labeled "Reset"
     expect(screen.getByRole('link', { name: 'Download report.md' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Reset' })).toBeTruthy();
 
-    // Advanced options use InspectorDisclosure collapsed by default
     const advancedBtn = screen.getByRole('button', { name: /advanced/i });
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
     await user.click(advancedBtn);
@@ -138,7 +135,6 @@ describe('PdfToMdWorkbench', () => {
       expect(screen.getByText(/no selectable text detected in this pdf/i)).toBeTruthy();
     });
 
-    // Must not duplicate Reset with a "Choose another PDF" button
     expect(screen.queryByRole('button', { name: /choose another pdf/i })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Reset' }));

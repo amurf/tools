@@ -82,22 +82,17 @@ describe('encodeRgbaFramesToGif (gifenc)', () => {
     const header = String.fromCharCode(...gif.subarray(0, 6));
     expect(header).toBe('GIF89a');
 
-    // Logical Screen Descriptor width (LE) and height (LE)
     const width = (gif[6] ?? 0) | ((gif[7] ?? 0) << 8);
     const height = (gif[8] ?? 0) | ((gif[9] ?? 0) << 8);
     expect(width).toBe(16);
     expect(height).toBe(12);
 
-    // NETSCAPE2.0 infinite loop application extension
     expect(findSubsequence(gif, NETSCAPE_LOOP_FOREVER)).toBeGreaterThan(0);
 
-    // Graphic Control Extensions: 3 frames, each 12 centiseconds (120 ms)
     expect(extractGceDelaysCentiseconds(gif)).toEqual([12, 12, 12]);
 
-    // GIF trailer byte
     expect(gif[gif.length - 1]).toBe(0x3b);
 
-    // Progress updates reached 100
     expect(progressMarks.length).toBeGreaterThanOrEqual(3);
     expect(progressMarks[progressMarks.length - 1]).toBe(100);
   });
@@ -219,7 +214,6 @@ describe('createGifEncoderRunner', () => {
     expect(mock.terminate).toHaveBeenCalledTimes(1);
     expect(runner.isRunning()).toBe(false);
 
-    // Also verify dispose terminates an active worker
     const mock2 = createMockWorker();
     const runner2 = createGifEncoderRunner({ createWorker: () => mock2.worker });
     const promise2 = runner2.encode({

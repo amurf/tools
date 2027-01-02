@@ -122,9 +122,7 @@ function resolveFont(
           fontName = `${fontName}-Italic`;
       }
     }
-  } catch {
-    // Font object may not be populated on commonObjs; fall back cleanly.
-  }
+  } catch {}
   return { fontName, fontFamily: styles[rawName]?.fontFamily ?? '' };
 }
 

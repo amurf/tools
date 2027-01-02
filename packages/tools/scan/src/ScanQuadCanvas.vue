@@ -193,9 +193,7 @@ function tryCapture(pointerId: number, release: boolean): void {
   if (!c || typeof fn !== 'function') return;
   try {
     fn.call(c, pointerId);
-  } catch {
-    // Ignore synthetic pointer events in tests
-  }
+  } catch {}
 }
 
 function onPointerDown(e: PointerEvent): void {

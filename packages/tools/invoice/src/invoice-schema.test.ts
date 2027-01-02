@@ -9,8 +9,6 @@ import {
   serializeInvoiceTemplate,
 } from './invoice-schema.ts';
 
-// Permanent schemaVersion: 1 golden fixture — must ALWAYS parse cleanly across future releases,
-// including tolerance for unknown future fields at top level, party objects, and line items.
 const GOLDEN_V1_FIXTURE = JSON.stringify({
   schemaVersion: 1,
   futureMetadataField: 'ignore-me-cleanly',
@@ -185,7 +183,6 @@ describe('invoice schemaVersion 1 template serialization & validation', () => {
       }),
     ).toEqual(['₹', '🎉', '東', '京']);
 
-    // Receipt mode omits dueDate & paymentTerms from preview/PDF so hidden fields never warn
     expect(
       findUnsupportedInvoiceWinAnsiChars({
         ...draft,

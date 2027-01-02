@@ -12,7 +12,6 @@ import {
   serializeResumeJson,
 } from './resume-schema.ts';
 
-// Permanent golden fixture: native amrf/Tools .resume.json v1 export + unknown extra fields
 const GOLDEN_TOOLS_V1_JSON = JSON.stringify({
   schemaVersion: 1,
   unknownTopLevelField: { preservedInFuture: true },
@@ -92,7 +91,6 @@ const GOLDEN_TOOLS_V1_JSON = JSON.stringify({
   },
 });
 
-// Permanent golden fixture: open JSON Resume v1 standard document (no schemaVersion)
 const GOLDEN_OPEN_JSON_RESUME_V1 = JSON.stringify({
   $schema: 'https://raw.githubusercontent.com/jsonresume/resume-schema/v1.0.0/schema.json',
   basics: {
@@ -147,7 +145,6 @@ const GOLDEN_OPEN_JSON_RESUME_V1 = JSON.stringify({
       date: '2024-06',
     },
   ],
-  // Unknown JSON Resume sections that must be tolerated cleanly
   awards: [{ title: 'Hackathon Winner', date: '2022' }],
   volunteer: [{ organization: 'Code Club' }],
 });

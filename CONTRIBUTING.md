@@ -33,7 +33,7 @@ Requirements: **Node >= 22** and **pnpm 10**.
 ```bash
 pnpm install
 pnpm dev              # Start local Vite dev server
-pnpm verify:fast      # Format, lint, typecheck, unit tests, boundaries, templates, licenses
+pnpm verify:fast      # Format, lint, typecheck, unit tests, boundaries, comments, templates, licenses
 pnpm verify           # Full gate including vite-ssg build, bundle budgets, and Playwright E2E
 ```
 

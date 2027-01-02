@@ -242,7 +242,6 @@ export function isResumeEmpty(doc: ResumeDocument): boolean {
   );
 }
 
-/** Serializes a ResumeDocument into a permanent schemaVersion: 1 JSON Resume v1 compatible file. */
 export function serializeResumeJson(doc: ResumeDocument): string {
   const { basics: b } = doc;
   return `${JSON.stringify(
@@ -399,7 +398,6 @@ function parseSectionVisibility(raw: unknown): ResumeSectionVisibility {
 
 const TOP_KEYS = ['basics', 'work', 'education', 'skills', 'projects', 'certificates'] as const;
 
-/** Validates and imports a native schemaVersion: 1 `.resume.json` or open JSON Resume v1 document. */
 export function parseResumeJson(rawText: string, byteLength?: number): ResumeDocument {
   if ((byteLength ?? new TextEncoder().encode(rawText).byteLength) > RESUME_JSON_MAX_BYTES) {
     throw new ResumeImportError(

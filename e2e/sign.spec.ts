@@ -34,7 +34,6 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
     const pageCanvas = page.getByRole('img', { name: /pdf page 1 signing canvas/i });
     await expect(pageCanvas).toBeVisible({ timeout: 20_000 });
 
-    // Non-PKI disclosure lives inside the inspector and multi-page stepper is visible
     const inspector = page.getByRole('complementary', { name: /sign & export/i });
     await expect(
       inspector.getByText(
@@ -43,7 +42,6 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
     ).toBeVisible();
     await expect(page.getByRole('button', { name: /next page/i })).toBeVisible();
 
-    // Draw smooth ink signature on the drawing pad canvas
     const drawPad = page.getByRole('img', { name: 'Signature drawing pad' });
     await expect(drawPad).toBeVisible();
     const padBox = await drawPad.boundingBox();
@@ -59,24 +57,20 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
     await page.getByRole('button', { name: 'Place signature' }).click();
     await expect(page.getByText(/1 stamp\b/i)).toBeVisible();
 
-    // Place today's date stamp
     await page.getByRole('radio', { name: 'Date' }).click();
     await page.getByRole('button', { name: 'Place date stamp' }).click();
     await expect(page.getByText(/2 stamps/i)).toBeVisible();
 
-    // Undo / Redo check
     await page.getByRole('button', { name: /undo/i }).click();
     await expect(page.getByText(/1 stamp\b/i)).toBeVisible();
     await page.getByRole('button', { name: /redo/i }).click();
     await expect(page.getByText(/2 stamps/i)).toBeVisible();
 
-    // Typed signature check
     await page.getByRole('radio', { name: 'Type' }).click();
     await page.getByLabel('Full name or initials').fill('Alex Rivera');
     await page.getByRole('button', { name: 'Place typed signature' }).click();
     await expect(page.getByText(/3 stamps/i)).toBeVisible();
 
-    // Export selectively flattened signed PDF (default: signed pages flattened, unsigned pages stay vector)
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /export flattened pdf/i }).click(),
@@ -89,11 +83,9 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
     const rawLatin1 = signedBytes.toString('latin1');
     expect(rawLatin1).not.toContain('Secret Source Title');
     expect(rawLatin1).not.toContain('Private Author');
-    // Page 1 was signed -> rasterized (original text stream removed), Page 2 stayed vector
     expect(rawLatin1).not.toContain('LEASE-CLAUSE-ALPHA 1');
     expect(rawLatin1).toContain('LEASE-CLAUSE-ALPHA 2');
 
-    // Reset returns cleanly to Stage 1
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a PDF to sign')).toBeVisible();
 
@@ -115,7 +107,6 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
     });
     await page.reload();
 
-    // Warm up lazy @tools/engine-pdf and pdfjs worker online once
     const warmupPdf = makeFixturePdf('WARMUP-PDF', 1);
     await page.getByLabel('Choose PDF', { exact: true }).setInputFiles({
       name: 'warmup.pdf',
@@ -125,12 +116,10 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
     await expect(page.getByRole('img', { name: /pdf page 1 signing canvas/i })).toBeVisible({
       timeout: 20_000,
     });
-    // Single-page PDF hides page-stepper controls
     await expect(page.getByRole('button', { name: /next page/i })).toBeHidden();
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop a PDF to sign')).toBeVisible();
 
-    // Switch to Airplane Mode (offline)
     await setOfflineMode(context, page, true);
     await expect(page.getByRole('status')).toContainText('Offline ready');
 
@@ -144,7 +133,6 @@ test.describe('Offline PDF Signer & Date Stamper (/sign)', () => {
       timeout: 20_000,
     });
 
-    // Draw signature + place date stamp offline
     const drawPad = page.getByRole('img', { name: 'Signature drawing pad' });
     const padBox = await drawPad.boundingBox();
     expect(padBox).not.toBeNull();

@@ -130,11 +130,12 @@ async function openCacheSafe(
 }
 
 async function deleteCacheSafe(cache: Cache | null, url: string): Promise<void> {
+  if (!cache) return;
+  let deleted = false;
   try {
-    if (cache && (await cache.delete(url))) notifyAssetCacheChanged(url);
-  } catch {
-    // Ignore restricted storage contexts.
-  }
+    deleted = await cache.delete(url);
+  } catch {}
+  if (deleted) notifyAssetCacheChanged(url);
 }
 
 function assertSameOriginAssetUrl(url: string, requireAssetsPrefix = true): void {
@@ -272,9 +273,7 @@ async function readValidCachedEntry(cache: Cache | null, url: string): Promise<U
     try {
       const bytes = new Uint8Array(await cached.arrayBuffer());
       if (isValidPayload(url, cached.headers, bytes)) return bytes;
-    } catch {
-      // Evict corrupted entry below.
-    }
+    } catch {}
   }
   await deleteCacheSafe(cache, url);
   return null;
@@ -294,9 +293,7 @@ export function notifyAssetCacheChanged(url?: string): void {
   for (const listener of assetCacheListeners) {
     try {
       listener(url);
-    } catch {
-      // Isolate subscriber errors from cache writes.
-    }
+    } catch {}
   }
 }
 
@@ -345,9 +342,7 @@ async function collectCachedUrls(cache: Cache): Promise<ReadonlySet<string>> {
       const trimmed = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, '') : '/';
       keys.add(trimmed);
       if (parsed.search) keys.add(`${parsed.pathname}${parsed.search}`);
-    } catch {
-      // Relative or non-URL request key already recorded verbatim
-    }
+    } catch {}
   }
   return keys;
 }
@@ -539,7 +534,7 @@ async function putCacheAndNotify(
   try {
     await cache.put(url, createCacheableAssetResponse(bytes, response));
   } catch {
-    // Ignore SecurityError / QuotaExceededError so active sessions degrade cleanly.
+    return;
   }
   notifyAssetCacheChanged(url);
 }

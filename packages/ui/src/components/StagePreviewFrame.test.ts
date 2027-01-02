@@ -19,10 +19,8 @@ describe('StagePreviewFrame', () => {
       },
     });
 
-    // Initially in Split mode (split slider is visible)
     expect(screen.getByRole('slider', { name: /split position/i })).toBeTruthy();
 
-    // Pressing Space while focused on a button must NOT switch into Hold mode
     const fitBtn = screen.getByRole('button', { name: 'Fit' });
     const btnSpace = new KeyboardEvent('keydown', {
       code: 'Space',
@@ -34,7 +32,6 @@ describe('StagePreviewFrame', () => {
     expect(btnSpace.defaultPrevented).toBe(false);
     expect(screen.getByRole('slider', { name: /split position/i })).toBeTruthy();
 
-    // Pressing Space on document body enters Hold mode, and keyup restores Split mode
     await fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
     await waitFor(() => {
       expect(screen.queryByRole('slider', { name: /split position/i })).toBeNull();
@@ -44,7 +41,6 @@ describe('StagePreviewFrame', () => {
       expect(screen.getByRole('slider', { name: /split position/i })).toBeTruthy();
     });
 
-    // Window blur while holding Space also restores Split mode
     await fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
     await waitFor(() => {
       expect(screen.queryByRole('slider', { name: /split position/i })).toBeNull();
@@ -107,13 +103,11 @@ describe('StagePreviewFrame', () => {
         },
       });
 
-      // Immediately switch to a newer processedUrl before proc-slow resolves
       await view.rerender({
         originalUrl: 'blob:orig-2',
         processedUrl: 'blob:proc-fast',
       });
 
-      // Resolve the newer pair first
       for (const entry of pendingLoads) {
         if (entry.src === 'blob:orig-2' || entry.src === 'blob:proc-fast') {
           entry.resolve();
@@ -125,7 +119,6 @@ describe('StagePreviewFrame', () => {
 
       drawnSources.length = 0;
 
-      // Now resolve the stale slow pair — it must NOT overwrite the canvas
       for (const entry of pendingLoads) {
         if (entry.src === 'blob:orig-1' || entry.src === 'blob:proc-slow') {
           entry.resolve();

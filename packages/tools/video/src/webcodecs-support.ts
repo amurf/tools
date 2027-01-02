@@ -69,9 +69,7 @@ async function probeVideoEncoder(
             hardwareAcceleration,
           });
           if (res.supported) return codec;
-        } catch {
-          // Try next codec candidate silently.
-        }
+        } catch {}
       }
     }
   }
@@ -91,9 +89,7 @@ async function probeAudioEncoder(
         bitrate: 128_000,
       });
       if (res.supported) return codec;
-    } catch {
-      // Try next audio codec silently.
-    }
+    } catch {}
   }
   return null;
 }

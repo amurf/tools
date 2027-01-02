@@ -20,7 +20,6 @@ function makePngChunk(type: string, data: Uint8Array): Uint8Array {
     chunk[4 + i] = type.charCodeAt(i);
   }
   chunk.set(data, 8);
-  // Fixed CRC placeholder for structural tests checking chunk retention/removal
   chunk[8 + data.byteLength] = 0xde;
   chunk[9 + data.byteLength] = 0xad;
   chunk[10 + data.byteLength] = 0xbe;
@@ -104,7 +103,6 @@ describe('metadata-strip', () => {
     expect(ascii).toContain('ICC_PROFILE_DATA');
     expect(ascii).toContain('Adobe');
 
-    // Already-clean JPEG returns exact input reference
     expect(stripImageMetadataLossless(result.bytes).bytes).toBe(result.bytes);
   });
 
@@ -132,7 +130,6 @@ describe('metadata-strip', () => {
     expect(ascii).not.toContain('GPS_COORDS');
     expect(ascii).not.toContain('Private User');
 
-    // Already-clean PNG returns exact input reference
     expect(stripImageMetadataLossless(result.bytes).bytes).toBe(result.bytes);
   });
 
@@ -140,7 +137,7 @@ describe('metadata-strip', () => {
     const enc = new TextEncoder();
 
     const vp8xData = new Uint8Array(10);
-    vp8xData[0] = 0x0c; // EXIF + XMP flags set
+    vp8xData[0] = 0x0c;
     const vp8x = makeWebpChunk('VP8X', vp8xData);
     const vp8 = makeWebpChunk('VP8 ', new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd]));
     const exif = makeWebpChunk('EXIF', enc.encode('ExifGPS1234'));
@@ -164,7 +161,6 @@ describe('metadata-strip', () => {
     expect(text).toContain('WEBP');
     expect(text).toContain('VP8 ');
 
-    // Already-clean WebP returns exact input reference
     expect(stripImageMetadataLossless(result.bytes).bytes).toBe(result.bytes);
   });
 

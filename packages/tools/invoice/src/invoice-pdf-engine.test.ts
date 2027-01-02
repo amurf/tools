@@ -111,7 +111,6 @@ describe('invoice vector PDF engine', () => {
     expect(text).toContain('BSB: 062-000');
     expect(text).toContain('Thank you for your prompt payment.');
 
-    // Stripped Info dictionary & XMP metadata
     expect(inspected.hasXmpMetadata).toBe(false);
     expect(inspected.info.Title).toBeUndefined();
     expect(inspected.info.Author).toBeUndefined();
@@ -176,7 +175,6 @@ describe('invoice vector PDF engine', () => {
     const inspected = await inspectPdfWithPdfJs(result.bytes);
     expect(inspected.numPages).toBe(result.pageCount);
 
-    // Every page repeats the table column headers or continuation header & page footer
     expect(inspected.pageTexts[0]).toContain('Deliverable Milestone #1');
     expect(inspected.pageTexts[0]).toContain(`Page 1 of ${result.pageCount}`);
     const lastPageText = inspected.pageTexts[inspected.numPages - 1] ?? '';
@@ -184,7 +182,6 @@ describe('invoice vector PDF engine', () => {
     expect(lastPageText).toContain('$450.00');
     expect(lastPageText).toContain(`Page ${result.pageCount} of ${result.pageCount}`);
 
-    // Page 2 has repeated table column headers
     const page2Text = inspected.pageTexts[1] ?? '';
     expect(page2Text).toContain('Description');
     expect(page2Text).toContain('Amount');
@@ -261,7 +258,6 @@ describe('invoice vector PDF engine', () => {
             const x = Number(item.transform[4]);
             const y = Number(item.transform[5]);
             allText += ` ${str}`;
-            // Every rendered text item must remain within visible page bounds (never clipped below margin)
             if (str.trim().length > 0) {
               expect(y).toBeGreaterThanOrEqual(20);
               expect(x).toBeGreaterThanOrEqual(0);
@@ -269,7 +265,6 @@ describe('invoice vector PDF engine', () => {
           }
         }
 
-        // On page 1, check Invoice # label right edge does not collide with value left edge
         if (i === 1) {
           const positioned: {
             readonly str: string;

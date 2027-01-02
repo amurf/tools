@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 
-// Strict permissive allowlist for runtime code per SPEC §1.4 & Issue #2
 export const ALLOWED_RUNTIME_LICENSES = new Set([
   'MIT',
   'Apache-2.0',
@@ -15,10 +14,8 @@ export const ALLOWED_RUNTIME_LICENSES = new Set([
   'MPL-2.0',
 ]);
 
-// SIL Open Font License 1.1 is permitted strictly for self-hosted font asset packages (Geist/Inter)
 export const ALLOWED_FONT_LICENSES = new Set(['OFL-1.1']);
 
-// Minimal permissive/data licenses present only in dev tooling (Oxlint/Vite/browserslist)
 export const ALLOWED_DEV_EXTRA_LICENSES = new Set([
   'MIT-0',
   'BlueOak-1.0.0',
@@ -290,7 +287,6 @@ function main() {
       failures.push(`${pkg.name}@${pkg.version}: ${result.reason}`);
     }
     if (directRuntimeNames.has(pkg.name)) {
-      // Pin vue-router@4 (vue-router@5 may sit in dev graph via transitive deps)
       const isExpectedVersion = pkg.name !== 'vue-router' || pkg.version.startsWith('4.');
       if (isExpectedVersion) {
         directRuntimePackages.push(pkg);

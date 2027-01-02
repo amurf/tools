@@ -165,7 +165,6 @@ describe('FillWorkbench component integration', () => {
       expect(screen.getByText(/dynamic xfa-only form detected/i)).toBeTruthy();
     });
 
-    // Grouped 4-mode canvas toolbar: Select | Text | Mark | Sign
     const modeGroup = screen.getByRole('radiogroup', { name: 'Placement tool mode' });
     const modeRadios = within(modeGroup).getAllByRole('radio');
     expect(modeRadios.map((el) => el.textContent.trim())).toEqual([
@@ -175,7 +174,6 @@ describe('FillWorkbench component integration', () => {
       'Sign',
     ]);
 
-    // Mark sub-tools are hidden until Mark is active
     expect(screen.queryByRole('group', { name: 'Mark type' })).toBeNull();
     await user.click(within(modeGroup).getByRole('radio', { name: 'Mark' }));
     const markSubGroup = screen.getByRole('group', { name: 'Mark type' });
@@ -184,7 +182,6 @@ describe('FillWorkbench component integration', () => {
     expect(within(markSubGroup).getByRole('button', { name: /•/ })).toBeTruthy();
     expect(within(markSubGroup).getByRole('button', { name: 'Date' })).toBeTruthy();
 
-    // No duplicate quick-place buttons in inspector
     const inspector = screen.getByRole('complementary', { name: /form & annotations/i });
     expect(within(inspector).queryByRole('button', { name: /\+ text box/i })).toBeNull();
     expect(within(inspector).queryByRole('button', { name: /\+ today's date/i })).toBeNull();
@@ -208,20 +205,16 @@ describe('FillWorkbench component integration', () => {
     expect(pageCanvas.className).toContain('bg-paper');
     mockCanvasRect(pageCanvas);
 
-    // Header has Undo/Redo shortcut badges
     const undoBtn = screen.getByRole('button', { name: /undo/i });
     const redoBtn = screen.getByRole('button', { name: /redo/i });
     expect(undoBtn.textContent).toContain('⌘Z');
     expect(redoBtn.textContent).toContain('⇧⌘Z');
 
-    // Existing /Sig warning displayed
     expect(screen.getByText(/existing digital signature detected/i)).toBeTruthy();
 
-    // Inspector segmented bar is full-width (no compact inline-flex)
     const sectionGroup = screen.getByRole('radiogroup', { name: 'Form inspector sections' });
     expect(sectionGroup.className).toContain('w-full');
 
-    // Edit AcroForm single-line, multiline (UiTextarea), checkbox, and dropdown
     const nameInput = screen.getByLabelText<HTMLInputElement>('applicant_name');
     await user.type(nameInput, 'Samira Patel');
     expect(nameInput.value).toBe('Samira Patel');
@@ -239,7 +232,6 @@ describe('FillWorkbench component integration', () => {
     await user.selectOptions(stateSelect, 'NY');
     expect(stateSelect.value).toBe('NY');
 
-    // Place a flat text box via Text toolbar mode + canvas click
     const modeGroup = screen.getByRole('radiogroup', { name: 'Placement tool mode' });
     await user.click(within(modeGroup).getByRole('radio', { name: 'Text' }));
     await fireEvent.pointerDown(pageCanvas, { clientX: 300, clientY: 200, pointerId: 1 });
@@ -248,7 +240,6 @@ describe('FillWorkbench component integration', () => {
     expect(annotationText.className).toContain('text-sm');
     await user.type(annotationText, 'Flat Note');
 
-    // Place a checkmark via Mark toolbar mode -> ✓ sub-tool + canvas click
     await user.click(within(modeGroup).getByRole('radio', { name: 'Mark' }));
     await fireEvent.pointerDown(pageCanvas, { clientX: 360, clientY: 320, pointerId: 1 });
 
@@ -256,7 +247,6 @@ describe('FillWorkbench component integration', () => {
       expect(screen.getByText(/2 stamps/i)).toBeTruthy();
     });
 
-    // Undo / Redo works on annotations
     await user.click(undoBtn);
     await waitFor(() => {
       expect(screen.getByText(/1 stamp\b/i)).toBeTruthy();
@@ -266,7 +256,6 @@ describe('FillWorkbench component integration', () => {
       expect(screen.getByText(/2 stamps/i)).toBeTruthy();
     });
 
-    // Sign tab aligns visually with /sign (bg-paper canvas, full-width segmented bars, Place before Clear)
     await user.click(within(sectionGroup).getByRole('radio', { name: 'Sign' }));
     const drawPad = screen.getByRole('img', { name: 'Signature drawing pad' });
     expect(drawPad.className).toContain('bg-paper');
@@ -276,11 +265,9 @@ describe('FillWorkbench component integration', () => {
       placeSigBtn.compareDocumentPosition(clearSigBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
-    // Advanced disclosure toggles form flattening switch
     await user.click(screen.getByRole('button', { name: /advanced/i }));
     expect(screen.getByRole('switch', { name: /flatten form fields/i })).toBeTruthy();
 
-    // No redundant Download last export button, and Reset clears everything back to Stage 1
     expect(screen.queryByText(/download last export/i)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reset' }));
@@ -288,7 +275,6 @@ describe('FillWorkbench component integration', () => {
       expect(screen.getByText('Drop a PDF form to fill')).toBeTruthy();
     });
 
-    // Re-uploading the blank form confirms zero leaked values from previous session
     await user.upload(screen.getByLabelText('Choose PDF'), formFile);
     await waitFor(() => {
       expect(screen.getByLabelText('applicant_name')).toBeTruthy();
@@ -322,7 +308,6 @@ describe('FillWorkbench component integration', () => {
     }
     const originalRect = { ...ann.rect };
 
-    // Simulate live drag preview frames followed by commit
     const midRect = { ...originalRect, x: originalRect.x + 0.05, y: originalRect.y + 0.03 };
     const finalRect = { ...originalRect, x: originalRect.x + 0.12, y: originalRect.y + 0.08 };
     activeWb.editor.previewDragRect(ann.id, midRect);
@@ -331,7 +316,6 @@ describe('FillWorkbench component integration', () => {
 
     expect(activeWb.annotations.value[0]?.rect).toEqual(finalRect);
 
-    // Undo must restore the pre-drag originalRect, NOT finalRect
     activeWb.editor.undo();
     expect(activeWb.annotations.value[0]?.rect).toEqual(originalRect);
   });
@@ -339,7 +323,6 @@ describe('FillWorkbench component integration', () => {
   it('enforces STANDARD_PDF_GUARDRAIL_POLICY mobile (>25 MB / >40 pages) and desktop (>100 MB / >150 pages) thresholds', async () => {
     const user = userEvent.setup();
 
-    // Mobile: at threshold (25 MB, 40 pages) => no warning
     const restoreMobileOk = setViewportWidth(390);
     try {
       render(FillWorkbench);
@@ -361,7 +344,6 @@ describe('FillWorkbench component integration', () => {
       restoreMobileOk();
     }
 
-    // Mobile: over threshold (26 MB, 41 pages) => warns and blocks until override
     const restoreMobileOver = setViewportWidth(390);
     try {
       render(FillWorkbench);
@@ -393,7 +375,6 @@ describe('FillWorkbench component integration', () => {
       restoreMobileOver();
     }
 
-    // Desktop: at threshold (100 MB, 150 pages) => no warning
     const restoreDesktopOk = setViewportWidth(1280);
     try {
       render(FillWorkbench);
@@ -415,7 +396,6 @@ describe('FillWorkbench component integration', () => {
       restoreDesktopOk();
     }
 
-    // Desktop: over threshold (101 MB, 151 pages) => warns and blocks until override
     const restoreDesktopOver = setViewportWidth(1280);
     try {
       render(FillWorkbench);

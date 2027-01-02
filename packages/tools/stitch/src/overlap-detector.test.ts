@@ -7,7 +7,6 @@ function makePatternStrip(width: number, height: number, rowOffset: number): Ove
     const globalY = y + rowOffset;
     for (let x = 0; x < width; x++) {
       const idx = (y * width + x) * 4;
-      // Rich non-periodic visual pattern simulating text/UI lines
       const band = Math.floor(globalY / 7);
       const r = (band * 53 + x * 7 + globalY * 3) % 251;
       const g = (band * 97 + x * 11 + (globalY % 13) * 19) % 251;
@@ -34,7 +33,6 @@ function makeSolidStrip(width: number, height: number, value: number): OverlapSt
 
 describe('vertical scroll overlap detector', () => {
   it('detects exact overlapping scroll rows between consecutive screenshots', () => {
-    // Upper covers global rows 0..119; lower covers global rows 85..204 -> 35px overlap
     const upper = makePatternStrip(64, 120, 0);
     const lower = makePatternStrip(64, 120, 85);
 
@@ -45,8 +43,7 @@ describe('vertical scroll overlap detector', () => {
 
   it('tolerates slight JPEG compression noise in overlapping scroll regions', () => {
     const upper = makePatternStrip(64, 120, 0);
-    const lower = makePatternStrip(64, 120, 92); // 28px overlap
-    // Add deterministic +/- 2 noise to lower
+    const lower = makePatternStrip(64, 120, 92);
     for (let i = 0; i < lower.rgba.length; i += 4) {
       lower.rgba[i] = Math.min(255, Math.max(0, (lower.rgba[i] ?? 0) + ((i % 5) - 2)));
       lower.rgba[i + 1] = Math.min(255, Math.max(0, (lower.rgba[i + 1] ?? 0) + ((i % 3) - 1)));

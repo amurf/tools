@@ -76,7 +76,6 @@ describe('pdf-to-image pure utilities', () => {
     });
 
     it('clamps oversized pages on mobile to <= 16 MP while preserving aspect ratio', () => {
-      // Architectural/poster sheet: 1440×1440 pt (20×20 in) at 300 DPI => 6000×6000 = 36 MP
       const mobilePoster = computePageRenderDimensions(1440, 1440, 0, 300, true);
       expect(mobilePoster.wasClamped).toBe(true);
       expect(mobilePoster.width * mobilePoster.height).toBeLessThanOrEqual(
@@ -85,17 +84,14 @@ describe('pdf-to-image pure utilities', () => {
       expect(mobilePoster.width).toBe(mobilePoster.height);
       expect(mobilePoster.effectiveDpi).toBeLessThan(300);
 
-      // Rotated oversized landscape poster (2400×1200 pt rotated 90° -> portrait 1200×2400 pt) at 300 DPI => 5000×10000 = 50 MP
       const mobileRotated = computePageRenderDimensions(2400, 1200, 90, 300, true);
       expect(mobileRotated.wasClamped).toBe(true);
       expect(mobileRotated.width * mobileRotated.height).toBeLessThanOrEqual(
         MOBILE_MAX_RENDER_PIXELS,
       );
       expect(mobileRotated.height).toBeGreaterThan(mobileRotated.width);
-      // Aspect ratio ~1:2 preserved within 1%
       expect(mobileRotated.height / mobileRotated.width).toBeCloseTo(2, 1);
 
-      // Desktop does NOT clamp the same 36 MP poster
       const desktopPoster = computePageRenderDimensions(1440, 1440, 0, 300, false);
       expect(desktopPoster.wasClamped).toBe(false);
       expect(desktopPoster.width).toBe(6000);

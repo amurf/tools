@@ -10,9 +10,6 @@ import {
   type ExportableScanPage,
 } from './scan-engine.ts';
 
-/**
- * Valid 1x1 white PNG bytes (67 bytes, zero metadata).
- */
 const TINY_PNG_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
@@ -100,7 +97,6 @@ describe('scan-engine PDF/image export and ephemeral worker lifecycle', () => {
     const loaded = await PDFDocument.load(result.bytes, { updateMetadata: false });
     expect(loaded.getPageCount()).toBe(2);
 
-    // Portrait page 1 -> A4 portrait (595.28 x 841.89 pt), landscape page 2 -> A4 landscape
     const p1 = loaded.getPage(0).getSize();
     const p2 = loaded.getPage(1).getSize();
     expect(p1.width).toBeCloseTo(595.28, 1);
@@ -108,7 +104,6 @@ describe('scan-engine PDF/image export and ephemeral worker lifecycle', () => {
     expect(p2.width).toBeCloseTo(841.89, 1);
     expect(p2.height).toBeCloseTo(595.28, 1);
 
-    // Verify Info dictionary and XMP Metadata stream are completely absent
     expect(loaded.catalog.get(PDFName.of('Metadata'))).toBeUndefined();
     expect(loaded.context.trailerInfo.Info).toBeUndefined();
     expect(loaded.getTitle()).toBeUndefined();
@@ -154,7 +149,6 @@ describe('scan-engine PDF/image export and ephemeral worker lifecycle', () => {
     );
     expect(multi.filename).toBe('scanned-pages.zip');
     expect(multi.mime).toBe('application/zip');
-    // ZIP local file header signature PK\x03\x04
     expect(multi.bytes[0]).toBe(0x50);
     expect(multi.bytes[1]).toBe(0x4b);
     expect(multi.bytes[2]).toBe(0x03);
@@ -185,7 +179,6 @@ describe('scan-engine PDF/image export and ephemeral worker lifecycle', () => {
     expect(progressValues).toContain(50);
     expect(okMock.terminateSpy).toHaveBeenCalledTimes(1);
 
-    // Cancel terminates hanging worker immediately and throws ScanEngineError('CANCELLED')
     const hangMock = createMockWorker('hang');
     const cancelRunner = createScanWorkerRunner({ createWorker: () => hangMock.worker });
     const pending = cancelRunner.process({
@@ -202,7 +195,6 @@ describe('scan-engine PDF/image export and ephemeral worker lifecycle', () => {
     await expect(pending).rejects.toMatchObject({ code: 'CANCELLED' });
     expect(hangMock.terminateSpy).toHaveBeenCalledTimes(1);
 
-    // Worker error terminates worker immediately
     const errMock = createMockWorker('error');
     const errRunner = createScanWorkerRunner({ createWorker: () => errMock.worker });
     await expect(
@@ -221,7 +213,6 @@ describe('scan-engine PDF/image export and ephemeral worker lifecycle', () => {
   });
 
   it('rotates RGBA buffers 90 degrees clockwise and returns identically after 4 rotations', () => {
-    // 2x3 image with distinct pixel values
     const w = 2;
     const h = 3;
     const original = new Uint8ClampedArray(w * h * 4);
@@ -241,7 +232,6 @@ describe('scan-engine PDF/image export and ephemeral worker lifecycle', () => {
     cur = rotateRgbaClockwise90(cur.rgba, cur.width, cur.height);
     expect(cur.width).toBe(3);
     expect(cur.height).toBe(2);
-    // Original TL (0,0) -> new TR (2,0)
     expect(cur.rgba[2 * 4]).toBe(original[0]);
 
     for (let i = 0; i < 3; i += 1) {

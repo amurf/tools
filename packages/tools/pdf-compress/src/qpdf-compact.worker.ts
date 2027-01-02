@@ -73,9 +73,7 @@ async function compactPdfInWorker(inputBytes: Uint8Array): Promise<Uint8Array> {
     for (const p of [inPath, outPath]) {
       try {
         qpdf.FS.unlink(p);
-      } catch {
-        // ignore
-      }
+      } catch {}
     }
   }
 }

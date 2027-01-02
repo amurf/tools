@@ -1,4 +1,3 @@
-// Shell vs lazy `ui-workbench` chunk split is governed by EXCLUDED_UI_MODULES_RE in apps/web/vite.config.ts.
 export { default as ActionExportBar } from './components/ActionExportBar.vue';
 export { default as DiagnosticsBanner } from './components/DiagnosticsBanner.vue';
 export { default as FileDropzone } from './components/FileDropzone.vue';

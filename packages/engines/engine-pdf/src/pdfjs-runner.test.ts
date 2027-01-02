@@ -23,7 +23,6 @@ afterEach(() => {
 
 describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
   it('computes bounded thumbnail, preview, and mobile raster scales with non-zero lower bounds', () => {
-    // Small letter page (484,704 px < 0.5 MP) stays unscaled at 1.0; huge page clamps <= 0.5 MP
     expect(computePdfThumbnailScale(612, 792)).toBe(1);
     const largeThumbScale = computePdfThumbnailScale(2000, 3000);
     expect(largeThumbScale).toBeGreaterThan(0.25);
@@ -32,11 +31,9 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
       PDF_MAX_THUMBNAIL_PIXELS + 5,
     );
 
-    // Standard US Letter fits at full maxWidthPx=1120 scale (~1.83x)
     const letterPreviewScale = computePdfPreviewScale(612, 792, 1120);
     expect(letterPreviewScale).toBeCloseTo(1120 / 612, 4);
 
-    // Oversized architectural sheet (25 MP at 1.0x) and tall narrow banner clamp <= 16 MP while staying positive
     const archPreviewScale = computePdfPreviewScale(5000, 5000, 1120);
     expect(archPreviewScale).toBeGreaterThan(0.2);
     expect(archPreviewScale).toBeLessThan(1);
@@ -51,7 +48,6 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
       Math.round(612 * bannerPreviewScale) * Math.round(15_000 * bannerPreviewScale),
     ).toBeLessThanOrEqual(PDF_MOBILE_MAX_RASTER_PIXELS + 10_000);
 
-    // Desktop honors full DPI; mobile clamps oversized poster <= 16 MP while staying well above 0
     const desktopRaster = computePdfRasterScale(2400, 3200, false, 150);
     expect(desktopRaster).toBeCloseTo(150 / 72, 4);
 
@@ -62,7 +58,6 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
       PDF_MOBILE_MAX_RASTER_PIXELS,
     );
 
-    // Architectural sheet (10000x10000 pt) on mobile must strictly respect <= 16 MP (no 0.5 floor blowup)
     const hugeMobileRaster = computePdfRasterScale(10_000, 10_000, true, 150);
     expect(hugeMobileRaster).toBeGreaterThan(0);
     expect(hugeMobileRaster).toBeLessThanOrEqual(0.4);
@@ -181,7 +176,6 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
       expect(cleanupMock).toHaveBeenCalledTimes(1);
       expect(destroyMock).toHaveBeenCalledTimes(1);
 
-      // Verify onPage can call releasePage() early (freeing canvas & page before async work) without double cleanup
       cleanupMock.mockClear();
       let freedBeforeAsyncFinished = false;
       await forEachPdfPageRasterized(
@@ -198,7 +192,6 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
       expect(freedBeforeAsyncFinished).toBe(true);
       expect(cleanupMock).toHaveBeenCalledTimes(1);
 
-      // Verify PDF open errors DO get mapped to PdfEngineError
       const badSession: PdfRenderSession = {
         openDocument: () => ({
           promise: Promise.reject(Object.assign(new Error('bad'), { name: 'InvalidPDFException' })),
@@ -215,7 +208,6 @@ describe('pdfjs-runner & pdflib-helpers deepened seam', () => {
       ).rejects.toSatisfy(
         (err: unknown) => err instanceof PdfEngineError && err.code === 'INVALID_PDF',
       );
-      // Verify unified session port covers renderPdfPageToBlob, 1-based renderPdfThumbnailsSequential, and createMultiDocPdfRasterizer
       const origToBlob = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'toBlob');
       Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
         configurable: true,

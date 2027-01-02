@@ -102,7 +102,6 @@ describe('PdfCompressWorkbench', () => {
     expect(screen.getByText('-75.0%')).toBeTruthy();
     expect(screen.getByText(/visa-packet\.pdf/i)).toBeTruthy();
 
-    // Switch to Balanced mode and verify re-compression runs with balanced settings
     await user.click(screen.getByRole('radio', { name: 'Balanced' }));
     await waitFor(() => {
       expect(mockCompress).toHaveBeenCalledTimes(2);
@@ -175,7 +174,6 @@ describe('PdfCompressWorkbench', () => {
       expect(screen.getByText(/already optimal/i)).toBeTruthy();
     });
 
-    // Simulate uncached WASM failure on mode switch and verify Retry banner appears
     mockCompress.mockRejectedValueOnce(
       new PdfCompressError(
         'WASM_UNAVAILABLE',
@@ -191,7 +189,6 @@ describe('PdfCompressWorkbench', () => {
     });
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
 
-    // Clicking Reset cancels active work and returns cleanly to Stage 1 dropzone
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(mockRunnerCancel).toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
@@ -207,20 +204,17 @@ describe('PdfCompressWorkbench', () => {
       expect(mockCompress).toHaveBeenCalledTimes(1);
     });
 
-    // Both inspector segmented controls span 100% width with equal columns (no compact inline-flex)
     const modeGroup = screen.getByRole('radiogroup', { name: 'Compression mode' });
     const targetGroup = screen.getByRole('radiogroup', { name: 'Target file size preset' });
     expect(modeGroup.className).toContain('w-full');
     expect(targetGroup.className).toContain('w-full');
     expect(targetGroup.className).not.toContain('inline-flex');
 
-    // Secondary options are collapsed behind Advanced disclosure by default
     const advancedBtn = screen.getByRole('button', { name: /advanced/i });
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('switch', { name: /strip pdf metadata/i })).toBeNull();
     expect(screen.queryByLabelText(/image dpi cap/i)).toBeNull();
 
-    // Switch to Balanced and expand Advanced to reveal DPI, quality, grayscale, and metadata controls
     await user.click(screen.getByRole('radio', { name: 'Balanced' }));
     await waitFor(() => {
       expect(mockCompress).toHaveBeenCalledTimes(2);
@@ -232,7 +226,6 @@ describe('PdfCompressWorkbench', () => {
     expect(screen.getByRole('switch', { name: /grayscale images/i })).toBeTruthy();
     expect(screen.getByRole('switch', { name: /strip pdf metadata/i })).toBeTruthy();
 
-    // Download link triggers an explicit success-toned toast (bg-success dot)
     const downloadLink = screen.getByRole('link', { name: 'Download PDF' });
     await user.click(downloadLink);
     const toast = await screen.findByRole('status');

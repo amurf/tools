@@ -97,12 +97,10 @@ describe('LockWorkbench', () => {
     const sampleLink = `${TOOLS_ORIGIN}/lock#AAAA_BBBB_CCCC_DDDD_EEEE_FFFF_1111_2222`;
     const pasteEvent = dispatchPaste(secretTextarea, sampleLink);
 
-    // Must NOT preventDefault or switch to Unlock mode
     expect(pasteEvent.defaultPrevented).toBe(false);
     expect(screen.getByRole('button', { name: 'Lock secret' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Unlock secret' })).toBeNull();
 
-    // Pasting on a non-editable element (window / heading) SHOULD switch to Unlock mode
     const heading = screen.getByRole('heading', { level: 1 });
     const globalPaste = dispatchPaste(heading, sampleLink);
     expect(globalPaste.defaultPrevented).toBe(true);
@@ -129,14 +127,12 @@ describe('LockWorkbench', () => {
     const shareUrl = encryptedOutput.textContent.trim();
     expect(shareUrl).toContain('/lock#');
 
-    // Submit button demoted to outline; Copy link is sole primary CTA; crypto jargon omitted
     expect(lockBtn.className).toContain('bg-surface');
     expect(lockBtn.className).not.toContain('bg-accent');
     expect(screen.getByRole('button', { name: /copy link/i }).className).toContain('bg-accent');
     expect(screen.queryByText('AES-256-GCM')).toBeNull();
     expect(screen.queryByText(/Argon2id/i)).toBeNull();
 
-    // Switch to Unlock and decrypt
     await user.click(screen.getByRole('button', { name: 'Unlock' }));
     const unlockBtn = screen.getByRole('button', { name: 'Unlock secret' });
     expect(unlockBtn.className).toContain('bg-accent');
@@ -148,12 +144,10 @@ describe('LockWorkbench', () => {
     const decryptedOutput = await screen.findByLabelText('Decrypted secret output');
     expect(decryptedOutput.textContent.trim()).toBe('top-secret-42');
 
-    // Unlock secret demoted to outline; Copy secret is sole primary CTA
     expect(unlockBtn.className).toContain('bg-surface');
     expect(unlockBtn.className).not.toContain('bg-accent');
     expect(screen.getByRole('button', { name: /copy secret/i }).className).toContain('bg-accent');
 
-    // Clear / Wipe uses neutral (non-success) toast tone
     await user.click(screen.getByRole('button', { name: 'Clear / Wipe' }));
     const clearToast = await screen.findByText(/cleared all secret fields/i);
     expect(clearToast.closest('[role="status"]')?.className).toContain('ui-toast-default');
@@ -165,7 +159,6 @@ describe('LockWorkbench', () => {
 
     expect(screen.getByRole('radiogroup', { name: 'Secret Locker format' })).toBeTruthy();
 
-    // Drop a .enc file onto window while in Text mode
     const encFile = new File([new Uint8Array([1, 2, 3, 4])], 'vault.txt.enc', {
       type: 'application/octet-stream',
     });
@@ -180,11 +173,9 @@ describe('LockWorkbench', () => {
     });
     expect(screen.queryByRole('radiogroup', { name: 'Secret Locker format' })).toBeNull();
 
-    // File size readout uses tabular-nums
     const fileTitle = screen.getByText(/vault\.txt\.enc/i);
     expect(fileTitle.closest('.tabular-nums')).toBeTruthy();
 
-    // Clear / Wipe restores the Text | File (.enc) toggle
     await user.click(screen.getByRole('button', { name: 'Clear / Wipe' }));
     expect(screen.getByRole('radiogroup', { name: 'Secret Locker format' })).toBeTruthy();
   });
@@ -202,7 +193,6 @@ describe('LockWorkbench', () => {
     const cancelToast = await screen.findByText('Operation cancelled.');
     expect(cancelToast.closest('[role="status"]')?.className).toContain('ui-toast-default');
 
-    // Now resolve KDF and trigger clipboard failure
     autoResolveKdf = true;
     await user.click(screen.getByRole('button', { name: 'Lock secret' }));
     await screen.findByLabelText('Encrypted secret output');
@@ -235,7 +225,6 @@ describe('LockWorkbench', () => {
       value: CountingArgon2Worker,
     });
 
-    // Gate CompressionStream for the first text-lock attempt so Cancel deterministically fires pre-worker
     const OrigCompressionStream = globalThis.CompressionStream;
     let releaseFirstCompression!: () => void;
     let compressionCalls = 0;
@@ -279,18 +268,15 @@ describe('LockWorkbench', () => {
       await user.type(screen.getByLabelText('Secret text'), 'pre-worker-cancel');
       await user.type(screen.getByLabelText('Passphrase'), 'passphrase-race');
 
-      // Start first lock (stalled in compressPayload before kdfRunner.deriveKey)
       await user.click(screen.getByRole('button', { name: 'Lock secret' }));
       await user.click(await screen.findByRole('button', { name: 'Cancel' }));
       await screen.findByText('Operation cancelled.');
 
-      // Release the stale compression stream — it must NOT spawn a worker or corrupt state
       autoResolveKdf = false;
       releaseFirstCompression();
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(workerSpawnCount).toBe(0);
 
-      // Immediate retry must succeed cleanly with zero KDF_UNAVAILABLE error
       autoResolveKdf = true;
       await user.click(screen.getByRole('button', { name: 'Lock secret' }));
       const output = await screen.findByLabelText('Encrypted secret output');
@@ -338,7 +324,6 @@ describe('LockWorkbench', () => {
   it('preserves window.location.hash on wrong passphrase, scrubs it on successful text unlock, and scrubs it on dispose', async () => {
     const user = userEvent.setup();
 
-    // First generate a valid #fragment payload using the fake worker
     const first = render(LockWorkbench);
     await user.type(screen.getByLabelText('Secret text'), 'fragment-secret-value');
     await user.type(screen.getByLabelText('Passphrase'), 'right-passphrase-1');
@@ -348,19 +333,16 @@ describe('LockWorkbench', () => {
     expect(fragment.length).toBeGreaterThan(20);
     first.unmount();
 
-    // Load /lock#<payload> into window.location.hash and mount
     window.history.replaceState(null, '', `/lock${fragment}`);
     const second = render(LockWorkbench);
     expect(await screen.findByRole('button', { name: 'Unlock secret' })).toBeTruthy();
     expect(window.location.hash).toBe(fragment);
 
-    // Wrong passphrase must preserve window.location.hash so refresh still works
     await user.type(screen.getByLabelText('Passphrase'), 'wrong-passphrase');
     await user.click(screen.getByRole('button', { name: 'Unlock secret' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(window.location.hash).toBe(fragment);
 
-    // Correct passphrase must unlock AND immediately scrub window.location.hash
     const passInput = screen.getByLabelText('Passphrase');
     await user.clear(passInput);
     await user.type(passInput, 'right-passphrase-1');
@@ -370,7 +352,6 @@ describe('LockWorkbench', () => {
     expect(window.location.hash).toBe('');
     second.unmount();
 
-    // Mounting with a #fragment and unmounting (dispose) without unlocking must scrub window.location.hash
     window.history.replaceState(null, '', `/lock${fragment}`);
     const third = render(LockWorkbench);
     expect(await screen.findByRole('button', { name: 'Unlock secret' })).toBeTruthy();

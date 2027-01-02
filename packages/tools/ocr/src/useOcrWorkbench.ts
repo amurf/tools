@@ -361,9 +361,7 @@ export function useOcrWorkbench(downloadAnchorRef?: ShallowRef<HTMLAnchorElement
         height: r.height,
         pdfPreviewPage: pageNumber,
       };
-    } catch {
-      // Preview failure should not block OCR extraction
-    }
+    } catch {}
   }
 
   async function handleFilesPicked(files: File[]): Promise<void> {

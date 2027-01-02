@@ -154,11 +154,6 @@ function toIndexedToolEntry(report, indexByFileName, assetSizes) {
   };
 }
 
-/**
- * Builds the compact v3 deduplicated two-tier offline manifest.
- * All unique asset descriptors live once in top-level `assets`, while tiers and
- * individual tools reference them by integer index (`assetIndexes`).
- */
 export function buildTwoTierOfflineManifest({ distDir, tools, heavyAssetsManifest, distGraph }) {
   const { assetSizes, toolReports } = analyzeTools(distDir, tools, heavyAssetsManifest, distGraph);
 
@@ -179,7 +174,6 @@ export function buildTwoTierOfflineManifest({ distDir, tools, heavyAssetsManifes
     }
   }
 
-  // Standard tier caches every cacheable asset EXCEPT assets exclusive to Heavy Asset Tools.
   const standardFileNames = new Set();
   for (const fileName of assetSizes.keys()) {
     const isHeavyExclusive = heavyReferenced.has(fileName) && !standardReferenced.has(fileName);
@@ -333,7 +327,6 @@ export function verifyTwoTierOfflineManifest({
 
   const resolvedStandardAssets = parsed.standard.assets;
 
-  // Verify checked-in heavy-assets.manifest.json entries exist in dist/assets/
   for (const entry of heavyAssetsManifest?.assets ?? []) {
     const localPath = path.join(distDir, 'assets', entry.fileName);
     if (!existsSync(localPath)) {
@@ -348,7 +341,6 @@ export function verifyTwoTierOfflineManifest({
     }
   }
 
-  // Independently verify every Tool's Standard vs Heavy classification
   const { toolReports } = analyzeTools(distDir, tools, heavyAssetsManifest, distGraph);
   const standardRoutes = new Set(
     Array.isArray(manifest.standard.routes) ? manifest.standard.routes : [],
@@ -419,7 +411,6 @@ export function verifyTwoTierOfflineManifest({
     }
   }
 
-  // Verify Service Worker precache excludes all Heavy Assets and binary/model extensions
   for (const rawUrl of swPrecacheUrls) {
     const normalized = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
     if (BINARY_MODEL_ASSET_RE.test(normalized) || heavyAssetUrls.has(normalized)) {

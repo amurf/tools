@@ -61,7 +61,6 @@ export async function attachPrivacyMonitors(
     storageWrites: [],
   };
 
-  // Expose host bindings so CSP violations and storage writes persist across mid-test navigations & reloads
   await page.exposeFunction('toolsReportStorageWrite', (entry: string) => {
     record.storageWrites.push(entry);
   });

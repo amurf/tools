@@ -62,7 +62,6 @@ const wb = useLockWorkbench({
       </div>
 
       <div class="p-4 sm:p-5">
-        <!-- TEXT LOCK MODE -->
         <form
           v-if="wb.targetKind.value === 'text' && wb.mode.value === 'lock'"
           class="space-y-4"
@@ -154,7 +153,6 @@ const wb = useLockWorkbench({
           </div>
         </form>
 
-        <!-- TEXT UNLOCK MODE -->
         <form
           v-else-if="wb.targetKind.value === 'text' && wb.mode.value === 'unlock'"
           class="space-y-4"
@@ -226,7 +224,6 @@ const wb = useLockWorkbench({
           </div>
         </form>
 
-        <!-- FILE (.enc) LOCK OR UNLOCK MODE -->
         <LockFileForm v-else ref="fileFormRef" :wb />
 
         <div v-if="wb.hasFeedback.value" class="mt-4 space-y-3">

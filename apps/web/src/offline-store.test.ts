@@ -164,7 +164,6 @@ describe('unified offline-store & v3 manifest codec', () => {
           status: 200,
           headers: { 'Content-Type': 'application/javascript' },
         }),
-        // Poisoned SPA fallback HTML for a WASM asset
         '/assets/mozjpeg-1.wasm': new Response('<!doctype html><html></html>', {
           status: 200,
           headers: { 'Content-Type': 'text/html; charset=utf-8' },
@@ -230,7 +229,6 @@ describe('unified offline-store & v3 manifest codec', () => {
     expect(store.getToolState('bg').state).toBe('idle');
     expect(view.getByTestId('heavy-state').textContent).toBe('idle');
 
-    // Downloading /bg through OfflineStore immediately notifies useHeavyAssets in the same tab!
     await store.downloadTool('bg');
     expect(store.getToolState('bg').state).toBe('ready');
 
@@ -238,7 +236,6 @@ describe('unified offline-store & v3 manifest codec', () => {
       expect(view.getByTestId('heavy-state').textContent).toBe('ready');
     });
 
-    // Same-tab cache eviction notifies both useHeavyAssets and OfflineStore back to idle.
     const lazyCache = await cacheStorage.open(HEAVY_ASSET_CACHE_NAME);
     await lazyCache.delete('/assets/u2netp-int8.onnx');
     notifyAssetCacheChanged('/assets/u2netp-int8.onnx');
@@ -329,7 +326,6 @@ describe('unified offline-store & v3 manifest codec', () => {
     openCalls = 0;
     await store.downloadAllStandard();
     expect(store.standardState.value).toBe('ready');
-    // Only warmUpStandardTools + 1 initial inspectCachedTools should open caches (not once per asset write).
     expect(openCalls).toBeLessThanOrEqual(6);
     expect(assets.size).toBe(4);
     cleanupStore();
@@ -488,7 +484,6 @@ describe('unified offline-store & v3 manifest codec', () => {
     expect(pages.has('/pdf')).toBe(false);
     expect(pages.has('/compress')).toBe(false);
 
-    // Also evicts redirected cached HTML entries returned by CacheStorage.
     const { cacheStorage: redirectStorage, pages: redirectPages } = createMemoryCacheStorage(
       {
         '/pdf': new Response('<!doctype html><html>portal</html>', {

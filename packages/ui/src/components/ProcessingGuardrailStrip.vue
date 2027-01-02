@@ -30,7 +30,6 @@ const emit = defineEmits<{
 
 <template>
   <div class="space-y-3">
-    <!-- Active progress + immediate Cancel strip -->
     <div
       v-if="active"
       role="status"
@@ -55,7 +54,6 @@ const emit = defineEmits<{
       </UiButton>
     </div>
 
-    <!-- Browser-fatal guardrail alert -->
     <div
       v-if="fatalMessage"
       role="alert"
@@ -64,7 +62,6 @@ const emit = defineEmits<{
       <p class="font-medium text-danger">{{ fatalMessage }}</p>
     </div>
 
-    <!-- Calm amber soft guardrail warning with Continue anyway override -->
     <div
       v-if="warnings.length > 0 && !overrideAccepted"
       role="alert"

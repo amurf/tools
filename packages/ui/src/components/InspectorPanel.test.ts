@@ -45,7 +45,6 @@ describe('InspectorPanel', () => {
       },
     });
 
-    // Desktop viewport: slot mounts once and stays mounted when collapsed
     stubMatchMedia(true);
     const desktopView = render(InspectorPanel, {
       props: { title: 'Controls', collapsible: true, mobileOpen: true },
@@ -56,14 +55,12 @@ describe('InspectorPanel', () => {
     expect(totalMounts).toBe(1);
 
     await user.click(screen.getByRole('button', { name: 'Collapse Controls' }));
-    // Slot must remain mounted (not unmounted via v-if)
     expect(activeMounts).toBe(1);
     expect(totalMounts).toBe(1);
 
     desktopView.unmount();
     expect(activeMounts).toBe(0);
 
-    // Mobile viewport with mobileOpen=true: slot still mounts strictly once (inside dialog only)
     stubMatchMedia(false);
     render(InspectorPanel, {
       props: { title: 'Controls', mobileOpen: true },
@@ -89,7 +86,6 @@ describe('InspectorPanel', () => {
     await fireEvent.touchEnd(slider, { changedTouches: [{ clientY: 220 }] });
     expect(view.emitted()['update:mobileOpen']).toBeUndefined();
 
-    // When scrolled down (scrollTop > 0), swiping down on header must NOT dismiss
     const dialog = screen.getByRole('dialog', { name: 'Controls', hidden: true });
     Object.defineProperty(dialog, 'scrollTop', { configurable: true, value: 40 });
     const heading = screen.getByRole('heading', { name: 'Controls' });
@@ -97,7 +93,6 @@ describe('InspectorPanel', () => {
     await fireEvent.touchEnd(heading, { changedTouches: [{ clientY: 220 }] });
     expect(view.emitted()['update:mobileOpen']).toBeUndefined();
 
-    // When scrollTop === 0 and starting on non-interactive header, swipe down > 60px dismisses
     Object.defineProperty(dialog, 'scrollTop', { configurable: true, value: 0 });
     await fireEvent.touchStart(heading, { touches: [{ clientY: 100 }] });
     await fireEvent.touchEnd(heading, { changedTouches: [{ clientY: 220 }] });

@@ -39,7 +39,6 @@ async function runSegmentation(
   ]);
   reportProgress(0.4);
 
-  // Single-threaded WASM inside ephemeral Worker: zero sub-workers, zero proxy worker, zero CDN.
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.proxy = false;
   ort.env.wasm.wasmBinary = toExactArrayBuffer(wasmBytes);

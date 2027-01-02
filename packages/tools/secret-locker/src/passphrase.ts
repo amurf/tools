@@ -1,6 +1,4 @@
-// 1,024 crisp, unambiguous lowercase ASCII English words (10 bits per word; 6 words = 60 bits entropy)
 export const WORDLIST: readonly string[] = [
-  // A (48)
   'abacus',
   'abbey',
   'abode',
@@ -49,7 +47,6 @@ export const WORDLIST: readonly string[] = [
   'aurora',
   'autumn',
   'azure',
-  // B (60)
   'baboon',
   'badge',
   'badger',
@@ -110,7 +107,6 @@ export const WORDLIST: readonly string[] = [
   'bravo',
   'bread',
   'breeze',
-  // C (70)
   'cabana',
   'cabin',
   'cable',
@@ -181,7 +177,6 @@ export const WORDLIST: readonly string[] = [
   'clear',
   'cleft',
   'cliff',
-  // D (50)
   'dahlia',
   'daily',
   'dainty',
@@ -232,7 +227,6 @@ export const WORDLIST: readonly string[] = [
   'donkey',
   'donor',
   'dragon',
-  // E (38)
   'eager',
   'eagle',
   'eaglet',
@@ -271,7 +265,6 @@ export const WORDLIST: readonly string[] = [
   'epoxy',
   'equal',
   'equip',
-  // F (52)
   'fable',
   'fabric',
   'facade',
@@ -324,7 +317,6 @@ export const WORDLIST: readonly string[] = [
   'folio',
   'fondue',
   'forest',
-  // G (48)
   'gable',
   'gadget',
   'galaxy',
@@ -373,7 +365,6 @@ export const WORDLIST: readonly string[] = [
   'glory',
   'gloss',
   'glove',
-  // H (46)
   'habit',
   'halo',
   'halter',
@@ -420,7 +411,6 @@ export const WORDLIST: readonly string[] = [
   'husky',
   'hybrid',
   'hyphen',
-  // I (28)
   'ibex',
   'ibis',
   'icicle',
@@ -449,7 +439,6 @@ export const WORDLIST: readonly string[] = [
   'iodine',
   'island',
   'ivory',
-  // J (20)
   'jackal',
   'jacket',
   'jade',
@@ -470,7 +459,6 @@ export const WORDLIST: readonly string[] = [
   'jovial',
   'jumbo',
   'jungle',
-  // K (20)
   'kaftan',
   'kayak',
   'kazoo',
@@ -491,7 +479,6 @@ export const WORDLIST: readonly string[] = [
   'kiwi',
   'koala',
   'krill',
-  // L (48)
   'label',
   'ladder',
   'ladle',
@@ -540,7 +527,6 @@ export const WORDLIST: readonly string[] = [
   'linger',
   'lintel',
   'lizard',
-  // M (56)
   'macaw',
   'macro',
   'magma',
@@ -597,7 +583,6 @@ export const WORDLIST: readonly string[] = [
   'mesa',
   'meteor',
   'method',
-  // N (28)
   'nacho',
   'nadir',
   'napkin',
@@ -626,7 +611,6 @@ export const WORDLIST: readonly string[] = [
   'nomad',
   'noodle',
   'nutmeg',
-  // O (34)
   'oaken',
   'oasis',
   'object',
@@ -661,7 +645,6 @@ export const WORDLIST: readonly string[] = [
   'oriole',
   'osprey',
   'otter',
-  // P (66)
   'packet',
   'paddle',
   'paella',
@@ -728,7 +711,6 @@ export const WORDLIST: readonly string[] = [
   'pillow',
   'pilot',
   'pinata',
-  // Q (16)
   'quack',
   'quad',
   'quail',
@@ -745,7 +727,6 @@ export const WORDLIST: readonly string[] = [
   'quest',
   'quiet',
   'quilt',
-  // R (52)
   'rabbit',
   'racer',
   'racket',
@@ -798,7 +779,6 @@ export const WORDLIST: readonly string[] = [
   'reef',
   'refine',
   'reflex',
-  // S (76)
   'saber',
   'sable',
   'sacred',
@@ -875,7 +855,6 @@ export const WORDLIST: readonly string[] = [
   'silver',
   'spruce',
   'summit',
-  // T (56)
   'tabby',
   'table',
   'tablet',
@@ -932,7 +911,6 @@ export const WORDLIST: readonly string[] = [
   'tenure',
   'tepid',
   'terse',
-  // U (16)
   'ultra',
   'umber',
   'umbra',
@@ -949,7 +927,6 @@ export const WORDLIST: readonly string[] = [
   'upbeat',
   'upland',
   'urban',
-  // V (26)
   'vacant',
   'vacuum',
   'valet',
@@ -976,7 +953,6 @@ export const WORDLIST: readonly string[] = [
   'vertex',
   'vessel',
   'violet',
-  // W (40)
   'waddle',
   'wafer',
   'waffle',
@@ -1017,10 +993,8 @@ export const WORDLIST: readonly string[] = [
   'wisdom',
   'wizard',
   'wombat',
-  // X (2)
   'xenon',
   'xylem',
-  // Y (14)
   'yacht',
   'yammer',
   'yard',
@@ -1035,7 +1009,6 @@ export const WORDLIST: readonly string[] = [
   'yogurt',
   'yonder',
   'yucca',
-  // Z (14)
   'zany',
   'zeal',
   'zebra',
@@ -1052,10 +1025,6 @@ export const WORDLIST: readonly string[] = [
   'zodiac',
 ];
 
-/**
- * Generates a memorable 6-word passphrase locally using Web Crypto CSPRNG.
- * 1,024 words => exact 10-bit uniform indexing with zero modulo bias (60 bits entropy).
- */
 export function generateMemorablePassphrase(wordCount = 6): string {
   const values = new Uint16Array(wordCount);
   crypto.getRandomValues(values);

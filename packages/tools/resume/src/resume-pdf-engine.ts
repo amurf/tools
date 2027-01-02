@@ -15,11 +15,6 @@ const TEXT_TONE_RGB: Readonly<Record<ResumeTextTone, readonly [number, number, n
 
 const normalizeText = (raw: string): string => normalizeWinAnsiText(preNormalizePastedBullets(raw));
 
-/**
- * Dynamically loads `@tools/engine-pdf` (`@cantoo/pdf-lib`) and renders an ATS-clean,
- * selectable-text single-column PDF with clickable mailto/URL link annotations and
- * zero Info/XMP metadata.
- */
 export async function generateResumePdf(doc: ResumeDocument): Promise<GeneratedResumePdf> {
   const { loadPdfLib, stripPdfMetadata } = await import('@tools/engine-pdf');
   const { PDFDocument, PDFName, PDFString, StandardFonts, rgb } = await loadPdfLib();

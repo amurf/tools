@@ -30,7 +30,6 @@ describe('liftResponsiveUtilityLayers', () => {
     expect(output).toContain(
       '@layer bp-lg{@media (width>=64rem){.lg\\:grid-cols-4{grid-template-columns:repeat(4,1fr)}}}',
     );
-    // Non-utility layers remain untouched
     expect(output).toContain('@layer base{body{margin:0}}');
     expect(output).toContain('@layer components{.ui-btn{min-height:44px}}');
   });
@@ -63,14 +62,12 @@ describe('liftResponsiveUtilityLayers', () => {
         expect(result?.code, `Expected Vite dev output for ${url}`).toBeTruthy();
         const code = result?.code ?? '';
 
-        // Must be valid JavaScript (catches CSS-on-JS corruption like enforce: 'post' after vite:css-post)
         const scriptBody = code
           .replace(/import\s+\{[^}]+\}\s+from\s+"[^"]+";?/g, '')
           .replace(/export\s+default\s+/g, 'const __default = ')
           .replaceAll('import.meta', '({})');
         expect(() => new vm.Script(scriptBody), `Valid JS module for ${url}`).not.toThrow();
 
-        // Extracted CSS string must carry lifted responsive cascade layers
         const cssLiteralMatch = /const __vite__css = ("(?:\\.|[^"\\])*")/.exec(code);
         expect(cssLiteralMatch, `Expected __vite__css literal in ${url}`).not.toBeNull();
         const parsedCss: unknown = JSON.parse(cssLiteralMatch?.[1] ?? '""');

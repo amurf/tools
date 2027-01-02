@@ -10,7 +10,7 @@ import {
 } from './passport-render.ts';
 
 describe('passport framing and effective 300 DPI warning', () => {
-  const usDims = resolvePhotoDimensions(getPassportPresetById('us-passport')); // 600x600 (2x2 in)
+  const usDims = resolvePhotoDimensions(getPassportPresetById('us-passport'));
 
   it('reports >= 300 DPI for high-res portrait and flags low resolution when source is too small or over-zoomed', () => {
     const crisp = computeEffectiveCropDpi(1200, 1600, usDims, INITIAL_FRAMING_STATE);
@@ -21,7 +21,6 @@ describe('passport framing and effective 300 DPI warning', () => {
     expect(small.effectiveDpi).toBe(200);
     expect(small.isLowResolution).toBe(true);
 
-    // Zooming 2.5x into a 1200x1600 image drops effective source coverage from 1200 px to 480 px (240 DPI)
     const zoomed = computeEffectiveCropDpi(1200, 1600, usDims, {
       ...INITIAL_FRAMING_STATE,
       zoom: 2.5,
@@ -31,8 +30,7 @@ describe('passport framing and effective 300 DPI warning', () => {
   });
 
   it('accounts for 90-degree quarter-turn rotation when computing effective DPI', () => {
-    const euDims = resolvePhotoDimensions(getPassportPresetById('eu-schengen')); // 413x531 (35x45 mm)
-    // Landscape 1200x500 rotated 90° becomes 500x1200 portrait -> covers 413x531 comfortably
+    const euDims = resolvePhotoDimensions(getPassportPresetById('eu-schengen'));
     const unrotated = computeEffectiveCropDpi(1200, 500, euDims, INITIAL_FRAMING_STATE);
     const rotated = computeEffectiveCropDpi(1200, 500, euDims, {
       ...INITIAL_FRAMING_STATE,
@@ -88,7 +86,6 @@ describe('subtle lighting, white-balance, and edge-vignette lift', () => {
       rgba[i * 4 + 3] = 255;
     }
 
-    // Apply edge lift only -> corner pixel lifts towards white, center pixel stays at 200
     const lifted = new Uint8ClampedArray(rgba);
     applyLightingAndEdgeLiftToRgba(lifted, w, h, {
       ...INITIAL_LIGHTING_STATE,
@@ -99,7 +96,6 @@ describe('subtle lighting, white-balance, and edge-vignette lift', () => {
     expect(lifted[cornerIdx]).toBeGreaterThan(205);
     expect(lifted[centerIdx]).toBe(200);
 
-    // Apply brightness -> uniformly raises RGB across center and corners
     const brightened = new Uint8ClampedArray(rgba);
     applyLightingAndEdgeLiftToRgba(brightened, w, h, {
       ...INITIAL_LIGHTING_STATE,
@@ -109,7 +105,6 @@ describe('subtle lighting, white-balance, and edge-vignette lift', () => {
     expect(brightened[centerIdx + 1]).toBe(brightened[centerIdx]);
     expect(brightened[cornerIdx]).toBe(brightened[centerIdx]);
 
-    // Apply warmth -> red increases, blue decreases
     const warmed = new Uint8ClampedArray(rgba);
     applyLightingAndEdgeLiftToRgba(warmed, w, h, {
       ...INITIAL_LIGHTING_STATE,

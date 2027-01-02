@@ -1,9 +1,9 @@
 import { sanitizeDownloadFilename, toExactArrayBuffer } from '@tools/core';
 
 export const LOCK_FRAGMENT_MAX_BYTES = 4096;
-export const MAX_TEXT_SECRET_BYTES = 16 * 1024 * 1024; // 16 MiB Hard Ceiling for text links / armored blocks
+export const MAX_TEXT_SECRET_BYTES = 16 * 1024 * 1024;
 
-export const ENVELOPE_MAGIC = new Uint8Array([0x53, 0x4c, 0x4b, 0x31]); // "SLK1"
+export const ENVELOPE_MAGIC = new Uint8Array([0x53, 0x4c, 0x4b, 0x31]);
 export const ENVELOPE_VERSION = 1;
 export const ENVELOPE_HEADER_BYTES = 47;
 
@@ -17,10 +17,10 @@ export const ARMOR_BEGIN = '-----BEGIN SECRET LOCKER v1-----';
 export const ARMOR_END = '-----END SECRET LOCKER v1-----';
 
 export const MIN_ARGON2_MEMORY_KIB = 1024;
-export const MAX_ARGON2_MEMORY_KIB = 131_072; // 128 MiB ceiling protects mobile browsers from OOM DoS
+export const MAX_ARGON2_MEMORY_KIB = 131_072;
 export const MAX_ARGON2_ITERATIONS = 16;
 export const MAX_ARGON2_PARALLELISM = 4;
-export const MAX_ARGON2_WORK_KIB_PASSES = 1_048_576; // memoryKiB * iterations <= 1 GiB-pass
+export const MAX_ARGON2_WORK_KIB_PASSES = 1_048_576;
 
 export interface Argon2Params {
   readonly memoryKiB: number;
@@ -29,7 +29,7 @@ export interface Argon2Params {
 }
 
 export const DEFAULT_ARGON2_PARAMS: Argon2Params = {
-  memoryKiB: 32_768, // 32 MiB — strong KDF while safe under iOS Safari Jetsam RAM limits
+  memoryKiB: 32_768,
   iterations: 3,
   parallelism: 1,
 };
@@ -96,11 +96,11 @@ function isBase64UrlChars(input: string, minLength = 1): boolean {
   for (let i = 0; i < input.length; i++) {
     const code = input.charCodeAt(i);
     const valid =
-      (code >= 0x41 && code <= 0x5a) || // A-Z
-      (code >= 0x61 && code <= 0x7a) || // a-z
-      (code >= 0x30 && code <= 0x39) || // 0-9
-      code === 0x2d || // -
-      code === 0x5f; // _
+      (code >= 0x41 && code <= 0x5a) ||
+      (code >= 0x61 && code <= 0x7a) ||
+      (code >= 0x30 && code <= 0x39) ||
+      code === 0x2d ||
+      code === 0x5f;
     if (!valid) return false;
   }
   return true;
@@ -135,10 +135,6 @@ export function formatArmoredBlock(base64urlPayload: string): string {
   return lines.join('\n');
 }
 
-/**
- * Extracts raw base64url payload from a full /lock#<payload> URL, bare #<payload>,
- * an armored block, or raw base64url text.
- */
 export function extractEncodedPayload(rawInput: string): string | null {
   const trimmed = rawInput.trim();
   if (!trimmed) return null;
@@ -482,10 +478,6 @@ function packFilePayload(filename: string, mime: string, content: Uint8Array): U
   return packed;
 }
 
-/**
- * Sanitizes an untrusted filename decrypted from a `.enc` envelope via `@tools/core`'s
- * canonical download filename sanitizer.
- */
 export function sanitizeDecryptedFilename(raw: string): string {
   return sanitizeDownloadFilename(raw, 'unlocked-file');
 }

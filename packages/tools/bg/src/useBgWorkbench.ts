@@ -325,7 +325,6 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
     }
     if (myPickSeq !== pickSeq) return;
 
-    // Decode succeeded — cancel previous inference and atomically swap Stage 2 state.
     runner.cancel();
     trimWasEmpty.value = false;
     upscaledMask.value = null;
@@ -408,7 +407,6 @@ export function useBgWorkbench(options: BgWorkbenchOptions = {}) {
       return;
     }
 
-    // Pass Promise<Blob> synchronously inside user gesture so Safari allows ClipboardItem write.
     const existing = preview.value?.blob;
     const blobPromise: Promise<Blob> = existing
       ? Promise.resolve(existing)

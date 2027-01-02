@@ -2,30 +2,22 @@ import { describe, expect, it } from 'vite-plus/test';
 import { getPrintSheetById } from './passport-presets.ts';
 import { encodeJpegToTargetBytes, exportPrintSheetPdf } from './passport-export.ts';
 
-/**
- * Builds a minimal syntactically valid JPEG stream with APP0 (JFIF), APP1 (Exif + GPS + Make),
- * COM comment, SOF0, SOS scan data, and EOI.
- */
 function buildSyntheticJpegWithExif(): Uint8Array {
   const soi = [0xff, 0xd8];
-  // APP0 JFIF segment
   const app0Payload = [
     0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
   ];
   const app0Len = app0Payload.length + 2;
   const app0 = [0xff, 0xe0, (app0Len >> 8) & 0xff, app0Len & 0xff, ...app0Payload];
 
-  // APP1 EXIF/GPS segment
   const exifText = new TextEncoder().encode('Exif\0\0TestCamera GPSLatitude 37.7749');
   const app1Len = exifText.length + 2;
   const app1 = [0xff, 0xe1, (app1Len >> 8) & 0xff, app1Len & 0xff, ...exifText];
 
-  // COM comment segment
   const comText = new TextEncoder().encode('PrivateComment');
   const comLen = comText.length + 2;
   const com = [0xff, 0xfe, (comLen >> 8) & 0xff, comLen & 0xff, ...comText];
 
-  // Minimal SOF0 (1x1 grayscale) + SOS + scan data + EOI
   const sof0 = [0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00];
   const sos = [0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x7f];
   const eoi = [0xff, 0xd9];
@@ -36,13 +28,12 @@ function buildSyntheticJpegWithExif(): Uint8Array {
 describe('binary-search JPEG portal KB targeting', () => {
   it('finds the highest quality strictly <= targetBytes using binary search', async () => {
     const calledQualities: number[] = [];
-    // Monotonic size model: quality q produces 4000 * q bytes (q=60 -> 240,000 B; q=61 -> 244,000 B)
     const encodeAtQuality = async (quality: number): Promise<Uint8Array> => {
       calledQualities.push(quality);
       return new Uint8Array(quality * 4000);
     };
 
-    const targetBytes = 240 * 1024; // 245,760 bytes -> q=61 gives 244,000 <= 245,760; q=62 gives 248,000
+    const targetBytes = 240 * 1024;
     const result = await encodeJpegToTargetBytes({
       targetBytes,
       encodeAtQuality,
@@ -55,7 +46,6 @@ describe('binary-search JPEG portal KB targeting', () => {
     expect(result.bytes.byteLength).toBeLessThanOrEqual(targetBytes);
     expect(result.bytes.byteLength).toBe(61 * 4000);
     expect(result.usedFallbackEncoder).toBe(false);
-    // Logarithmic search: 1 initial check + ceil(log2(79)) <= 9 attempts
     expect(calledQualities.length).toBeLessThanOrEqual(9);
   });
 
@@ -80,9 +70,7 @@ describe('binary-search JPEG portal KB targeting', () => {
   it('uses optional fallback encoder (MozJPEG) when primary encoder exceeds targetBytes at minQuality', async () => {
     const result = await encodeJpegToTargetBytes({
       targetBytes: 50_000,
-      // Primary always produces > 80 KB
       encodeAtQuality: async (q) => new Uint8Array(80_000 + q * 1000),
-      // Fallback (MozJPEG) achieves <= 50 KB at q <= 40
       fallbackEncodeAtQuality: async (q) => new Uint8Array(10_000 + q * 1000),
       minQuality: 15,
       maxQuality: 90,
@@ -136,7 +124,6 @@ describe('zero EXIF/GPS JPEG stripping', () => {
 
 describe('300 DPI print sheet PDF export', () => {
   it('embeds a sheet JPEG into an exact physical-dimension PDF with stripped metadata', async () => {
-    // 1x1 valid minimal JPEG (SOI + DQT + SOF0 + DHT + SOS + EOI)
     const minimalValidJpeg = new Uint8Array([
       0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00,
       0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xdb, 0x00, 0x43, 0x00, 0x08, 0x06, 0x06, 0x07, 0x06,
@@ -157,7 +144,6 @@ describe('300 DPI print sheet PDF export', () => {
     const header = new TextDecoder('latin1').decode(pdfBytes.subarray(0, 8));
     expect(header.startsWith('%PDF-')).toBe(true);
 
-    // Reload with pdf-lib via engine-pdf to verify exact 4x6 in (288x432 pt) page size & stripped Info/Producer/XMP
     const { loadPdfLib } = await import('@tools/engine-pdf');
     const { PDFDocument, PDFName } = await loadPdfLib();
     const doc = await PDFDocument.load(pdfBytes, { updateMetadata: false });

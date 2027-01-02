@@ -37,7 +37,6 @@ describe('ShortcutsPopover', () => {
     await user.click(screen.getByRole('button', { name: 'Close shortcuts' }));
     expect(view.emitted('close')).toHaveLength(1);
 
-    // Outside pointerdown closes the open popover
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     expect(view.emitted('close')).toHaveLength(2);
   });

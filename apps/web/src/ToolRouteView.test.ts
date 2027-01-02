@@ -15,12 +15,7 @@ const cachedComponents = new Map<ToolId, Component>();
 
 vi.mock('./toolLoaders.ts', () => ({
   getCachedToolComponent: (id: ToolId) => cachedComponents.get(id) ?? null,
-  loadToolModule: vi.fn(
-    () =>
-      new Promise<{ readonly default: Component }>(() => {
-        // Keep pending to inspect loading fallback state
-      }),
-  ),
+  loadToolModule: vi.fn(() => new Promise<{ readonly default: Component }>(() => {})),
 }));
 
 afterEach(() => {
@@ -69,18 +64,15 @@ describe('ToolRouteView SSR summary capture', () => {
       global: { plugins: [router] },
     });
 
-    // Clear the simulated pre-hydration SSR element once mounted
     ssrHeader.remove();
 
     expect(
       screen.getByText('Merge, reorder, split, strip metadata, and permanently redact'),
     ).toBeTruthy();
 
-    // Navigate to a cached sibling tool that renders its own <header><p>
     await view.rerender({ toolId: 'lock' });
     expect(screen.getByText('Other tool header text')).toBeTruthy();
 
-    // Navigate back to uncached /pdf: must keep original captured summary, never scrape /lock's <header><p>
     await view.rerender({ toolId: 'pdf' });
     expect(
       screen.getByText('Merge, reorder, split, strip metadata, and permanently redact'),

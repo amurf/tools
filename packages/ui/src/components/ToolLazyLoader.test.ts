@@ -56,7 +56,6 @@ describe('ToolLazyLoader', () => {
     const heading = screen.getByRole('heading', { level: 1, name: 'PDF Organizer & Redactor' });
     const header = heading.closest('header');
     expect(header).not.toBeNull();
-    // Heading sits on the canvas above the loading card (not boxed inside a bg-surface card)
     expect(heading.closest('.bg-surface')).toBeNull();
     expect(
       screen.getByText('Merge, reorder, split, strip metadata, and permanently redact'),

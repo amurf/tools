@@ -85,7 +85,6 @@ function buildTestWordPng(): Uint8Array {
       }
     }
   };
-  // Draw crisp block letters "TEST"
   rect(25, 18, 28, 6);
   rect(36, 18, 6, 44);
   rect(68, 18, 6, 44);
@@ -326,9 +325,7 @@ describe('createOcrRunner', () => {
     const workers: MockWorker[] = [];
     const runner = createOcrRunner({
       createWorker: () => {
-        const worker = new MockWorker(() => {
-          // Intentionally never finishes until cancelled
-        });
+        const worker = new MockWorker(() => {});
         workers.push(worker);
         return worker;
       },

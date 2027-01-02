@@ -75,14 +75,13 @@ export function normalizedVisualRectToPdfPlacement(
 ): PdfStampPlacement {
   const vis = getVisualPageSize(geometry);
   const toPdf = (x: number, y: number): PdfPoint => normalizedVisualPointToPdf(geometry, { x, y });
-  // pdf-lib anchors at local bottom-left and rotates CCW; degrees(rotation) cancels CW /Rotate.
   const [x1, x2, y1, y2] = [rect.x, rect.x + rect.width, rect.y, rect.y + rect.height];
-  const anchor = toPdf(x1, y2);
-  const pts = [toPdf(x1, y1), toPdf(x2, y1), anchor, toPdf(x2, y2)];
+  const bottomLeftAnchor = toPdf(x1, y2);
+  const pts = [toPdf(x1, y1), toPdf(x2, y1), bottomLeftAnchor, toPdf(x2, y2)];
   const [xs, ys] = [pts.map((p) => p.x), pts.map((p) => p.y)];
   const [minX, minY] = [Math.min(...xs), Math.min(...ys)];
   return {
-    anchor,
+    anchor: bottomLeftAnchor,
     width: rect.width * vis.width,
     height: rect.height * vis.height,
     rotateDegrees: geometry.rotation,

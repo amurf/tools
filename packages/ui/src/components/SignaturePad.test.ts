@@ -21,7 +21,6 @@ describe('SignaturePad', () => {
       true,
     );
 
-    // Switching to type mode releases the draw canvas backing store
     await view.rerender({ mode: 'type', inkColor: 'navy' });
     expect(drawCanvas).toHaveProperty('width', 0);
     expect(drawCanvas).toHaveProperty('height', 0);

@@ -84,7 +84,6 @@ function mapSegmentError(err: unknown): BgInferenceError {
   );
 }
 
-/** Ephemeral Worker inference adapter for `onnxruntime-web` u2netp segmentation. */
 export function createBgInferenceRunner(
   options: CreateBgInferenceRunnerOptions = {},
 ): BgInferenceRunner {

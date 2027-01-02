@@ -259,7 +259,6 @@ function readStr(obj: Record<string, unknown>, key: string, fallback = ''): stri
   return raw;
 }
 
-/** Validates an imported `.invoice.json` payload against permanent `schemaVersion: 1`. */
 export function parseInvoiceTemplateJson(
   rawText: string,
   options: { readonly byteLength?: number } = {},

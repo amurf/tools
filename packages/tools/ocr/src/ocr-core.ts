@@ -75,9 +75,7 @@ const INPUT_IMAGE_FILE = '/input';
 const tryIgnore = (fn: () => void): void => {
   try {
     fn();
-  } catch {
-    // ignore cleanup error
-  }
+  } catch {}
 };
 
 export function isTesseractCoreModule(value: unknown): value is TesseractCoreModule {

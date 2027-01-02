@@ -103,42 +103,34 @@ describe('PassportWorkbench', () => {
 
     render(PassportWorkbench);
 
-    // Stage 1: idle intake + plain-wall tip
     expect(
       screen.getByRole('heading', { level: 1, name: 'Passport & ID Photo Sheet Maker' }),
     ).toBeTruthy();
     expect(screen.getByText(/plain light wall in even light/i)).toBeTruthy();
 
-    // Upload a synthetic portrait file
     const fileInput = screen.getByLabelText('Choose photo');
     const file = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'portrait.jpg', {
       type: 'image/jpeg',
     });
     await fireEvent.change(fileInput, { target: { files: [file] } });
 
-    // Stage 2: active US 2x2 in preset by default (via WorkbenchHeader without literal `|` divider)
     await waitFor(() => {
       expect(screen.getByText(/US 2×2 in · 600×600 px · 300 DPI/)).toBeTruthy();
     });
     expect(screen.queryByText('|')).toBeNull();
     expect(createUrlSpy).toHaveBeenCalled();
-    // Temporary ObjectURL from image load is revoked immediately after decoding
     expect(revokeUrlSpy).toHaveBeenCalledWith('blob:passport-test-1');
 
-    // Inspector SegmentedControl spans 100% width (not compact)
     const portalGroup = screen.getByRole('radiogroup', { name: 'Portal file size limit' });
     expect(portalGroup.className).toContain('w-full');
 
-    // White photo canvas uses semantic bg-paper token
     const canvas = screen.getByRole('img', { name: /passport photo framing canvas/i });
     expect(canvas.className).toContain('bg-paper');
 
-    // Switch country preset to UK / EU / Schengen (35x45 mm -> 413x531 px)
     const presetSelect = screen.getByLabelText('Country / document');
     await user.selectOptions(presetSelect, 'eu-schengen');
     expect(screen.getByText(/UK\/EU 35×45 mm · 413×531 px · 300 DPI/)).toBeTruthy();
 
-    // Switch to Print Sheet mode and verify 8x layout on 10x15 cm
     await user.click(screen.getByRole('radio', { name: 'Print Sheet' }));
     expect(screen.getByRole('radiogroup', { name: 'Print sheet paper size' }).className).toContain(
       'w-full',
@@ -149,7 +141,6 @@ describe('PassportWorkbench', () => {
     await user.click(screen.getByRole('radio', { name: '10×15' }));
     expect(screen.getByText(/8× photos on 10×15 cm/)).toBeTruthy();
 
-    // Progressive disclosure via InspectorDisclosure: collapsed by default, opens on click with aria-controls
     const advancedBtn = screen.getByRole('button', { name: /Advanced \(Lighting & wall\)/i });
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
     expect(advancedBtn.getAttribute('aria-controls')).toBeTruthy();
@@ -157,7 +148,6 @@ describe('PassportWorkbench', () => {
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText(/prohibit heavy airbrushing/i)).toBeTruthy();
 
-    // 1-Click Reset clears portrait and returns to Stage 1 intake (single toast)
     expect(screen.queryByRole('button', { name: 'Wipe' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     await waitFor(() => {
@@ -173,7 +163,6 @@ describe('PassportWorkbench', () => {
     vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:passport-fix-${++seq}`);
     const revokeUrlSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 
-    // 1. When 2D canvas context is unavailable (fallback to <img>), tempUrl must NOT be revoked immediately
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
       configurable: true,
       value: () => null,
@@ -191,13 +180,10 @@ describe('PassportWorkbench', () => {
     });
     expect(revokeUrlSpy).not.toHaveBeenCalledWith('blob:passport-fix-1');
 
-    // Reset revokes the fallback tempUrl cleanly
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(revokeUrlSpy).toHaveBeenCalledWith('blob:passport-fix-1');
     firstRender.unmount();
 
-    // 2. With 2D canvas context available: 1-click export triggers download without rendering
-    // a redundant secondary download link, and window blur resets comparingOriginal
     stubCanvas2d();
     const anchorClickSpy = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
@@ -211,7 +197,6 @@ describe('PassportWorkbench', () => {
       expect(screen.getByText(/US 2×2 in · 600×600 px · 300 DPI/)).toBeTruthy();
     });
 
-    // Enable lighting adjustment so Hold to compare button appears, press Space, then blur window
     await user.click(screen.getByRole('button', { name: /Advanced \(Lighting & wall\)/i }));
     const brightnessSlider = screen.getByLabelText('Brightness');
     await fireEvent.input(brightnessSlider, { target: { value: '15' } });
@@ -228,7 +213,6 @@ describe('PassportWorkbench', () => {
       expect(screen.getByRole('button', { name: /Hold to compare/i })).toBeTruthy();
     });
 
-    // Export triggers browser download and does NOT expose a redundant post-export download link
     await user.click(screen.getByRole('button', { name: /Export JPEG/i }));
     await waitFor(() => {
       expect(screen.getByText(/Exported US 2×2 in JPEG/i)).toBeTruthy();
@@ -267,7 +251,6 @@ describe('PassportWorkbench', () => {
     await waitFor(() => {
       expect(screen.getByText('Scaled for mobile memory')).toBeTruthy();
     });
-    // 6000x8000 (48 MP) clamped to iOS ~16 MP (~3464x4618 -> 3464/2 = 1732 DPI, NOT 6000/2 = 3000 DPI)
     const dpiEl = screen.getByText(/\d+ DPI source/);
     const dpiMatch = dpiEl.textContent.match(/(\d+) DPI source/);
     const reportedDpi = Number(dpiMatch?.[1] ?? 0);
@@ -315,7 +298,6 @@ describe('PASSPORT_GUARDRAIL_POLICY', () => {
     expect(mobileOverSoft.fatalFlags.clampMaxEdgePx).toBeNull();
     expect(mobileOverSoft.canProceedWithOverride).toBe(true);
 
-    // Exact 4096x4096 boundary equals IOS_MAX_CANVAS_PIXELS and does not clamp
     expect(4096 * 4096).toBe(ToolsCore.IOS_MAX_CANVAS_PIXELS);
     const mobileAtClampEdge = ToolsCore.evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
       device: mobileIos,
@@ -325,7 +307,6 @@ describe('PASSPORT_GUARDRAIL_POLICY', () => {
     expect(mobileAtClampEdge.fatalFlags.shouldClampCanvasEdge).toBe(false);
     expect(mobileAtClampEdge.fatalFlags.clampMaxEdgePx).toBeNull();
 
-    // Exceeding max edge clamps on mobile even when total pixels are under 12 MP
     const mobileEdgeClamp = ToolsCore.evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
       device: mobileIos,
       imageWidth: ToolsCore.MOBILE_EDIT_MAX_EDGE_PX + 1,
@@ -339,7 +320,6 @@ describe('PASSPORT_GUARDRAIL_POLICY', () => {
     });
     expect(mobileEdgeClamp.canProceedWithOverride).toBe(true);
 
-    // Exceeding iOS pixel budget also sets mobile clamp (never hard-blocking exceedsIosCanvasLimit)
     const mobilePixelsClamp = ToolsCore.evaluateGuardrails(PASSPORT_GUARDRAIL_POLICY, {
       device: mobileIos,
       imageWidth: 5000,

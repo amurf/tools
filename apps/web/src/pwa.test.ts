@@ -86,12 +86,10 @@ describe('createPwaState (native Service Worker registration)', () => {
       expect(env.register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
     });
 
-    // First install (no existing controller) -> offline-ready when offline
     installing.state = 'installed';
     installing.dispatchEvent(new Event('statechange'));
     expect(pwa.status.value).toBe('offline-ready');
 
-    // Subsequent update (controller exists) -> update-available
     env.setController(makeFakeWorker('activated'));
     const nextWorker = makeFakeWorker('installing');
     env.fakeReg.installing = nextWorker;
@@ -101,7 +99,6 @@ describe('createPwaState (native Service Worker registration)', () => {
     nextWorker.dispatchEvent(new Event('statechange'));
     expect(pwa.status.value).toBe('update-available');
 
-    // Trigger reloadForUpdate -> posts SKIP_WAITING and reloads on controllerchange
     await pwa.reloadForUpdate();
     expect(nextWorker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
     expect(env.reloadSpy).not.toHaveBeenCalled();

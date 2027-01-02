@@ -10,7 +10,6 @@ import {
   type StampedPageRasterizer,
 } from './index.ts';
 
-// Minimal valid 1x1 dark PNG
 const ONE_BY_ONE_PNG = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
   0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
@@ -98,7 +97,7 @@ describe('engine-pdf signature stamping, selective flattening, and encrypted PDF
       height: 48,
     });
 
-    const sampleDate = new Date(2026, 11, 24); // Dec 24, 2026 local
+    const sampleDate = new Date(2026, 11, 24);
     expect(formatStampDate(sampleDate, 'iso')).toBe('2026-12-24');
     expect(formatStampDate(sampleDate, 'us')).toBe('12/24/2026');
     expect(formatStampDate(sampleDate, 'eu')).toBe('24/12/2026');
@@ -217,7 +216,6 @@ describe('engine-pdf signature stamping, selective flattening, and encrypted PDF
         expect(dateItem).toBeDefined();
         expect(items.map((item) => item.str).join(' ')).toContain(`Base-${rotation}`);
 
-        // Verify exact PDF bottom-left coordinate matches pdfjs viewport conversion
         const rawPt: unknown = vp.convertToPdfPoint(0.55 * vp.width, (0.7 + 0.05) * vp.height);
         const expectedX =
           Array.isArray(rawPt) && typeof rawPt[0] === 'number' ? rawPt[0] : Number.NaN;
@@ -274,17 +272,14 @@ describe('engine-pdf signature stamping, selective flattening, and encrypted PDF
       rasterizePage: mockRasterizer,
     });
 
-    // Only page 0 received stamps, so only page 0 was rasterized
     expect(rasterizedPages).toEqual([0]);
 
-    // Page 1 is burned raster (no selectable text), Page 2 remains crisp vector text
     const texts = await extractPageTexts(exported);
     expect(texts).toHaveLength(2);
     expect(texts[0]).not.toContain('SIGNED_PAGE_CONTRACT_CLAUSE');
     expect(texts[0]).not.toContain('2026-12-24');
     expect(texts[1]).toContain('UNSIGNED_PAGE_VECTOR_APPENDIX');
 
-    // Info + XMP metadata stripped
     const reloaded = await PDFDocument.load(exported, { updateMetadata: false });
     expect(reloaded.context.trailerInfo.Info).toBeUndefined();
     expect(reloaded.catalog.get(PDFName.of('Metadata'))).toBeUndefined();

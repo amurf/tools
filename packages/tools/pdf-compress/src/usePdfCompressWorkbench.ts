@@ -172,9 +172,7 @@ export function usePdfCompressWorkbench() {
         const b = await renderPdfFirstPagePreview(it.outputBytes, { isMobile, signal });
         if (b && !stale()) it.compressedPreviewUrl = base.session.urls.create(b);
       }
-    } catch {
-      // best-effort preview
-    }
+    } catch {}
   }
 
   async function compressAllItems(): Promise<void> {

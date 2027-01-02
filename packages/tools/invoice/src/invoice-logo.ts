@@ -43,10 +43,6 @@ export function detectLogoMime(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 
   return null;
 }
 
-/**
- * Validates a PNG/JPEG logo file and re-encodes it via lazy `@tools/engine-image` as a clean,
- * EXIF/eXIf-free PNG at clamped dimensions, immediately zeroing canvas memory.
- */
 export async function processLogoImage(
   file: Blob,
   options: ProcessLogoOptions = {},

@@ -106,3 +106,11 @@ describe('tokens.css WCAG AA contrast', () => {
     expect(darkMeta?.toLowerCase()).toBe(darkTokens['--ui-canvas']);
   });
 });
+
+describe('workbench.css Tailwind theme reference', () => {
+  it("keeps @import 'tailwindcss/theme' reference in workbench.css so responsive variants emit without duplicating root theme variables", () => {
+    const workbenchCss = readFileSync(path.resolve(import.meta.dirname, 'workbench.css'), 'utf8');
+    expect(workbenchCss).toMatch(/@import\s+['"]tailwindcss\/theme['"]\s+reference\s*;/);
+    expect(workbenchCss).not.toMatch(/@import\s+['"]tailwindcss\/theme['"]\s*;/);
+  });
+});

@@ -86,7 +86,6 @@ describe('PdfWorkbench', () => {
       expect(screen.getByRole('button', { name: 'Export PDF (2)' })).toBeTruthy();
     });
 
-    // Inspector uses sentence-case title and collapsed InspectorDisclosure ("Advanced")
     expect(screen.getByRole('complementary', { name: 'PDF options' })).toBeTruthy();
     const advancedBtn = screen.getByRole('button', { name: /advanced/i });
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('false');
@@ -96,20 +95,17 @@ describe('PdfWorkbench', () => {
     expect(advancedBtn.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('switch', { name: /flatten all pages/i })).toBeTruthy();
 
-    // Exporting triggers 1-click download and must NOT reveal a redundant "Download last export" link
     await user.click(screen.getByRole('button', { name: 'Export PDF (2)' }));
     await waitFor(() => {
       expect(mockBuildOrganizedPdf).toHaveBeenCalledTimes(1);
     });
     expect(screen.queryByRole('link', { name: /download last export/i })).toBeNull();
 
-    // Redact canvas uses semantic bg-paper token (never raw bg-white)
     await user.click(screen.getByRole('radio', { name: 'Redact' }));
     const canvas = await screen.findByRole('img', { name: 'Redaction canvas for page 1' });
     expect(canvas.className).toContain('bg-paper');
     expect(canvas.className).not.toContain('bg-white');
 
-    // Reset returns cleanly to Stage 1
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.getByLabelText('Choose PDFs or images')).toBeTruthy();
   });
@@ -196,19 +192,16 @@ describe('PdfWorkbench', () => {
     await screen.findByText('Rendering page for redaction…');
     expect(pendingResolvers).toHaveLength(1);
 
-    // Switch to page 2 while page 1 preview is still pending
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => {
       expect(pendingResolvers).toHaveLength(2);
     });
 
-    // Resolve stale page 1 render — page 2 must still show loading state
     pendingResolvers[0]?.(null);
     await Promise.resolve();
     await Promise.resolve();
     expect(screen.getByText('Rendering page for redaction…')).toBeTruthy();
 
-    // Resolving page 2 clears the loading state and reveals the canvas
     pendingResolvers[1]?.(null);
     await screen.findByRole('img', { name: 'Redaction canvas for page 2' });
   });

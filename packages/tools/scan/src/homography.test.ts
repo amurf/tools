@@ -13,7 +13,6 @@ import {
 
 describe('homography solver and perspective dewarp', () => {
   it('maps a known skewed synthetic quadrilateral back to an axis-aligned rectangle within sub-pixel tolerance', () => {
-    // True perspective trapezoid (wider at bottom, narrower & tilted at top)
     const srcQuad: QuadCorners = [
       { x: 140, y: 80 },
       { x: 460, y: 110 },
@@ -31,7 +30,6 @@ describe('homography solver and perspective dewarp', () => {
     expect(h).not.toBeNull();
     if (!h) throw new Error('Expected valid homography matrix');
 
-    // Every corner maps within < 0.001 px
     for (let i = 0; i < 4; i += 1) {
       const srcPt = srcQuad[i];
       const dstPt = dstRect[i];
@@ -41,7 +39,6 @@ describe('homography solver and perspective dewarp', () => {
       expect(Math.abs(mapped.y - dstPt.y)).toBeLessThan(1e-4);
     }
 
-    // Round-trip via inverse homography on arbitrary interior points
     const hInv = solveHomography(dstRect, srcQuad);
     expect(hInv).not.toBeNull();
     if (!hInv) throw new Error('Expected inverse homography');
@@ -119,7 +116,6 @@ describe('homography solver and perspective dewarp', () => {
     const dstW = 80;
     const dstH = 80;
 
-    // Skewed quad inside the 200x200 source image
     const quad: QuadCorners = [
       { x: 45, y: 30 },
       { x: 155, y: 40 },
@@ -132,8 +128,6 @@ describe('homography solver and perspective dewarp', () => {
       { x: 1, y: 1 },
       { x: 0, y: 1 },
     ];
-    // Map source pixels to unit square (u, v) to paint a ground-truth 2x2 quadrant pattern:
-    // TL = Red (240, 20, 20), TR = Green (20, 220, 20), BL = Blue (20, 20, 240), BR = White (245, 245, 245)
     const srcToUnit = solveHomography(quad, unitRect);
     expect(srcToUnit).not.toBeNull();
     if (!srcToUnit) throw new Error('Expected srcToUnit');
@@ -163,7 +157,6 @@ describe('homography solver and perspective dewarp', () => {
           }
           srcRgba[idx + 3] = 255;
         } else {
-          // Dark table background
           srcRgba[idx] = 30;
           srcRgba[idx + 1] = 30;
           srcRgba[idx + 2] = 30;
@@ -175,7 +168,6 @@ describe('homography solver and perspective dewarp', () => {
     const dewarped = dewarpRgba(srcRgba, srcW, srcH, quad, dstW, dstH);
     expect(dewarped.length).toBe(dstW * dstH * 4);
 
-    // Sample center of each of the 4 rectified quadrants
     const sample = (x: number, y: number) => {
       const idx = (y * dstW + x) * 4;
       return [dewarped[idx], dewarped[idx + 1], dewarped[idx + 2]];
@@ -241,7 +233,6 @@ describe('homography solver and perspective dewarp', () => {
     ];
     const rotatedOnce = rotateQuadClockwise90(original);
     expect(validateQuad(rotatedOnce).valid).toBe(true);
-    // Clockwise 90° maps (x, y) -> (1 - y, x) and shifts BL->TL, TL->TR, TR->BR, BR->BL
     const expectedOnce: QuadCorners = [
       { x: 0.15, y: 0.15 },
       { x: 0.8, y: 0.1 },
@@ -291,7 +282,6 @@ describe('homography solver and perspective dewarp', () => {
     expect(suggested[2].y).toBeGreaterThan(0.76);
     expect(suggested[2].y).toBeLessThan(0.92);
 
-    // Uniform flat grey image falls back cleanly to a valid inset quad
     const flat = new Uint8ClampedArray(w * h * 4).fill(128);
     const fallback = suggestDocumentQuad(flat, w, h);
     expect(validateQuad(fallback).valid).toBe(true);

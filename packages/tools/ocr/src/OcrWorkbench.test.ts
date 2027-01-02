@@ -234,16 +234,13 @@ describe('OcrWorkbench', () => {
     expect(activeWorkers).toHaveLength(1);
     expect(activeWorkers[0]?.terminated).toBe(true);
 
-    // Static Language | English (v1) inspector box is removed
     expect(screen.queryByText('Language')).toBeNull();
     expect(screen.queryByText('English (v1)')).toBeNull();
 
-    // Re-run OCR is exposed directly in the main stage / action bar (outside the aside inspector)
     const rerunButton = screen.getByRole('button', { name: 'Re-run OCR' });
     const inspector = screen.getByRole('complementary', { name: 'OCR options' });
     expect(inspector.contains(rerunButton)).toBe(false);
 
-    // Clicking Re-run OCR directly from the action bar runs OCR again
     workerResponseText = 'Re-run line\n';
     await user.click(rerunButton);
     await waitFor(() => {
@@ -251,7 +248,6 @@ describe('OcrWorkbench', () => {
     });
     expect(activeWorkers).toHaveLength(2);
 
-    // Toggle Unwrap paragraphs -> live reformat without spawning a third Worker
     workerResponseText = 'Invoice #4021\nTotal: $99.00\n';
     await user.click(screen.getByRole('button', { name: 'Re-run OCR' }));
     await waitFor(() => {
@@ -263,7 +259,6 @@ describe('OcrWorkbench', () => {
     });
     expect(activeWorkers).toHaveLength(3);
 
-    // 1-click Reset returns to Stage 1 and revokes every created ObjectURL
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.getByLabelText('Choose image or PDF')).toBeTruthy();
     for (const url of createdUrls) {
@@ -276,7 +271,6 @@ describe('OcrWorkbench', () => {
     const user = userEvent.setup();
     const onlineView = render(OcrWorkbench, { global: ROUTER_LINK_STUB });
 
-    // Online uncached: Stage 1 HeavyAssetCue uses outline CTA and sits beneath FileDropzone
     const stage1DownloadBtn = await screen.findByRole('button', {
       name: /download ocr engine \(\d+\.\d{2} mb\)/i,
     });
@@ -288,7 +282,6 @@ describe('OcrWorkbench', () => {
     expect(stage1DownloadBtn.className).not.toContain('bg-accent');
     expect(activeWorkers).toHaveLength(0);
 
-    // Stage 2 HeavyAssetCue promotes CTA to primary
     const fileInput = screen.getByLabelText('Choose image or PDF');
     const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'stage2.png', {
       type: 'image/png',
@@ -300,7 +293,6 @@ describe('OcrWorkbench', () => {
     expect(stage2DownloadBtn.className).toContain('bg-accent');
     onlineView.unmount();
 
-    // Offline uncached: shows offline recovery alert + Retry and spawns zero workers
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
     render(OcrWorkbench, { global: ROUTER_LINK_STUB });
 
@@ -336,11 +328,9 @@ describe('OcrWorkbench', () => {
       expect(textbox.value).toBe('Invoice #4021\nTotal: $99.00');
     });
 
-    // Manually edit extracted text
     await fireEvent.update(textbox, 'Custom manual edit');
     expect(textbox.value).toBe('Custom manual edit');
 
-    // Paste event targeting textarea must NOT wipe or replace the session
     const pasteFile = new File([new Uint8Array([137, 80, 78, 71])], 'pasted.png', {
       type: 'image/png',
     });
@@ -354,7 +344,6 @@ describe('OcrWorkbench', () => {
     expect(textbox.value).toBe('Custom manual edit');
     expect(activeWorkers).toHaveLength(1);
 
-    // Open Advanced and toggle export format to Markdown (.md) -> manual edit MUST stay intact
     await user.click(screen.getByRole('button', { name: /advanced/i }));
     const formatGroup = screen.getByRole('radiogroup', { name: 'Export format' });
     const fontGroup = screen.getByRole('radiogroup', { name: 'Text font' });
@@ -365,7 +354,6 @@ describe('OcrWorkbench', () => {
     await waitFor(() => {
       const downloadLink = screen.getByRole('link', { name: 'Download .md' });
       expect(downloadLink.getAttribute('download')).toBe('receipt-ocr.md');
-      // Primary Copy text renders before secondary outline Download link
       const copyBtn = screen.getByRole('button', { name: /copy text/i });
       expect(
         copyBtn.compareDocumentPosition(downloadLink) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -373,7 +361,6 @@ describe('OcrWorkbench', () => {
     });
     expect(textbox.value).toBe('Custom manual edit');
 
-    // Dropping a new file onto window in Stage 2 prevents navigation and loads the new file
     workerResponseText = 'Second Dropped Receipt\n';
     const droppedFile = new File([new Uint8Array([137, 80, 78, 71])], 'second.png', {
       type: 'image/png',
@@ -430,12 +417,10 @@ describe('OcrWorkbench', () => {
     });
     await user.upload(fileInput, pngFile);
 
-    // First attempt fails with 503 -> displays error alert and Retry button
     await user.click(await screen.findByRole('button', { name: /download ocr & extract/i }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-    // Clicking Retry refetches once (no double-fetch despite caches.open throwing SecurityError) and completes OCR
     await user.click(screen.getByRole('button', { name: 'Retry' }));
 
     const textbox = await screen.findByRole('textbox', { name: 'Extracted text' });
@@ -470,7 +455,6 @@ describe('OcrWorkbench', () => {
     const cancelStatus = cancelToast.closest('[role="status"]');
     expect(cancelStatus?.className).toContain('ui-toast-default');
 
-    // Run OCR to completion, then trigger a clipboard failure
     autoResolveWorker = true;
     await user.click(screen.getByRole('button', { name: 'Extract text' }));
     await waitFor(() => {
@@ -558,7 +542,6 @@ describe('OCR_GUARDRAIL_POLICY', () => {
     expect(mobileSoftOver.fatalFlags.exceedsIosCanvasLimit).toBe(false);
     expect(mobileSoftOver.canProceedWithOverride).toBe(true);
 
-    // mobile-clamp-edge-or-pixels: at exact 4096x4096 boundary does not clamp; exceeding edge or pixels clamps to 4096
     const mobileAtCanvasLimit = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
       device: mobile,
       imageWidth: MOBILE_EDIT_MAX_EDGE_PX,
@@ -591,7 +574,6 @@ describe('OCR_GUARDRAIL_POLICY', () => {
     expect(mobileOverPixels.fatalFlags.exceedsIosCanvasLimit).toBe(false);
     expect(mobileOverPixels.canProceedWithOverride).toBe(true);
 
-    // Desktop thresholds (40 MP, 20 pages) and no mobile canvas clamp
     const desktopAtLimit = evaluateGuardrails(OCR_GUARDRAIL_POLICY, {
       device: desktop,
       imageWidth: 8000,

@@ -5,15 +5,11 @@ export type ToastTone = 'default' | 'success' | 'warning' | 'danger';
 export interface ToastController {
   readonly message: Ref<string>;
   readonly tone: Ref<ToastTone>;
-  /** Monotonic trigger counter so identical repeated toasts restart `<UiToast>` auto-dismiss timers. */
   readonly trigger: Ref<number>;
   readonly show: (text: string, nextTone?: ToastTone) => void;
   readonly dismiss: () => void;
 }
 
-/**
- * Shared reactive toast state for Tool workbenches paired with `<UiToast>`.
- */
 export function useToast(defaultTone: ToastTone = 'default'): ToastController {
   const message = ref('');
   const tone = ref<ToastTone>(defaultTone);

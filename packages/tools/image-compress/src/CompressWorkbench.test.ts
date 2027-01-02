@@ -21,7 +21,6 @@ describe('CompressWorkbench batch resilience and preset concurrency', () => {
     vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:compress-${++urlSeq}`);
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 
-    // First image fails decode; second image succeeds
     let imgAttempt = 0;
     class PartialMockImage extends EventTarget {
       naturalWidth = 100;
@@ -117,14 +116,12 @@ describe('CompressWorkbench batch resilience and preset concurrency', () => {
       });
       await user.upload(input, [badFile, goodFile]);
 
-      // Good image succeeds even though badFile failed decode!
       await waitFor(() => {
         expect(screen.getByText(/8 B → 4 B/)).toBeTruthy();
       });
       const runsBeforeToggle = totalWorkerRuns;
       expect(runsBeforeToggle).toBeGreaterThanOrEqual(1);
 
-      // Rapidly toggle quality presets ending on a new preset — debounces & runs strictly <= 1 concurrent worker
       await user.click(screen.getByRole('radio', { name: 'Small' }));
       await user.click(screen.getByRole('radio', { name: 'High' }));
       await user.click(screen.getByRole('radio', { name: 'Small' }));
@@ -135,16 +132,13 @@ describe('CompressWorkbench batch resilience and preset concurrency', () => {
       expect(maxConcurrentWorkers).toBe(1);
       expect(screen.queryByText(/Offline unavailable codecs/i)).toBeNull();
 
-      // WorkbenchHeader border + ShortcutsPopover with ⌘/Ctrl notation
       const heading = screen.getByRole('heading', { level: 1, name: 'Image Compress & Convert' });
       const header = heading.closest('header');
       expect(header?.className).toContain('border-b');
 
-      // Multi-image strip byte readouts use tabular-nums
       const batchOption = screen.getByRole('option', { name: /good\.jpg/i });
       expect(batchOption.innerHTML).toContain('tabular-nums');
 
-      // InspectorDisclosure for Advanced wires aria-controls and reveals resize/quality controls
       const advancedToggle = screen.getByRole('button', { name: /advanced/i });
       expect(advancedToggle.getAttribute('aria-expanded')).toBe('false');
       const controlsId = advancedToggle.getAttribute('aria-controls');
@@ -154,7 +148,6 @@ describe('CompressWorkbench batch resilience and preset concurrency', () => {
       expect(document.getElementById(controlsId ?? '')).toBeTruthy();
       expect(screen.getByLabelText('Max width')).toBeTruthy();
 
-      // Self-framed ActionExportBar with Reset button (no manual -mx-4 sticky wrapper)
       const resetBtn = screen.getByRole('button', { name: 'Reset' });
       const actionBar = resetBtn.parentElement;
       expect(actionBar?.className).toContain('-mx-5');

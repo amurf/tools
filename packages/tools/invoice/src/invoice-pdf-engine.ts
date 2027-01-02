@@ -71,7 +71,6 @@ const wrapMulti = (text: string, font: FontLike, size: number, maxW: number): st
     .split('\n')
     .flatMap((p) => wrapSingleLine(p, font, size, maxW));
 
-/** Generates an unwatermarked, selectable-text vector PDF via lazy `@tools/engine-pdf`. */
 export async function generateInvoicePdf(
   draft: InvoiceDraft,
   options: GenerateInvoicePdfOptions = {},
@@ -178,7 +177,6 @@ export async function generateInvoicePdf(
     if (repeatHeader) drawTableHeader();
   };
 
-  // Page 1 Header: Left (Logo + From)
   let leftY = cursorY;
   if (logoImg) {
     const s = Math.min(1, 120 / logoImg.width, 44 / logoImg.height);
@@ -193,7 +191,6 @@ export async function generateInvoicePdf(
     [clean(draft.from.email.trim()), 8.5, false, cMuted, 10, 12.5, false],
   ]);
 
-  // Right (Title + PAID badge + Metadata)
   let rightY = cursorY;
   rTxt(modeTitle, rightX, rightY - 18, 20, true, cInk);
   rightY -= 26;
@@ -250,7 +247,6 @@ export async function generateInvoicePdf(
   rule(cursorY);
   cursorY -= 16;
 
-  // Bill To
   const toName = clean(draft.billTo.name.trim());
   const toAddr = clean(draft.billTo.address.trim());
   const toRef = clean(draft.billTo.reference.trim());
@@ -264,7 +260,6 @@ export async function generateInvoicePdf(
       ]) - 12;
   }
 
-  // Line Items
   drawTableHeader();
   const maxAtomicH = pageH - MTOP - MBOT - 80;
   for (let i = 0; i < draft.lineItems.length; i++) {
@@ -298,7 +293,6 @@ export async function generateInvoicePdf(
     cursorY -= 4;
   }
 
-  // Totals
   const summaryRows: [string, string][] = [['Subtotal', formatCents(totals.subtotalCents, curSym)]];
   if (totals.discountCents > 0) {
     const sfx =
@@ -338,7 +332,6 @@ export async function generateInvoicePdf(
   rTxt(formatCents(totals.totalCents, curSym), colAmtR, cursorY, 11.5, true);
   cursorY -= 24;
 
-  // Footer blocks
   for (const [heading, raw] of [
     ['PAYMENT DETAILS', draft.paymentDetails],
     ['NOTES', draft.notes],
@@ -357,7 +350,6 @@ export async function generateInvoicePdf(
     cursorY -= 10;
   }
 
-  // Page Numbers
   const pages = pdfDoc.getPages();
   if (pages.length > 1) {
     pages.forEach((p, idx) => {

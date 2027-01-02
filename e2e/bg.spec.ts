@@ -16,11 +16,9 @@ async function makeSyntheticSubjectPng(page: Page): Promise<Buffer> {
     const ctx = c.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable');
 
-    // Clean uniform studio background
     ctx.fillStyle = '#f2f4f7';
     ctx.fillRect(0, 0, 240, 240);
 
-    // High-contrast centered portrait/object silhouette (head + shoulders)
     ctx.fillStyle = '#1f2937';
     ctx.beginPath();
     ctx.arc(120, 82, 34, 0, Math.PI * 2);
@@ -32,7 +30,6 @@ async function makeSyntheticSubjectPng(page: Page): Promise<Buffer> {
     ctx.fill();
     ctx.fillRect(58, 178, 124, 52);
 
-    // Inner facial/jacket details so the salient object has rich edges
     ctx.fillStyle = '#fcd34d';
     ctx.beginPath();
     ctx.arc(120, 86, 24, 0, Math.PI * 2);
@@ -86,7 +83,6 @@ async function inspectPngAlphaChannel(
         if (a > 220) opaquePixels++;
       }
       const cornerAlpha = data[3] ?? 0;
-      // Sample inside the solid torso silhouette (x = width/2, y = 75% height)
       const sx = Math.floor(c.width / 2);
       const sy = Math.floor(c.height * 0.75);
       const subjectAlpha = data[(sy * c.width + sx) * 4 + 3] ?? 0;
@@ -131,7 +127,6 @@ test.describe('Offline Background Remover (/bg)', () => {
       buffer: subjectPng,
     });
 
-    // Wait for local model fetch + ephemeral Worker segmentation
     const downloadPngBtn = page.getByRole('button', { name: /download png/i });
     await expect(downloadPngBtn).toBeEnabled({ timeout: 60_000 });
 
@@ -148,7 +143,6 @@ test.describe('Offline Background Remover (/bg)', () => {
     expect(pngLatin1).not.toContain('Exif');
     expect(pngLatin1).not.toContain('eXIf');
 
-    // Verify non-trivial alpha channel (transparent background + opaque subject center)
     const alphaStats = await inspectPngAlphaChannel(page, pngBytes);
     expect(alphaStats.width).toBe(240);
     expect(alphaStats.height).toBe(240);
@@ -160,13 +154,11 @@ test.describe('Offline Background Remover (/bg)', () => {
     const fetchesAfterFirstCutout = modelFetchCount;
     expect(fetchesAfterFirstCutout).toBeGreaterThanOrEqual(1);
 
-    // Keyboard shortcuts popover (`?` opens, `Esc` closes)
     await page.keyboard.type('?');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: /keyboard shortcuts/i })).toHaveCount(0);
 
-    // Single 4-choice Backdrop bar (Transparent | White | Dark | Custom) and Advanced disclosure
     const backdropGroup = page.getByRole('radiogroup', { name: 'Backdrop' });
     await expect(backdropGroup.getByRole('radio')).toHaveCount(4);
     await expect(page.getByRole('switch', { name: /auto-trim margin/i })).toHaveCount(0);
@@ -175,7 +167,6 @@ test.describe('Offline Background Remover (/bg)', () => {
     await expect(page.getByLabel('Trim padding')).toHaveCount(0);
     await expect(page.getByLabel('JPEG / WebP quality')).toHaveCount(0);
 
-    // Switch backdrop to White + JPEG export without re-fetching the model
     await page.getByRole('radio', { name: 'White' }).click();
     await page.getByRole('radio', { name: 'JPEG' }).click();
     await expect(page.getByLabel('JPEG / WebP quality')).toBeVisible();
@@ -192,7 +183,6 @@ test.describe('Offline Background Remover (/bg)', () => {
     expect(jpegBytes.toString('latin1')).not.toContain('Exif');
     expect(modelFetchCount).toBe(fetchesAfterFirstCutout);
 
-    // 1-click Reset clears active workbench and returns to Stage 1
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByText('Drop an image to remove its background')).toBeVisible();
 
@@ -245,13 +235,11 @@ test.describe('Offline Background Remover (/bg)', () => {
     });
     await page.reload();
 
-    // Run default standard warm-up first: must NOT auto-download Heavy Assets
     await page.getByRole('button', { name: /download all tools for offline use/i }).click();
     await expect(
       page.getByText(/all standard tools are saved locally for offline use/i),
     ).toBeVisible({ timeout: 30_000 });
 
-    // Optional Heavy Assets section must list Background Remover with exact MB readout
     await expect(page.getByText('Optional heavy offline tools')).toBeVisible();
     const bgWarmupBtn = page.getByRole('button', {
       name: /save background remover offline \(\d+\.\d{2} MB\)/i,
@@ -267,7 +255,6 @@ test.describe('Offline Background Remover (/bg)', () => {
 
     const subjectPng = await makeSyntheticSubjectPng(page);
 
-    // Switch to full Airplane Mode without ever visiting /bg online!
     await setOfflineMode(context, page, true);
 
     await page.goto('/bg');

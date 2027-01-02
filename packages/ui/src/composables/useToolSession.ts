@@ -6,11 +6,6 @@ import {
   type ToolCleanupControllerOptions,
 } from '@tools/core';
 
-/**
- * Vue composable binding a Tool session's ObjectURL registry, managed Workers,
- * reversible Wipe hooks, terminal disposal hooks, and "Discard unsaved changes?" guard
- * to route leave, unmount, and beforeunload.
- */
 export function useToolSession(options?: ToolCleanupControllerOptions): ToolCleanupController {
   const controller = createToolCleanupController(options);
 

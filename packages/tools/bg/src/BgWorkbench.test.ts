@@ -27,7 +27,6 @@ const ROUTER_LINK_STUB = {
 };
 
 function makeFakeDecodedImage(): DecodedBgImage {
-  // 4x4 RGBA image: center 2x2 red subject, outer border blue background
   const rgba = new Uint8ClampedArray(4 * 4 * 4);
   for (let y = 0; y < 4; y++) {
     for (let x = 0; x < 4; x++) {
@@ -116,7 +115,6 @@ describe('BgWorkbench', () => {
       name: /download model \(16\.15 MB\)/i,
     });
     const chooseBtn = screen.getByRole('button', { name: 'Choose image' });
-    // Stage 1 HeavyAssetCue sits below FileDropzone with outline (non-primary) CTA
     expect(
       Boolean(chooseBtn.compareDocumentPosition(downloadBtn) & Node.DOCUMENT_POSITION_FOLLOWING),
     ).toBe(true);
@@ -209,25 +207,21 @@ describe('BgWorkbench', () => {
       expect(screen.getByRole('button', { name: /download png/i })).toBeTruthy();
     });
 
-    // WorkbenchHeader bottom hairline border
     const heading = screen.getByRole('heading', { level: 1, name: 'Background Remover' });
     expect(heading.closest('header')?.className).toContain('border-b');
 
-    // Self-framed ActionExportBar with Reset button (no legacy -mx-4 outer wrapper)
     const resetBtn = screen.getByRole('button', { name: 'Reset' });
     const actionBar = resetBtn.parentElement;
     expect(actionBar?.className).toContain('-mx-5');
     expect(actionBar?.className).toContain('sticky');
     expect(actionBar?.parentElement?.className).not.toContain('-mx-4');
 
-    // Single 4-choice Backdrop SegmentedControl (Transparent | White | Dark | Custom)
     const backdropGroup = screen.getByRole('radiogroup', { name: 'Backdrop' });
     const backdropRadios = within(backdropGroup)
       .getAllByRole('radio')
       .map((el) => el.textContent.trim());
     expect(backdropRadios).toEqual(['Transparent', 'White', 'Dark', 'Custom']);
 
-    // Auto-trim margin lives inside collapsed Advanced InspectorDisclosure; irrelevant sliders hidden via v-if
     expect(screen.queryByRole('switch', { name: /auto-trim margin/i })).toBeNull();
     const advancedToggle = screen.getByRole('button', { name: /advanced/i });
     expect(advancedToggle.getAttribute('aria-expanded')).toBe('false');
@@ -239,11 +233,9 @@ describe('BgWorkbench', () => {
     expect(screen.queryByLabelText('Trim padding')).toBeNull();
     expect(screen.queryByLabelText('JPEG / WebP quality')).toBeNull();
 
-    // Enabling Auto-trim reveals Trim padding slider
     await user.click(autoTrimSwitch);
     expect(screen.getByLabelText('Trim padding')).toBeTruthy();
 
-    // Adjust threshold and switch backdrop to White -> recomputes preview without re-running inference
     const thresholdSlider = screen.getByLabelText('Mask threshold');
     await fireEvent.update(thresholdSlider, '65');
 
@@ -252,24 +244,20 @@ describe('BgWorkbench', () => {
       expect(renderBlobMock.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
 
-    // JPEG is enabled on solid White backdrop and reveals JPEG / WebP quality slider
     const jpegRadio = screen.getByRole('radio', { name: 'JPEG' });
     expect(jpegRadio.hasAttribute('disabled')).toBe(false);
     await user.click(jpegRadio);
     expect(screen.getByRole('button', { name: /download jpeg/i })).toBeTruthy();
     expect(screen.getByLabelText('JPEG / WebP quality')).toBeTruthy();
 
-    // Switching back to Transparent disables JPEG, reverts to PNG, and hides JPEG / WebP quality slider
     await user.click(screen.getByRole('radio', { name: 'Transparent' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /download png/i })).toBeTruthy();
     });
     expect(screen.queryByLabelText('JPEG / WebP quality')).toBeNull();
 
-    // Inference must STILL have been called strictly once!
     expect(segmentMock).toHaveBeenCalledTimes(1);
 
-    // Clicking Reset cancels worker, revokes all created ObjectURLs, and returns to Stage 1
     await user.click(resetBtn);
     expect(cancelMock).toHaveBeenCalled();
     expect(screen.getByText(/drop an image to remove its background/i)).toBeTruthy();
@@ -356,12 +344,10 @@ describe('BgWorkbench', () => {
         expect(screen.getByRole('button', { name: /download png/i })).toBeTruthy();
       });
 
-      // Copy PNG passes a Promise<Blob> directly to ClipboardItem for Safari compatibility
       await user.click(screen.getByRole('button', { name: /copy png/i }));
       expect(writeMock).toHaveBeenCalledTimes(1);
       expect(clipboardItems[0]?.['image/png']).toBeInstanceOf(Promise);
 
-      // Download PNG creates a new export ObjectURL and must NOT revoke it after 1500ms
       const seqBeforeDownload = seq;
       vi.useFakeTimers();
       try {
@@ -374,7 +360,6 @@ describe('BgWorkbench', () => {
         vi.useRealTimers();
       }
 
-      // Attempt replacing with a corrupt image -> active Stage 2 cutout and preview URLs remain intact!
       const revokedBeforeBad = revokedUrls.length;
       shouldFailDecode = true;
       const badFile = new File([new Uint8Array([0])], 'corrupt.png', { type: 'image/png' });
@@ -387,7 +372,6 @@ describe('BgWorkbench', () => {
       expect(revokedUrls.length).toBe(revokedBeforeBad);
       expect(screen.getByRole('button', { name: /download png/i })).toBeTruthy();
 
-      // Pasting a valid image in Stage 2 loads it and runs segmentation again
       shouldFailDecode = false;
       const pastedFile = new File([new Uint8Array([5, 6, 7, 8])], 'pasted.png', {
         type: 'image/png',
@@ -459,12 +443,10 @@ describe('BgWorkbench', () => {
       global: ROUTER_LINK_STUB,
     });
 
-    // Stage 1 Retry uses outline variant
     const stage1Retry = await screen.findByRole('button', { name: 'Retry' });
     expect(stage1Retry.className).toContain('bg-surface');
     expect(stage1Retry.className).not.toContain('bg-accent');
 
-    // Load an image -> transitions to Stage 2 where HeavyAssetCue promotes CTA to primary
     const input = screen.getByLabelText('Choose image');
     const file = new File([new Uint8Array([1, 2, 3, 4])], 'offline.png', { type: 'image/png' });
     await fireEvent.change(input, { target: { files: [file] } });
@@ -515,7 +497,6 @@ describe('BG_GUARDRAIL_POLICY', () => {
     expect(mobileOverSoft.fatalFlags.clampMaxEdgePx).toBeNull();
     expect(mobileOverSoft.canProceedWithOverride).toBe(true);
 
-    // Exact 4096x4096 boundary equals IOS_MAX_CANVAS_PIXELS and does not clamp
     expect(4096 * 4096).toBe(IOS_MAX_CANVAS_PIXELS);
     const mobileAtClampEdge = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
       device: mobileIos,
@@ -525,7 +506,6 @@ describe('BG_GUARDRAIL_POLICY', () => {
     expect(mobileAtClampEdge.fatalFlags.shouldClampCanvasEdge).toBe(false);
     expect(mobileAtClampEdge.fatalFlags.clampMaxEdgePx).toBeNull();
 
-    // Exceeding max edge clamps on mobile even when total pixels are under 12 MP
     const mobileEdgeClamp = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
       device: mobileIos,
       imageWidth: MOBILE_EDIT_MAX_EDGE_PX + 1,
@@ -539,7 +519,6 @@ describe('BG_GUARDRAIL_POLICY', () => {
     });
     expect(mobileEdgeClamp.canProceedWithOverride).toBe(true);
 
-    // Exceeding iOS pixel budget also sets mobile clamp (never hard-blocking exceedsIosCanvasLimit)
     const mobilePixelsClamp = evaluateGuardrails(BG_GUARDRAIL_POLICY, {
       device: mobileIos,
       imageWidth: 5000,

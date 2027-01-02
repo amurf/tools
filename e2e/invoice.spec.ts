@@ -23,10 +23,8 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     ).toBeVisible();
     await expect(page.getByText(/Stays on your device/i)).toBeVisible();
 
-    // Switch to Tax Invoice mode
     await page.getByRole('radio', { name: 'Tax Invoice' }).click();
 
-    // Upload a PNG logo (re-encoded through offscreen canvas to strip EXIF)
     const pngBytes = await page.evaluate(async () => {
       const c = document.createElement('canvas');
       c.width = 160;
@@ -48,14 +46,12 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     });
     await expect(page.getByAltText('Uploaded sender logo')).toBeVisible();
 
-    // Fill invoice metadata, sender, client, line item, tax, and payment details
     await page.getByLabel('Invoice #').fill('INV-2026-101');
     await page.getByLabel('Business / sender name').fill('Northbridge Studio');
     await page.getByLabel('EIN / Tax ID').fill('ABN 12 345 678 901');
     await page.getByLabel('Client name').fill('Pacific Retail Group');
     await page.getByLabel('Reference / PO number').fill('PO-7742');
 
-    // Verify desktop 3-column workbench keeps key inputs roomy without cramping
     const taxIdBox = await page.getByLabel('EIN / Tax ID').boundingBox();
     const issueDateBox = await page.getByLabel('Issue date').boundingBox();
     expect(taxIdBox?.width ?? 0).toBeGreaterThanOrEqual(180);
@@ -67,10 +63,8 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     await page.getByLabel('Tax rate (%)').fill('10');
     await page.getByLabel('Payment details').fill('BSB 062-000 Acc 1234 5678');
 
-    // Exact integer-cents total: 2.5 * $120.00 = $300.00 + 10% tax = $330.00
     await expect(page.getByText('$330.00').first()).toBeVisible();
 
-    // Export vector PDF
     const [pdfDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /download pdf/i }).click(),
@@ -86,7 +80,6 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     expect(pdfReadable).not.toContain('pdf-lib');
     expect(pdfReadable).not.toContain('/Metadata');
 
-    // Export .invoice.json template
     const [jsonDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: /export \.invoice\.json/i }).click(),
@@ -99,7 +92,6 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
       invoiceNumber: 'INV-2026-101',
     });
 
-    // Reload clean (verifies statelessness — no persisted fields) and re-import template
     await page.reload();
     await expect(page.getByLabel('Business / sender name')).toHaveValue('');
 
@@ -113,7 +105,6 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     await expect(page.getByLabel('Client name')).toHaveValue('Pacific Retail Group');
     await expect(page.getByText('$330.00').first()).toBeVisible();
 
-    // 1-Click Reset zeroes fields cleanly
     await page.getByRole('button', { name: 'Reset' }).click();
     await expect(page.getByLabel('Business / sender name')).toHaveValue('');
     await expect(page.getByLabel('Client name')).toHaveValue('');
@@ -136,7 +127,6 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     });
     await page.reload();
 
-    // Warm up lazy @tools/engine-pdf chunk online once via quick export
     await page.getByLabel('Business / sender name').fill('Warmup Studio');
     const [warmupDownload] = await Promise.all([
       page.waitForEvent('download'),
@@ -145,7 +135,6 @@ test.describe('Offline Invoice & Receipt PDF Generator (/invoice)', () => {
     await readDownloadBuffer(warmupDownload);
     await page.getByRole('button', { name: 'Reset' }).click();
 
-    // Enter Airplane Mode (offline)
     await setOfflineMode(context, page, true);
     await expect(page.getByRole('status').first()).toContainText('Offline ready');
 

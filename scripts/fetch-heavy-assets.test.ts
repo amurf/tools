@@ -104,7 +104,6 @@ describe('fetch-heavy-assets', () => {
     const outputDir = path.join(root, 'out');
     const fetchImpl = vi.fn<typeof fetch>(async () => new Response(payload, { status: 200 }));
 
-    // Cold run: downloads and populates cache + outputDir
     const first = await fetchHeavyAssets({
       manifestPath,
       cacheDir,
@@ -120,7 +119,6 @@ describe('fetch-heavy-assets', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(new Uint8Array(readFileSync(path.join(outputDir, 'u2netp-int8.onnx')))).toEqual(payload);
 
-    // Warm run: removes outputDir to prove copy comes purely from local cache with zero fetches
     rmSync(outputDir, { recursive: true, force: true });
     const second = await fetchHeavyAssets({
       manifestPath,
@@ -195,7 +193,6 @@ describe('fetch-heavy-assets', () => {
 
     await fetchHeavyAssets({ manifestPath, cacheDir, outputDir, fetchImpl, logger: () => {} });
 
-    // Corrupt the cached file on disk
     const cachedFile = path.join(cacheDir, `${expectedSha}-eng_fast.traineddata`);
     writeFileSync(cachedFile, new Uint8Array([10, 20, 30, 99]));
     rmSync(outputDir, { recursive: true, force: true });

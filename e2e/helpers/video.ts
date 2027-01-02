@@ -20,11 +20,6 @@ export interface PlayableVideoFixture {
 const HELPERS_DIR = dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = resolve(HELPERS_DIR, '..', 'fixtures');
 
-/**
- * Selects a deterministic 160x120 (~0.8s) pre-encoded video fixture (H.264 MP4 or VP8 WebM)
- * that the active browser's <video> element decodes cleanly — works on Chromium, macOS WebKit,
- * and Linux CI WebKit without requiring MediaRecorder or WebCodecs VideoEncoder.
- */
 export async function makePlayableVideoFixture(page: Page): Promise<PlayableVideoFixture> {
   const candidates: readonly {
     readonly filePath: string;
@@ -130,9 +125,6 @@ export interface BrowserWebCodecsProbe {
   readonly codecString: string | null;
 }
 
-/**
- * Probes whether the active Playwright browser supports WebCodecs VideoDecoder + VideoEncoder.
- */
 export async function probeBrowserWebCodecs(page: Page): Promise<BrowserWebCodecsProbe> {
   return page.evaluate(async () => {
     if (typeof VideoDecoder !== 'function' || typeof VideoEncoder !== 'function') {
@@ -161,20 +153,13 @@ export async function probeBrowserWebCodecs(page: Page): Promise<BrowserWebCodec
               codecString: candidate.codecString,
             };
           }
-        } catch {
-          // Try next candidate
-        }
+        } catch {}
       }
     }
     return { supported: false, codec: null, codecString: null };
   });
 }
 
-/**
- * Generates a real, playable synthetic 2-second MP4 fixture (320x180, 15fps)
- * encoded by the browser's own WebCodecs VideoEncoder and muxed with Mediabunny,
- * including synthetic private metadata tags to verify metadata stripping on export.
- */
 export async function makeSyntheticMp4Fixture(
   page: Page,
   probe: BrowserWebCodecsProbe,
@@ -188,7 +173,7 @@ export async function makeSyntheticMp4Fixture(
       const width = 320;
       const height = 180;
       const fps = 15;
-      const totalFrames = 30; // 2.0 seconds
+      const totalFrames = 30;
       const frameDurationUs = Math.round(1_000_000 / fps);
 
       const canvas = document.createElement('canvas');
@@ -233,7 +218,6 @@ export async function makeSyntheticMp4Fixture(
       });
 
       for (let i = 0; i < totalFrames; i += 1) {
-        // Draw high-detail synthetic moving bars so high bitrate produces a visibly larger source MP4
         ctx.fillStyle = '#18181b';
         ctx.fillRect(0, 0, width, height);
         for (let strip = 0; strip < 12; strip += 1) {

@@ -94,7 +94,6 @@ describe('engine-image canvas clamping & format utilities', () => {
     expect(mobileWide.wasClamped).toBe(true);
     expect(mobileWide.width * mobileWide.height).toBeLessThanOrEqual(16_777_216);
 
-    // Explicitly check pixel-area cap independently of edge cap
     const iosSquare = clampCanvasDimensions(5000, 5000, {
       isMobile: false,
       isIosSafari: true,
@@ -158,7 +157,6 @@ describe('engine-image ephemeral codec worker adapter', () => {
     expect(result.bytes).toEqual(VALID_WEBP_BYTES);
     expect(workers[0]?.terminated).toBe(true);
     expect(workers[0]?.lastTransfer).toHaveLength(1);
-    // Caller's original RGBA buffer is copied before transfer so detaching the transfer leaves caller intact
     const transferred = workers[0]?.lastTransfer?.[0];
     expect(transferred).toBeInstanceOf(ArrayBuffer);
     expect(transferred).not.toBe(rgba.buffer);
@@ -200,9 +198,7 @@ describe('engine-image ephemeral codec worker adapter', () => {
     const workers: MockCodecWorker[] = [];
     const cancelRunner = createImageCodecRunner({
       createWorker: () => {
-        const worker = new MockCodecWorker(() => {
-          // Never resolves so cancel() interrupts it
-        });
+        const worker = new MockCodecWorker(() => {});
         workers.push(worker);
         return worker;
       },
@@ -355,7 +351,6 @@ describe('engine-image ephemeral codec worker adapter', () => {
       (err: unknown) => err instanceof ImageEngineError && err.code === 'CANCELLED',
     );
 
-    // Mid-encode abort on native PNG path rejects with CANCELLED and releases canvas
     const midAbort = new AbortController();
     const midAbortCanvas = {
       width: 32,
@@ -378,7 +373,6 @@ describe('engine-image ephemeral codec worker adapter', () => {
     expect(midAbortCanvas.width).toBe(0);
     expect(midAbortCanvas.height).toBe(0);
 
-    // Canvas with releaseAfter: true is zeroed even if extractRgba throws before worker run
     const brokenCanvas = {
       width: 48,
       height: 24,

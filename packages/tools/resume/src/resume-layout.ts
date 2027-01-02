@@ -110,12 +110,81 @@ export interface PlanResumeLayoutOptions {
   readonly normalizeText?: (text: string) => string;
 }
 
-// [font, centered, mx, my, name, headline, contact, heading, title, body, lh, secGap, ruleGap, entryGap, bulletGap, bulletIndent]
-const TEMPLATE_SPEC = {
-  classic: ['serif', true, 52, 46, 19, 10.5, 9.2, 10.5, 10.2, 9.8, 1.32, 13, 6, 7.5, 2.5, 12],
-  minimal: ['sans', false, 50, 46, 19.5, 10.5, 8.8, 9.2, 10, 9.5, 1.34, 14, 6.5, 8, 2.8, 12],
-  compact: ['sans', false, 38, 34, 16.5, 9.5, 8.4, 8.8, 9.4, 8.9, 1.24, 9.5, 4.5, 5.2, 1.8, 10],
-} as const;
+interface ResumeTemplateSpec {
+  readonly fontFamily: 'serif' | 'sans';
+  readonly centered: boolean;
+  readonly mx: number;
+  readonly my: number;
+  readonly nameSz: number;
+  readonly headSz: number;
+  readonly contactSz: number;
+  readonly secSz: number;
+  readonly titleSz: number;
+  readonly bodySz: number;
+  readonly lh: number;
+  readonly secGap: number;
+  readonly ruleGap: number;
+  readonly entryGap: number;
+  readonly bulletGap: number;
+  readonly bulletIndent: number;
+}
+
+const TEMPLATE_SPEC: Readonly<Record<ResumeTemplateId, ResumeTemplateSpec>> = {
+  classic: {
+    fontFamily: 'serif',
+    centered: true,
+    mx: 52,
+    my: 46,
+    nameSz: 19,
+    headSz: 10.5,
+    contactSz: 9.2,
+    secSz: 10.5,
+    titleSz: 10.2,
+    bodySz: 9.8,
+    lh: 1.32,
+    secGap: 13,
+    ruleGap: 6,
+    entryGap: 7.5,
+    bulletGap: 2.5,
+    bulletIndent: 12,
+  },
+  minimal: {
+    fontFamily: 'sans',
+    centered: false,
+    mx: 50,
+    my: 46,
+    nameSz: 19.5,
+    headSz: 10.5,
+    contactSz: 8.8,
+    secSz: 9.2,
+    titleSz: 10,
+    bodySz: 9.5,
+    lh: 1.34,
+    secGap: 14,
+    ruleGap: 6.5,
+    entryGap: 8,
+    bulletGap: 2.8,
+    bulletIndent: 12,
+  },
+  compact: {
+    fontFamily: 'sans',
+    centered: false,
+    mx: 38,
+    my: 34,
+    nameSz: 16.5,
+    headSz: 9.5,
+    contactSz: 8.4,
+    secSz: 8.8,
+    titleSz: 9.4,
+    bodySz: 8.9,
+    lh: 1.24,
+    secGap: 9.5,
+    ruleGap: 4.5,
+    entryGap: 5.2,
+    bulletGap: 1.8,
+    bulletIndent: 10,
+  },
+};
 const DENSITY_MULT: Readonly<Record<ResumeDensity, readonly [number, number]>> = {
   compact: [0.86, 0.94],
   standard: [1, 1],
@@ -137,26 +206,25 @@ function getMetrics(template: ResumeTemplateId, density: ResumeDensity) {
         ? 1.08
         : 1;
   return {
-    fontFamily: t[0],
-    centered: t[1],
-    mx: Math.round(t[2] * mxS),
-    my: Math.round(t[3] * myS),
-    nameSz: t[4],
-    headSz: t[5],
-    contactSz: t[6],
-    secSz: t[7],
-    titleSz: t[8],
-    bodySz: t[9],
-    lh: t[10] * lhS,
-    secGap: t[11] * s,
-    ruleGap: t[12] * s,
-    entryGap: t[13] * s,
-    bulletGap: t[14] * s,
-    bulletIndent: t[15],
+    fontFamily: t.fontFamily,
+    centered: t.centered,
+    mx: Math.round(t.mx * mxS),
+    my: Math.round(t.my * myS),
+    nameSz: t.nameSz,
+    headSz: t.headSz,
+    contactSz: t.contactSz,
+    secSz: t.secSz,
+    titleSz: t.titleSz,
+    bodySz: t.bodySz,
+    lh: t.lh * lhS,
+    secGap: t.secGap * s,
+    ruleGap: t.ruleGap * s,
+    entryGap: t.entryGap * s,
+    bulletGap: t.bulletGap * s,
+    bulletIndent: t.bulletIndent,
   };
 }
 
-/** Lightweight Standard-14 width estimator used in live preview to match pdf-lib pagination. */
 export function estimateStandardTextWidth(
   text: string,
   fontSize: number,
@@ -173,7 +241,6 @@ export function estimateStandardTextWidth(
   return units * fontSize * (variant === 'bold' ? 1.06 : 1);
 }
 
-/** Deterministically wraps text into lines fitting within `maxWidth` points under `measure`. */
 export function wrapTextLines(
   rawText: string,
   maxWidth: number,
@@ -264,7 +331,6 @@ function buildContacts(doc: ResumeDocument, clean: (t: string) => string): Conta
   return segs;
 }
 
-/** Plans deterministic single-column ATS-safe layout and multi-page pagination. */
 export function planResumeLayout(
   doc: ResumeDocument,
   options: PlanResumeLayoutOptions = {},
@@ -328,7 +394,6 @@ export function planResumeLayout(
       linkWidth: o?.linkWidth,
     });
 
-  // 1. Header
   const fullName = clean(doc.basics.fullName).trim();
   const headline = clean(doc.basics.headline).trim();
   const contacts = buildContacts(doc, clean);
@@ -533,7 +598,6 @@ export function planResumeLayout(
     return { primary: a || b, subLeft: a && b ? b : '' };
   };
 
-  // 2. Render each visible section in order
   for (const key of doc.sectionOrder) {
     if (!doc.sectionVisibility[key]) continue;
     if (key === 'summary') {

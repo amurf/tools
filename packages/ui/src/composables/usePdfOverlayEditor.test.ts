@@ -74,25 +74,21 @@ describe('usePdfOverlayEditor', () => {
     );
     if (!editor) throw new Error('Expected editor inside scope');
 
-    // Open 3-page PDF -> triggers 1-based page 1 render
     doc.value = { bytes: new Uint8Array([1, 2, 3]), pageCount: 3 };
     await nextTick();
     expect(renderPage).toHaveBeenCalledTimes(1);
     expect(pending[0]?.pageNumber).toBe(1);
     expect(editor.pageLoading.value).toBe(true);
 
-    // Jump to page 2 before page 1 resolves -> page 1 signal aborted, page 2 starts
     editor.goToPage(1);
     await nextTick();
     expect(pending[0]?.signal.aborted).toBe(true);
     expect(pending[1]?.pageNumber).toBe(2);
 
-    // Resolve stale page 1 AFTER page 2 started -> must be ignored
     pending[0]?.resolve({ blob: new Blob(['p1'], { type: 'image/png' }) });
     await nextTick();
     expect(editor.pageImage.value).toBeNull();
 
-    // Resolve page 2 -> image loads
     pending[1]?.resolve({ blob: new Blob(['p2'], { type: 'image/png' }) });
     await vi.waitFor(() => {
       expect(editor.pageImage.value).not.toBeNull();
@@ -101,7 +97,6 @@ describe('usePdfOverlayEditor', () => {
     const page2Url = editor.pageImage.value?.dataset.url;
     expect(page2Url).toBeTruthy();
 
-    // Navigate to page 3 -> revokes page 2 ObjectURL; reject with offline fetch error
     editor.goToPage(2);
     await nextTick();
     expect(revokeSpy).toHaveBeenCalledWith(page2Url);
@@ -111,7 +106,6 @@ describe('usePdfOverlayEditor', () => {
     });
     expect(errors[0]).toMatch(/one-time download while online/i);
 
-    // Retrying renderCurrentPage() after a failed render must re-invoke renderPage (not return cached failure)
     const retryPromise = editor.renderCurrentPage();
     expect(renderPage).toHaveBeenCalledTimes(4);
     expect(pending[3]?.pageNumber).toBe(3);
@@ -145,7 +139,6 @@ describe('usePdfOverlayEditor', () => {
     editor.addItem(makeItem('a', 0, startRect));
     expect(editor.selectedId.value).toBe('a');
 
-    // Multi-frame drag preview followed by commit collapses to 1 undo snapshot
     const midRect: NormalizedBox = { x: 0.25, y: 0.22, width: 0.3, height: 0.1 };
     const finalRect: NormalizedBox = { x: 0.4, y: 0.35, width: 0.3, height: 0.1 };
     editor.previewDragRect('a', midRect);
@@ -157,7 +150,6 @@ describe('usePdfOverlayEditor', () => {
     expect(editor.items.value[0]?.rect).toEqual(startRect);
     expect(editor.selectedId.value).toBe('a');
 
-    // Undoing item creation clears dangling selection
     expect(editor.undo()).toBe(true);
     expect(editor.items.value).toEqual([]);
     expect(editor.selectedId.value).toBeNull();
@@ -165,7 +157,6 @@ describe('usePdfOverlayEditor', () => {
     expect(editor.redo()).toBe(true);
     expect(editor.items.value).toHaveLength(1);
 
-    // Bounded history (maxHistoryEntries = 2)
     editor.nudgeSelected(0.01, 0);
     editor.select('a');
     editor.nudgeSelected(0.02, 0);
@@ -207,7 +198,6 @@ describe('usePdfOverlayEditor', () => {
     editor.addItem(makeItem('top', 0, { x: 0.25, y: 0.22, width: 0.3, height: 0.15 }, 'image'));
     editor.select(null);
 
-    // Topmost item wins and returns lockAspect from getDragSpec
     const moveDrag = editor.handlePointerDown({ x: 0.3, y: 0.28 }, viewport);
     expect(moveDrag).toEqual({
       mode: 'move',
@@ -218,16 +208,13 @@ describe('usePdfOverlayEditor', () => {
     });
     expect(editor.selectedId.value).toBe('top');
 
-    // Bottom-right resize handle on selected item
     const resizeDrag = editor.handlePointerDown({ x: 0.55, y: 0.37 }, viewport);
     expect(resizeDrag?.mode).toBe('resize');
 
-    // Top-right delete handle removes selected item immediately
     expect(editor.handlePointerDown({ x: 0.55, y: 0.22 }, viewport)).toBeNull();
     expect(editor.items.value.map((i) => i.id)).toEqual(['bottom']);
     expect(editor.selectedId.value).toBeNull();
 
-    // Miss invokes onMissPointerDown and clears selection when returning false
     editor.select('bottom');
     expect(editor.handlePointerDown({ x: 0.02, y: 0.02 }, viewport)).toBeNull();
     expect(onMiss).toHaveBeenCalledWith({ x: 0.02, y: 0.02 }, viewport, 0);

@@ -122,26 +122,22 @@ describe('createEphemeralWorkerRunner', () => {
       return worker;
     }, parseString);
 
-    // Cancel path
     const cancelledJob = runner.run('cancel-me');
     runner.cancel();
     await expect(cancelledJob).rejects.toBeInstanceOf(WorkerRunnerError);
     await expect(cancelledJob).rejects.toMatchObject({ code: 'WORKER_CANCELLED' });
     expect(workers[0]?.terminated).toBe(true);
 
-    // Runtime error path
     const erroredJob = runner.run('error-me');
     workers[1]?.emitError('WASM trap');
     await expect(erroredJob).rejects.toMatchObject({ code: 'WORKER_RUNTIME_ERROR' });
     expect(workers[1]?.terminated).toBe(true);
 
-    // Dispose path
     const disposedJob = runner.run('dispose-me');
     runner.dispose();
     await expect(disposedJob).rejects.toMatchObject({ code: 'WORKER_DISPOSED' });
     expect(workers[2]?.terminated).toBe(true);
 
-    // Subsequent runs after dispose reject immediately
     await expect(runner.run('after-dispose')).rejects.toMatchObject({ code: 'WORKER_DISPOSED' });
   });
 
